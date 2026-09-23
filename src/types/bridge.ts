@@ -777,6 +777,13 @@ export type BridgeToShellMessage =
         url: string
         sourceFile?: string
         /**
+         * The page's own `document.title`. The shell cannot read it across
+         * origins, and its own `document.title` is the Editor's tab title,
+         * which is what the chat context used to report as the page's
+         * (2026-09-22). Absent from a bridge older than 2026-09-22a.
+         */
+        title?: string
+        /**
          * The document this route change happened in. The adapter keeps the
          * page URL current from this message, and a late one from a departed
          * document must not overwrite the new page's (codex round 5,
@@ -798,10 +805,9 @@ export type BridgeToShellMessage =
    *
    * Sent unprompted at init and again on navigation, rather than
    * request/response: the shell wants it as early as possible, and it changes
-   * when the page does. Deliberately NOT folded into `ROUTE_CHANGED`, whose
-   * initial emission is gated on the prototype carrying a `data-page-source`
-   * stamp — a substrate without one never sends it, and the background has to
-   * work there too.
+   * when the page does. Its own message rather than a `ROUTE_CHANGED` field,
+   * because the route waits up to 200ms for a `data-page-source` stamp and
+   * the background wants to be early.
    */
   | { type: "PAGE_BACKGROUND_CHANGED"; payload: { color: string } }
   | { type: "DOM_MUTATED" }

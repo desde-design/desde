@@ -60,6 +60,7 @@ import type {
   ChatToolResult,
   ChatTurn,
 } from '../agent-chat/types'
+import { buildContextLines } from '../agent-chat/context-envelope'
 import type { ToolPermissionGate } from '../agent-chat/tool-permission'
 import type { OverwriteConflictDetected } from '../agent-chat-sdk/edit-ack'
 import { buildToolPermissionGate } from '../agent-chat-sdk/edit-ack'
@@ -1073,28 +1074,7 @@ function buildOpeningContent(
   page: ChatPageSnapshot | undefined,
   images: RunChatTurnOpts['images'],
 ): ChatUserContent[] {
-  const lines: string[] = []
-  if (page) {
-    const parts: string[] = []
-    if (page.route) parts.push(`route=${JSON.stringify(page.route)}`)
-    if (page.framework) parts.push(`framework=${JSON.stringify(page.framework)}`)
-    if (page.title) parts.push(`title=${JSON.stringify(page.title)}`)
-    if (parts.length > 0) lines.push(`Page: ${parts.join(', ')}`)
-  }
-  if (selection) {
-    const parts: string[] = []
-    if (selection.componentName) parts.push(`component=${JSON.stringify(selection.componentName)}`)
-    if (selection.componentFile) parts.push(`file=${JSON.stringify(selection.componentFile)}`)
-    if (selection.editTarget) {
-      parts.push(
-        `at=${JSON.stringify(
-          `${selection.editTarget.file}:${selection.editTarget.line}:${selection.editTarget.column}`,
-        )}`,
-      )
-    }
-    parts.push(`selector=${JSON.stringify(selection.selector)}`)
-    if (parts.length > 0) lines.push(`Selection: ${parts.join(', ')}`)
-  }
+  const lines = buildContextLines(selection, page)
   const text =
     lines.length === 0
       ? userMessage

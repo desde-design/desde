@@ -61,10 +61,14 @@ export function useEditorLiveRoute({
       const data = event.data as { type?: string; payload?: unknown }
       if (data.type !== "ROUTE_CHANGED") return
       const payload = data.payload as
-        | { url?: string; sourceFile?: string }
+        | { url?: string; sourceFile?: string; title?: string }
         | undefined
       if (!payload?.url) return
-      setCurrentPageInfo(payload.sourceFile ?? null, payload.url)
+      setCurrentPageInfo(
+        payload.sourceFile ?? null,
+        payload.url,
+        typeof payload.title === "string" ? payload.title : null,
+      )
       // Mirror the live prototype route into the shell address bar so the URL
       // deeplinks to the current page and survives a hard refresh (main.tsx
       // restores the iframe from `?url=` on reload). The canonical (seeded)

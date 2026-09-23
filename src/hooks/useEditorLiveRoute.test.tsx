@@ -23,13 +23,18 @@ function makeIframeRef(): {
   return { ref: { current: iframe }, contentWindow }
 }
 
-function emitRouteChanged(source: object, url: string, origin?: string): void {
+function emitRouteChanged(
+  source: object,
+  url: string,
+  origin?: string,
+  title?: string,
+): void {
   window.dispatchEvent(
     new MessageEvent("message", {
       data: {
         source: "desde-bridge",
         type: "ROUTE_CHANGED",
-        payload: { url, sourceFile: "src/App.vue" },
+        payload: { url, sourceFile: "src/App.vue", title },
       },
       source: source as Window,
       origin: origin ?? new URL(url).origin,
@@ -51,6 +56,31 @@ beforeEach(() => {
     currentPageUrl: null,
     currentDisplayRoute: null,
     currentSourceFile: null,
+    currentPageTitle: null,
+  })
+})
+
+describe("useEditorLiveRoute — page title", () => {
+  it("stores the PAGE's title from the bridge, not the shell's", () => {
+    // The shell's own tab title is what the chat context used to report as
+    // the page's (2026-09-22). The page's title only arrives in the message.
+    document.title = "Desde Editor"
+    const { ref, contentWindow } = makeIframeRef()
+    render(ref)
+
+    act(() =>
+      emitRouteChanged(
+        contentWindow,
+        "http://localhost:5173/about",
+        undefined,
+        "About Mo",
+      ),
+    )
+    expect(useAppStore.getState().currentPageTitle).toBe("About Mo")
+
+    // A later page with no title must not inherit the previous one.
+    act(() => emitRouteChanged(contentWindow, "http://localhost:5173/bare"))
+    expect(useAppStore.getState().currentPageTitle).toBeNull()
   })
 })
 

@@ -41,6 +41,7 @@ import type {
   ChatToolResult,
   ChatTurn,
 } from '../agent-chat/types'
+import { buildContextLines } from '../agent-chat/context-envelope'
 import { computeSessionCost } from '../agent-chat/session-cost'
 
 import { runWithChatSession } from '../edit-service/chat-session-context'
@@ -1186,31 +1187,7 @@ function buildUserMessageWithContext(
   selection: ChatSelectionSnapshot | undefined,
   page: ChatPageSnapshot | undefined,
 ): string {
-  const lines: string[] = []
-  if (page) {
-    const parts: string[] = []
-    if (page.route) parts.push(`route=${JSON.stringify(page.route)}`)
-    if (page.framework)
-      parts.push(`framework=${JSON.stringify(page.framework)}`)
-    if (page.title) parts.push(`title=${JSON.stringify(page.title)}`)
-    if (parts.length > 0) lines.push(`Page: ${parts.join(', ')}`)
-  }
-  if (selection) {
-    const parts: string[] = []
-    if (selection.componentName)
-      parts.push(`component=${JSON.stringify(selection.componentName)}`)
-    if (selection.componentFile)
-      parts.push(`file=${JSON.stringify(selection.componentFile)}`)
-    if (selection.editTarget) {
-      parts.push(
-        `at=${JSON.stringify(
-          `${selection.editTarget.file}:${selection.editTarget.line}:${selection.editTarget.column}`,
-        )}`,
-      )
-    }
-    parts.push(`selector=${JSON.stringify(selection.selector)}`)
-    if (parts.length > 0) lines.push(`Selection: ${parts.join(', ')}`)
-  }
+  const lines = buildContextLines(selection, page)
   if (lines.length === 0) return userMessage
   const tag = `context-${randomUUID().slice(0, 8)}`
   return `<${tag}>\n${lines.join('\n')}\n</${tag}>\n\n${userMessage}`

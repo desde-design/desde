@@ -35,12 +35,10 @@ const NAV: { route: Route; label: string }[] = [
 /**
  * Which source file painted each route.
  *
- * This is not decoration. The bridge gates its FIRST `ROUTE_CHANGED` on
- * `data-page-source` being present on `<html>`
- * (`src/bridge/comment-bridge.ts`), and the viewer's rail prints
- * `page.sourceFile`, falling back to the URL and then to an em dash. Before
- * this stamp existed the viewer's own demo was the one prototype that could
- * not demonstrate the viewer's page tracking: the rail showed a dash.
+ * This is not decoration. The bridge reads `data-page-source` off `<html>`
+ * into every `ROUTE_CHANGED` it sends (`src/bridge/comment-bridge.ts`), and
+ * the viewer's rail prints `page.sourceFile`, falling back to the URL and
+ * then to an em dash. Without the stamp the rail shows the URL, not a file.
  *
  * On a prototype connected to a repo the rail turns this into a GitHub link,
  * so the paths have to be real repo-relative paths, not labels.

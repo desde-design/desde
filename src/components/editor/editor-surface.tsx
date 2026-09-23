@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { RefObject } from "react"
 import { toast } from "sonner"
 import type { Selection } from "@/editor/core"
+import { selectionTextOf } from "@/editor/agent-chat/context-envelope"
 import { RemoteManifestSource } from "@/editor/adapters/remote"
 import { BannerToasts } from "@/components/editor/banner-toasts"
 import { EditorNavBar } from "@/components/editor/editor-nav-bar"
@@ -821,6 +822,7 @@ export function EditorSurface({
         selection: sel
           ? {
               selector: sel.selector,
+              text: selectionTextOf(sel.editableTexts),
               componentName: sel.componentName,
               componentFile: sel.componentFile,
               editTarget: sel.editTarget,
@@ -832,7 +834,10 @@ export function EditorSurface({
           url: live.currentPageUrl ?? prototypeUrl,
           route: live.currentDisplayRoute ?? pageRoute,
           framework: EDITOR_FRAMEWORK,
-          title: typeof document !== "undefined" ? document.title : undefined,
+          // The PAGE's title, from the bridge. Not `document.title`: that is
+          // the Editor's own tab ("Desde Editor"), and the agent read it as
+          // the page's (2026-09-22).
+          title: live.currentPageTitle ?? undefined,
           sourceFile: live.currentSourceFile ?? undefined,
         },
       }

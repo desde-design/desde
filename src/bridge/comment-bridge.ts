@@ -109,7 +109,7 @@ import { createOverridePreview } from "./override-preview"
   // the viewer's `html-inject`). Keep it a single-use literal;
   // bridge-bundle-version.test.ts fails if that stops holding.
   ;(window as unknown as Record<string, unknown>).__DESDE_BRIDGE_VERSION__ =
-    "2026-09-21h-route-carries-document"
+    "2026-09-22a-route-on-every-load"
   const BRIDGE_VERSION = (window as unknown as Record<string, unknown>)
     .__DESDE_BRIDGE_VERSION__ as string
 
@@ -1258,7 +1258,12 @@ import { createOverridePreview } from "./override-preview"
           if (navObserver) { navObserver.disconnect(); navObserver = null }
           sendToShell({
             type: "ROUTE_CHANGED",
-            payload: { url: currentUrl, sourceFile, documentId: DOCUMENT_ID },
+            payload: {
+              url: currentUrl,
+              sourceFile,
+              title: document.title,
+              documentId: DOCUMENT_ID,
+            },
           })
           // Re-check the background here, not at the top of
           // `checkRouteChange`: `pushState` fires before the new route has
@@ -2037,40 +2042,54 @@ import { createOverridePreview } from "./override-preview"
     // Tell the shell what colour this page is painted, so its own chrome can
     // sit on the same ground and the iframe edge stops being a seam.
     //
-    // Sent here rather than folded into ROUTE_CHANGED below, because that
-    // one's initial emission is gated on `getPageSourceFile()` — a substrate
-    // that stamps no `data-page-source` never sends it, and the background
-    // has to work on every substrate. It is re-sent on navigation too, since
-    // a route can change the colour.
+    // Its own message rather than a field on ROUTE_CHANGED below, because
+    // the route waits up to 200ms for a `data-page-source` stamp and the
+    // background wants to be early. It is re-sent on navigation too, since a
+    // route can change the colour.
     sendPageBackground()
 
-    // Send initial source file — the prototype's router.afterEach may not have
-    // fired yet, so watch for the data-page-source attribute to appear.
-    let initialSourceSent = false
-    function trySendInitialSource(): boolean {
-      const sf = getPageSourceFile()
-      if (sf) {
-        initialSourceSent = true
-        sendToShell({
-          type: "ROUTE_CHANGED",
-          payload: { url: window.location.href, sourceFile: sf, documentId: DOCUMENT_ID },
-        })
-        return true
-      }
-      return false
-    }
-
-    if (!trySendInitialSource()) {
-      // Watch for data-page-source to be stamped by the prototype's router hook
-      const observer = new MutationObserver(() => {
-        if (trySendInitialSource()) observer.disconnect()
+    // Report the route this document loaded on. EVERY load, stamp or not:
+    // a full page load (a plain `<a href>`, a reload, an HMR full refresh)
+    // reaches the shell only through this message, because `checkRouteChange`
+    // sees pushState/popstate inside one document and nothing else. This used
+    // to wait for a `data-page-source` stamp and send nothing without one.
+    // Nothing in the product stamps it any more, so on a multi-page site the
+    // shell kept the FIRST page's route after every link click, and the chat
+    // envelope told the agent the user was on a page they had left
+    // (modesigns, 2026-09-22).
+    //
+    // Same shape as `checkRouteChange`: wait for the stamp when a substrate
+    // sets one (the prototype's router hook may not have run yet), and send
+    // without it after 200ms otherwise. Sent once.
+    let initialRouteSent = false
+    let initialObserver: MutationObserver | null = null
+    const sendInitialRoute = (sourceFile: string | undefined): void => {
+      if (initialRouteSent) return
+      initialRouteSent = true
+      if (initialObserver) { initialObserver.disconnect(); initialObserver = null }
+      sendToShell({
+        type: "ROUTE_CHANGED",
+        payload: {
+          url: window.location.href,
+          sourceFile,
+          title: document.title,
+          documentId: DOCUMENT_ID,
+        },
       })
-      observer.observe(document.documentElement, {
+    }
+    const stampedAtInit = getPageSourceFile()
+    if (stampedAtInit) {
+      sendInitialRoute(stampedAtInit)
+    } else {
+      initialObserver = new MutationObserver(() => {
+        const sf = getPageSourceFile()
+        if (sf) sendInitialRoute(sf)
+      })
+      initialObserver.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ["data-page-source"],
       })
-      // Safety timeout: stop watching after 5s
-      setTimeout(() => observer.disconnect(), 5000)
+      setTimeout(() => sendInitialRoute(getPageSourceFile()), 200)
     }
   }
 

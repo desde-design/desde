@@ -486,7 +486,9 @@ export function useEditorBridgeHandlers(
         url,
         route,
         framework: EDITOR_FRAMEWORK,
-        title: typeof document !== "undefined" ? document.title : undefined,
+        // The page's own title as the bridge reported it. The shell's
+        // `document.title` is the Editor's tab title, not the page's.
+        title: live.currentPageTitle ?? undefined,
         sourceFile,
       },
     }

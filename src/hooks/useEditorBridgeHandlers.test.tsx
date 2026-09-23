@@ -42,7 +42,10 @@ function srcOf(iframe: HTMLIFrameElement): string {
   return (iframe as unknown as { src: string }).src
 }
 
-function renderHandlers(iframe: HTMLIFrameElement | null) {
+function renderHandlers(
+  iframe: HTMLIFrameElement | null,
+  messageType = "chat:navigate",
+) {
   const ref = { current: iframe }
   const { result } = renderHook(() =>
     useEditorBridgeHandlers({
@@ -66,7 +69,7 @@ function renderHandlers(iframe: HTMLIFrameElement | null) {
     }),
   )
   return (payload: unknown, signal?: AbortSignal) =>
-    result.current.bridgeHandlers["chat:navigate"](payload, signal)
+    result.current.bridgeHandlers[messageType](payload, signal)
 }
 
 /**
@@ -93,9 +96,37 @@ beforeEach(() => {
     currentPageUrl: null,
     currentDisplayRoute: null,
     currentSourceFile: null,
+    currentPageTitle: null,
   })
 })
 afterEach(() => vi.useRealTimers())
+
+describe("chat:get_page_info — title", () => {
+  it("reports the page's title from the bridge, never the shell's own tab title", async () => {
+    document.title = "Desde Editor"
+    const getPageInfo = renderHandlers(makeIframe(), "chat:get_page_info")
+    useAppStore
+      .getState()
+      .setCurrentPageInfo(null, "http://localhost:5173/about", "About Mo")
+    const reply = (await getPageInfo(undefined)) as {
+      ok: true
+      output: { route: string; title?: string }
+    }
+    expect(reply.output.route).toBe("/about")
+    expect(reply.output.title).toBe("About Mo")
+  })
+
+  it("reports no title rather than the shell's when the bridge sent none", async () => {
+    document.title = "Desde Editor"
+    const getPageInfo = renderHandlers(makeIframe(), "chat:get_page_info")
+    useAppStore.getState().setCurrentPageInfo(null, "http://localhost:5173/about")
+    const reply = (await getPageInfo(undefined)) as {
+      ok: true
+      output: { title?: string }
+    }
+    expect(reply.output.title).toBeUndefined()
+  })
+})
 
 describe("chat:navigate — argument validation", () => {
   it("refuses an empty route", async () => {

@@ -24,7 +24,13 @@ export interface CurrentPageSlice {
    * need the real route (chat context, deep links) can use it.
    */
   currentPageUrl: string | null
-  setCurrentPageInfo: (sourceFile: string | null, url: string) => void
+  /**
+   * The prototype page's own `document.title`, as the bridge reported it.
+   * The shell cannot read it across origins, and the shell's own
+   * `document.title` is the Editor's tab title, never the page's.
+   */
+  currentPageTitle: string | null
+  setCurrentPageInfo: (sourceFile: string | null, url: string, title?: string | null) => void
 }
 
 function normalizeRoute(url: string): string {
@@ -45,11 +51,13 @@ export const createCurrentPageSlice: StateCreator<CurrentPageSlice> = (set) => (
   currentSourceFile: null,
   currentDisplayRoute: null,
   currentPageUrl: null,
+  currentPageTitle: null,
 
-  setCurrentPageInfo: (sourceFile, url) =>
+  setCurrentPageInfo: (sourceFile, url, title = null) =>
     set({
       currentSourceFile: sourceFile,
       currentDisplayRoute: normalizeRoute(url),
       currentPageUrl: url,
+      currentPageTitle: title || null,
     }),
 })

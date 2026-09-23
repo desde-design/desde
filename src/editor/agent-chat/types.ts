@@ -186,6 +186,12 @@ export interface ChatToolResult {
  */
 export interface ChatSelectionSnapshot {
   selector: string
+  /**
+   * The selection's visible text ("LinkedIn"), from `selectionTextOf`. The
+   * one field that tells apart copies of a mapped element, whose source
+   * position and selector can both be identical.
+   */
+  text?: string
   componentName?: string
   componentFile?: string
   editTarget?: { file: string; line: number; column: number }
