@@ -131,12 +131,14 @@ async function build(
   config: ProjectRepoConfig,
   assets = collectingAssets(),
   over: Record<string, unknown> = {},
+  commitSha?: string,
 ) {
   const logs: BuildLogChunk[] = []
   const result = await runnerFor(sourceDir, assets, over).run({
     project: PROJECT,
     repo: config,
     deployment: DEPLOYMENT,
+    ...(commitSha !== undefined ? { commitSha } : {}),
     onLog: (c) => logs.push(c),
   })
   return { result, assets, log: logs.map((l) => l.text).join("") }
@@ -442,6 +444,19 @@ describe("in-process build runner", () => {
     expect(result.failureReason).toMatch(/timed out/i)
   }, 30_000)
 
+  /**
+   * MOD-122 S0. The reason is stored and emailed now, so it needs the same
+   * scrub the log gets. The commit in "Commit X not found" comes from the
+   * request, which is the one way caller text reaches a reason.
+   */
+  it("redacts the token from the failure reason, not only from the log", async () => {
+    const src = await makeRepo({ "dist/index.html": "<!doctype html>" })
+    const { result } = await build(src, repoConfig(), collectingAssets(), {}, "ghs_SUPERSECRET_TOKEN_VALUE")
+    expect(result.ok).toBe(false)
+    expect(result.failureReason).toMatch(/^Commit .* not found$/)
+    expect(result.failureReason).not.toContain("ghs_SUPERSECRET_TOKEN_VALUE")
+  })
+
   it("reports a failing build command rather than publishing a stale tree", async () => {
     const src = await makeRepo({ "dist/index.html": "<!doctype html>" })
     const { result, assets } = await build(src, repoConfig({ buildCommand: "exit 3" }))
@@ -475,6 +490,9 @@ describe("in-process build runner", () => {
   })
 })
 
+/** What every queue test below starts: the branch tip, by nobody in particular. */
+const BRANCH_BUILD = { commitSha: null, startedByUserId: null }
+
 describe("build queue", () => {
   it("refuses a second concurrent build and names the one already running", async () => {
     const { createBuildQueue, BuildInProgressError } = await import("../build-queue")
@@ -487,6 +505,7 @@ describe("build queue", () => {
     const gate = new Promise<void>((r) => (release = r))
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -497,15 +516,15 @@ describe("build queue", () => {
       },
     })
 
-    const first = await queue.start(project.id)
-    await expect(queue.start(project.id)).rejects.toBeInstanceOf(BuildInProgressError)
+    const first = await queue.start(project.id, BRANCH_BUILD)
+    await expect(queue.start(project.id, BRANCH_BUILD)).rejects.toBeInstanceOf(BuildInProgressError)
     // The refusal carries the in-flight id, so a caller can watch the build
     // that already exists instead of being told only "no".
-    await queue.start(project.id).catch((e) => expect(e.deploymentId).toBe(first))
+    await queue.start(project.id, BRANCH_BUILD).catch((e) => expect(e.deploymentId).toBe(first))
     release()
     await new Promise((r) => setTimeout(r, 50))
     // ...and once it finishes, the project is buildable again.
-    await expect(queue.start(project.id)).resolves.toBeTypeOf("string")
+    await expect(queue.start(project.id, BRANCH_BUILD)).resolves.toBeTypeOf("string")
     await queue.shutdown()
   })
 
@@ -537,11 +556,13 @@ describe("build queue", () => {
       patch.status === "deployed" || patch.status === "failed"
         ? Promise.reject(new Error("storage is down"))
         : original(id, patch)
+    storage.failDeployment = () => Promise.reject(new Error("storage is down"))
 
     const forgotten: string[] = []
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot,
       afterCheckoutRemove: async (id) => {
@@ -562,7 +583,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
     errors.mockRestore()
@@ -591,6 +612,7 @@ describe("build queue", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot,
       afterCheckoutRemove: async (id) => {
@@ -612,7 +634,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
     errors.mockRestore()
@@ -642,6 +664,7 @@ describe("build queue", () => {
     ]
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -659,7 +682,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 
@@ -675,6 +698,7 @@ describe("build queue", () => {
 
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -684,7 +708,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 
@@ -715,6 +739,7 @@ describe("build queue", () => {
     const gate = new Promise<void>((r) => (release = r))
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -728,10 +753,10 @@ describe("build queue", () => {
     // Fill every global slot, each on a DIFFERENT project (so the per-project
     // check never fires — only the global cap can be what refuses the next one).
     for (let i = 0; i < MAX_GLOBAL_CONCURRENT_BUILDS; i++) {
-      await queue.start(projects[i].id)
+      await queue.start(projects[i].id, BRANCH_BUILD)
     }
     const overflowProject = projects[MAX_GLOBAL_CONCURRENT_BUILDS]
-    await expect(queue.start(overflowProject.id)).rejects.toBeInstanceOf(BuildQueueFullError)
+    await expect(queue.start(overflowProject.id, BRANCH_BUILD)).rejects.toBeInstanceOf(BuildQueueFullError)
     // Rejected BEFORE any storage write for the overflow project — no
     // deployment row was created for a build that never ran.
     expect(await storage.listDeployments(overflowProject.id)).toEqual([])
@@ -739,7 +764,7 @@ describe("build queue", () => {
     release()
     await new Promise((r) => setTimeout(r, 50))
     // Once a slot frees up, the overflow project can build.
-    await expect(queue.start(overflowProject.id)).resolves.toBeTypeOf("string")
+    await expect(queue.start(overflowProject.id, BRANCH_BUILD)).resolves.toBeTypeOf("string")
     await queue.shutdown()
   })
 
@@ -767,6 +792,7 @@ describe("build queue", () => {
     const closed: string[] = []
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets,
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       beforeAssetsRemove: async (id) => {
@@ -782,7 +808,7 @@ describe("build queue", () => {
     const rounds = DEPLOYMENT_RETENTION_COUNT + 1
     const ids: string[] = []
     for (let i = 0; i < rounds; i++) {
-      const id = await queue.start(project.id)
+      const id = await queue.start(project.id, BRANCH_BUILD)
       ids.push(id)
       await new Promise((r) => setTimeout(r, 50))
     }
@@ -805,6 +831,7 @@ describe("build queue", () => {
 
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -825,7 +852,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     expect((await storage.getDeployment(id))?.status).toBe("building")
     await queue.shutdown()
     expect((await storage.getDeployment(id))?.status).toBe("failed")
@@ -847,6 +874,7 @@ describe("build queue", () => {
 
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -863,7 +891,7 @@ describe("build queue", () => {
       },
     })
     // Triggered on a BRANCH — no sha is known at create time.
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 300))
     const d = await storage.getDeployment(id)
     expect(d?.commitSha).toBe("0123456789abcdef0123456789abcdef01234567")
@@ -880,6 +908,7 @@ describe("build queue", () => {
 
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -889,7 +918,7 @@ describe("build queue", () => {
         },
       },
     })
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 500))
     expect((await storage.getDeployment(id))?.buildLog).toContain("streamed-line")
     expect((await storage.getDeployment(id))?.status).toBe("deployed")
@@ -905,6 +934,7 @@ describe("build queue", () => {
 
     const queue = createBuildQueue({
       storage,
+      emailConfigured: () => false,
       assets: collectingAssets(),
       checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
       runner: {
@@ -922,7 +952,7 @@ describe("build queue", () => {
       },
     })
 
-    const id = await queue.start(project.id)
+    const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 

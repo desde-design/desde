@@ -61,6 +61,20 @@ const MAX_TRACKED_DELIVERY_IDS = 5_000
  */
 const MAX_PAYLOAD_AGE_MS = 24 * 60 * 60 * 1000
 
+/**
+ * The account of the person who pushed, or `null`.
+ *
+ * GitHub's numeric `sender.id` is matched to the identity stored at sign-in.
+ * An account created by email has none, and a pusher may have no account at
+ * all; both are ordinary. Only a number is looked up: the built-in local
+ * account is stored under the `github` provider too, keyed on a word.
+ */
+async function pusherUserId(deps: AppDeps, payload: Record<string, unknown>): Promise<string | null> {
+  const id = (payload.sender as { id?: unknown } | null | undefined)?.id
+  if (typeof id !== "number") return null
+  return (await deps.storage.getUserByProviderIdentity("github", String(id)))?.id ?? null
+}
+
 export function createWebhookRoutes(deps: AppDeps): Router {
   const router = Router()
 
@@ -203,6 +217,10 @@ export function createWebhookRoutes(deps: AppDeps): Router {
         return `${cfg.owner}/${cfg.name}`.toLowerCase() === fullName && cfg.branch === branch
       })
 
+      // Before the queue is read, not after: an await in between could leave
+      // this holding a queue a reload has already replaced.
+      const startedByUserId = matches.length > 0 ? await pusherUserId(deps, payload) : null
+
       // One read for the whole fan-out, taken before the loop's first await:
       // a reload partway through must not leave half the matched projects
       // building on the old queue and half on the new one.
@@ -211,7 +229,7 @@ export function createWebhookRoutes(deps: AppDeps): Router {
       for (const project of matches) {
         if (!buildQueue) break
         try {
-          started.push(await buildQueue.start(project.id, after))
+          started.push(await buildQueue.start(project.id, { commitSha: after, startedByUserId }))
         } catch (error) {
           // K01: global capacity is exhausted — every remaining project in
           // this fan-out would reject identically, so stop trying instead of

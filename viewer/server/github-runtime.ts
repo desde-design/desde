@@ -93,6 +93,8 @@ export interface CreateGithubRuntimeArgs {
    * `closeForDeployment` (codex round 32).
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
+  /** Asked by the build queue when a build fails. See `BuildQueueDeps.emailConfigured`. */
+  emailConfigured: () => boolean
   /** Injected fakes. Each one pins its field permanently, including across `reload`. */
   overrides?: Partial<Pick<GithubRuntime, "authProvider" | "appClient" | "buildQueue">>
 }
@@ -199,6 +201,7 @@ export function createGithubRuntime(args: CreateGithubRuntimeArgs): GithubRuntim
                 assets: args.assets,
                 checkoutsRoot: join(config.dataDir, "checkouts"),
                 onChange: args.onBuildChange,
+                emailConfigured: args.emailConfigured,
                 ...(args.beforeCheckoutRemove
                   ? { beforeCheckoutRemove: args.beforeCheckoutRemove }
                   : {}),

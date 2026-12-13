@@ -9,6 +9,7 @@ import { createGunzip } from "node:zlib"
 import * as tar from "tar"
 import type { AppDeps } from "../create-app"
 import {
+  getRequestContext,
   hasProjectManageAuthority,
   requireReadableProject,
   resolveReadContext,
@@ -309,6 +310,7 @@ export function createDeploymentsRoutes(
       const deployment = await deps.storage.createDeployment({
         projectId: project.id,
         commitSha: typeof commitShaParam === "string" ? commitShaParam : null,
+        startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
       return { project, deployment }
     })
@@ -337,6 +339,7 @@ export function createDeploymentsRoutes(
       await deps.storage.updateDeployment(deployment.id, {
         status: "failed",
         buildLog: message,
+        failureReason: message,
       })
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to

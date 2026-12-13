@@ -4,7 +4,7 @@
  */
 import { Router } from "express"
 import type { AppDeps } from "../create-app"
-import { requireProjectManage, requireProjectManageRead } from "../auth/authorize"
+import { getRequestContext, requireProjectManage, requireProjectManageRead } from "../auth/authorize"
 import { BuildInProgressError, BuildQueueFullError } from "../build/build-queue"
 
 export function createBuildRoutes(deps: AppDeps): Router {
@@ -46,7 +46,10 @@ export function createBuildRoutes(deps: AppDeps): Router {
     const commitSha = typeof raw === "string" ? raw : null
 
     try {
-      const deploymentId = await buildQueue.start(project.id, commitSha)
+      const deploymentId = await buildQueue.start(project.id, {
+        commitSha,
+        startedByUserId: getRequestContext(res)?.user?.id ?? null,
+      })
       res.status(202).json({ deploymentId, status: "building" })
     } catch (error) {
       if (error instanceof BuildInProgressError) {

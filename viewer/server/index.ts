@@ -143,6 +143,19 @@ async function main(): Promise<void> {
     bindAllInterfaces: config.loopbackBindAllInterfaces,
   })
 
+  // ONE provider for the whole process, built BEFORE the GitHub runtime and
+  // the app because every consumer takes the same instance: the build queue,
+  // which asks whether email is on when a build fails, the API routes that
+  // send invite and sign-in mail (`AppDeps.email`), and the outbox drain. A
+  // second `createSmtpEmailProvider` call would open a second nodemailer
+  // transport — a second connection pool against one SMTP server — for no
+  // reason at all.
+  // Always present, sometimes unconfigured. It answers `isConfigured()`
+  // rather than being null, because SMTP can now be set from the settings
+  // page while the process runs — a null captured here would stay null for
+  // the life of the process. See `reloadable-email-provider.ts`.
+  const email = createReloadableEmailProvider(config.email)
+
   const github = createGithubRuntime({
     config,
     storage,
@@ -150,6 +163,7 @@ async function main(): Promise<void> {
     // Every log flush and every status transition emits here, which is what
     // makes the SSE stream live rather than polled.
     onBuildChange: (deploymentId) => buildChangeBus.emit(deploymentId),
+    emailConfigured: () => email.isConfigured(),
     // A superseded deployment's checkout is deleted after a successful build.
     // `retire`, not `stop`: stop alone would leave the entry `stopped`,
     // which `ensure` treats as safe to start again — a request landing in
@@ -232,18 +246,6 @@ async function main(): Promise<void> {
       console.error("[viewer] failed to seed the demo project:", error)
     }
   }
-
-  // ONE provider for the whole process, built BEFORE the app because both
-  // consumers take the same instance: the API routes that send invite and
-  // sign-in mail (`AppDeps.email`) and the mention outbox drain below. A
-  // second `createSmtpEmailProvider` call would open a second nodemailer
-  // transport — a second connection pool against one SMTP server — for no
-  // reason at all.
-  // Always present, sometimes unconfigured. It answers `isConfigured()`
-  // rather than being null, because SMTP can now be set from the settings
-  // page while the process runs — a null captured here would stay null for
-  // the life of the process. See `reloadable-email-provider.ts`.
-  const email = createReloadableEmailProvider(config.email)
 
   const appDeps: AppDeps = {
     storage,

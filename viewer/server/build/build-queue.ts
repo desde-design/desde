@@ -16,11 +16,11 @@
 import { rm, stat } from "node:fs/promises"
 import type { StorageAdapter } from "../storage/types"
 import type { AssetStore } from "../assets/types"
-import { MAX_BUILD_LOG_BYTES } from "../storage/log-append"
+import { INTERRUPTED_DEPLOYMENT_REASON, MAX_BUILD_LOG_BYTES } from "../storage/log-append"
 import { withProjectLock } from "../project-locks"
 import { checkoutDirFor, pruneSupersededCheckouts } from "./checkouts"
 import { pruneSupersededDeploymentAssets } from "./publish-output"
-import type { BuildRunner } from "./types"
+import type { BuildResult, BuildRunner } from "./types"
 
 // Re-exported for this module's own callers — see `log-append.ts` for why
 // the constant itself lives there now (fix wave 10, item 4).
@@ -40,6 +40,9 @@ export { MAX_BUILD_LOG_BYTES }
  * someone else's don't have to fully serialize," not headroom for a fleet.
  */
 export const MAX_GLOBAL_CONCURRENT_BUILDS = 2
+
+/** For a failure with no reason of its own. The detail is in the server log. */
+const UNEXPECTED_FAILURE_REASON = "Build failed unexpectedly"
 
 export class BuildInProgressError extends Error {
   constructor(public readonly deploymentId: string) {
@@ -84,11 +87,24 @@ export interface BuildQueueDeps {
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
   onChange?: (deploymentId: string) => void
+  /**
+   * Whether email can be sent right now. Asked when a build fails, because
+   * SMTP can be turned on while the Viewer runs. While it is off, a failure
+   * queues nothing: turning email on weeks later must not send the backlog.
+   */
+  emailConfigured: () => boolean
+}
+
+export interface BuildStartOptions {
+  /** The commit to build, or `null` for the tip of the connected branch. */
+  commitSha: string | null
+  /** Who asked for this build. `null` when nobody could be matched. */
+  startedByUserId: string | null
 }
 
 export interface BuildQueue {
   /** Starts a build. Resolves as soon as it is RUNNING, not when it finishes. */
-  start(projectId: string, commitSha?: string | null): Promise<string>
+  start(projectId: string, opts: BuildStartOptions): Promise<string>
   activeDeploymentFor(projectId: string): string | undefined
   /** Aborts every in-flight build and marks its deployment failed. */
   shutdown(): Promise<void>
@@ -97,17 +113,47 @@ export interface BuildQueue {
 export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   const inFlight = new Map<string, { deploymentId: string; controller: AbortController; done: Promise<void> }>()
 
-  async function finish(deploymentId: string, status: "deployed" | "failed", tailLog: string): Promise<void> {
-    if (tailLog) {
-      await deps.storage.appendDeploymentLog(deploymentId, tailLog, MAX_BUILD_LOG_BYTES).catch(() => {})
+  /**
+   * Both ways a build fails end here: the runner returned a failure, or
+   * something threw.
+   *
+   * `interrupted` is the queue's own abort signal. A stopped build looks like
+   * an ordinary failed step to the runner, which would report "Install
+   * failed" for a prototype with nothing wrong with it, so the reason it
+   * gives is replaced and nobody is emailed.
+   */
+  async function recordFailure(
+    deploymentId: string,
+    input: { reason: string; interrupted: boolean; tailLog?: string; result?: BuildResult },
+  ): Promise<void> {
+    if (input.tailLog) {
+      await deps.storage.appendDeploymentLog(deploymentId, input.tailLog, MAX_BUILD_LOG_BYTES).catch(() => {})
     }
-    // `updateDeployment` only sets status here — the log was written by the
-    // append path, and passing `buildLog` would clobber everything the
-    // runner streamed.
-    await deps.storage.updateDeployment(deploymentId, { status }).catch((err) => {
-      console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
-    })
+    // The commit, so the failure can be named. Never `buildLog`: the append
+    // path wrote it, and passing it here would clobber what was streamed.
+    const commit = input.result && resolvedCommit(input.result)
+    if (commit && Object.keys(commit).length > 0) {
+      await deps.storage.updateDeployment(deploymentId, commit).catch((err) => {
+        console.error(`[viewer] could not record the commit of deployment ${deploymentId}:`, err)
+      })
+    }
+    await deps.storage
+      .failDeployment(deploymentId, {
+        reason: input.interrupted ? INTERRUPTED_DEPLOYMENT_REASON : input.reason,
+        notify: !input.interrupted && deps.emailConfigured(),
+      })
+      .catch((err) => {
+        console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
+      })
     deps.onChange?.(deploymentId)
+  }
+
+  /** The RESOLVED commit, not the requested one: a branch build creates its deployment before the clone knows what it is. */
+  function resolvedCommit(result: BuildResult): { commitSha?: string; commitMessage?: string } {
+    return {
+      ...(result.commitSha ? { commitSha: result.commitSha } : {}),
+      ...(result.commitMessage ? { commitMessage: result.commitMessage } : {}),
+    }
   }
 
   /**
@@ -148,7 +194,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   }
 
   return {
-    async start(projectId, commitSha) {
+    async start(projectId, { commitSha, startedByUserId }) {
       const existing = inFlight.get(projectId)
       if (existing) throw new BuildInProgressError(existing.deploymentId)
       // Checked BEFORE any storage write (K01): a rejected build must never
@@ -171,7 +217,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         const deployment = await deps.storage.createDeployment({
           projectId,
           status: "building",
-          commitSha: commitSha ?? null,
+          commitSha,
+          startedByUserId,
         })
         return { project, repo, deployment }
       })
@@ -231,10 +278,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           if (result.ok) {
             await deps.storage.updateDeployment(deployment.id, {
               status: "deployed",
-              // The RESOLVED sha, not the requested one: a branch build
-              // creates its deployment before the clone knows what it is.
-              ...(result.commitSha ? { commitSha: result.commitSha } : {}),
-              ...(result.commitMessage ? { commitMessage: result.commitMessage } : {}),
+              ...resolvedCommit(result),
               // Always written (even `null`/absent → `null`), same "always
               // record" rule the upload lane follows — see
               // `Deployment.warnings`'s doc comment.
@@ -269,7 +313,11 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
             )
             deps.onChange?.(deployment.id)
           } else {
-            await finish(deployment.id, "failed", "")
+            await recordFailure(deployment.id, {
+              reason: result.failureReason ?? UNEXPECTED_FAILURE_REASON,
+              interrupted: controller.signal.aborted,
+              result,
+            })
           }
         } catch (err) {
           // A throw here is a runner BUG (its contract is to return a failed
@@ -285,7 +333,11 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // displace a real rollback checkout at the next prune (codex
           // round 25).
           try {
-            await finish(deployment.id, "failed", "\nBuild failed unexpectedly\n")
+            await recordFailure(deployment.id, {
+              reason: UNEXPECTED_FAILURE_REASON,
+              interrupted: controller.signal.aborted,
+              tailLog: `\n${UNEXPECTED_FAILURE_REASON}\n`,
+            })
           } finally {
             await discardCheckout(deployment.id)
           }

@@ -1658,6 +1658,7 @@ describe("projects API", () => {
 
         const buildQueue = createBuildQueue({
           storage,
+          emailConfigured: () => false,
           assets: new NullAssetStore(),
           checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
           // Never resolves on its own — `queue.start()` resolves as soon as
@@ -1720,6 +1721,7 @@ describe("projects API", () => {
 
         const buildQueue = createBuildQueue({
           storage,
+          emailConfigured: () => false,
           assets: new NullAssetStore(),
           checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
           runner: { run: () => new Promise<never>(() => {}) },

@@ -1049,6 +1049,58 @@ describe("deployments API", () => {
       expect(asMember.body.deployments[0].buildLog).toContain("Installing dependencies")
     })
 
+    // MOD-122 S0. The uploader is watching, and gets the error in the
+    // response, so nothing is emailed. The banner still needs the reason.
+    it("an upload stores who started it and why it failed, and queues no email", async () => {
+      const storage = new InMemoryStorage()
+      const project = await storage.createProject({ slug: "up", name: "Up" })
+      const editor = await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "up-ed",
+        email: "up-ed@x.com",
+        displayName: "Ed",
+        avatarUrl: "",
+        role: "editor",
+      })
+      const session = await storage.createSession({
+        userId: editor.id,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+      const cookie = `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`
+      stable.use(
+        createApp({
+          storage,
+          assets: new DiskAssetStore(join(workDir, "assets")),
+          config: authedConfig,
+          bridgeScript: BRIDGE,
+          github: testGithubRuntime(),
+        }),
+      )
+      const upload = (files: Record<string, string>) =>
+        request(stable.app)
+          .post(`/api/v1/projects/${project.id}/deployments`)
+          .set("Cookie", cookie)
+          .set("Content-Type", "application/gzip")
+          .send(makeBundle(files))
+
+      const bad = await upload({ "readme.txt": "no entry point" })
+      expect(bad.status).toBe(400)
+      expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
+        status: "failed",
+        startedByUserId: editor.id,
+        failureReason: bad.body.error,
+      })
+      expect(await storage.listPendingNotifications(10)).toEqual([])
+
+      const good = await upload({ "index.html": "<body>hi</body>" })
+      expect(good.status).toBe(201)
+      expect(await storage.getDeployment(good.body.id)).toMatchObject({
+        status: "deployed",
+        startedByUserId: editor.id,
+        failureReason: null,
+      })
+    })
+
     // Authorization v2 INVERTED this. A zero-member `all-members` project is
     // no longer readable by anyone — the migration rule is deleted — so its
     // deployment history follows the project's own read gate down to the

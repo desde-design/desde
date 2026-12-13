@@ -82,15 +82,15 @@ function pushPayload(over: Record<string, unknown> = {}): string {
 
 describe("GitHub push webhook (Phase 3c-3)", () => {
   let storage: InMemoryStorage
-  let started: Array<{ projectId: string; commitSha: string | null }>
+  let started: Array<{ projectId: string; commitSha: string | null; startedByUserId: string | null }>
   let queue: BuildQueue
 
   beforeEach(() => {
     storage = new InMemoryStorage()
     started = []
     queue = {
-      async start(projectId, commitSha) {
-        started.push({ projectId, commitSha: commitSha ?? null })
+      async start(projectId, opts) {
+        started.push({ projectId, ...opts })
         return `dep-${started.length}`
       },
       activeDeploymentFor: () => undefined,
@@ -154,7 +154,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const project = await seedProject()
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40) }])
+    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
   it("rejects a bad signature", async () => {
@@ -295,7 +295,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const first = await post(built, body, headers)
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ matched: 1, started: 1 })
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40) }])
+    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
 
     const replay = await post(built, body, headers)
     expect(replay.status).toBe(200)
@@ -345,6 +345,45 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started.map((s) => s.projectId)).toEqual([project.id])
   })
 
+  /** MOD-122 S0: who pushed, so a failure can reach them. */
+  describe("who started the build", () => {
+    async function push(over: Record<string, unknown>) {
+      await seedProject()
+      const body = pushPayload(over)
+      const res = await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) })
+      expect(res.body).toMatchObject({ started: 1 })
+      return started[0].startedByUserId
+    }
+
+    it("matches the pusher's GitHub id to an account", async () => {
+      const user = await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "4242",
+        email: "ed@x.com",
+        displayName: "Ed",
+        avatarUrl: "",
+      })
+      expect(await push({ sender: { id: 4242, login: "ed" } })).toBe(user.id)
+    })
+
+    it.each([
+      ["an unknown GitHub id", { sender: { id: 999 } }],
+      ["no sender", {}],
+      // Not a GitHub id: the built-in local account is keyed on a word.
+      ["a sender id that is not a number", { sender: { id: "local-operator" } }],
+      ["a null sender", { sender: null }],
+    ])("stores null for %s", async (_name, over) => {
+      await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "local-operator",
+        email: "operator@localhost",
+        displayName: "Operator",
+        avatarUrl: "",
+      })
+      expect(await push(over)).toBeNull()
+    })
+  })
+
   /**
    * K01 — the fan-out loop stops calling `buildQueue.start()` once global
    * capacity is exhausted, rather than trying (and failing) every remaining
@@ -356,10 +395,10 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     await seedProject()
     await seedProject()
     let calls = 0
-    queue.start = async (projectId, commitSha) => {
+    queue.start = async (projectId, opts) => {
       calls += 1
       if (calls === 2) throw new RealBuildQueueFullError()
-      started.push({ projectId, commitSha: commitSha ?? null })
+      started.push({ projectId, ...opts })
       return `dep-${calls}`
     }
     const body = pushPayload()

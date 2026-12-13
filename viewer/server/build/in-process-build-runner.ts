@@ -369,7 +369,8 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
           commitSha,
           commitMessage,
           fileCount: 0,
-          failureReason: reason,
+          // Scrubbed like the log: this one is stored on the deployment and emailed.
+          failureReason: redact(reason, secrets),
           serve: "static",
           serverStart: null,
           serverCwd: null,

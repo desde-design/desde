@@ -668,6 +668,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       function hangingQueue(): BuildQueue {
         return createBuildQueue({
           storage,
+          emailConfigured: () => false,
           assets: nullAssets,
           checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
           runner: { run: () => new Promise<never>(() => {}) },
@@ -675,7 +676,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       }
 
       it("starts a build on the first connect and reports it", async () => {
-        const { project, ownerCookie } = await seedOwnedProject()
+        const { project, owner, ownerCookie } = await seedOwnedProject()
         const res = await request(appWithGithub(undefined, hangingQueue()))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
@@ -684,6 +685,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         const deployments = await storage.listDeployments(project.id)
         expect(deployments).toHaveLength(1)
         expect(deployments[0]!.status).toBe("building")
+        expect(deployments[0]!.startedByUserId).toBe(owner.id)
         expect(res.body.build).toEqual({ deploymentId: deployments[0]!.id })
       })
 
