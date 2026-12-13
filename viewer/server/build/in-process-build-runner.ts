@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AssetStore } from "../assets/types"
 import type { BuildStep, DeploymentWarning, ProjectRepoConfig } from "../storage/types"
+import { INTERRUPTED_BUILD_LOG_LINE } from "../storage/log-append"
 import type { GitHubAppClient } from "../github/types"
 import { checkoutDirFor, keepCheckout } from "./checkouts"
 import { buildEnv, buildStepEnv, execStep, redact } from "./exec"
@@ -346,7 +347,9 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // open phase in one place beats remembering it at each `return
         // await fail(...)` — there are six of them.
         failStep()
-        say(`\n${reason}\n`)
+        // A step killed by a shutdown comes back as "timed out". Say what
+        // happened, in the words a harder stop leaves in the same place.
+        say(signal?.aborted ? INTERRUPTED_BUILD_LOG_LINE : `\n${reason}\n`)
         // K01/S5: a failure BEFORE `publishOutputDir` never wrote anything
         // under this deployment id, so this is a harmless no-op in the
         // common case (clone/install/build failed). A failure INSIDE or

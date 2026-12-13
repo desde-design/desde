@@ -445,6 +445,29 @@ describe("in-process build runner", () => {
   }, 30_000)
 
   /**
+   * MOD-122 S0. The failed-deployment banner sends people to this log, and a
+   * step cut off by a shutdown is reported by `execStep` as a timeout.
+   */
+  it("says the restart stopped it, not a timeout, when the Viewer shuts down mid-step", async () => {
+    const src = await makeRepo({ "dist/index.html": "<!doctype html>" })
+    const controller = new AbortController()
+    let log = ""
+    const result = await runnerFor(src, collectingAssets(), {}).run({
+      project: PROJECT,
+      repo: repoConfig({ installCommand: "sleep 30" }),
+      deployment: DEPLOYMENT,
+      signal: controller.signal,
+      onLog: (c) => {
+        log += c.text
+        if (c.text.includes("Installing dependencies")) setTimeout(() => controller.abort(), 200)
+      },
+    })
+    expect(result.ok).toBe(false)
+    expect(log).toContain("Build interrupted by a server restart.")
+    expect(log).not.toMatch(/timed out/i)
+  }, 30_000)
+
+  /**
    * MOD-122 S0. The reason is stored and emailed now, so it needs the same
    * scrub the log gets. The commit in "Commit X not found" comes from the
    * request, which is the one way caller text reaches a reason.
