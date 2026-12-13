@@ -183,7 +183,7 @@ function FirstBuild({ project }: { project: ProjectSummary }) {
       return (
         <PageMessage
           tone="failure"
-          title="Build failed"
+          title="The first deployment failed"
           description="The build did not finish. The log shows why."
           notice={build.error ? <Callout tone="destructive">{build.error}</Callout> : null}
         >

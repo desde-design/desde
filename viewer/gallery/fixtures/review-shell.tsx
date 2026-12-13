@@ -493,6 +493,38 @@ async function flipCrashedProcessToRunning(cancelled: () => boolean): Promise<vo
   emitNamedEvent(PROTOTYPE_ORIGIN_STREAM, "origin", RESTARTED_SERVER_BODY)
 }
 
+/**
+ * Sends the failed-deployment event the server sends to a project manager.
+ * The live version's age is fixed at three days so the sentence is the one in
+ * the spec.
+ */
+async function sendDeploymentFailure(cancelled: () => boolean): Promise<void> {
+  const streaming = await waitForElement(
+    () => (hasOpenStream(PROTOTYPE_ORIGIN_STREAM) ? document.body : null),
+    { isCancelled: cancelled },
+  )
+  if (cancelled() || !streaming) return
+  emitNamedEvent(PROTOTYPE_ORIGIN_STREAM, "deployment-failure", {
+    deploymentId: "dep-failed",
+    liveVersionCreatedAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
+  })
+}
+
+const FAILED_DEPLOYMENT_ROUTES = {
+  [COMMENTS_PATH]: COMMENTS_OK,
+  [`/api/v1/projects/${PROJECT_ID}/deployments`]: ok({
+    deployments: [
+      sampleDeployment({
+        id: "dep-failed",
+        status: "failed",
+        buildLog: SAMPLE_FAILED_BUILD_LOG,
+        steps: SAMPLE_FAILED_BUILD_STEPS,
+      }),
+      sampleDeployment(),
+    ],
+  }),
+}
+
 async function openInspectTabWithSelection(cancelled: () => boolean): Promise<void> {
   await clickTab(cancelled, /^Inspect$/)
   if (cancelled()) return
@@ -853,6 +885,27 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       // The banner is gone; this is what the rail looks like afterwards.
       readyWhen: 'aside [role="tablist"]',
+    },
+    {
+      id: "review/deployment-failed-banner",
+      label: "Failed-deployment banner — managers only",
+      render: () => (
+        <ReviewShellFixture routes={FAILED_DEPLOYMENT_ROUTES} run={(cancelled) => sendDeploymentFailure(cancelled)} />
+      ),
+      readyWhen: '[data-testid="deployment-failed-banner"]',
+    },
+    {
+      // The most this column can hold: every reader of both is an Admin.
+      id: "review/deployment-failed-banner-stacked",
+      label: "Failed-deployment banner — under the public-link banner",
+      render: () => (
+        <ReviewShellFixture
+          routes={FAILED_DEPLOYMENT_ROUTES}
+          project={{ ...REVIEW_PROJECT, access: "public-link", publicLinksEnabled: true }}
+          run={(cancelled) => sendDeploymentFailure(cancelled)}
+        />
+      ),
+      readyWhen: '[data-testid="public-notice"] ~ [data-testid="deployment-failed-banner"]',
     },
     {
       id: "review/comment-mode-active",

@@ -24,7 +24,23 @@ export interface DeploymentsPanelProps {
   detail: ProjectDetail | null
   /** The project fetch's failure, if it failed. */
   error: string | null
+  /** The deployment whose details are open. The shell owns it: see there. */
+  openDeploymentId: string | null
+  onOpenDeployment: (id: string) => void
+  onCloseDeployment: () => void
   className?: string
+}
+
+/**
+ * The route answers `{ deployments: [...] }`. Filtered through the shared type
+ * guard rather than cast, because `buildLog` is omitted for a non-owner
+ * (security audit S7), so the shape genuinely varies by caller and an
+ * unchecked cast would be a lie about it.
+ */
+async function loadDeployments(projectId: string): Promise<DeploymentView[]> {
+  const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments`)
+  const raw = (body as { deployments?: unknown } | null)?.deployments
+  return Array.isArray(raw) ? raw.filter(isDeploymentView) : []
 }
 
 /**
@@ -56,25 +72,21 @@ export function DeploymentsPanel({
   projectId,
   detail,
   error,
+  openDeploymentId,
+  onOpenDeployment,
+  onCloseDeployment,
   className,
 }: DeploymentsPanelProps) {
   const [deployments, setDeployments] = useState<DeploymentView[] | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const buildAccess = useBuildAccess()
   const [uploadOpen, setUploadOpen] = useState(false)
-  const [openDeploymentId, setOpenDeploymentId] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments`)
-      .then((body) => {
-        if (cancelled) return
-        // The route answers `{ deployments: [...] }`. Filtered through the
-        // shared type guard rather than cast, because `buildLog` is omitted
-        // for a non-owner (security audit S7) — so the shape genuinely varies
-        // by caller, and an unchecked cast would be a lie about it.
-        const raw = (body as { deployments?: unknown })?.deployments
-        setDeployments(Array.isArray(raw) ? raw.filter(isDeploymentView) : [])
+    loadDeployments(projectId)
+      .then((list) => {
+        if (!cancelled) setDeployments(list)
       })
       .catch((err: unknown) => {
         if (!cancelled) setListError(failureMessage(err))
@@ -133,11 +145,9 @@ export function DeploymentsPanel({
     // moment it starts, not only once it settles.
     if (liveStatus !== "building" && liveStatus !== "deployed" && liveStatus !== "failed") return
     let cancelled = false
-    fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments`)
-      .then((body) => {
-        if (cancelled) return
-        const raw = (body as { deployments?: unknown })?.deployments
-        setDeployments(Array.isArray(raw) ? raw.filter(isDeploymentView) : [])
+    loadDeployments(projectId)
+      .then((list) => {
+        if (!cancelled) setDeployments(list)
       })
       .catch(() => {
         // Leave the last known list on screen. A stale row is better than an
@@ -148,6 +158,30 @@ export function DeploymentsPanel({
     }
   }, [liveStatus, projectId])
 
+  /**
+   * Re-read the list when the deployment being opened is newer than it is.
+   *
+   * A push starts a deployment this panel never hears about, so the banner
+   * can name one the list does not have, or still shows as building.
+   */
+  const openIsStale =
+    openDeploymentId !== null &&
+    deployments !== null &&
+    (deployments.find((d) => d.id === openDeploymentId)?.status ?? "building") === "building"
+  useEffect(() => {
+    if (!openIsStale) return
+    let cancelled = false
+    loadDeployments(projectId)
+      .then((list) => {
+        if (!cancelled) setDeployments(list)
+      })
+      .catch(() => {
+        // Same as above: keep the last known list.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [openIsStale, openDeploymentId, projectId])
 
   return (
     /* `min-h-full` so the never-deployed empty state below can centre in the
@@ -441,7 +475,7 @@ export function DeploymentsPanel({
                 */}
                 <Button
                   variant="ghost"
-                  onClick={() => setOpenDeploymentId(deployment.id)}
+                  onClick={() => onOpenDeployment(deployment.id)}
                   className="h-auto w-full flex-col items-stretch gap-1 rounded-none px-3 py-2.5 text-left whitespace-normal"
                   data-testid={`deployment-${deployment.id}`}
                 >
@@ -475,7 +509,7 @@ export function DeploymentsPanel({
       <DeploymentDetailDialog
         deployment={deployments?.find((d) => d.id === openDeploymentId) ?? null}
         isLive={openDeploymentId === detail?.activeDeploymentId}
-        onClose={() => setOpenDeploymentId(null)}
+        onClose={onCloseDeployment}
       />
     </div>
   )
