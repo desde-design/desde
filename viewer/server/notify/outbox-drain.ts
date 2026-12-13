@@ -12,7 +12,7 @@
 import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../config"
-import type { NotificationOutbox, Project, StorageAdapter } from "../storage/types"
+import type { MentionNotification, Project, StorageAdapter } from "../storage/types"
 import {
   processIntent,
   type MentionComment,
@@ -65,7 +65,7 @@ function buildProcessIntentDeps(
   storage: StorageAdapter,
   email: EmailProvider,
   config: ViewerConfig,
-  intent: NotificationOutbox,
+  intent: MentionNotification,
 ): ProcessIntentDeps {
   return {
     intent: { id: intent.id, commentId: intent.commentId, recipientIds: intent.recipientIds },
@@ -132,6 +132,8 @@ export async function runOutboxDrainTick(deps: OutboxDrainDeps): Promise<void> {
   try {
     const pending = await deps.storage.listPendingNotifications(BATCH_SIZE)
     for (const notification of pending) {
+      // Left pending, not failed: nothing queues this kind until it can be sent.
+      if (notification.kind !== "mention") continue
       const claimed = await deps.storage.claimNotification(notification.id)
       if (!claimed) continue // lost the race (or already processed) — never send twice
 

@@ -457,6 +457,51 @@ const deploymentActivationBackfill: Migration = {
 }
 
 /**
+ * Failed deployments are visible (MOD-122 S0).
+ *
+ * `deployments` gains who started it and why it failed. Both nullable, and
+ * `NULL` on every existing row is the honest reading: nobody recorded either.
+ *
+ * `notification_outbox` is REBUILT, because it could only hold comment
+ * mentions: `comment_id` was `NOT NULL`, and SQLite cannot relax that in
+ * place. Existing rows become `kind = 'mention'` and are copied in rowid
+ * order, which is what `listPendingNotifications` breaks timestamp ties on.
+ * The unique index on `deployment_id` is the "one email per failed
+ * deployment" rule; SQLite treats `NULL`s as distinct, so mentions are
+ * unaffected by it.
+ */
+const deploymentFailures: Migration = {
+  version: 12,
+  description: "deployments: starter and failure reason; notification_outbox: a second kind of email",
+  up(db) {
+    db.exec(`
+      ALTER TABLE deployments ADD COLUMN started_by_user_id TEXT;
+      ALTER TABLE deployments ADD COLUMN failure_reason TEXT;
+
+      CREATE TABLE notification_outbox_new (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'mention',
+        comment_id TEXT,
+        reply_id TEXT,
+        deployment_id TEXT,
+        recipient_ids TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO notification_outbox_new (id, project_id, comment_id, reply_id, recipient_ids, status, created_at)
+        SELECT id, project_id, comment_id, reply_id, recipient_ids, status, created_at
+          FROM notification_outbox
+         ORDER BY rowid;
+      DROP TABLE notification_outbox;
+      ALTER TABLE notification_outbox_new RENAME TO notification_outbox;
+      CREATE INDEX outbox_pending ON notification_outbox (status, created_at);
+      CREATE UNIQUE INDEX outbox_by_deployment ON notification_outbox (deployment_id);
+    `)
+  },
+}
+
+/**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
  * `project_repo_configs` in sqlite-storage.ts for why a versioned mechanism
@@ -478,6 +523,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentServerCwd,
   deploymentActivatedAt,
   deploymentActivationBackfill,
+  deploymentFailures,
 ]
 
 /**

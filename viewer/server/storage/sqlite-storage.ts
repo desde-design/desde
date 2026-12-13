@@ -5,7 +5,7 @@ import { dirname } from "node:path"
 import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
-import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE } from "./log-append"
+import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_DEPLOYMENT_REASON } from "./log-append"
 import type {
   BuildStep,
   CreateUserInput,
@@ -21,6 +21,7 @@ import type {
   MachineToken,
   MachineTokenCreateInput,
   MachineTokenScope,
+  MentionNotification,
   NotificationOutbox,
   Participant,
   Project,
@@ -66,6 +67,8 @@ interface DeploymentRow {
   server_start: string | null
   server_cwd: string | null
   activated_at: string | null
+  started_by_user_id: string | null
+  failure_reason: string | null
   created_at: string
 }
 
@@ -81,7 +84,9 @@ interface ParticipantRow {
 interface NotificationOutboxRow {
   id: string
   project_id: string
-  comment_id: string
+  kind: string
+  comment_id: string | null
+  deployment_id: string | null
   reply_id: string | null
   recipient_ids: string
   status: string
@@ -587,6 +592,8 @@ export class SqliteStorage implements StorageAdapter {
       serverStart: parseServerStart(row.server_start),
       serverCwd: row.server_cwd,
       activatedAt: row.activated_at,
+      startedByUserId: row.started_by_user_id,
+      failureReason: row.failure_reason,
       createdAt: row.created_at,
     }
   }
@@ -603,14 +610,21 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   private toNotificationOutbox(row: NotificationOutboxRow): NotificationOutbox {
-    return {
+    const base = {
       id: row.id,
       projectId: row.project_id,
-      commentId: row.comment_id,
+      status: row.status as NotificationOutbox["status"],
+      createdAt: row.created_at,
+    }
+    if (row.kind === "deployment-failed") {
+      return { ...base, kind: "deployment-failed", deploymentId: row.deployment_id as string }
+    }
+    return {
+      ...base,
+      kind: "mention",
+      commentId: row.comment_id as string,
       replyId: row.reply_id,
       recipientIds: JSON.parse(row.recipient_ids) as string[],
-      status: row.status as "pending" | "sending" | "sent" | "error",
-      createdAt: row.created_at,
     }
   }
 
@@ -960,13 +974,15 @@ export class SqliteStorage implements StorageAdapter {
       serverStart: null,
       serverCwd: null,
       activatedAt: null,
+      startedByUserId: input.startedByUserId ?? null,
+      failureReason: null,
       createdAt: new Date().toISOString(),
     }
     this.db
       .prepare(
         `INSERT INTO deployments
-           (id, project_id, status, commit_sha, commit_message, build_log, warnings, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, project_id, status, commit_sha, commit_message, build_log, warnings, started_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         deployment.id,
@@ -976,6 +992,7 @@ export class SqliteStorage implements StorageAdapter {
         deployment.commitMessage,
         deployment.buildLog,
         serializeDeploymentWarnings(deployment.warnings),
+        deployment.startedByUserId,
         deployment.createdAt,
       )
     return deployment
@@ -997,6 +1014,18 @@ export class SqliteStorage implements StorageAdapter {
       )
       .all(projectId) as unknown as DeploymentRow[]
     return rows.map((row) => this.toDeployment(row))
+  }
+
+  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM deployments
+          WHERE project_id = ? AND status != 'building'
+          ORDER BY created_at DESC, rowid DESC
+          LIMIT 1`,
+      )
+      .get(projectId) as DeploymentRow | undefined
+    return row ? this.toDeployment(row) : null
   }
 
   async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {
@@ -1021,7 +1050,7 @@ export class SqliteStorage implements StorageAdapter {
       .all() as unknown as DeploymentRow[]
     if (rows.length === 0) return 0
     const update = this.db.prepare(
-      `UPDATE deployments SET status = 'failed', build_log = ? WHERE id = ?`,
+      `UPDATE deployments SET status = 'failed', build_log = ?, failure_reason = ? WHERE id = ?`,
     )
     for (const row of rows) {
       const existing = this.toDeployment(row)
@@ -1029,7 +1058,7 @@ export class SqliteStorage implements StorageAdapter {
       // `null` means the log is already at cap and already carries the
       // truncation marker — nothing to append, but the status flip still
       // has to land, so fall back to the unchanged log.
-      update.run(bounded ?? existing.buildLog, row.id)
+      update.run(bounded ?? existing.buildLog, INTERRUPTED_DEPLOYMENT_REASON, row.id)
     }
     return rows.length
   }
@@ -1043,7 +1072,7 @@ export class SqliteStorage implements StorageAdapter {
     const next: Deployment = { ...existing, ...omitUndefined(patch) }
     this.db
       .prepare(
-        `UPDATE deployments SET status = ?, build_log = ?, commit_sha = ?, commit_message = ?, warnings = ?, steps = ?, serve = ?, server_start = ?, server_cwd = ?, activated_at = ? WHERE id = ?`,
+        `UPDATE deployments SET status = ?, build_log = ?, commit_sha = ?, commit_message = ?, warnings = ?, steps = ?, serve = ?, server_start = ?, server_cwd = ?, activated_at = ?, failure_reason = ? WHERE id = ?`,
       )
       .run(
         next.status,
@@ -1056,9 +1085,42 @@ export class SqliteStorage implements StorageAdapter {
         serializeServerStart(next.serverStart),
         next.serverCwd,
         next.activatedAt,
+        next.failureReason,
         id,
       )
     return next
+  }
+
+  async failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment> {
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      // `status != 'failed'` is what makes a second call a no-op; the unique
+      // index on `deployment_id` is the backstop under it.
+      const flipped = this.db
+        .prepare(
+          `UPDATE deployments SET status = 'failed', failure_reason = ?
+            WHERE id = ? AND status != 'failed'
+            RETURNING project_id`,
+        )
+        .get(input.reason, id) as { project_id: string } | undefined
+      if (flipped && input.notify) {
+        this.db
+          .prepare(
+            `INSERT INTO notification_outbox
+               (id, project_id, kind, deployment_id, recipient_ids, status, created_at)
+             VALUES (?, ?, 'deployment-failed', ?, '[]', 'pending', ?)
+             ON CONFLICT (deployment_id) DO NOTHING`,
+          )
+          .run(randomUUID(), flipped.project_id, id, new Date().toISOString())
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+    const deployment = await this.getDeployment(id)
+    if (!deployment) throw new NotFoundError("Deployment", id)
+    return deployment
   }
 
   private toComment(row: Record<string, unknown>): Comment {
@@ -1207,7 +1269,7 @@ export class SqliteStorage implements StorageAdapter {
     throw new Error(`Failed to upsert participant: ${projectId}/${lowerEmail}`)
   }
 
-  async enqueueNotification(input: EnqueueNotificationInput): Promise<NotificationOutbox> {
+  async enqueueNotification(input: EnqueueNotificationInput): Promise<MentionNotification> {
     const id = randomUUID()
     const createdAt = new Date().toISOString()
     this.db
@@ -1224,7 +1286,16 @@ export class SqliteStorage implements StorageAdapter {
         JSON.stringify(input.recipientIds),
         createdAt,
       )
-    return (await this.getNotification(id))!
+    return {
+      id,
+      projectId: input.projectId,
+      kind: "mention",
+      commentId: input.commentId,
+      replyId: input.replyId ?? null,
+      recipientIds: [...input.recipientIds],
+      status: "pending",
+      createdAt,
+    }
   }
 
   async listPendingNotifications(limit: number): Promise<NotificationOutbox[]> {
