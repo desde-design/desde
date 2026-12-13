@@ -47,11 +47,15 @@ async function setup(runner: BuildRunner, emailConfigured = true) {
     outputDir: "dist",
     autoDeploy: false,
   })
+  const settledProjects: string[] = []
   const queue = createBuildQueue({
     storage,
     assets: nullAssets,
     checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
     emailConfigured: () => emailConfigured,
+    onSettled: (projectId) => {
+      settledProjects.push(projectId)
+    },
     runner,
   })
   const start = () => queue.start(project.id, { commitSha: null, startedByUserId: "u1" })
@@ -62,8 +66,19 @@ async function setup(runner: BuildRunner, emailConfigured = true) {
       expect(queue.activeDeploymentFor(project.id)).toBeUndefined()
       return d!
     })
-  return { storage, queue, start, settled }
+  return { storage, project, queue, start, settled, settledProjects }
 }
+
+describe("a deployment that settles", () => {
+  it.each([
+    ["fails", failure()],
+    ["succeeds", failure({ ok: true, failureReason: undefined })],
+  ])("announces the project once when it %s", async (_name, result) => {
+    const { project, start, settled, settledProjects } = await setup({ run: async () => result })
+    await settled(await start())
+    expect(settledProjects).toEqual([project.id])
+  })
+})
 
 describe("a failed build", () => {
   it("stores the starter and the runner's reason, and queues one email", async () => {

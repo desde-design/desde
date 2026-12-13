@@ -21,6 +21,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createApp, createTestPrototypeListeners, type AppDeps } from "../../__tests__/test-app"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
+import { upsertTestUser } from "../../__tests__/user-fixtures"
+import { sessionCookieName, signSessionId } from "../../auth/session-cookie"
+import { createBuildChangeBus } from "../../build/build-change-bus"
+import { isSecurePublicUrl } from "../state-cookie"
 import { ALLOW_PUBLIC_LINKS_KEY, invalidateInstanceSettingsCache } from "../../instance-settings"
 import { InMemoryStorage } from "../../storage/in-memory-storage"
 import type { AssetStore, StoredAsset } from "../../assets/types"
@@ -1252,6 +1256,8 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
       onFirstByte?: () => void
       timeoutMs?: number
       anonymous?: boolean
+      /** Signs the request in as this session instead of sending the admin bearer. */
+      cookie?: string
       /**
        * The stated shell origin, or `null` to send no header at all — which
        * is what a subdomain-mode test needs: the closed set of acceptable
@@ -1272,7 +1278,8 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
       const pending = request(app).get(`/api/v1/projects/${project.id}/prototype-origin/stream`)
       // The admin bearer reads every project, so a test about LOSING access
       // has to send no credential at all — see `streamUntilClosed`.
-      if (!options.anonymous) pending.set(auth)
+      if (options.cookie) pending.set("Cookie", options.cookie)
+      else if (!options.anonymous) pending.set(auth)
       if (shellOrigin !== null) pending.set(SHELL_ORIGIN_HEADER, shellOrigin)
       pending
         .buffer(false)
@@ -2070,6 +2077,144 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
   })
 
   /** A 503 that keeps saying the same thing sends nothing: the page already shows it. */
+  // MOD-122 S0: the second event on this stream. It shares the connection
+  // because a browser allows about six per site over plain HTTP, and each
+  // review tab already holds two.
+  describe("the deployment-failure event", () => {
+    function failureFrames(received: string): unknown[] {
+      return [...received.matchAll(/event: deployment-failure\ndata: (.+)\n\n/g)].map((m) =>
+        JSON.parse(m[1] as string),
+      )
+    }
+
+    async function signInAs(storage: InMemoryStorage, role: "viewer" | "editor") {
+      const user = await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: role,
+        email: `${role}@x.com`,
+        displayName: role,
+        avatarUrl: "",
+        role,
+      })
+      const session = await storage.createSession({
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+      const name = sessionCookieName(isSecurePublicUrl(baseConfig.publicUrl))
+      return { user, cookie: `${name}=${signSessionId(baseConfig.sessionSecret, session.id)}` }
+    }
+
+    async function seedStream() {
+      const buildChangeBus = createBuildChangeBus()
+      const ctx = setup({ buildChangeBus, prototypeOriginStreamPingMs: 20 })
+      const project = await seedProject(ctx.storage, { access: "public-link" })
+      const live = await ctx.storage.getDeployment(project.activeDeploymentId as string)
+      const settle = async (status: "failed" | "deployed"): Promise<string> => {
+        const d = await ctx.storage.createDeployment({ projectId: project.id, status: "building" })
+        if (status === "failed") await ctx.storage.failDeployment(d.id, { reason: "Install failed", notify: false })
+        else await ctx.storage.updateDeployment(d.id, { status: "deployed" })
+        buildChangeBus.emitSettled(project.id)
+        return d.id
+      }
+      return { ...ctx, buildChangeBus, project, live: live!, settle }
+    }
+
+    it("tells an Editor about a failure, and sends null once one succeeds", async () => {
+      const t = await seedStream()
+      const { cookie } = await signInAs(t.storage, "editor")
+      let failedId = ""
+      let step = 0
+      const { received, destroy } = await readUntil(
+        t.app,
+        t.project,
+        (r) => {
+          const seen = failureFrames(r).length
+          if (seen === 1 && step === 0) {
+            step = 1
+            void t.settle("failed").then((id) => (failedId = id))
+          }
+          if (seen === 2 && step === 1) {
+            step = 2
+            void t.settle("deployed")
+          }
+          return seen >= 3
+        },
+        { cookie },
+      )
+      destroy()
+      expect(failureFrames(received)).toEqual([
+        null,
+        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+        null,
+      ])
+      expect(received).not.toContain("Install failed")
+    })
+
+    it("sends the standing failure on connect, so a late arrival sees it", async () => {
+      const t = await seedStream()
+      const failedId = await t.settle("failed")
+      const { cookie } = await signInAs(t.storage, "editor")
+      const { received, destroy } = await readUntil(t.app, t.project, (r) => failureFrames(r).length >= 1, { cookie })
+      destroy()
+      expect(failureFrames(received)).toEqual([
+        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+      ])
+    })
+
+    it.each(["viewer", "anonymous"] as const)("sends nothing to a reader who is %s", async (who) => {
+      const t = await seedStream()
+      await t.settle("failed")
+      const options =
+        who === "viewer" ? { cookie: (await signInAs(t.storage, "viewer")).cookie } : { anonymous: true }
+      let settledAt = -1
+      const { received, destroy } = await readUntil(
+        t.app,
+        t.project,
+        (r) => {
+          const pings = r.split(": ping").length
+          if (settledAt === -1 && pings >= 2) {
+            settledAt = pings
+            void t.settle("failed")
+          }
+          return settledAt !== -1 && pings >= settledAt + 5
+        },
+        options,
+      )
+      destroy()
+      expect(received).not.toContain("deployment-failure")
+    })
+
+    it("stops telling an Editor who was demoted while connected", async () => {
+      const t = await seedStream()
+      const { user, cookie } = await signInAs(t.storage, "editor")
+      let demotedAt = -1
+      const { received, destroy } = await readUntil(
+        t.app,
+        t.project,
+        (r) => {
+          const pings = r.split(": ping").length
+          if (demotedAt === -1 && failureFrames(r).length === 1) {
+            demotedAt = pings
+            void t.storage.updateUserRole(user.id, "viewer").then(() => t.settle("failed"))
+          }
+          return demotedAt !== -1 && pings >= demotedAt + 5
+        },
+        { cookie },
+      )
+      destroy()
+      expect(failureFrames(received)).toEqual([null])
+    })
+
+    it("stops listening when the connection closes", async () => {
+      const t = await seedStream()
+      const { cookie } = await signInAs(t.storage, "editor")
+      const { destroy } = await readUntil(t.app, t.project, (r) => failureFrames(r).length >= 1, { cookie })
+      expect(t.buildChangeBus.settledListenerCount(t.project.id)).toBe(1)
+      destroy()
+      await vi.waitFor(() => expect(t.buildChangeBus.settledListenerCount(t.project.id)).toBe(0))
+    })
+  })
+
   it("sends no repeat body while the 503 reason is unchanged", async () => {
     const ctx = setup({
       prototypeListeners: refusingListeners(),

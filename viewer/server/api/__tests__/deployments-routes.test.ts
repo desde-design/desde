@@ -8,6 +8,7 @@ import { promises as fs } from "node:fs"
 import { DiskAssetStore } from "../../assets/disk-asset-store"
 import type { AssetStore, StoredAsset } from "../../assets/types"
 import { createApp, createTestPrototypeListeners, nullPrototypeProcesses, type AppDeps } from "../../__tests__/test-app"
+import { createBuildChangeBus } from "../../build/build-change-bus"
 import { checkoutDirFor } from "../../build/checkouts"
 import type { PrototypeProcesses } from "../../serve/prototype-processes"
 import { createSwappableApp } from "../../__tests__/swappable-app"
@@ -1049,11 +1050,67 @@ describe("deployments API", () => {
       expect(asMember.body.deployments[0].buildLog).toContain("Installing dependencies")
     })
 
+    // MOD-122 S0. The reason is written for the people who can fix it, and the
+    // starter is an account id. Neither is a reader's business.
+    it("a VIEWER and an anonymous visitor get neither the failure reason nor the starter, an EDITOR gets both", async () => {
+      const storage = new InMemoryStorage()
+      const project = await storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
+      const cookieFor = async (role: "viewer" | "editor") => {
+        const user = await upsertTestUser(storage, {
+          provider: "github",
+          providerUserId: role,
+          email: `${role}@x.com`,
+          displayName: role,
+          avatarUrl: "",
+          role,
+        })
+        const session = await storage.createSession({
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        })
+        return `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`
+      }
+      const dep = await storage.createDeployment({
+        projectId: project.id,
+        status: "building",
+        startedByUserId: "u-starter",
+      })
+      await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
+      stable.use(
+        createApp({
+          storage,
+          assets: new DiskAssetStore(join(workDir, "assets")),
+          config: authedConfig,
+          bridgeScript: BRIDGE,
+          github: testGithubRuntime(),
+        }),
+      )
+      const list = async (cookie?: string) => {
+        const pending = request(stable.app).get(`/api/v1/projects/${project.id}/deployments`)
+        const res = await (cookie ? pending.set("Cookie", cookie) : pending).expect(200)
+        return res.body.deployments[0]
+      }
+
+      for (const row of [await list(), await list(await cookieFor("viewer"))]) {
+        expect(row).toMatchObject({ id: dep.id, status: "failed" })
+        expect(row).not.toHaveProperty("failureReason")
+        expect(row).not.toHaveProperty("startedByUserId")
+        expect(row).not.toHaveProperty("buildLog")
+      }
+      expect(await list(await cookieFor("editor"))).toMatchObject({
+        failureReason: "Install failed",
+        startedByUserId: "u-starter",
+      })
+    })
+
     // MOD-122 S0. The uploader is watching, and gets the error in the
     // response, so nothing is emailed. The banner still needs the reason.
-    it("an upload stores who started it and why it failed, and queues no email", async () => {
+    it("an upload stores who started it and why it failed, announces it, and queues no email", async () => {
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "up", name: "Up" })
+      const buildChangeBus = createBuildChangeBus()
+      const onSettled = vi.fn()
+      buildChangeBus.subscribeSettled(project.id, onSettled)
       const editor = await upsertTestUser(storage, {
         provider: "github",
         providerUserId: "up-ed",
@@ -1074,6 +1131,7 @@ describe("deployments API", () => {
           config: authedConfig,
           bridgeScript: BRIDGE,
           github: testGithubRuntime(),
+          buildChangeBus,
         }),
       )
       const upload = (files: Record<string, string>) =>
@@ -1090,6 +1148,7 @@ describe("deployments API", () => {
         startedByUserId: editor.id,
         failureReason: bad.body.error,
       })
+      expect(onSettled).toHaveBeenCalledTimes(1)
       expect(await storage.listPendingNotifications(10)).toEqual([])
 
       const good = await upload({ "index.html": "<body>hi</body>" })
@@ -1099,6 +1158,7 @@ describe("deployments API", () => {
         startedByUserId: editor.id,
         failureReason: null,
       })
+      expect(onSettled).toHaveBeenCalledTimes(2)
     })
 
     // Authorization v2 INVERTED this. A zero-member `all-members` project is

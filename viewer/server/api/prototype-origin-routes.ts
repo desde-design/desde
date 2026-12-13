@@ -1,6 +1,7 @@
 import { Router, type Request } from "express"
 import type { AppDeps } from "../create-app"
 import {
+  hasProjectManageAuthority,
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
   type ProjectReadPolicy,
@@ -23,6 +24,7 @@ import { bridgeAssetRelPath } from "../serve/serve-router"
 import { prototypeOriginFor } from "../serve/subdomain"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
 import type { DeploymentServe, Project } from "../storage/types"
+import { loadDeploymentFailure } from "./deployment-failure-view"
 
 /**
  * `GET /api/v1/projects/:id/prototype-origin` — which origin the shell
@@ -586,12 +588,19 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
    * `process` status straight into the body already in hand (same
    * deployment) or re-runs the full resolution because the project's active
    * deployment changed under the stream (see `handleProcessStatus` below).
+   *
+   * A second event, `deployment-failure`, goes to project MANAGERS only: the
+   * standing failure or `null`, on connect and whenever one of the project's
+   * deployments succeeds or fails (MOD-122). It rides this stream rather than
+   * one of its own because a browser allows about six connections per site
+   * over plain HTTP, and a review tab already holds two.
    */
   router.get("/projects/:id/prototype-origin/stream", async (req, res) => {
     res.setHeader("Cache-Control", "no-store")
 
     let closed = false
     let unsubscribeProcess: (() => void) | null = null
+    let unsubscribeSettled: (() => void) | null = null
     let heartbeat: ReturnType<typeof setInterval> | null = null
     let release: (() => void) | null = null
     const cleanup = (): void => {
@@ -602,6 +611,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       if (unsubscribeProcess) {
         unsubscribeProcess()
         unsubscribeProcess = null
+      }
+      if (unsubscribeSettled) {
+        unsubscribeSettled()
+        unsubscribeSettled = null
       }
       if (release) {
         release()
@@ -636,6 +649,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      * `capabilityRequired` that applied when the stream opened.
      */
     let policy: ProjectReadPolicy = access.policy
+    /** Whether the caller can manage the project, replaced on every re-check like `policy`. */
+    let canManage = hasProjectManageAuthority(access.ctx)
 
     // Bound how many of these one client may hold open — see `rate-limit.ts`.
     // Acquired here, after the read gate, so a refused read (404) never
@@ -862,6 +877,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
         return null
       }
       policy = outcome.access.policy
+      canManage = hasProjectManageAuthority(outcome.access.ctx)
       return outcome.access.project
     }
 
@@ -1095,6 +1111,28 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       // place, so the page never waits a heartbeat for it (codex round 19).
       resendIfProcessChanged(project)
     }
+
+    /**
+     * Sends a manager the project's standing failure, or `null`. Anyone else
+     * gets nothing at all, not even a `null`: the event's arrival would say
+     * that a deployment had just finished.
+     *
+     * The role is read again every time, through the same gate as every other
+     * update here, so someone demoted while connected hears no more.
+     */
+    const sendDeploymentFailure = async (): Promise<void> => {
+      if (closed) return
+      const freshProject = await readableProjectNow()
+      if (closed || !freshProject || !canManage) return
+      const failure = await loadDeploymentFailure(deps.storage, freshProject)
+      if (closed) return
+      res.write(`event: deployment-failure\ndata: ${JSON.stringify(failure)}\n\n`)
+    }
+    // Subscribed before the first send, so a deployment that settles between
+    // the two is queued behind it rather than missed.
+    unsubscribeSettled =
+      deps.buildChangeBus?.subscribeSettled(project.id, () => enqueue(sendDeploymentFailure)) ?? null
+    enqueue(sendDeploymentFailure)
 
     heartbeat = setInterval(() => {
       if (closed) return

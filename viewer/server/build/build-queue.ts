@@ -87,6 +87,8 @@ export interface BuildQueueDeps {
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
   onChange?: (deploymentId: string) => void
+  /** Called once per build, after its success or failure is stored. */
+  onSettled?: (projectId: string) => void
   /**
    * Whether email can be sent right now. Asked when a build fails, because
    * SMTP can be turned on while the Viewer runs. While it is off, a failure
@@ -123,6 +125,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
    * gives is replaced and nobody is emailed.
    */
   async function recordFailure(
+    projectId: string,
     deploymentId: string,
     input: { reason: string; interrupted: boolean; tailLog?: string; result?: BuildResult },
   ): Promise<void> {
@@ -146,6 +149,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
       })
     deps.onChange?.(deploymentId)
+    deps.onSettled?.(projectId)
   }
 
   /** The RESOLVED commit, not the requested one: a branch build creates its deployment before the clone knows what it is. */
@@ -312,8 +316,9 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
               deps.afterCheckoutRemove,
             )
             deps.onChange?.(deployment.id)
+            deps.onSettled?.(projectId)
           } else {
-            await recordFailure(deployment.id, {
+            await recordFailure(projectId, deployment.id, {
               reason: result.failureReason ?? UNEXPECTED_FAILURE_REASON,
               interrupted: controller.signal.aborted,
               result,
@@ -333,7 +338,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // displace a real rollback checkout at the next prune (codex
           // round 25).
           try {
-            await recordFailure(deployment.id, {
+            await recordFailure(projectId, deployment.id, {
               reason: UNEXPECTED_FAILURE_REASON,
               interrupted: controller.signal.aborted,
               tailLog: `\n${UNEXPECTED_FAILURE_REASON}\n`,

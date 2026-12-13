@@ -46,6 +46,7 @@ export interface TestGithubRuntimeArgs {
   storage?: StorageAdapter
   assets?: AssetStore
   onBuildChange?: (deploymentId: string) => void
+  onBuildSettled?: (projectId: string) => void
   overrides?: Parameters<typeof createGithubRuntime>[0]["overrides"]
 }
 
@@ -75,6 +76,7 @@ export function testGithubRuntime(args: TestGithubRuntimeArgs = {}): GithubRunti
     storage: args.storage ?? new InMemoryStorage(),
     assets: args.assets ?? nullAssets,
     onBuildChange: args.onBuildChange ?? (() => {}),
+    onBuildSettled: args.onBuildSettled ?? (() => {}),
     emailConfigured: () => false,
     ...(args.overrides ? { overrides: args.overrides } : {}),
   })

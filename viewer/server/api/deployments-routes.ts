@@ -114,10 +114,14 @@ async function scanUploadedBundleForWarnings(
 }
 
 /**
- * Strips `buildLog` for a caller who isn't project owner/admin (S7). Omits the
- * key entirely rather than blanking it, so a client can't mistake "not shown
- * to you" for "this deployment genuinely logged nothing" (same reasoning as
- * `members-routes.ts`'s `includeEmail`).
+ * A deployment as someone who can open the project, but not manage it, sees
+ * it: without `buildLog` (S7), and without why it failed or who started it
+ * (MOD-122). Each key is left out rather than blanked, so a client can't
+ * mistake "not shown to you" for "this deployment genuinely logged nothing"
+ * (same reasoning as `members-routes.ts`'s `includeEmail`).
+ *
+ * Everything else on `Deployment` passes through, so a new private field has
+ * to be added HERE.
  *
  * `steps` deliberately SURVIVES this projection and goes to every reader. The
  * log is withheld because it carries the operator's install/build command line
@@ -126,8 +130,10 @@ async function scanUploadedBundleForWarnings(
  * reader who can see that a deployment failed is better served knowing it
  * failed at Install than being told only that it failed.
  */
-function omitBuildLog(d: Deployment): Omit<Deployment, "buildLog"> {
-  const { buildLog: _buildLog, ...rest } = d
+function toReaderDeployment(
+  d: Deployment,
+): Omit<Deployment, "buildLog" | "failureReason" | "startedByUserId"> {
+  const { buildLog: _buildLog, failureReason: _reason, startedByUserId: _starter, ...rest } = d
   return rest
 }
 
@@ -277,11 +283,11 @@ export function createDeploymentsRoutes(
     // stream but handed the identical bytes in this list has not been gated
     // at all. Applied downstream of the read gate above, which is the
     // precondition `hasProjectManageAuthority` cannot check for itself.
-    const includeBuildLog = hasProjectManageAuthority(ctx)
+    const canManage = hasProjectManageAuthority(ctx)
 
     const deployments = await deps.storage.listDeployments(project.id)
     res.json({
-      deployments: includeBuildLog ? deployments : deployments.map(omitBuildLog),
+      deployments: canManage ? deployments : deployments.map(toReaderDeployment),
     })
   })
 
@@ -341,6 +347,7 @@ export function createDeploymentsRoutes(
         buildLog: message,
         failureReason: message,
       })
+      deps.buildChangeBus?.emitSettled(project.id)
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
@@ -479,6 +486,7 @@ export function createDeploymentsRoutes(
       // The pointer and the durable "went live" stamp, as one change (codex
       // rounds 48 and 49); the stamped row is what the response carries.
       const activated = await deps.storage.activateDeployment(project.id, deployment.id)
+      deps.buildChangeBus?.emitSettled(project.id)
       await rm(workDir, { recursive: true, force: true })
 
       // S5: this project just got a new active deployment — reclaim

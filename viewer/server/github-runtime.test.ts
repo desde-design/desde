@@ -53,6 +53,7 @@ function baseArgs(config: ViewerConfig): CreateGithubRuntimeArgs {
     storage: new InMemoryStorage(),
     assets: nullAssets,
     onBuildChange: () => {},
+    onBuildSettled: () => {},
     emailConfigured: () => false,
   }
 }
