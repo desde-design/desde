@@ -10,6 +10,7 @@ import { tmpViewerDataDir } from "../../__tests__/test-config"
 import type { AssetStore } from "../../assets/types"
 import { InMemoryStorage } from "../../storage/in-memory-storage"
 import { createBuildQueue } from "../build-queue"
+import { DEPLOYMENT_RETENTION_COUNT } from "../publish-output"
 import type { BuildResult, BuildRunner } from "../types"
 
 const nullAssets: AssetStore = {
@@ -33,7 +34,11 @@ function failure(over: Partial<BuildResult> = {}): BuildResult {
   }
 }
 
-async function setup(runner: BuildRunner, emailConfigured = true) {
+async function setup(
+  runner: BuildRunner,
+  emailConfigured = true,
+  beforeAssetsRemove?: (deploymentId: string) => Promise<void>,
+) {
   const storage = new InMemoryStorage()
   const project = await storage.createProject({ slug: "q", name: "Q" })
   await storage.setProjectRepoConfig(project.id, {
@@ -57,6 +62,7 @@ async function setup(runner: BuildRunner, emailConfigured = true) {
       settledProjects.push(projectId)
     },
     runner,
+    beforeAssetsRemove,
   })
   const start = () => queue.start(project.id, { commitSha: null, startedByUserId: "u1" })
   const settled = (id: string) =>
@@ -76,6 +82,28 @@ describe("a deployment that settles", () => {
   ])("announces the project once when it %s", async (_name, result) => {
     const { project, start, settled, settledProjects } = await setup({ run: async () => result })
     await settled(await start())
+    expect(settledProjects).toEqual([project.id])
+  })
+
+  it("announces a success as soon as it is live, not after the old version is cleaned up", async () => {
+    let cleaned = () => {}
+    let cleaning = false
+    const { project, queue, start, settled, settledProjects } = await setup(
+      { run: async () => failure({ ok: true, failureReason: undefined }) },
+      true,
+      () => {
+        cleaning = true
+        return new Promise((resolve) => (cleaned = resolve))
+      },
+    )
+    // Enough finished versions that the next one has an old one to clean up.
+    for (let i = 0; i < DEPLOYMENT_RETENTION_COUNT; i++) await settled(await start())
+    settledProjects.length = 0
+    await start()
+    await vi.waitFor(() => expect(cleaning).toBe(true))
+    expect(settledProjects).toEqual([project.id])
+    cleaned()
+    await vi.waitFor(() => expect(queue.activeDeploymentFor(project.id)).toBeUndefined())
     expect(settledProjects).toEqual([project.id])
   })
 })

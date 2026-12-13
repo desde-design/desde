@@ -255,4 +255,19 @@ describe("a project whose first deployment failed", () => {
     )
     expect(await screen.findByText("The first deployment failed")).not.toBeNull()
   })
+
+  it("opens the deployment the email linked to, not the newest one, over that page", async () => {
+    rows = [deployment("d2", "failed"), deployment("d1", "failed")]
+    repoConfig = { owner: "acme", name: "checkout", branch: "main" }
+    window.history.replaceState(null, "", "/review/checkout?deployment=d1")
+    render(
+      <Routes>
+        <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d1" />
+      </Routes>,
+    )
+    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
+    fireEvent.click(screen.getByText("Close", { selector: "button" }))
+    await waitFor(() => expect(screen.queryByTestId("deployment-detail")).toBeNull())
+    expect(window.location.search).toBe("")
+  })
 })

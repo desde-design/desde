@@ -47,17 +47,28 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { AccountMenu } from "../../account-menu"
+import type { DeploymentView } from "../../build-log-utils"
+import { clearUrlParams } from "../../github-access-flow"
 import { GithubAppUnreachableBanner } from "../../github-app-unreachable-banner"
 import { canManageProjects } from "../../instance-role"
 import { LoadFailure } from "../../load-failure"
 import { useCurrentUser } from "../../use-current-user"
+import { DeploymentDetailDialog } from "../deployment-detail-dialog"
+import { loadDeployments } from "../deployments-panel"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useProjectDetail } from "../use-project-detail"
 import { decideNeverDeployedView } from "./never-deployed-view"
 import type { ProjectSummary } from "./page"
 
-export function NeverDeployed({ project }: { project: ProjectSummary }) {
+export function NeverDeployed({
+  project,
+  initialDeploymentId = null,
+}: {
+  project: ProjectSummary
+  /** `?deployment={id}`, the link in the failed-deployment email. */
+  initialDeploymentId?: string | null
+}) {
   // `useCurrentUser` directly, NOT `useBuildAccess`. That hook's `loading`
   // stays true until a `listInstallations()` request to GitHub resolves, and
   // the gate here asks only whether this reader may manage projects, which
@@ -77,7 +88,42 @@ export function NeverDeployed({ project }: { project: ProjectSummary }) {
       </AppHeader>
 
       {!loading && canManage ? <FirstBuild project={project} /> : <NeverDeployedMessage />}
+      {!loading && canManage && initialDeploymentId ? (
+        <LinkedDeployment projectId={project.id} deploymentId={initialDeploymentId} />
+      ) : null}
     </div>
+  )
+}
+
+/**
+ * The deployment a link named, open over the page. The page itself is about
+ * the newest one, which after a second failure is not the one in the email.
+ */
+function LinkedDeployment({ projectId, deploymentId }: { projectId: string; deploymentId: string }) {
+  const [deployment, setDeployment] = useState<DeploymentView | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    loadDeployments(projectId)
+      .then((list) => {
+        if (!cancelled) setDeployment(list.find((d) => d.id === deploymentId) ?? null)
+      })
+      .catch(() => {
+        // The page underneath still shows the newest build and its log.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, deploymentId])
+
+  return (
+    <DeploymentDetailDialog
+      deployment={deployment}
+      isLive={false}
+      onClose={() => {
+        setDeployment(null)
+        clearUrlParams("deployment")
+      }}
+    />
   )
 }
 

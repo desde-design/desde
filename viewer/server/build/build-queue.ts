@@ -296,6 +296,10 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
             // deployed checkout only for a stamped row or the current active
             // deployment, and two writes could fail or be killed in between.
             await deps.storage.activateDeployment(projectId, deployment.id)
+            // Here, not after the cleanup below: that can wait on a running
+            // prototype to stop, with open pages still showing the failure
+            // this deployment just fixed.
+            deps.onSettled?.(projectId)
             // S5: the build lane leaked identically to the upload lane —
             // every push-triggered rebuild strands the previous deployment's
             // assets forever. Same asset-only, best-effort sweep as the
@@ -316,7 +320,6 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
               deps.afterCheckoutRemove,
             )
             deps.onChange?.(deployment.id)
-            deps.onSettled?.(projectId)
           } else {
             await recordFailure(projectId, deployment.id, {
               reason: result.failureReason ?? UNEXPECTED_FAILURE_REASON,

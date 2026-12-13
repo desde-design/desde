@@ -37,7 +37,7 @@ export interface DeploymentsPanelProps {
  * (security audit S7), so the shape genuinely varies by caller and an
  * unchecked cast would be a lie about it.
  */
-async function loadDeployments(projectId: string): Promise<DeploymentView[]> {
+export async function loadDeployments(projectId: string): Promise<DeploymentView[]> {
   const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments`)
   const raw = (body as { deployments?: unknown } | null)?.deployments
   return Array.isArray(raw) ? raw.filter(isDeploymentView) : []
