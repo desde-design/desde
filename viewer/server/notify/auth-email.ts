@@ -1,5 +1,6 @@
 /**
- * Auth email templates — invite and sign-in link emails.
+ * Auth email templates — invite and sign-in link emails. The shell, button and
+ * text style are shared with `deployment-failed-email.ts`.
  *
  * Mirrors `mention-email.ts`'s conventions: a pure module (no I/O, no
  * Node-only imports) so it stays unit-testable in isolation and reusable
@@ -35,7 +36,7 @@
 import { SIGN_IN_LINK_TTL_MINUTES, WORDMARK_PNG_PATH } from "../auth/auth-constants"
 import type { InstanceRole } from "../storage/types"
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -61,7 +62,7 @@ const AQUA = "#00918a"
  * Mo's call (2026-09-15) is that there is only one thing to say, so it is one
  * block at one size above the button.
  */
-const BODY_TEXT = "margin:0;font-size:14px;color:#333;line-height:1.5;"
+export const BODY_TEXT = "margin:0;font-size:14px;color:#333;line-height:1.5;"
 
 /**
  * The wordmark `<img>`, or the old text node if `linkUrl` will not parse.
@@ -82,7 +83,7 @@ function footerMark(linkUrl: string): string {
   return `<img src="${src}" width="61" height="16" alt="Desde" style="display:block;margin:0 auto;width:61px;height:16px;border:0;">`
 }
 
-function emailShell(bodyHtml: string, linkUrl: string): string {
+export function emailShell(bodyHtml: string, linkUrl: string): string {
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
@@ -97,7 +98,7 @@ function emailShell(bodyHtml: string, linkUrl: string): string {
 </table></td></tr></table></body></html>`
 }
 
-function ctaButton(url: string, label: string): string {
+export function ctaButton(url: string, label: string): string {
   return `<p style="margin:20px 0 0;text-align:center;"><a href="${url}" style="display:inline-block;padding:10px 24px;background:${AQUA};color:#fff;text-decoration:none;border-radius:6px;font-size:14px;font-weight:600;">${label}</a></p>`
 }
 
