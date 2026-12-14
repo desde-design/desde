@@ -161,6 +161,30 @@ describe("a push that cannot start straight away", () => {
   })
 })
 
+describe("a shutdown while a build is being set up", () => {
+  it.each(["getProject", "createDeployment"] as const)("leaves nothing running when it lands during %s", async (step) => {
+    const { storage, queue, project, runs } = await setup()
+    const p = await project()
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const real = storage[step].bind(storage) as (...args: unknown[]) => Promise<unknown>
+    vi.spyOn(storage, step).mockImplementation((async (...args: unknown[]) => {
+      await gate
+      return real(...args)
+    }) as never)
+    const start = queue.start(p, { commitSha: null, startedByUserId: null }).catch(() => null)
+    await settle()
+    const down = queue.shutdown()
+    release()
+    await Promise.all([start, down])
+    expect(queue.activeDeploymentFor(p)).toBeUndefined()
+    expect((await storage.listDeployments(p)).filter((d) => d.status === "building")).toEqual([])
+    const ran = runs.length
+    await settle()
+    expect(runs).toHaveLength(ran)
+  })
+})
+
 describe("two starts at the same moment", () => {
   it("run one build of a project, not two", async () => {
     const { storage, queue, project, runs } = await setup()

@@ -131,6 +131,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   const inFlight = new Map<string, { deploymentId: string; controller: AbortController; done: Promise<void> }>()
   /** Projects whose build is being set up. They hold a slot before they are in `inFlight`. */
   const starting = new Set<string>()
+  /** The same set-ups as promises, so a shutdown can wait for them. */
+  const settingUp = new Set<Promise<string | null>>()
   /** The newest push per project that could not start yet, oldest project first. */
   const waiting = new Map<string, PushStartOptions & { outcome: PushOutcome }>()
   let closed = false
@@ -241,8 +243,14 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     }
   }
 
-  /** Resolves to the deployment id, or `null` when `stillWanted` says no. */
-  async function begin(
+  function begin(...args: Parameters<typeof setUpAndRun>): Promise<string | null> {
+    const setUp = setUpAndRun(...args)
+    settingUp.add(setUp)
+    return setUp.finally(() => settingUp.delete(setUp))
+  }
+
+  /** Resolves to the deployment id once it is running, or `null` when `stillWanted` says no. */
+  async function setUpAndRun(
     projectId: string,
     { commitSha, startedByUserId }: BuildStartOptions,
     stillWanted?: (project: Project) => boolean,
@@ -273,6 +281,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       const repo = project.repoConfig
       if (!repo) throw new Error("Project has no connected repository")
 
+      if (closed) throw new Error("The build queue is shutting down")
       const deployment = await deps.storage.createDeployment({
         projectId,
         status: "building",
@@ -454,6 +463,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       // state is purely misleading.
       closed = true
       waiting.clear()
+      // A build being set up is in nobody's list yet, so it would be missed.
+      await Promise.allSettled(settingUp)
       const entries = [...inFlight.values()]
       for (const e of entries) e.controller.abort()
       await Promise.allSettled(entries.map((e) => e.done))
