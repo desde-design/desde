@@ -25,8 +25,9 @@
  * **The actions are gated, the page is not.** Anyone who can read the project
  * reaches this page; only someone who can actually fix it is offered the way
  * to. The role alone answers that, so the gate asks `useCurrentUser` and
- * nothing else, and renders no action while that is still loading so a Viewer
- * never sees a button appear and then leave. A Viewer gets none of the build
+ * nothing else, and shows a loader while that is still loading: a Viewer never
+ * sees a button appear and then leave, and a manager never sees "Never
+ * deployed" for a moment before the build that is running (Mo, 2026-12-14). A Viewer gets none of the build
  * view either: the log stream refuses them, so its hooks are never mounted
  * for them.
  *
@@ -87,12 +88,17 @@ export function NeverDeployed({
         <AccountMenu size="icon" />
       </AppHeader>
 
-      {!loading && canManage ? <FirstBuild project={project} /> : <NeverDeployedMessage />}
+      {loading ? <PageLoader /> : canManage ? <FirstBuild project={project} /> : <NeverDeployedMessage />}
       {!loading && canManage && initialDeploymentId ? (
         <LinkedDeployment projectId={project.id} deploymentId={initialDeploymentId} />
       ) : null}
     </div>
   )
+}
+
+/** One loader for both waits (who is reading, then what was built), so a manager sees no change between them. */
+function PageLoader() {
+  return <ProjectLoader size={80} label="Loading" className="flex-1 pb-20" />
 }
 
 /**
@@ -169,7 +175,7 @@ function FirstBuild({ project }: { project: ProjectSummary }) {
 
   switch (view.kind) {
     case "wait":
-      return <ProjectLoader size={80} label="Loading" className="flex-1 pb-20" />
+      return <PageLoader />
     case "load-failed":
       return (
         <div className="flex flex-1 items-center justify-center p-8">
