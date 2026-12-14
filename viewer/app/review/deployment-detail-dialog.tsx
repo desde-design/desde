@@ -184,7 +184,7 @@ export function DeploymentDetailDialog({
 
         {deployment.buildLog === undefined ? (
           <p className="text-sm text-muted-foreground">
-            The build log is only shown to project owners.
+            The build log is only shown to editors and admins.
           </p>
         ) : deployment.buildLog.length === 0 ? (
           <p className="text-sm text-muted-foreground">This build produced no output.</p>
