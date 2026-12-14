@@ -96,9 +96,10 @@ function validateBranch(v: unknown): string | null {
   return null
 }
 
+/** Empty is allowed, and means the build skips that step. Missing is not: it is more likely a mistake. */
 function validateCommand(v: unknown, field: string): string | null {
-  if (typeof v !== "string" || v.trim().length === 0 || v.length > MAX_COMMAND_CHARS) {
-    return `${field} must be a non-empty string of at most ${MAX_COMMAND_CHARS} characters`
+  if (typeof v !== "string" || v.length > MAX_COMMAND_CHARS) {
+    return `${field} must be a string of at most ${MAX_COMMAND_CHARS} characters, or empty to skip that step`
   }
   return null
 }

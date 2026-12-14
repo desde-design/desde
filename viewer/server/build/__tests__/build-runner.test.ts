@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore } from "../../assets/types"
-import type { Deployment, Project, ProjectRepoConfig } from "../../storage/types"
+import type { BuildStep, Deployment, Project, ProjectRepoConfig } from "../../storage/types"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
 import { createInProcessBuildRunner } from "../in-process-build-runner"
 import type { BuildLogChunk } from "../types"
@@ -134,14 +134,16 @@ async function build(
   commitSha?: string,
 ) {
   const logs: BuildLogChunk[] = []
+  let steps: BuildStep[] = []
   const result = await runnerFor(sourceDir, assets, over).run({
     project: PROJECT,
     repo: config,
     deployment: DEPLOYMENT,
     ...(commitSha !== undefined ? { commitSha } : {}),
     onLog: (c) => logs.push(c),
+    onSteps: (s) => (steps = s),
   })
-  return { result, assets, log: logs.map((l) => l.text).join("") }
+  return { result, assets, steps, log: logs.map((l) => l.text).join("") }
 }
 
 describe("in-process build runner", () => {
@@ -257,6 +259,20 @@ describe("in-process build runner", () => {
     expect(await exists(join(checkoutsRoot, DEPLOYMENT.id))).toBe(false)
   })
 
+  it.each([
+    ["install", { installCommand: "" }, ["Clone", "Build", "Publish"], /No install command, so nothing to install/],
+    ["build", { buildCommand: "  " }, ["Clone", "Install", "Publish"], /No build command, so nothing to build/],
+    ["both", { installCommand: "", buildCommand: "" }, ["Clone", "Publish"], /nothing to install[\s\S]*nothing to build/],
+  ])("skips a step whose command is empty, and does not claim it ran: %s", async (_name, commands, ran, says) => {
+    const src = await makeRepo({ "site/index.html": "<h1>plain</h1>" })
+    const { result, assets, log, steps } = await build(src, repoConfig({ ...commands, outputDir: "site" }))
+    expect(result.ok).toBe(true)
+    expect(assets.written.has("index.html")).toBe(true)
+    expect(steps.map((s) => s.name)).toEqual(ran)
+    expect(steps.every((s) => s.status === "succeeded")).toBe(true)
+    expect(log).toMatch(says)
+  })
+
   it("fails a build whose output has no index.html at its root", async () => {
     const src = await makeRepo({ "dist/main.js": "x" })
     const { result } = await build(src, repoConfig())
@@ -335,7 +351,7 @@ describe("in-process build runner", () => {
     const src = await makeRepo({ "README.md": "x" }, { symlink: ["dist", "/"] })
     const { result } = await build(src, repoConfig())
     expect(result.ok).toBe(false)
-    expect(result.failureReason).toMatch(/outside the repository checkout/)
+    expect(result.failureReason).toMatch(/outside the repository/)
   })
 
   it("refuses a symlink INSIDE the output tree rather than silently skipping it", async () => {

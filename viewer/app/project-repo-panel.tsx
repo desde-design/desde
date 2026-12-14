@@ -818,9 +818,9 @@ function ConnectedRepoSummary({
       <dt className="text-muted-foreground">Branch</dt>
       <dd className="truncate">{repoConfig.branch}</dd>
       <dt className="text-muted-foreground">Install</dt>
-      <dd className="truncate">{repoConfig.installCommand}</dd>
+      <dd className="truncate">{repoConfig.installCommand || "None"}</dd>
       <dt className="text-muted-foreground">Build</dt>
-      <dd className="truncate">{repoConfig.buildCommand}</dd>
+      <dd className="truncate">{repoConfig.buildCommand || "None"}</dd>
       <dt className="text-muted-foreground">Output</dt>
       <dd className="truncate">{repoConfig.outputDir}</dd>
       <dt className="text-muted-foreground">Auto-deploy</dt>
@@ -1373,7 +1373,8 @@ function ConnectWizard({
       <Field
         label="Install command"
         htmlFor="repo-install-command"
-        error={buildFields.installCommand.length > 0 ? errors.installCommand : null}
+        hint="Leave empty if there is nothing to install."
+        error={errors.installCommand}
       >
         <Input
           id="repo-install-command"
@@ -1385,7 +1386,8 @@ function ConnectWizard({
       <Field
         label="Build command"
         htmlFor="repo-build-command"
-        error={buildFields.buildCommand.length > 0 ? errors.buildCommand : null}
+        hint="Leave empty if there is nothing to build."
+        error={errors.buildCommand}
       >
         <Input
           id="repo-build-command"
@@ -1395,8 +1397,9 @@ function ConnectWizard({
       </Field>
 
       <Field
-        label="Output dir"
+        label="Output folder"
         htmlFor="repo-output-dir"
+        hint="The folder that holds the finished site, with index.html directly inside it."
         error={buildFields.outputDir.length > 0 ? errors.outputDir : null}
       >
         <Input

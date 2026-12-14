@@ -1133,11 +1133,22 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         await expectRejected({ name: "" })
       })
 
-      it("rejects a missing/empty branch, installCommand, or buildCommand", async () => {
+      it("rejects an empty branch, and a command that is missing, not text, or too long", async () => {
         await expectRejected({ branch: "" })
-        await expectRejected({ installCommand: "" })
-        await expectRejected({ buildCommand: "" })
+        await expectRejected({ installCommand: undefined })
         await expectRejected({ installCommand: 12345 })
+        await expectRejected({ buildCommand: "a".repeat(2001) })
+      })
+
+      it("stores empty commands: a plain HTML site has nothing to install or build", async () => {
+        const built = appWithGithub()
+        const { project, ownerCookie } = await seedOwnedProject()
+        await request(built)
+          .put(`/api/v1/projects/${project.id}/repo`)
+          .set("Cookie", ownerCookie)
+          .send({ ...VALID_REPO_BODY, installCommand: "", buildCommand: "  " })
+          .expect(200)
+        expect((await storage.getProject(project.id))?.repoConfig).toMatchObject({ installCommand: "", buildCommand: "" })
       })
 
       it("rejects a non-boolean autoDeploy", async () => {

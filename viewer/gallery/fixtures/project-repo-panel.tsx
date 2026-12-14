@@ -412,11 +412,11 @@ function BuildFormErrorsFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       const build = document.getElementById("repo-build-command") as HTMLInputElement | null
       const output = document.getElementById("repo-output-dir") as HTMLInputElement | null
       if (cancelled || !branch || !install || !build || !output) return
-      // Argument-injection-shaped branch (leading `-`), whitespace-only
-      // commands, and a leading-slash output dir — one failure mode per field.
+      // Argument-injection-shaped branch (leading `-`), over-long commands,
+      // and a leading-slash output folder: one failure mode per field.
       setNativeValue(branch, "-invalid..branch")
-      setNativeValue(install, " ")
-      setNativeValue(build, " ")
+      setNativeValue(install, "npm ci ".repeat(300))
+      setNativeValue(build, "npm run build ".repeat(200))
       setNativeValue(output, "/etc/escape")
     })
     return () => {

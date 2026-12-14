@@ -58,16 +58,16 @@ export async function resolveOutputDir(checkoutRoot: string, outputDir: string):
   try {
     realOut = await fs.realpath(candidate)
   } catch {
-    throw new UnsafeOutputError(`Build output directory "${outputDir}" does not exist`)
+    throw new UnsafeOutputError(`Output folder "${outputDir}" does not exist after the build`)
   }
   if (realOut !== realRoot && !realOut.startsWith(realRoot + sep)) {
     // Deliberately does NOT name the resolved path — that would report host
     // filesystem layout back to whoever authored the repo.
-    throw new UnsafeOutputError(`Build output directory "${outputDir}" resolves outside the repository checkout`)
+    throw new UnsafeOutputError(`Output folder "${outputDir}" resolves outside the repository`)
   }
   const stat = await fs.stat(realOut)
   if (!stat.isDirectory()) {
-    throw new UnsafeOutputError(`Build output path "${outputDir}" is not a directory`)
+    throw new UnsafeOutputError(`Output folder "${outputDir}" is a file, not a folder`)
   }
   return realOut
 }

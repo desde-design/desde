@@ -24,6 +24,6 @@ export async function inspectBuild(
   return {
     kind: "static",
     outputDir: fallbackOutputDir,
-    reason: "No framework recognised; using the configured output dir",
+    reason: "No framework recognised; using the configured output folder",
   }
 }

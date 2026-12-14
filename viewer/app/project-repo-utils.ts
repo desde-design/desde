@@ -456,10 +456,10 @@ export function validateBranch(v: string): string | null {
   return null
 }
 
-/** `null` when valid, otherwise a user-facing message. Mirrors `validateCommand`. */
+/** `null` when valid, otherwise a user-facing message. Mirrors `validateCommand`: empty skips the step. */
 export function validateCommand(v: string, field: string): string | null {
-  if (v.trim().length === 0 || v.length > MAX_COMMAND_CHARS) {
-    return `${field} must be a non-empty string of at most ${MAX_COMMAND_CHARS} characters`
+  if (v.length > MAX_COMMAND_CHARS) {
+    return `${field} must be at most ${MAX_COMMAND_CHARS} characters`
   }
   return null
 }
@@ -491,7 +491,7 @@ export function isSafeRepoRelativePath(v: string): boolean {
 /** `null` when valid, otherwise a user-facing message. Mirrors `validateOutputDir`. */
 export function validateOutputDir(v: string): string | null {
   if (!isSafeRepoRelativePath(v)) {
-    return "Output dir must be a repo-relative path: no leading '/' or '\\', no drive letter, and no '..' segment"
+    return "Output folder must be a folder inside the repository, such as dist"
   }
   return null
 }
