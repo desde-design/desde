@@ -22,10 +22,10 @@
  *
  * ## The failed deployment, on the same connection
  *
- * The same stream tells a project manager when the latest deployment failed
+ * The same stream tells the page when the latest deployment failed
  * (MOD-122). It is read here rather than by a second hook because a second
  * hook would be a second connection, and a browser allows about six per site
- * over plain HTTP. Nobody but a manager is ever sent it.
+ * over plain HTTP.
  *
  * ## What it does not do
  *
@@ -71,7 +71,7 @@ export function useLivePrototypeOrigin(
    * one already on screen.
    */
   const [live, setLive] = useState<ReviewEmbedOrigin | null>(null)
-  /** The standing failure, or `null`: none, or this reader is not a manager. */
+  /** The standing failure, or `null` for none. */
   const [failure, setFailure] = useState<DeploymentFailure | null>(null)
 
   /**

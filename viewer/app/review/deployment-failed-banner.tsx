@@ -13,16 +13,20 @@ function versionAge(iso: string): string {
 
 /**
  * Says that the latest deployment failed and that an older version is what is
- * on screen (MOD-122). Only a project manager is ever sent the failure this
- * renders, so there is no role check here.
+ * on screen (MOD-122). Everyone who can open the project sees it. Why it
+ * failed is for the people who can fix it, so the link only offers that to
+ * them.
  */
 export function DeploymentFailedBanner({
   failure,
+  canSeeReason,
   onOpen,
   onDismiss,
   className,
 }: {
   failure: DeploymentFailure
+  /** Whether the details it opens say why, and have the log. */
+  canSeeReason: boolean
   /** Opens the failed deployment's details. */
   onOpen: () => void
   onDismiss: () => void
@@ -54,7 +58,7 @@ export function DeploymentFailedBanner({
         onClick={handleClick}
         className="underline underline-offset-2 hover:no-underline"
       >
-        See what went wrong
+        {canSeeReason ? "See what went wrong" : "See the deployment"}
       </a>
     </Callout>
   )

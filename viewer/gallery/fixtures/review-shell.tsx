@@ -494,7 +494,7 @@ async function flipCrashedProcessToRunning(cancelled: () => boolean): Promise<vo
 }
 
 /**
- * Sends the failed-deployment event the server sends to a project manager.
+ * Sends the failed-deployment event the server sends to every reader.
  * The live version's age is fixed at three days so the sentence is the one in
  * the spec.
  */
@@ -888,7 +888,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/deployment-failed-banner",
-      label: "Failed-deployment banner — managers only",
+      label: "Failed-deployment banner",
       render: () => (
         <ReviewShellFixture routes={FAILED_DEPLOYMENT_ROUTES} run={(cancelled) => sendDeploymentFailure(cancelled)} />
       ),

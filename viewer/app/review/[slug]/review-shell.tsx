@@ -1839,6 +1839,7 @@ export function ReviewShell({
         {deploymentFailure && deploymentFailure.deploymentId !== dismissedFailureId ? (
           <DeploymentFailedBanner
             failure={deploymentFailure}
+            canSeeReason={canManageAccess}
             className="flex-none shadow-xs"
             onOpen={() => {
               setOpenDeploymentId(deploymentFailure.deploymentId)
