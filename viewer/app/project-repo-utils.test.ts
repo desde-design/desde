@@ -410,6 +410,10 @@ describe("validateOutputDir", () => {
   it("accepts a safe path", () => {
     expect(validateOutputDir("dist")).toBeNull()
   })
+  it("accepts empty: the build finds the folder", () => {
+    expect(validateOutputDir("")).toBeNull()
+    expect(validateOutputDir("  ")).toBeNull()
+  })
 })
 
 describe("validateBuildFields / buildFieldsAreValid", () => {

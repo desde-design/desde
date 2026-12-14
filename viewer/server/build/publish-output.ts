@@ -4,7 +4,7 @@
  * Extracted from `api/deployments-routes.ts`, whose own docstring said the
  * bundle-upload route was the escape hatch and that "Phase 3's build runner
  * will reuse this same extract-and-activate path." Two copies of this would
- * drift: `requireIndexHtml` here is exactly that — shared from the start.
+ * drift.
  *
  * The root-absolute-asset-reference scan is the same idea, one module over:
  * it used to live ONLY in the upload lane (an ad hoc regex keyed off the
@@ -35,6 +35,10 @@ export class UnsafeOutputError extends Error {
   }
 }
 
+/** The way out of a wrong output folder. The same words are on the settings form. */
+export const CHANGE_OUTPUT_FOLDER =
+  "Change it in Repository settings, or clear it to find the folder automatically."
+
 /**
  * Resolves `outputDir` against the checkout root and proves the result is
  * still inside it, following symlinks.
@@ -58,7 +62,7 @@ export async function resolveOutputDir(checkoutRoot: string, outputDir: string):
   try {
     realOut = await fs.realpath(candidate)
   } catch {
-    throw new UnsafeOutputError(`Output folder "${outputDir}" does not exist after the build`)
+    throw new UnsafeOutputError(`Output folder "${outputDir}" does not exist after the build. ${CHANGE_OUTPUT_FOLDER}`)
   }
   if (realOut !== realRoot && !realOut.startsWith(realRoot + sep)) {
     // Deliberately does NOT name the resolved path — that would report host
@@ -67,7 +71,7 @@ export async function resolveOutputDir(checkoutRoot: string, outputDir: string):
   }
   const stat = await fs.stat(realOut)
   if (!stat.isDirectory()) {
-    throw new UnsafeOutputError(`Output folder "${outputDir}" is a file, not a folder`)
+    throw new UnsafeOutputError(`Output folder "${outputDir}" is a file, not a folder. ${CHANGE_OUTPUT_FOLDER}`)
   }
   return realOut
 }
@@ -232,15 +236,5 @@ export async function pruneSupersededDeploymentAssets(
     } catch (error) {
       console.error(`[viewer] failed to prune superseded deployment ${d.id}:`, error)
     }
-  }
-}
-
-/**
- * The one structural requirement on build output, shared with the upload
- * lane: something has to be served at `/p/{slug}/`.
- */
-export function requireIndexHtml(files: string[]): void {
-  if (!files.includes("index.html")) {
-    throw new UnsafeOutputError("Build output has no index.html at its root")
   }
 }

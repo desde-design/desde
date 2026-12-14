@@ -16,11 +16,12 @@ import { checkoutDirFor, keepCheckout } from "./checkouts"
 import { buildEnv, buildStepEnv, execStep, redact } from "./exec"
 import { inspectBuild } from "./frameworks"
 import type { FrameworkAdapter } from "./frameworks"
+import { listSiteFolders } from "./frameworks/site-folder"
 import {
+  CHANGE_OUTPUT_FOLDER,
   UnsafeOutputError,
   collectOutputFiles,
   publishOutputDir,
-  requireIndexHtml,
   resolveOutputDir,
 } from "./publish-output"
 import { scanOutputTreeForRootAbsoluteAssets } from "./root-absolute-scan"
@@ -223,7 +224,14 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // private-registry credential inlined into the command
         // (`NPM_TOKEN=... npm ci`) would otherwise land in a log readable by
         // every project owner/admin.
-        //
+
+        // Only when the project names no output folder: what is here already
+        // is how the build's own pages are told from the repository's, and an
+        // install step can make them too. With nothing to build, whatever is
+        // here is the site.
+        const before =
+          repo.outputDir === "" && repo.buildCommand.trim() ? await listSiteFolders(checkout) : undefined
+
         // An empty command means there is nothing to do. The step is left out
         // of the list rather than shown as done, because it never ran.
         if (repo.installCommand.trim()) {
@@ -249,7 +257,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         }
 
         beginStep("Publish")
-        const shape = await inspectBuild(checkout, repo.outputDir, opts.adapters)
+        const shape = await inspectBuild(checkout, repo.outputDir, opts.adapters, before)
         switch (shape.kind) {
           case "server": {
             say(`\nPublishing as a server prototype (${shape.reason}). The output folder is not used.\n`)
@@ -295,14 +303,20 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             return _exhaustive
           }
         }
-        if (shape.outputDir !== repo.outputDir) {
+        if (repo.outputDir === "") {
+          say(`\nPublishing ${shape.outputDir} (${shape.reason})\n`)
+        } else if (shape.outputDir !== repo.outputDir) {
           say(`\nPublishing ${shape.outputDir} (${shape.reason}; the configured "${repo.outputDir}" is not used)\n`)
         } else {
           say(`\nPublishing ${shape.outputDir}\n`)
         }
         const outputRoot = await resolveOutputDir(checkout, shape.outputDir)
         const files = await collectOutputFiles(outputRoot)
-        requireIndexHtml(files)
+        if (!files.includes("index.html")) {
+          throw new UnsafeOutputError(
+            `Output folder "${shape.outputDir}" has no index.html directly inside it. ${CHANGE_OUTPUT_FOLDER}`,
+          )
+        }
         const published = await publishOutputDir(
           opts.assets,
           deployment.id,

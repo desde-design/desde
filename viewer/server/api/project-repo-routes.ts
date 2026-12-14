@@ -156,8 +156,12 @@ function validateOutputDir(v: unknown): string | null {
   // a hostile rejection for a harmless typo. Trimming first also closes
   // the whitespace-only case (`"   "` trims to `""`, which the length
   // check rejects) that previously satisfied every rule.
-  if (typeof v !== "string" || !isSafeRepoRelativePath(v.trim())) {
-    return "outputDir must be a repo-relative path: no leading '/' or '\\', no drive letter, and no '..' segment"
+  //
+  // Empty is allowed and means the build finds the folder itself
+  // (`build/frameworks/site-folder.ts`). `.` is still refused: it NAMES the
+  // repository root, and the search never answers with that.
+  if (typeof v !== "string" || (v.trim() !== "" && !isSafeRepoRelativePath(v.trim()))) {
+    return "outputDir must be empty, or a repo-relative path: no leading '/' or '\\', no drive letter, and no '..' segment"
   }
   return null
 }

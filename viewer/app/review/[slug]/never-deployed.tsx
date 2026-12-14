@@ -36,7 +36,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from "react"
-import { Plug, Rocket, ScrollText } from "lucide-react"
+import { Plug, Rocket, ScrollText, Settings } from "lucide-react"
 import { AppHeader, Callout, EmptyState, ProjectLoader } from "@/components/blocks"
 import { Button } from "@/components/ui/button"
 import {
@@ -48,7 +48,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { AccountMenu } from "../../account-menu"
-import type { DeploymentView } from "../../build-log-utils"
+import { asSentence, type DeploymentView } from "../../build-log-utils"
 import { clearUrlParams } from "../../github-access-flow"
 import { GithubAppUnreachableBanner } from "../../github-app-unreachable-banner"
 import { canManageProjects } from "../../instance-role"
@@ -56,6 +56,7 @@ import { LoadFailure } from "../../load-failure"
 import { useCurrentUser } from "../../use-current-user"
 import { DeploymentDetailDialog } from "../deployment-detail-dialog"
 import { loadDeployments } from "../deployments-panel"
+import { RepoSettingsDialog } from "../repo-settings-dialog"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useProjectDetail } from "../use-project-detail"
@@ -149,6 +150,14 @@ function FirstBuild({ project }: { project: ProjectSummary }) {
   })
   const latestStatus = build.deployment?.status ?? null
 
+  // `?repo=1` is where the GitHub round trip comes back to, as on the review
+  // screen.
+  const [settingsOpen, setSettingsOpen] = useState(() => new URLSearchParams(window.location.search).has("repo"))
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    clearUrlParams("repo")
+  }
+
   // Set once, and never cleared: see `NeverDeployedInput.sawBuilding`.
   // Adjusted during render rather than in an effect, which is React's own
   // shape for remembering something from an earlier render.
@@ -236,11 +245,27 @@ function FirstBuild({ project }: { project: ProjectSummary }) {
         <PageMessage
           tone="failure"
           title="The first deployment failed"
-          description="The build did not finish. The log shows why."
+          description={`${asSentence(build.deployment?.failureReason ?? "The build did not finish")} The log has the details.`}
           notice={build.error ? <Callout tone="destructive">{build.error}</Callout> : null}
         >
           <DeployButton label="Try again" build={build} />
+          {/* The branch, the commands and the output folder are all in there,
+              which is what a first deployment usually fails on. Saving only
+              closes it: Try again is right here, and says what it does. */}
+          {repo ? (
+            <Button variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
+              <Settings />
+              Repository settings
+            </Button>
+          ) : null}
           {build.log ? <BuildLogButton log={build.log} /> : null}
+          <RepoSettingsDialog
+            projectId={project.id}
+            slug={project.slug}
+            open={settingsOpen}
+            onClose={closeSettings}
+            onSaved={closeSettings}
+          />
         </PageMessage>
       )
     case "deployed":
@@ -278,7 +303,7 @@ function PageMessage({
        the block spaces title/description tightly and then the action row
        apart from both. Passing the sentence as a child put it on the same
        line as the buttons. */
-    <EmptyState size="sm" frame="page" tone={tone} title={title} description={description}>
+    <EmptyState size="sm" frame="page" tone={tone} title={title} description={description} className="[&>p]:max-w-xl [&>p]:text-balance">
       <div className="flex w-full max-w-2xl flex-col items-center gap-4">
         {notice ? <div className="w-full">{notice}</div> : null}
         <div className="flex items-center gap-2">{children}</div>

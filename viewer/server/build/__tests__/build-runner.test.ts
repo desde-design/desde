@@ -273,6 +273,39 @@ describe("in-process build runner", () => {
     expect(log).toMatch(says)
   })
 
+  it("finds the output folder when none is set, and says which it used", async () => {
+    const src = await makeRepo({ "index.html": "source", "old/index.html": "committed" })
+    const { result, assets, log } = await build(
+      src,
+      repoConfig({ outputDir: "", buildCommand: "mkdir -p build && echo made > build/index.html" }),
+    )
+    expect(result.ok).toBe(true)
+    expect(assets.written.get("index.html")?.toString()).toBe("made\n")
+    expect(log).toContain("Publishing build (found automatically)")
+  })
+
+  it("counts a page the install step made", async () => {
+    const src = await makeRepo({ "README.md": "x" })
+    const config = { outputDir: "", installCommand: "mkdir dist && echo hi > dist/index.html", buildCommand: "true" }
+    const { result } = await build(src, repoConfig(config))
+    expect(result.failureReason ?? null).toBeNull()
+    expect(result.ok).toBe(true)
+  })
+
+  it.each([
+    ["no folder", {}, "true", /did not make a folder with an index\.html/],
+    ["several", {}, "mkdir a b && touch a/index.html b/index.html", /More than one folder.*: a, b\./],
+    ["the named one is missing", { outputDir: "dist" }, "true", /Output folder "dist" does not exist after the build/],
+    ["the named one has no page", { outputDir: "dist" }, "mkdir dist && touch dist/a.js", /Output folder "dist" has no index\.html/],
+  ])("points at the setting when the output folder is the problem: %s", async (_name, config, buildCommand, says) => {
+    const src = await makeRepo({ "README.md": "x" })
+    const { result, log } = await build(src, repoConfig({ outputDir: "", ...config, buildCommand }))
+    expect(result.ok).toBe(false)
+    expect(result.failureReason).toMatch(says)
+    expect(result.failureReason).toContain("Repository settings")
+    expect(log.trimEnd().endsWith(result.failureReason!)).toBe(true)
+  })
+
   it("fails a build whose output has no index.html at its root", async () => {
     const src = await makeRepo({ "dist/main.js": "x" })
     const { result } = await build(src, repoConfig())

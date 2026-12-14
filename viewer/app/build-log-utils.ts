@@ -93,6 +93,8 @@ export interface DeploymentView {
    * nothing" — which is why the route omits the key rather than sending "".
    */
   buildLog?: string
+  /** Why it failed, in one sentence. Absent for the same readers as `buildLog`. */
+  failureReason?: string | null
   warnings: DeploymentWarning[] | null
   createdAt: string
   /**
@@ -125,6 +127,7 @@ export function isDeploymentView(v: unknown): v is DeploymentView {
     // owner/admin". The client was throwing away rows the server meant them
     // to have. Fixed 2026-08-21.
     (d.buildLog === undefined || typeof d.buildLog === "string") &&
+    (d.failureReason === undefined || d.failureReason === null || typeof d.failureReason === "string") &&
     // Same optionality rule as `buildLog`, for a different reason: absent
     // means an older viewer, `null` means an upload. Neither is an error, and
     // a malformed array drops the whole row rather than rendering half a
@@ -136,6 +139,10 @@ export function isDeploymentView(v: unknown): v is DeploymentView {
     typeof d.createdAt === "string" &&
     (d.serve === undefined || d.serve === "static" || d.serve === "server")
   )
+}
+
+export function asSentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`
 }
 
 /** Short sha for display. Returns a dash when a build never resolved one. */

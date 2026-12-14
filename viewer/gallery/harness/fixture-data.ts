@@ -579,6 +579,7 @@ export function sampleDeployment(
     buildLog: string
     warnings: SampleDeploymentWarning[] | null
     steps: SampleBuildStep[] | null
+    failureReason: string | null
     createdAt: string
   }> = {},
 ) {

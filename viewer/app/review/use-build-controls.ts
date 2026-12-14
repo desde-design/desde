@@ -126,6 +126,7 @@ export function useBuildControls({
         status?: string
         commitSha?: string | null
         warnings?: DeploymentView["warnings"]
+        failureReason?: string | null
       }
       setDeployment((prev) =>
         prev
@@ -134,6 +135,7 @@ export function useBuildControls({
               status: data.status === "deployed" ? "deployed" : "failed",
               commitSha: data.commitSha ?? prev.commitSha,
               warnings: data.warnings !== undefined ? data.warnings : prev.warnings,
+              failureReason: data.failureReason ?? null,
             }
           : prev,
       )

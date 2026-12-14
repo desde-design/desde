@@ -374,7 +374,8 @@ export const MAX_PATH_CHARS = 1024
 
 export const DEFAULT_INSTALL_COMMAND = "npm ci"
 export const DEFAULT_BUILD_COMMAND = "npm run build"
-export const DEFAULT_OUTPUT_DIR = "dist"
+/** Empty: the build finds the folder. */
+export const DEFAULT_OUTPUT_DIR = ""
 
 export interface BuildFieldsDraft {
   branch: string
@@ -490,8 +491,8 @@ export function isSafeRepoRelativePath(v: string): boolean {
 
 /** `null` when valid, otherwise a user-facing message. Mirrors `validateOutputDir`. */
 export function validateOutputDir(v: string): string | null {
-  if (!isSafeRepoRelativePath(v)) {
-    return "Output folder must be a folder inside the repository, such as dist"
+  if (v.trim() !== "" && !isSafeRepoRelativePath(v)) {
+    return "Output folder must be a folder inside the repository, such as dist, or empty"
   }
   return null
 }

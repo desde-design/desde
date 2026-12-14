@@ -163,6 +163,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
             status: current.status,
             commitSha: current.commitSha,
             warnings: current.warnings,
+            failureReason: current.failureReason,
           })}\n\n`,
         )
         cleanup()
