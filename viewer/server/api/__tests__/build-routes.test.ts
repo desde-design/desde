@@ -136,6 +136,7 @@ describe("POST /projects/:id/deployments/build", () => {
       async start() {
         throw new BuildQueueFullError()
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {},
     }
@@ -175,6 +176,7 @@ describe("POST /projects/:id/deployments/build", () => {
       async start() {
         throw new BuildInProgressError("dep-123")
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {},
     }
@@ -219,6 +221,7 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
         calls.push(args)
         return "dep-1"
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {},
     }

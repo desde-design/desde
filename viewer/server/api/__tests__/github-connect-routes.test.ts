@@ -742,6 +742,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           async start() {
             throw new BuildQueueFullError()
           },
+          startFromPush: async () => "dropped",
           activeDeploymentFor: () => undefined,
           async shutdown() {},
         }
