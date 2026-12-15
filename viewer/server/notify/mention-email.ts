@@ -58,7 +58,7 @@ const MAX_SUBJECT_FRAGMENT_CHARS = 120
  * plain hygiene of not letting a self-declared name push a subject line to
  * an arbitrary length.
  */
-function headerSafe(text: string): string {
+export function headerSafe(text: string): string {
   // C0 (which includes CR and LF) + DEL + C1, written as \u escapes
   // rather than literal control characters so the source stays greppable.
   const cleaned = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim()

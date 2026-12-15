@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import { InMemoryStorage } from "../storage/in-memory-storage"
 import { loadConfig } from "../config"
 import { tmpViewerDataDir } from "../__tests__/test-config"
+import { upsertTestUser } from "../__tests__/user-fixtures"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import { resolveProjectName, runOutboxDrainTick, startOutboxDrain } from "./outbox-drain"
 
@@ -163,6 +164,75 @@ describe("runOutboxDrainTick", () => {
 
     listSpy.mockRestore()
     errorSpy.mockRestore()
+  })
+})
+
+/** MOD-122 S0: the second kind of email in the same queue. */
+describe("runOutboxDrainTick: failed deployments", () => {
+  async function seedFailure() {
+    const storage = new InMemoryStorage()
+    const email = createRecordingEmailProvider()
+    const config = loadConfig({ VIEWER_ADMIN_TOKEN: "secret", VIEWER_PUBLIC_URL: "https://viewer.example.com", VIEWER_UNSUBSCRIBE_SECRET: "shh", VIEWER_DATA_DIR: tmpViewerDataDir() })
+    const editor = await upsertTestUser(storage, {
+      provider: "github",
+      providerUserId: "1",
+      email: "ed@example.com",
+      displayName: "Ed",
+      avatarUrl: "",
+      role: "editor",
+    })
+    const project = await storage.createProject({ slug: "acme", name: "Acme" })
+    const deployment = await storage.createDeployment({ projectId: project.id, startedByUserId: editor.id })
+    await storage.updateDeployment(deployment.id, {
+      commitMessage: "Add payment step",
+      steps: [
+        { name: "Clone", status: "succeeded", startedAt: "2026-01-01T00:00:00.000Z" },
+        { name: "Install", status: "failed", startedAt: "2026-01-01T00:00:01.000Z" },
+      ],
+    })
+    // P0d. The log can carry private values, and an email cannot be taken back.
+    await storage.appendDeploymentLog(deployment.id, "MARKER_FROM_THE_LOG npm ERR!\n", 10_000)
+    await storage.failDeployment(deployment.id, { reason: "Install failed", notify: true })
+    const [notification] = await storage.listPendingNotifications(10)
+    return { storage, email, config, editor, project, deployment, notification }
+  }
+
+  it("emails the starter once, with the short reason and none of the log", async () => {
+    const { storage, email, config, deployment, notification } = await seedFailure()
+    await runOutboxDrainTick({ storage, email, config })
+    await runOutboxDrainTick({ storage, email, config })
+    expect(email.calls).toHaveLength(1)
+    const [call] = email.calls
+    expect(call.to).toBe("ed@example.com")
+    expect(call.subject).toBe("Deployment failed: Acme")
+    expect(call.html).toContain("The install step failed.")
+    expect(call.html).toContain("Add payment step")
+    expect(call.html).toContain("Nothing is live yet.")
+    expect(call.html).toContain(`https://viewer.example.com/review/acme?deployment=${deployment.id}`)
+    expect(call.html).not.toContain("MARKER_FROM_THE_LOG")
+    expect((await storage.getNotification(notification.id))?.status).toBe("sent")
+  })
+
+  it("marks the row error when the deployment is gone", async () => {
+    const { storage, email, config, notification } = await seedFailure()
+    vi.spyOn(storage, "getDeployment").mockResolvedValue(null)
+    await runOutboxDrainTick({ storage, email, config })
+    expect(email.calls).toHaveLength(0)
+    expect((await storage.getNotification(notification.id))?.status).toBe("error")
+  })
+
+  it("marks the row error when the mail server refuses it", async () => {
+    const { storage, email, config, notification } = await seedFailure()
+    await runOutboxDrainTick({ storage, email: { ...email, send: async () => false }, config })
+    expect((await storage.getNotification(notification.id))?.status).toBe("error")
+  })
+
+  it("marks the row sent when there is nobody to tell", async () => {
+    const { storage, email, config, editor, notification } = await seedFailure()
+    await storage.setUserStatus(editor.id, "removed")
+    await runOutboxDrainTick({ storage, email, config })
+    expect(email.calls).toHaveLength(0)
+    expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })
 })
 

@@ -1,6 +1,7 @@
 /**
  * Outbox drain loop — periodically claims pending `NotificationOutbox` rows
- * and delivers them via `processIntent` (`mention-email.ts`).
+ * and delivers them: a mention via `processIntent` (`mention-email.ts`), a
+ * failed deployment via `deployment-failed-email.ts`.
  *
  * Claim-before-process is what makes delivery exactly-once even with
  * multiple ticks (or, later, multiple processes) racing the same row:
@@ -12,7 +13,14 @@
 import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../config"
-import type { NotificationOutbox, Project, StorageAdapter } from "../storage/types"
+import type {
+  DeploymentFailedNotification,
+  MentionNotification,
+  NotificationOutbox,
+  Project,
+  StorageAdapter,
+} from "../storage/types"
+import { deploymentFailedEmail, deploymentFailureRecipients } from "./deployment-failed-email"
 import {
   processIntent,
   type MentionComment,
@@ -65,7 +73,7 @@ function buildProcessIntentDeps(
   storage: StorageAdapter,
   email: EmailProvider,
   config: ViewerConfig,
-  intent: NotificationOutbox,
+  intent: MentionNotification,
 ): ProcessIntentDeps {
   return {
     intent: { id: intent.id, commentId: intent.commentId, recipientIds: intent.recipientIds },
@@ -110,6 +118,61 @@ function buildProcessIntentDeps(
 }
 
 /**
+ * Sends one failed-deployment email per recipient, then marks the row. Same
+ * rules as a mention: `error` when the thing it is about is gone or any send
+ * failed, and `sent` when there was simply nobody to tell.
+ */
+async function processDeploymentFailure(
+  storage: StorageAdapter,
+  email: EmailProvider,
+  config: ViewerConfig,
+  notification: DeploymentFailedNotification,
+): Promise<void> {
+  const deployment = await storage.getDeployment(notification.deploymentId)
+  const project = await storage.getProject(notification.projectId)
+  if (!deployment || !project) {
+    await storage.setNotificationStatus(notification.id, "error")
+    return
+  }
+  const { subject, html } = deploymentFailedEmail({
+    deploymentId: deployment.id,
+    projectName: resolveProjectName(project, project.id),
+    projectSlug: project.slug,
+    failedStep: deployment.steps?.find((step) => step.status === "failed")?.name ?? null,
+    failureReason: deployment.failureReason,
+    commitMessage: deployment.commitMessage,
+    commitSha: deployment.commitSha,
+    hasLiveVersion: project.activeDeploymentId !== null,
+    baseUrl: config.publicUrl,
+  })
+  let allSent = true
+  for (const user of await deploymentFailureRecipients(storage, deployment, project)) {
+    if (!(await email.send(user.email, subject, html))) allSent = false
+  }
+  await storage.setNotificationStatus(notification.id, allSent ? "sent" : "error")
+}
+
+async function deliver(
+  storage: StorageAdapter,
+  email: EmailProvider,
+  config: ViewerConfig,
+  notification: NotificationOutbox,
+): Promise<void> {
+  switch (notification.kind) {
+    case "mention":
+      await processIntent(buildProcessIntentDeps(storage, email, config, notification))
+      return
+    case "deployment-failed":
+      await processDeploymentFailure(storage, email, config, notification)
+      return
+    default: {
+      const unhandledKind: never = notification
+      throw new Error(`Unknown notification kind: ${JSON.stringify(unhandledKind)}`)
+    }
+  }
+}
+
+/**
  * Process one batch of pending notifications. Exported so tests can invoke a
  * single drain pass directly instead of racing a real interval timer.
  */
@@ -136,7 +199,7 @@ export async function runOutboxDrainTick(deps: OutboxDrainDeps): Promise<void> {
       if (!claimed) continue // lost the race (or already processed) — never send twice
 
       try {
-        await processIntent(buildProcessIntentDeps(deps.storage, email, deps.config, notification))
+        await deliver(deps.storage, email, deps.config, notification)
       } catch (err) {
         console.error(`[viewer] outbox drain: failed to process notification ${notification.id}:`, err)
         // Best-effort: leave the row in a terminal state rather than stuck at

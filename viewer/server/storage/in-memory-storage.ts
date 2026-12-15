@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto"
 import { ConflictError, NotFoundError } from "./errors"
-import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE } from "./log-append"
+import {
+  MAX_BUILD_LOG_BYTES,
+  appendBounded,
+  INTERRUPTED_BUILD_LOG_LINE,
+  INTERRUPTED_DEPLOYMENT_REASON,
+} from "./log-append"
 import { omitUndefined } from "./patch-utils"
 import type {
   CreateUserInput,
@@ -13,6 +18,7 @@ import type {
   InstanceRole,
   MachineToken,
   MachineTokenCreateInput,
+  MentionNotification,
   NotificationOutbox,
   Participant,
   Project,
@@ -87,10 +93,7 @@ export class InMemoryStorage implements StorageAdapter {
 
   /** Deep-clone a NotificationOutbox so returned values are detached from internal state. */
   private cloneNotificationOutbox(n: NotificationOutbox): NotificationOutbox {
-    return {
-      ...n,
-      recipientIds: [...n.recipientIds],
-    }
+    return n.kind === "mention" ? { ...n, recipientIds: [...n.recipientIds] } : { ...n }
   }
 
   /** Clone a User so returned values are detached from internal state. Shallow spread suffices — both are flat objects. */
@@ -283,6 +286,8 @@ export class InMemoryStorage implements StorageAdapter {
       serverStart: null,
       serverCwd: null,
       activatedAt: null,
+      startedByUserId: input.startedByUserId ?? null,
+      failureReason: null,
       createdAt: this.nextTimestamp(),
     }
     this.deployments.set(deployment.id, deployment)
@@ -301,6 +306,10 @@ export class InMemoryStorage implements StorageAdapter {
       .map((d) => ({ ...d }))
   }
 
+  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
+    return (await this.listDeployments(projectId)).find((d) => d.status !== "building") ?? null
+  }
+
   async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {
     const d = this.deployments.get(id)
     if (!d) return
@@ -314,6 +323,7 @@ export class InMemoryStorage implements StorageAdapter {
     for (const d of this.deployments.values()) {
       if (d.status !== "building") continue
       d.status = "failed"
+      d.failureReason = INTERRUPTED_DEPLOYMENT_REASON
       // Fix wave 10, item 4: through the same bounded-append path every
       // OTHER write to `buildLog` goes through — a raw `+=` here bypassed
       // `MAX_BUILD_LOG_BYTES` entirely, so a log already at (or near) the cap
@@ -337,6 +347,25 @@ export class InMemoryStorage implements StorageAdapter {
     const updated: Deployment = { ...existing, ...omitUndefined(patch) }
     this.deployments.set(id, updated)
     return { ...updated }
+  }
+
+  async failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment> {
+    const existing = this.deployments.get(id)
+    if (!existing) throw new NotFoundError("Deployment", id)
+    if (existing.status === "failed") return { ...existing }
+    const failed: Deployment = { ...existing, status: "failed", failureReason: input.reason }
+    this.deployments.set(id, failed)
+    if (input.notify) {
+      this.outbox.push({
+        id: randomUUID(),
+        projectId: existing.projectId,
+        kind: "deployment-failed",
+        deploymentId: id,
+        status: "pending",
+        createdAt: this.nextTimestamp(),
+      })
+    }
+    return { ...failed }
   }
 
   async listComments(projectId: string): Promise<Comment[]> {
@@ -444,10 +473,11 @@ export class InMemoryStorage implements StorageAdapter {
     return this.cloneParticipant(participant)
   }
 
-  async enqueueNotification(input: EnqueueNotificationInput): Promise<NotificationOutbox> {
-    const notification: NotificationOutbox = {
+  async enqueueNotification(input: EnqueueNotificationInput): Promise<MentionNotification> {
+    const notification: MentionNotification = {
       id: randomUUID(),
       projectId: input.projectId,
+      kind: "mention",
       commentId: input.commentId,
       replyId: input.replyId ?? null,
       recipientIds: [...input.recipientIds],
@@ -455,7 +485,7 @@ export class InMemoryStorage implements StorageAdapter {
       createdAt: this.nextTimestamp(),
     }
     this.outbox.push(notification)
-    return this.cloneNotificationOutbox(notification)
+    return { ...notification, recipientIds: [...notification.recipientIds] }
   }
 
   async listPendingNotifications(limit: number): Promise<NotificationOutbox[]> {

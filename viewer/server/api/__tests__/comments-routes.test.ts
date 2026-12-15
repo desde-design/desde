@@ -511,7 +511,7 @@ describe("comments API", () => {
       mentions: [mo.id, sam.id],
     })
     const pending = await storage.listPendingNotifications(10)
-    const recipients = pending.flatMap((n) => n.recipientIds)
+    const recipients = pending.flatMap((n) => (n.kind === "mention" ? n.recipientIds : []))
     expect(recipients).toContain(sam.id)
     expect(recipients).not.toContain(mo.id) // author excluded (self-mention)
   })
@@ -716,13 +716,13 @@ describe("comments API", () => {
 
     // 10 x 20 = 200, the default hourly ceiling.
     for (let i = 0; i < 10; i++) expect((await post()).status).toBe(201)
-    expect((await storage.listPendingNotifications(1000)).flatMap((n) => n.recipientIds)).toHaveLength(200)
+    expect((await storage.listPendingNotifications(1000)).flatMap((n) => (n.kind === "mention" ? n.recipientIds : []))).toHaveLength(200)
 
     // The 11th comment is still ACCEPTED — the review record is what the
     // user asked for; only the outbound mail is dropped.
     const over = await post()
     expect(over.status).toBe(201)
-    expect((await storage.listPendingNotifications(1000)).flatMap((n) => n.recipientIds)).toHaveLength(200)
+    expect((await storage.listPendingNotifications(1000)).flatMap((n) => (n.kind === "mention" ? n.recipientIds : []))).toHaveLength(200)
   })
 
   describe("read-path field scoping — emails are member-only (security audit S3)", () => {

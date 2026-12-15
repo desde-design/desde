@@ -11,7 +11,7 @@
 import { Router } from "express"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { AppDeps, RawBodyRequest } from "../create-app"
-import { BuildQueueFullError } from "../build/build-queue"
+import type { Project } from "../storage/types"
 
 /**
  * Constant-time compare of two signature strings.
@@ -60,6 +60,20 @@ const MAX_TRACKED_DELIVERY_IDS = 5_000
  * fact.
  */
 const MAX_PAYLOAD_AGE_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The account of the person who pushed, or `null`.
+ *
+ * GitHub's numeric `sender.id` is matched to the identity stored at sign-in.
+ * An account created by email has none, and a pusher may have no account at
+ * all; both are ordinary. Only a number is looked up: the built-in local
+ * account is stored under the `github` provider too, keyed on a word.
+ */
+async function pusherUserId(deps: AppDeps, payload: Record<string, unknown>): Promise<string | null> {
+  const id = (payload.sender as { id?: unknown } | null | undefined)?.id
+  if (typeof id !== "number") return null
+  return (await deps.storage.getUserByProviderIdentity("github", String(id)))?.id ?? null
+}
 
 export function createWebhookRoutes(deps: AppDeps): Router {
   const router = Router()
@@ -196,40 +210,40 @@ export function createWebhookRoutes(deps: AppDeps): Router {
         return
       }
 
-      const projects = await deps.storage.listProjects()
-      const matches = projects.filter((p) => {
+      const deploysThisPush = (p: Project): boolean => {
         const cfg = p.repoConfig
         if (!cfg || !cfg.autoDeploy) return false
         return `${cfg.owner}/${cfg.name}`.toLowerCase() === fullName && cfg.branch === branch
-      })
+      }
+      const matches = (await deps.storage.listProjects()).filter(deploysThisPush)
+
+      // Before the queue is read, not after: an await in between could leave
+      // this holding a queue a reload has already replaced.
+      const startedByUserId = matches.length > 0 ? await pusherUserId(deps, payload) : null
 
       // One read for the whole fan-out, taken before the loop's first await:
       // a reload partway through must not leave half the matched projects
       // building on the old queue and half on the new one.
       const buildQueue = deps.github.buildQueue
-      const started: string[] = []
+      const outcomes: string[] = []
       for (const project of matches) {
         if (!buildQueue) break
-        try {
-          started.push(await buildQueue.start(project.id, after))
-        } catch (error) {
-          // K01: global capacity is exhausted — every remaining project in
-          // this fan-out would reject identically, so stop trying instead of
-          // burning a lookup per remaining match for a foregone conclusion.
-          // A per-project `BuildInProgressError` (below) is NOT this: only
-          // that one project is blocked, so the loop keeps trying the rest.
-          if (error instanceof BuildQueueFullError) break
-          // Already building (or transiently failed to start). Swallowed on
-          // purpose: a 5xx here makes GitHub retry the delivery, which would
-          // hammer a project that is mid-build. The push that is already
-          // running will produce the same tip anyway.
-        }
+        // Never throws, and never refuses: a project that is mid-build, or a
+        // Viewer with every slot taken, gets to this push afterwards.
+        outcomes.push(
+          await buildQueue.startFromPush(project.id, {
+            commitSha: after,
+            startedByUserId,
+            stillWanted: deploysThisPush,
+          }),
+        )
       }
+      const count = (outcome: string) => outcomes.filter((o) => o === outcome).length
 
       // Always 200, even when nothing matched. GitHub shows a failed delivery
       // prominently, and "no project is wired to this repo" is not an error
       // an operator should have to chase in the deliveries tab.
-      res.json({ ok: true, matched: matches.length, started: started.length })
+      res.json({ ok: true, matched: matches.length, started: count("started"), waiting: count("waiting") })
     },
   )
 

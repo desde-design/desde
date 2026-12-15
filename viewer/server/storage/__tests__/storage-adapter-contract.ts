@@ -1479,13 +1479,13 @@ export function storageAdapterContract(
         const a = await store.enqueueNotification({ projectId: p.id, commentId: "c1", recipientIds: ["r1", "r2"] })
         const b = await store.enqueueNotification({ projectId: p.id, commentId: "c2", replyId: "rep1", recipientIds: ["r3"] })
         expect(a.status).toBe("pending")
-        expect(a.replyId).toBeNull()
-        expect(b.replyId).toBe("rep1")
+        expect(a).toMatchObject({ kind: "mention", replyId: null })
+        expect(b).toMatchObject({ kind: "mention", replyId: "rep1" })
         const pending = await store.listPendingNotifications(10)
-        expect(pending.map((n) => n.commentId)).toEqual(["c1", "c2"])
+        expect(pending).toMatchObject([{ commentId: "c1" }, { commentId: "c2" }])
         expect(await store.claimNotification(a.id)).toBe(true)
         expect(await store.claimNotification(a.id)).toBe(false) // already claimed — never twice
-        expect((await store.listPendingNotifications(10)).map((n) => n.commentId)).toEqual(["c2"]) // a no longer pending
+        expect(await store.listPendingNotifications(10)).toMatchObject([{ commentId: "c2" }]) // a no longer pending
         await store.close()
         await opts.cleanup?.()
       })
@@ -3370,6 +3370,152 @@ export function storageAdapterContract(
         // single time `markInterruptedBuildsFailed` ran.
         expect(afterAlreadyMarked?.buildLog).toBe(alreadyMarked)
 
+        await store.close()
+        await opts.cleanup?.()
+      })
+    })
+
+    /**
+     * MOD-122 S0. Marking a deployment failed and queuing its email is ONE
+     * call, so neither can happen without the other.
+     */
+    describe("failed deployments", () => {
+      const notices = async (store: StorageAdapter) =>
+        (await store.listPendingNotifications(50)).filter((n) => n.kind === "deployment-failed")
+
+      it("records who started a deployment, and null when nobody is known", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-starter", name: "F" })
+        const started = await store.createDeployment({ projectId: p.id, startedByUserId: "u1" })
+        const unknown = await store.createDeployment({ projectId: p.id })
+        expect((await store.getDeployment(started.id))?.startedByUserId).toBe("u1")
+        expect((await store.getDeployment(unknown.id))?.startedByUserId).toBeNull()
+        expect((await store.getDeployment(unknown.id))?.failureReason).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("failDeployment marks it failed, stores the reason, and queues exactly one email, even when called twice", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-once", name: "F" })
+        const d = await store.createDeployment({ projectId: p.id, startedByUserId: "u1" })
+        await store.updateDeployment(d.id, { buildLog: "log" })
+
+        const failed = await store.failDeployment(d.id, { reason: "Install failed", notify: true })
+        expect(failed).toMatchObject({
+          id: d.id,
+          status: "failed",
+          failureReason: "Install failed",
+          startedByUserId: "u1",
+          buildLog: "log",
+        })
+        expect(await store.getDeployment(d.id)).toEqual(failed)
+
+        // The FIRST reason is the real one; a second call is a late cleanup path.
+        const again = await store.failDeployment(d.id, { reason: "Build failed unexpectedly", notify: true })
+        expect(again.failureReason).toBe("Install failed")
+
+        const queued = await notices(store)
+        expect(queued).toHaveLength(1)
+        expect(queued[0]).toMatchObject({
+          kind: "deployment-failed",
+          deploymentId: d.id,
+          projectId: p.id,
+          status: "pending",
+        })
+
+        // Still one after it was sent: "once for each failed deployment".
+        await store.claimNotification(queued[0].id)
+        await store.setNotificationStatus(queued[0].id, "sent")
+        await store.failDeployment(d.id, { reason: "x", notify: true })
+        expect(await notices(store)).toHaveLength(0)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("failDeployment with notify: false queues nothing", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-quiet", name: "F" })
+        const d = await store.createDeployment({ projectId: p.id })
+        const failed = await store.failDeployment(d.id, { reason: "Build failed", notify: false })
+        expect(failed.status).toBe("failed")
+        expect(await notices(store)).toHaveLength(0)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("failDeployment rejects an unknown id and queues nothing", async () => {
+        const store = await fresh()
+        await expect(store.failDeployment("nope", { reason: "x", notify: true })).rejects.toThrow(/not found/i)
+        expect(await notices(store)).toHaveLength(0)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("two failed deployments of one project queue two emails", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-two", name: "F" })
+        for (let i = 0; i < 2; i++) {
+          const d = await store.createDeployment({ projectId: p.id })
+          await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+        }
+        expect(await notices(store)).toHaveLength(2)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("getLatestFinishedDeployment skips a running build and ignores other projects", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "latest-1", name: "L" })
+        const other = await store.createProject({ slug: "latest-2", name: "L" })
+        expect(await store.getLatestFinishedDeployment(p.id)).toBeNull()
+        await store.createDeployment({ projectId: p.id, status: "deployed" })
+        const failed = await store.createDeployment({ projectId: p.id, status: "failed" })
+        await store.createDeployment({ projectId: p.id, status: "building" })
+        await store.createDeployment({ projectId: other.id, status: "deployed" })
+        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(failed.id)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("getLatestFinishedDeployment breaks a createdAt tie by creation order", async () => {
+        vi.useFakeTimers()
+        vi.setSystemTime(new Date("2026-12-13T12:00:00.000Z"))
+        try {
+          const store = await fresh()
+          const p = await store.createProject({ slug: "latest-tie", name: "L" })
+          let last = ""
+          for (let i = 0; i < 8; i++) {
+            last = (await store.createDeployment({ projectId: p.id, status: i % 2 ? "failed" : "deployed" })).id
+          }
+          expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(last)
+          await store.close()
+          await opts.cleanup?.()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it("markInterruptedBuildsFailed stores the restart reason and queues no email", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-restart", name: "F" })
+        const d = await store.createDeployment({ projectId: p.id })
+        await store.markInterruptedBuildsFailed()
+        expect((await store.getDeployment(d.id))?.failureReason).toBe(
+          "The Viewer restarted before this deployment finished.",
+        )
+        expect(await notices(store)).toHaveLength(0)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("deleting the project deletes its queued failure email", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "fail-delete", name: "F" })
+        const d = await store.createDeployment({ projectId: p.id })
+        await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+        await store.deleteProject(p.id)
+        expect(await notices(store)).toHaveLength(0)
         await store.close()
         await opts.cleanup?.()
       })

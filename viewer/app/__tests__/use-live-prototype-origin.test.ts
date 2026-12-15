@@ -51,7 +51,7 @@ describe("useLivePrototypeOrigin", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL))
 
-    expect(result.current).toBe(INITIAL)
+    expect(result.current.origin).toBe(INITIAL)
     // And it opened the stream for THIS project, not the plain route.
     expect(latestEventSource()?.url).toBe(
       `/api/v1/projects/${PROJECT_ID}/prototype-origin/stream`,
@@ -63,7 +63,7 @@ describe("useLivePrototypeOrigin", () => {
     // initial body rather than throw.
     vi.stubGlobal("EventSource", undefined)
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL))
-    expect(result.current).toBe(INITIAL)
+    expect(result.current.origin).toBe(INITIAL)
   })
 
   it("takes the latest origin event, replacing the one before it", () => {
@@ -78,7 +78,7 @@ describe("useLivePrototypeOrigin", () => {
         loopbackBody({ state: "crashed", exitCode: 1, restarts: 1, reason: "It exited.", retryable: true, generation: 1 }),
       )
     })
-    expect(result.current.process?.state).toBe("crashed")
+    expect(result.current.origin.process?.state).toBe("crashed")
 
     act(() => {
       source?.dispatch(
@@ -86,7 +86,7 @@ describe("useLivePrototypeOrigin", () => {
         loopbackBody({ state: "running", port: 4322, since: "2026-09-11T00:01:00.000Z", generation: 2 }),
       )
     })
-    const process = result.current.process
+    const process = result.current.origin.process
     expect(process?.state).toBe("running")
     expect(process?.state === "running" ? process.generation : null).toBe(2)
   })
@@ -102,14 +102,14 @@ describe("useLivePrototypeOrigin", () => {
         loopbackBody({ state: "running", port: 4322, since: "2026-09-11T00:01:00.000Z", generation: 2 }),
       )
     })
-    const afterGoodEvent = result.current
+    const afterGoodEvent = result.current.origin
 
     // A body the parser collapses to its fallback shape would blank the page's
     // whole decision, so an unusable event is dropped instead.
     act(() => {
       source?.dispatch("origin", "not an object")
     })
-    expect(result.current).toBe(afterGoodEvent)
+    expect(result.current.origin).toBe(afterGoodEvent)
   })
 
   /**
@@ -137,7 +137,7 @@ describe("useLivePrototypeOrigin", () => {
         loopbackBody({ state: "crashed", exitCode: 1, restarts: 4, reason: "It exited.", retryable: false, generation: 1 }),
       )
     })
-    expect(result.current.process?.state).toBe("crashed")
+    expect(result.current.origin.process?.state).toBe("crashed")
 
     const rebuilt: ReviewEmbedOrigin = {
       ...INITIAL,
@@ -146,7 +146,7 @@ describe("useLivePrototypeOrigin", () => {
     }
     rerender({ initial: rebuilt })
 
-    expect(result.current).toBe(rebuilt)
+    expect(result.current.origin).toBe(rebuilt)
     // One stream, not two: the old one was closed before the new one opened.
     expect(openEventSources("/prototype-origin/stream")).toHaveLength(1)
     expect(latestEventSource()).not.toBe(first)

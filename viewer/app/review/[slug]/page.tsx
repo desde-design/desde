@@ -239,10 +239,15 @@ export function resolveReviewProject(
  */
 export default async function ReviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const { slug } = await params
+  // `?deployment={id}`: the link in the failed-deployment email.
+  const { deployment } = await searchParams
+  const initialDeploymentId = typeof deployment === "string" ? deployment : null
   const hdrs = await headers()
   const cookie = hdrs.get("cookie")
 
@@ -298,7 +303,7 @@ export default async function ReviewPage({
   // Readable, just never built. Nothing below this line applies: there is no
   // deployment to embed, so no capability to mint and no origin to resolve.
   if (resolution.kind === "no-deployment") {
-    return <NeverDeployed project={resolution.project} />
+    return <NeverDeployed project={resolution.project} initialDeploymentId={initialDeploymentId} />
   }
   const project = resolution.project
 
@@ -388,6 +393,7 @@ export default async function ReviewPage({
       // key, a new deployment remounts the shell and all of it starts from
       // the new server render (codex round 25).
       key={embedDeploymentId ?? "no-deployment"}
+      initialDeploymentId={initialDeploymentId}
       project={{
         id: project.id,
         slug: project.slug,

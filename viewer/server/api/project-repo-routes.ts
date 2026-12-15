@@ -13,7 +13,7 @@
 
 import { Router } from "express"
 import type { AppDeps } from "../create-app"
-import { hasAdminAuthority, requireProjectManage, resolveReadContext } from "../auth/authorize"
+import { getRequestContext, hasAdminAuthority, requireProjectManage, resolveReadContext } from "../auth/authorize"
 import { callerCanSeeInstallation, filterReposForCaller } from "../github/caller-installations"
 import { GitHubApiError } from "../github/github-app-client"
 import type { Repo } from "../github/types"
@@ -39,13 +39,17 @@ type FirstBuildResult = { deploymentId: string } | { error: string }
  * `identityConflict` is, rather than failing it. The messages match
  * `build-routes.ts`, which answers the same three cases for the Deploy button.
  */
-async function startFirstBuild(deps: AppDeps, projectId: string): Promise<FirstBuildResult> {
+async function startFirstBuild(
+  deps: AppDeps,
+  projectId: string,
+  startedByUserId: string | null,
+): Promise<FirstBuildResult> {
   // Read into a local before the await, for the reason `build-routes.ts`
   // gives: the queue is a mutable field on the runtime.
   const buildQueue = deps.github.buildQueue
   if (!buildQueue) return { error: "Builds are not enabled on this deployment" }
   try {
-    return { deploymentId: await buildQueue.start(projectId, null) }
+    return { deploymentId: await buildQueue.start(projectId, { commitSha: null, startedByUserId }) }
   } catch (error) {
     // Already building: hand back that build, so the reader watches it.
     if (error instanceof BuildInProgressError) return { deploymentId: error.deploymentId }
@@ -382,7 +386,9 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
 
       // After the identity read, so a build never clones a repo whose
       // connect is still being settled.
-      const build = isFirstConnect ? await startFirstBuild(deps, project.id) : undefined
+      const build = isFirstConnect
+        ? await startFirstBuild(deps, project.id, getRequestContext(res)?.user?.id ?? null)
+        : undefined
 
       res.json({
         ...project2,

@@ -20,6 +20,13 @@
  * the page re-decides from it on every render — so a crash, a restart and a
  * recovery are ordinary state changes rather than a page reload.
  *
+ * ## The failed deployment, on the same connection
+ *
+ * The same stream tells a project manager when the latest deployment failed
+ * (MOD-122). It is read here rather than by a second hook because a second
+ * hook would be a second connection, and a browser allows about six per site
+ * over plain HTTP. Nobody but a manager is ever sent it.
+ *
  * ## What it does not do
  *
  * No retry logic of its own. `EventSource` reconnects on its own schedule, and
@@ -37,10 +44,26 @@
 import { useEffect, useState } from "react"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
 
+/** Mirrors the server's `DeploymentFailureView` (`server/api/deployment-failure-view.ts`). */
+export interface DeploymentFailure {
+  deploymentId: string
+  /** When the version still being served was created, or `null` when nothing is live. */
+  liveVersionCreatedAt: string | null
+}
+
+function isDeploymentFailure(v: unknown): v is DeploymentFailure {
+  if (typeof v !== "object" || v === null) return false
+  const f = v as Record<string, unknown>
+  return (
+    typeof f.deploymentId === "string" &&
+    (f.liveVersionCreatedAt === null || typeof f.liveVersionCreatedAt === "string")
+  )
+}
+
 export function useLivePrototypeOrigin(
   projectId: string,
   initial: ReviewEmbedOrigin,
-): ReviewEmbedOrigin {
+): { origin: ReviewEmbedOrigin; failure: DeploymentFailure | null } {
   /**
    * `null` until the first event, rather than seeding with `initial`. Seeding
    * would make a later change to the server-rendered prop invisible, and it
@@ -48,6 +71,8 @@ export function useLivePrototypeOrigin(
    * one already on screen.
    */
   const [live, setLive] = useState<ReviewEmbedOrigin | null>(null)
+  /** The standing failure, or `null`: none, or this reader is not a manager. */
+  const [failure, setFailure] = useState<DeploymentFailure | null>(null)
 
   /**
    * The server-rendered body the followed one is an update OF.
@@ -97,12 +122,24 @@ export function useLivePrototypeOrigin(
       setLive(readPrototypeOrigin(parsed))
     }
 
+    function onFailure(event: Event): void {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse((event as MessageEvent<string>).data)
+      } catch {
+        return
+      }
+      if (parsed === null || isDeploymentFailure(parsed)) setFailure(parsed)
+    }
+
     source.addEventListener("origin", onOrigin)
+    source.addEventListener("deployment-failure", onFailure)
     return () => {
       source.removeEventListener("origin", onOrigin)
+      source.removeEventListener("deployment-failure", onFailure)
       source.close()
     }
   }, [projectId, initial])
 
-  return live ?? initial
+  return { origin: live ?? initial, failure }
 }

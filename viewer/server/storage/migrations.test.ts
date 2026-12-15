@@ -815,6 +815,9 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
       serve: "static",
       serverStart: null,
       serverCwd: null,
+      // Migration 12: nobody recorded either before it.
+      startedByUserId: null,
+      failureReason: null,
       activatedAt: null,
       createdAt: "2026-02-02T02:00:00.000Z",
     })
@@ -913,6 +916,9 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
       serve: "static",
       serverStart: null,
       serverCwd: null,
+      // Migration 12's columns: nobody recorded either before it.
+      startedByUserId: null,
+      failureReason: null,
       // Stamped by migration 11 with the row's own creation time: a
       // `deployed` row from before the stamp existed went live the old way.
       activatedAt: "2026-02-01T00:00:00.000Z",
@@ -977,5 +983,116 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
     expect((await store.getDeployment("deploy-old"))?.warnings).toBeNull()
 
     await store.close()
+  })
+})
+
+/**
+ * MOD-122 S0. The email queue could only hold comment mentions: `comment_id`
+ * was `NOT NULL`, which SQLite cannot relax in place, so the table is
+ * rebuilt. What matters is that no queued mention is lost, resent or
+ * reordered on the way across.
+ */
+describe("migration 12 - failed deployments and the second kind of email", () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+    dirs.length = 0
+  })
+
+  /** The baseline tables taken to version 11 by the real migrations, then rows. */
+  async function version11DbPath(): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-12-"))
+    dirs.push(dir)
+    const dbPath = join(dir, "viewer.db")
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY, provider TEXT NOT NULL, provider_user_id TEXT NOT NULL,
+        email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, repo_url TEXT,
+        visibility TEXT NOT NULL, active_deployment_id TEXT, created_at TEXT NOT NULL
+      );
+      CREATE TABLE project_members (
+        project_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+      );
+      CREATE TABLE deployments (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL, commit_sha TEXT,
+        build_log TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE notification_outbox (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, comment_id TEXT NOT NULL, reply_id TEXT,
+        recipient_ids TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+      );
+      CREATE INDEX outbox_pending ON notification_outbox (status, created_at);
+    `)
+    runMigrations(db, MIGRATIONS.filter((m) => m.version <= 11))
+    expect(userVersion(db)).toBe(11)
+    db.exec(`
+      INSERT INTO deployments (id, project_id, status, commit_sha, build_log, created_at)
+        VALUES ('d-failed', 'p1', 'failed', NULL, 'boom', '2026-02-01T00:00:00.000Z');
+      -- z before a, at ONE timestamp: only insertion order says which is older.
+      INSERT INTO notification_outbox (id, project_id, comment_id, reply_id, recipient_ids, status, created_at) VALUES
+        ('sent-1', 'p1', 'c0', NULL, '["r0"]', 'sent', '2026-02-01T00:00:00.000Z'),
+        ('z', 'p1', 'c1', NULL, '["r1","r2"]', 'pending', '2026-02-02T00:00:00.000Z'),
+        ('a', 'p1', 'c2', 'rep1', '["r3"]', 'pending', '2026-02-02T00:00:00.000Z'),
+        ('err', 'p1', 'c3', NULL, '[]', 'error', '2026-02-03T00:00:00.000Z');
+    `)
+    db.close()
+    return dbPath
+  }
+
+  it("reads old deployments back with no starter and no reason", async () => {
+    const store = new SqliteStorage(await version11DbPath())
+    expect(await store.getDeployment("d-failed")).toMatchObject({
+      status: "failed",
+      buildLog: "boom",
+      startedByUserId: null,
+      failureReason: null,
+    })
+    await store.close()
+  })
+
+  it("keeps every queued mention: id, status, contents and order", async () => {
+    const store = new SqliteStorage(await version11DbPath())
+    expect(await store.listPendingNotifications(10)).toEqual([
+      { id: "z", projectId: "p1", kind: "mention", commentId: "c1", replyId: null, recipientIds: ["r1", "r2"], status: "pending", createdAt: "2026-02-02T00:00:00.000Z" },
+      { id: "a", projectId: "p1", kind: "mention", commentId: "c2", replyId: "rep1", recipientIds: ["r3"], status: "pending", createdAt: "2026-02-02T00:00:00.000Z" },
+    ])
+    expect((await store.getNotification("sent-1"))?.status).toBe("sent")
+    expect((await store.getNotification("err"))?.status).toBe("error")
+    await store.close()
+  })
+
+  it("queues a failure beside them, and refuses a second row for one deployment", async () => {
+    const dbPath = await version11DbPath()
+    const store = new SqliteStorage(dbPath)
+    const d = await store.createDeployment({ projectId: "p1" })
+    await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+    expect((await store.listPendingNotifications(10)).map((n) => n.kind)).toEqual([
+      "mention",
+      "mention",
+      "deployment-failed",
+    ])
+    await store.close()
+
+    const db = new DatabaseSync(dbPath)
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO notification_outbox (id, project_id, kind, deployment_id, recipient_ids, created_at)
+           VALUES ('dup', 'p1', 'deployment-failed', ?, '[]', '2026-02-04T00:00:00.000Z')`,
+        )
+        .run(d.id),
+    ).toThrow(/UNIQUE/)
+    const indexes = (
+      db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notification_outbox'`).all() as {
+        name: string
+      }[]
+    ).map((r) => r.name)
+    expect(indexes).toContain("outbox_pending")
+    db.close()
   })
 })

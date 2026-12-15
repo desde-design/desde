@@ -136,6 +136,7 @@ describe("POST /projects/:id/deployments/build", () => {
       async start() {
         throw new BuildQueueFullError()
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {},
     }
@@ -175,6 +176,7 @@ describe("POST /projects/:id/deployments/build", () => {
       async start() {
         throw new BuildInProgressError("dep-123")
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {},
     }
@@ -194,6 +196,65 @@ describe("POST /projects/:id/deployments/build", () => {
       .set(admin)
     expect(res.status).toBe(409)
     expect(res.body.deploymentId).toBe("dep-123")
+  })
+})
+
+/** MOD-122 S0: who clicked Deploy, so a failure can reach them. */
+describe("POST /projects/:id/deployments/build records who started it", () => {
+  async function trigger(headersFor: (cookie: string, pat: string) => Record<string, string>) {
+    const storage = new InMemoryStorage()
+    const { project, owner } = await makeMembersProject(storage)
+    await storage.setProjectRepoConfig(project.id, {
+      installationId: 1,
+      owner: "acme",
+      name: "widget",
+      defaultBranch: "main",
+      branch: "main",
+      installCommand: "npm ci",
+      buildCommand: "npm run build",
+      outputDir: "dist",
+      autoDeploy: false,
+    })
+    const calls: Parameters<BuildQueue["start"]>[] = []
+    const buildQueue: BuildQueue = {
+      async start(...args) {
+        calls.push(args)
+        return "dep-1"
+      },
+      startFromPush: async () => "dropped",
+      activeDeploymentFor: () => undefined,
+      async shutdown() {},
+    }
+    stable.use(
+      createApp({
+        storage,
+        assets: new NullAssetStore(),
+        config: authConfig,
+        bridgeScript: "// bridge",
+        github: testGithubRuntime({ overrides: { buildQueue } }),
+      }),
+    )
+    const pat = await patFor(storage, owner.user.id, ["read", "write"])
+    const res = await request(stable.app)
+      .post(`/api/v1/projects/${project.id}/deployments/build`)
+      .set(headersFor(owner.cookie, pat))
+    expect(res.status).toBe(202)
+    return { opts: calls[0][1], ownerId: owner.user.id }
+  }
+
+  it("a signed-in manager", async () => {
+    const { opts, ownerId } = await trigger((cookie) => ({ Cookie: cookie }))
+    expect(opts).toEqual({ commitSha: null, startedByUserId: ownerId })
+  })
+
+  it("a machine token's owner", async () => {
+    const { opts, ownerId } = await trigger((_cookie, pat) => ({ Authorization: pat }))
+    expect(opts.startedByUserId).toBe(ownerId)
+  })
+
+  it("null for the admin bearer, which is nobody in particular", async () => {
+    const { opts } = await trigger(() => admin)
+    expect(opts.startedByUserId).toBeNull()
   })
 })
 

@@ -95,6 +95,8 @@ describe("reconcileCheckouts", () => {
     const row = await storage.getDeployment(interrupted.id)
     expect(row?.status).toBe("failed")
     expect(row?.buildLog).toContain("stopped before this build went live")
+    expect(row?.failureReason).toBe("The Viewer restarted before this deployment finished.")
+    expect(await storage.listPendingNotifications(10)).toEqual([])
   })
 
   /**
@@ -157,6 +159,8 @@ describe("reconcileActivations", () => {
     const row = await storage.getDeployment(abandoned.id)
     expect(row?.status).toBe("failed")
     expect(row?.buildLog).toContain("stopped before this build went live")
+    expect(row?.failureReason).toBe("The Viewer restarted before this deployment finished.")
+    expect(await storage.listPendingNotifications(10)).toEqual([])
     // Nothing left to do on the next boot.
     expect(await reconcileActivations(storage)).toBe(0)
   })
