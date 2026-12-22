@@ -107,8 +107,11 @@ export interface EnabledHosts {
  * Costs nothing meanwhile: the hold is the absence of a name here rather than
  * a removal. `hosts/astro/` and its tests stay live and re-flippable in one
  * config line — `{ "hosts": { "astro": true } }`, which is pinned by a test.
+ *
+ * `startPrototype` uses this list as it is, without the project's setting. So a
+ * host added here also runs live in the Viewer.
  */
-const DEFAULT_ENABLED: readonly HostId[] = ["vite", "nuxt", "react-router", "next"]
+export const DEFAULT_ENABLED: readonly HostId[] = ["vite", "nuxt", "react-router", "next"]
 
 export async function loadEnabledHosts(prototypeRoot: string): Promise<EnabledHosts> {
   const enabled = new Set<HostId>(DEFAULT_ENABLED)

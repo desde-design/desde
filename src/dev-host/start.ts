@@ -1,6 +1,6 @@
 import { mkdir, realpath } from "node:fs/promises"
 import { detectFramework } from "./framework-detection.js"
-import { loadEnabledHosts } from "./hosts/enabled-hosts.js"
+import { DEFAULT_ENABLED } from "./hosts/enabled-hosts.js"
 import { whyNotLive } from "./hosts/not-live.js"
 import { resolveHost } from "./hosts/resolve.js"
 import { runHost } from "./hosts/run.js"
@@ -25,9 +25,10 @@ export async function startPrototype(opts: { root: string; port: number; artifac
   if (!detection.ok) return { ok: false, detail: whyNotLive(detection.reason) }
   const resolution = resolveHost(detection)
   if (!resolution.ok) return { ok: false, detail: whyNotLive(resolution.failure.code) }
-  const { enabled, warnings } = await loadEnabledHosts(root)
-  for (const warning of [...detection.warnings, ...warnings]) console.warn(warning)
-  if (!enabled.has(resolution.hostId)) return { ok: false, detail: whyNotLive("no-in-process-host") }
+  for (const warning of detection.warnings) console.warn(warning)
+  // The "hosts" setting in desde.config.json is for the Editor, where "off" means
+  // "I start my own server". There is no such server here, so it is not read.
+  if (!DEFAULT_ENABLED.includes(resolution.hostId)) return { ok: false, detail: whyNotLive("no-in-process-host") }
 
   await mkdir(opts.artifactDir, { recursive: true })
   // Dev servers and their config files expect to run in the project's folder.
