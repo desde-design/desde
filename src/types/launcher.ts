@@ -8,7 +8,7 @@
  * (`src/components/editor/launcher/open-block-notice.tsx`) renders it.
  *
  * **Why a structured object and not a string.** The CLI already produces
- * exactly this content — `HostFailure` in `editor-cli/src/hosts/types.ts` has
+ * exactly this content — `HostFailure` in `src/dev-host/hosts/types.ts` has
  * carried `summary` / `cause` / `remediation[]` / `attachCovers` since the host
  * seam was written. It was just trapped in a CHILD PROCESS: the launcher
  * spawned `desde <path>`, the child printed the good failure to a

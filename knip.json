@@ -21,10 +21,16 @@
   ],
   "workspaces": {
     ".": {
+      "ignoreDependencies": [
+        "astro",
+        "nuxt"
+      ],
       "entry": [
         "src/bridge/comment-bridge.ts",
         "src/editor/icon-preview/render-vue.mjs",
-        "src/stores/editor-only-guard.ts"
+        "src/stores/editor-only-guard.ts",
+        "src/dev-host/attach/stampers/*.entry.ts",
+        "src/sync/cli.ts"
       ],
       "project": [
         "src/**"
@@ -33,9 +39,7 @@
     "editor-cli": {
       "ignoreDependencies": [
         "tailwind-merge",
-        "tailwindcss",
-        "astro",
-        "nuxt"
+        "tailwindcss"
       ],
       "entry": [
         "bin/*.mjs",
@@ -44,8 +48,7 @@
         "ui-src/src/main.tsx",
         "ui-src/vite.config.ts",
         "self-host/src/main.tsx",
-        "self-host/vite.config.ts",
-        "src/attach/stampers/*.entry.ts"
+        "self-host/vite.config.ts"
       ],
       "project": [
         "src/**",
@@ -56,6 +59,8 @@
     "viewer": {
       "entry": [
         "server/index.ts",
+        "runner/main.ts",
+        "runner/dev-server.ts",
         "app/**/{page,layout,not-found,error,loading}.tsx",
         "next.config.ts",
         "gallery/harness/main.tsx",
@@ -64,6 +69,7 @@
       ],
       "project": [
         "server/**",
+        "runner/**",
         "app/**",
         "gallery/**"
       ]

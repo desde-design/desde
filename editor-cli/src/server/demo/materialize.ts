@@ -26,7 +26,7 @@ import { access, cp, mkdir, rm, stat } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { ensureLocallyIgnored } from "../../../../src/editor/worktree/ensure-locally-ignored.js"
-import { resolveDemoFixtureDir } from "../../payload-paths.js"
+import { resolveDemoFixtureDir } from "../../../../src/dev-host/payload-paths.js"
 import { DEMO_NODE_MODULES_ARCHIVE, demoRepoPath, isManagedDemo, markDemoTried, writeDemoMarker } from "./paths.js"
 
 const execFileAsync = promisify(execFile)

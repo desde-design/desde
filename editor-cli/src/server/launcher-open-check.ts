@@ -43,13 +43,13 @@
  */
 
 import type { LauncherOpenBlock, LauncherSupportedHost } from "../../../src/types/launcher.js"
-import { detectFramework, type FrameworkDetectionResult } from "./framework-detection.js"
+import { detectFramework, type FrameworkDetectionResult } from "../../../src/dev-host/framework-detection.js"
 import { preflightCanonicalRoot } from "./canonical-preflight.js"
 import { resolvePrototypeLocation } from "./prototype-location.js"
-import { loadEnabledHosts } from "../hosts/enabled-hosts.js"
-import { getHostFactory, inProcessHostIds } from "../hosts/registry.js"
-import { resolveHost } from "../hosts/resolve.js"
-import type { HostFailure, HostId } from "../hosts/types.js"
+import { loadEnabledHosts } from "../../../src/dev-host/hosts/enabled-hosts.js"
+import { getHostFactory, inProcessHostIds } from "../../../src/dev-host/hosts/registry.js"
+import { resolveHost } from "../../../src/dev-host/hosts/resolve.js"
+import type { HostFailure, HostId } from "../../../src/dev-host/hosts/types.js"
 
 /**
  * Why a BUILT host is off, per host, and what that costs the user.

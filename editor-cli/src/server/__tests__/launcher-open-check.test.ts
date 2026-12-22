@@ -13,8 +13,8 @@ import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 import { checkLauncherOpen } from "../launcher-open-check.js"
-import { inProcessHostIds } from "../../hosts/registry.js"
-import { loadEnabledHosts } from "../../hosts/enabled-hosts.js"
+import { inProcessHostIds } from "../../../../src/dev-host/hosts/registry.js"
+import { loadEnabledHosts } from "../../../../src/dev-host/hosts/enabled-hosts.js"
 
 const execFileAsync = promisify(execFile)
 

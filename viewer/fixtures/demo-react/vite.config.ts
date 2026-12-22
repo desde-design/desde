@@ -13,7 +13,7 @@
  *
  * NO `import { defineConfig } from "vite"`, and that is load-bearing too. The
  * Editor supplies its own Vite when it supervises a prototype (see
- * `editor-cli/src/hosts/vite/host.ts`), and the packaged demo gets a
+ * `src/dev-host/hosts/vite/host.ts`), and the packaged demo gets a
  * production-only install (`scripts/build-server-package.mts`), so `vite` is
  * absent from this directory's node_modules there. A `defineConfig` import
  * has to RESOLVE from here when Vite loads the config. MEASURED on the demo

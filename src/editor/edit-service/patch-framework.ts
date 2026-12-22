@@ -7,7 +7,7 @@
  * validation in `editor-cli/src/server/edit-handler.ts`. When they disagreed,
  * the lane accepted a file it then validated with the wrong parser.
  *
- * Mirrors `Framework` in `editor-cli/src/hosts/types.ts` — the extensions here
+ * Mirrors `Framework` in `src/dev-host/hosts/types.ts` — the extensions here
  * are the ones the deterministic applicators already cover, so the LLM lane
  * refuses exactly the files the deterministic lane refuses and nothing more.
  */

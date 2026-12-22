@@ -53,7 +53,7 @@ import {
 } from "./llm-fallback-handler.js"
 import { DORMANT_LANE_IDS, type DormantLaneId } from "./enabled-lanes.js"
 import { checkAuth, type SecurityContext } from "./auth.js"
-import { checkHost, isCrossSiteFetch, listenOriginFor } from "./host-guard.js"
+import { checkHost, isCrossSiteFetch, listenOriginFor } from "../../../src/dev-host/host-guard.js"
 import {
   readRawBody,
   BodyTooLargeError,

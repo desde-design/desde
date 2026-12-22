@@ -70,10 +70,10 @@ import { join, relative, sep } from "node:path"
  * ── What IS covered ──────────────────────────────────────────────────────
  *
  *   - `scripts/build-server-package.mts` (recipe). Its own direct
- *     imports (`editor-cli/src/payload-paths.ts`,
+ *     imports (`src/dev-host/payload-paths.ts`,
  *     `src/editor/packaging/derive-payload-dependencies.ts`) are NOT listed
  *     separately — both already sit inside a directory this list hashes
- *     wholesale (`editor-cli/src`, `src`), so a second, explicit entry
+ *     wholesale (`src`), so a second, explicit entry
  *     would be redundant, not more correct.
  *   - `editor-cli/package.json` (build-config) — `generatePackageJson`
  *     reads its `name`/`version`/`engines` fields directly into the
@@ -97,13 +97,12 @@ import { join, relative, sep } from "node:path"
  *   - `editor-cli/dist`, `editor-cli/ui-src/dist` (built-output) — the
  *     built server and UI bundles, copied into the payload VERBATIM.
  *   - `editor-cli/src`, `editor-cli/ui-src/src` (source-tree) — the source
- *     that produces the two bundles above (and, for `editor-cli/src`, also
- *     the `attach/stampers/*.entry.ts` + support files and
- *     `icon-preview/*.mjs` that `copyArtifacts()` copies as raw source, not
- *     a build output).
+ *     that produces the two bundles above.
  *   - `src` (repo root, source-tree) — the shared core `editor-cli`'s own
  *     `tsconfig.json` (above) resolves `@/*` to; both `editor-cli/src` and
- *     `editor-cli/ui-src/src` reach into it.
+ *     `editor-cli/ui-src/src` reach into it. It also holds the dev-server
+ *     hosts (`src/dev-host/`), whose `attach/stampers/*.entry.ts` + support
+ *     files `copyArtifacts()` copies as raw source, like `icon-preview/*.mjs`.
  *   - `dist/bridge-bundle.js`, `public/vendor/html2canvas.min.js`
  *     (committed-asset).
  *

@@ -12,7 +12,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "ui-src/__tests__/**/*.test.ts"],
+    include: ["../src/dev-host/**/*.test.ts", "src/**/*.test.ts", "src/**/*.test.tsx", "ui-src/__tests__/**/*.test.ts"],
     // Browser smoke (src/__smoke__/) takes ~30-45s and requires Chrome
     // installed at /Applications/Google Chrome.app. Excluded from
     // default `npm test`; run with `npm run test:smoke`.

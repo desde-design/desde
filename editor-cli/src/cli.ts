@@ -10,12 +10,12 @@ import {
   HostAmbiguousError,
   StampingRequiredError,
 } from "./core.js"
-import { runDoctor } from "./hosts/doctor.js"
-import { HostLadderError, type HostMode } from "./hosts/ladder.js"
-import { registeredHostIds } from "./hosts/registry.js"
-import { formatStampNoticeLines } from "./hosts/stamp-notices.js"
+import { runDoctor } from "../../src/dev-host/hosts/doctor.js"
+import { HostLadderError, type HostMode } from "../../src/dev-host/hosts/ladder.js"
+import { registeredHostIds } from "../../src/dev-host/hosts/registry.js"
+import { formatStampNoticeLines } from "../../src/dev-host/hosts/stamp-notices.js"
 import { normalizeEqualsFlags } from "./cli-args.js"
-import type { HostId } from "./hosts/types.js"
+import type { HostId } from "../../src/dev-host/hosts/types.js"
 import { cloneRepo } from "./server/clone-repo.js"
 import { readHomeUrl } from "./server/home-url.js"
 import { startLauncher } from "./server/launcher-server.js"

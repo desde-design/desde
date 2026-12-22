@@ -12,7 +12,7 @@ import {
   type RouteEntry,
 } from "../http-server.js"
 import { newSecurityContext } from "../auth.js"
-import { allowedHostValues, checkHost } from "../host-guard.js"
+import { allowedHostValues, checkHost } from "../../../../src/dev-host/host-guard.js"
 import { pickFreePort } from "../launcher-server.js"
 
 /**

@@ -2,19 +2,19 @@ import { resolve as resolvePath, isAbsolute } from "node:path"
 import { existsSync, readFileSync } from "node:fs"
 import { realpath as fsRealpath } from "node:fs/promises"
 import { createServer as createNetServer } from "node:net"
-import { HostBootError, runHost, type HostRun } from "./hosts/run.js"
-import { attachConfigHostFor, resolveHost } from "./hosts/resolve.js"
-import { loadEnabledHosts } from "./hosts/enabled-hosts.js"
+import { HostBootError, runHost, type HostRun } from "../../src/dev-host/hosts/run.js"
+import { attachConfigHostFor, resolveHost } from "../../src/dev-host/hosts/resolve.js"
+import { loadEnabledHosts } from "../../src/dev-host/hosts/enabled-hosts.js"
 import { loadEnabledLanes } from "./server/enabled-lanes.js"
 import {
   ATTACH_SECURITY_GAPS,
   DISPLAY_NAME as ATTACH_DISPLAY_NAME,
   STAMP_EXPECTATION as ATTACH_STAMP_EXPECTATION,
-} from "./hosts/attach/host.js"
-import { applyStampGate, decide, HostLadderError, type HostMode } from "./hosts/ladder.js"
-import { verifyStamping, type StampVerification } from "./hosts/verify.js"
-import { visibleStampNotices } from "./hosts/stamp-notices.js"
-import { readModuleStampNotices } from "./plugins/transform-input.js"
+} from "../../src/dev-host/hosts/attach/host.js"
+import { applyStampGate, decide, HostLadderError, type HostMode } from "../../src/dev-host/hosts/ladder.js"
+import { verifyStamping, type StampVerification } from "../../src/dev-host/hosts/verify.js"
+import { visibleStampNotices } from "../../src/dev-host/hosts/stamp-notices.js"
+import { readModuleStampNotices } from "../../src/dev-host/plugins/transform-input.js"
 import type {
   HostDetection,
   HostFailure,
@@ -22,9 +22,9 @@ import type {
   ModuleStampNotice,
   StampExpectation,
   StampingCoverage,
-} from "./hosts/types.js"
-import type { PrototypeServerHandle } from "./hosts/handle.js"
-import { startAttachProxy } from "./attach/proxy.js"
+} from "../../src/dev-host/hosts/types.js"
+import type { PrototypeServerHandle } from "../../src/dev-host/hosts/handle.js"
+import { startAttachProxy } from "../../src/dev-host/attach/proxy.js"
 import {
   nextLoaderFiles,
   runStampingPreflight,
@@ -32,20 +32,20 @@ import {
   type AttachHost,
   type StamperFramework,
   type StampingPreflightResult,
-} from "./attach-preflight/index.js"
-import { writeStamperFiles } from "./attach/write-stampers.js"
-import { allowShellFramingPlugin } from "./plugins/allow-shell-framing-plugin.js"
-import { bridgeAssetsPlugin, bridgePlugin, readBridgeVersion } from "./plugins/bridge-plugin.js"
-import { sourceTagPlugin } from "./plugins/source-tag-plugin.js"
-import { jsxSourceTagPlugin } from "./plugins/jsx-source-tag-plugin.js"
-import { tracerPlugins } from "./plugins/tracer-plugin.js"
-import { composeIsolationPlugin } from "./plugins/compose-isolation.js"
+} from "../../src/dev-host/attach-preflight/index.js"
+import { writeStamperFiles } from "../../src/dev-host/attach/write-stampers.js"
+import { allowShellFramingPlugin } from "../../src/dev-host/plugins/allow-shell-framing-plugin.js"
+import { bridgeAssetsPlugin, bridgePlugin, readBridgeVersion } from "../../src/dev-host/plugins/bridge-plugin.js"
+import { sourceTagPlugin } from "../../src/dev-host/plugins/source-tag-plugin.js"
+import { jsxSourceTagPlugin } from "../../src/dev-host/plugins/jsx-source-tag-plugin.js"
+import { tracerPlugins } from "../../src/dev-host/plugins/tracer-plugin.js"
+import { composeIsolationPlugin } from "../../src/dev-host/plugins/compose-isolation.js"
 import { startHttpServer, type HttpServerHandle } from "./server/http-server.js"
 import { resolveUiBundleRoot } from "./server/static-assets.js"
 import {
   resolveBridgeBundlePath as resolvePayloadBridgeBundlePath,
   resolveHtml2canvasPath as resolvePayloadHtml2canvasPath,
-} from "./payload-paths.js"
+} from "../../src/dev-host/payload-paths.js"
 import { newSecurityContext } from "./server/auth.js"
 import {
   writeSessionInfo,
@@ -59,7 +59,7 @@ import { upsertProjectRegistryEntry } from "./server/projects-registry.js"
 import {
   detectFramework,
   type FrameworkDetectionResult,
-} from "./server/framework-detection.js"
+} from "../../src/dev-host/framework-detection.js"
 import { detectStylingSystem } from "./server/styling-system-detection.js"
 import {
   detectOverrideStylesheetFacts,

@@ -20,7 +20,7 @@ import {
   relative as pathRelative,
   sep as pathSep,
 } from "node:path"
-import { resolveUiBundleRoot as resolvePayloadUiBundleRoot } from "../payload-paths.js"
+import { resolveUiBundleRoot as resolvePayloadUiBundleRoot } from "../../../src/dev-host/payload-paths.js"
 
 /**
  * Default location of the built editor UI bundle. Shared by the editor core

@@ -64,7 +64,7 @@ import type { ProcessStatus } from "./prototype-processes"
  * hostname this module emits is instead read back off the global `URL`
  * parser, which brackets IPv6 automatically —
  * `new URL("http://[::1]:3100").hostname === "[::1]"` (measured in
- * `editor-cli/src/server/host-guard.ts`). Building a candidate origin
+ * `src/dev-host/host-guard.ts`). Building a candidate origin
  * string and re-parsing it gets the same correct bracketing without
  * importing anything.
  */
