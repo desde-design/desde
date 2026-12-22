@@ -9,12 +9,14 @@ import { DiskAssetStore } from "../../assets/disk-asset-store"
 import type { AssetStore, StoredAsset } from "../../assets/types"
 import { createApp, createTestPrototypeListeners, nullPrototypeProcesses, type AppDeps } from "../../__tests__/test-app"
 import { createBuildChangeBus } from "../../build/build-change-bus"
+import { createReloadableEmailProvider } from "../../notify/reloadable-email-provider"
 import { checkoutDirFor } from "../../build/checkouts"
 import type { PrototypeProcesses } from "../../serve/prototype-processes"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { InMemoryStorage } from "../../storage/in-memory-storage"
-import type { DeploymentUpdatePatch, StorageAdapter } from "../../storage/types"
+import type { StorageAdapter } from "../../storage/types"
 import type { ViewerConfig } from "../../config"
+import { generateMachineToken } from "../../auth/machine-token"
 import { sessionCookieName, signSessionId } from "../../auth/session-cookie"
 import { isSecurePublicUrl } from "../state-cookie"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
@@ -127,9 +129,8 @@ class FlakyAssetStore implements AssetStore {
 }
 
 /**
- * Wraps a real StorageAdapter but rejects the FIRST `updateDeployment` call
- * that marks a deployment `failed` — simulates `fail()`'s own storage write
- * throwing, so tests can prove the route responds exactly once (a 5xx via
+ * Wraps a real StorageAdapter but rejects the FIRST `failDeployment` call —
+ * simulates `fail()`'s own storage write throwing, so tests can prove the route responds exactly once (a 5xx via
  * Express's default error handling) instead of crashing on a second
  * `res.json()` after headers are already sent.
  */
@@ -137,13 +138,13 @@ function makeStorageThatFailsMarkingFailedOnce(inner: StorageAdapter): StorageAd
   let thrown = false
   return new Proxy(inner, {
     get(target, prop, receiver) {
-      if (prop === "updateDeployment") {
-        return async (id: string, patch: DeploymentUpdatePatch) => {
-          if (patch.status === "failed" && !thrown) {
+      if (prop === "failDeployment") {
+        return async (...args: Parameters<StorageAdapter["failDeployment"]>) => {
+          if (!thrown) {
             thrown = true
             throw new Error("simulated storage failure while marking deployment failed")
           }
-          return target.updateDeployment(id, patch)
+          return target.failDeployment(...args)
         }
       }
       return Reflect.get(target, prop, receiver)
@@ -757,7 +758,7 @@ describe("deployments API", () => {
     const project = await createProject(app)
 
     // No index.html triggers the fail() call inside the try block; the
-    // storage wrapper makes that fail() call's own updateDeployment throw,
+    // storage wrapper makes that fail() call's own failDeployment throw,
     // which used to make the catch block re-run fail() and attempt a
     // second res.json() after the first had (partially) run.
     const res = await request(app)
@@ -1103,62 +1104,108 @@ describe("deployments API", () => {
       })
     })
 
-    // MOD-122 S0. The uploader is watching, and gets the error in the
-    // response, so nothing is emailed. The banner still needs the reason.
-    it("an upload stores who started it and why it failed, announces it, and queues no email", async () => {
-      const storage = new InMemoryStorage()
-      const project = await storage.createProject({ slug: "up", name: "Up" })
-      const buildChangeBus = createBuildChangeBus()
-      const onSettled = vi.fn()
-      buildChangeBus.subscribeSettled(project.id, onSettled)
-      const editor = await upsertTestUser(storage, {
-        provider: "github",
-        providerUserId: "up-ed",
-        email: "up-ed@x.com",
-        displayName: "Ed",
-        avatarUrl: "",
-        role: "editor",
-      })
-      const session = await storage.createSession({
-        userId: editor.id,
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      })
-      const cookie = `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`
-      stable.use(
-        createApp({
-          storage,
-          assets: new DiskAssetStore(join(workDir, "assets")),
-          config: authedConfig,
-          bridgeScript: BRIDGE,
-          github: testGithubRuntime(),
-          buildChangeBus,
-        }),
-      )
-      const upload = (files: Record<string, string>) =>
-        request(stable.app)
-          .post(`/api/v1/projects/${project.id}/deployments`)
-          .set("Cookie", cookie)
-          .set("Content-Type", "application/gzip")
-          .send(makeBundle(files))
+    // MOD-122 S0. Whoever starts a deployment hears about its failure, however
+    // they started it. A script uploading with a token may have nobody reading
+    // its response.
+    describe("an upload that fails", () => {
+      async function uploader({ emailConfigured = true } = {}) {
+        const storage = new InMemoryStorage()
+        const project = await storage.createProject({ slug: "up", name: "Up" })
+        const buildChangeBus = createBuildChangeBus()
+        const onSettled = vi.fn()
+        buildChangeBus.subscribeSettled(project.id, onSettled)
+        const editor = await upsertTestUser(storage, {
+          provider: "github",
+          providerUserId: "up-ed",
+          email: "up-ed@x.com",
+          displayName: "Ed",
+          avatarUrl: "",
+          role: "editor",
+        })
+        const session = await storage.createSession({
+          userId: editor.id,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        })
+        const bySession = {
+          Cookie: `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`,
+        }
+        const email = createReloadableEmailProvider(
+          emailConfigured ? { host: "smtp.x.com", port: 587, user: "u", pass: "p", from: "v@x.com" } : null,
+        )
+        stable.use(
+          createApp({
+            storage,
+            assets: new DiskAssetStore(join(workDir, "assets")),
+            config: authedConfig,
+            bridgeScript: BRIDGE,
+            github: testGithubRuntime(),
+            buildChangeBus,
+            email,
+          }),
+        )
+        const upload = (files: Record<string, string>, headers: Record<string, string> = bySession) =>
+          request(stable.app)
+            .post(`/api/v1/projects/${project.id}/deployments`)
+            .set(headers)
+            .set("Content-Type", "application/gzip")
+            .send(makeBundle(files))
+        return { storage, project, editor, onSettled, upload }
+      }
+      const BAD = { "readme.txt": "no entry point" }
 
-      const bad = await upload({ "readme.txt": "no entry point" })
-      expect(bad.status).toBe(400)
-      expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
-        status: "failed",
-        startedByUserId: editor.id,
-        failureReason: bad.body.error,
+      it("stores who started it and why it failed, announces it, and queues one email", async () => {
+        const { storage, editor, onSettled, upload } = await uploader()
+        const bad = await upload(BAD)
+        expect(bad.status).toBe(400)
+        expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
+          status: "failed",
+          startedByUserId: editor.id,
+          failureReason: bad.body.error,
+          buildLog: bad.body.error,
+        })
+        expect(onSettled).toHaveBeenCalledTimes(1)
+        expect(await storage.listPendingNotifications(10)).toMatchObject([
+          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+        ])
       })
-      expect(onSettled).toHaveBeenCalledTimes(1)
-      expect(await storage.listPendingNotifications(10)).toEqual([])
 
-      const good = await upload({ "index.html": "<body>hi</body>" })
-      expect(good.status).toBe(201)
-      expect(await storage.getDeployment(good.body.id)).toMatchObject({
-        status: "deployed",
-        startedByUserId: editor.id,
-        failureReason: null,
+      it("queues one email for an upload made with a token, naming the token's owner", async () => {
+        const { storage, editor, upload } = await uploader()
+        const { id, token, tokenHash } = generateMachineToken()
+        await storage.createMachineToken({
+          id,
+          userId: editor.id,
+          name: "ci",
+          scopes: ["read", "write"],
+          tokenHash,
+          expiresAt: null,
+        })
+        const bad = await upload(BAD, { Authorization: `Bearer ${token}` })
+        expect(bad.status).toBe(400)
+        expect((await storage.getDeployment(bad.body.deploymentId))?.startedByUserId).toBe(editor.id)
+        expect(await storage.listPendingNotifications(10)).toMatchObject([
+          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+        ])
       })
-      expect(onSettled).toHaveBeenCalledTimes(2)
+
+      it("queues nothing while email is off, so turning it on later sends no backlog", async () => {
+        const { storage, upload } = await uploader({ emailConfigured: false })
+        expect((await upload(BAD)).status).toBe(400)
+        expect(await storage.listPendingNotifications(10)).toEqual([])
+      })
+
+      it("a good upload stores who started it, announces it, and queues nothing", async () => {
+        const { storage, editor, onSettled, upload } = await uploader()
+        const good = await upload({ "index.html": "<body>hi</body>" })
+        expect(good.status).toBe(201)
+        expect(await storage.getDeployment(good.body.id)).toMatchObject({
+          status: "deployed",
+          startedByUserId: editor.id,
+          failureReason: null,
+        })
+        expect(onSettled).toHaveBeenCalledTimes(1)
+        expect(await storage.listPendingNotifications(10)).toEqual([])
+      })
     })
 
     // Authorization v2 INVERTED this. A zero-member `all-members` project is

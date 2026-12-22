@@ -181,6 +181,15 @@ describe("runOutboxDrainTick: failed deployments", () => {
       avatarUrl: "",
       role: "editor",
     })
+    // Present in every case below, and never told: nobody but the starter is.
+    await upsertTestUser(storage, {
+      provider: "github",
+      providerUserId: "2",
+      email: "admin@example.com",
+      displayName: "Admin",
+      avatarUrl: "",
+      role: "admin",
+    })
     const project = await storage.createProject({ slug: "acme", name: "Acme" })
     const deployment = await storage.createDeployment({ projectId: project.id, startedByUserId: editor.id })
     await storage.updateDeployment(deployment.id, {

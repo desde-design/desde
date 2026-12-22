@@ -285,7 +285,7 @@ export interface DeploymentUpdatePatch {
   serverStart?: string[] | null
   serverCwd?: string | null
   activatedAt?: string | null
-  /** For uploads and boot cleanup, which send no email. A build goes through `failDeployment`. */
+  /** For boot cleanup, which sends no email. A build or an upload goes through `failDeployment`. */
   failureReason?: string | null
 }
 

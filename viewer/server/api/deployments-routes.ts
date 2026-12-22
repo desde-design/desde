@@ -333,7 +333,7 @@ export function createDeploymentsRoutes(
     // Guards against responding twice: the no-index.html branch below calls
     // `fail()` from inside the `try`, whose `catch` also calls `fail()` on
     // any thrown error. If `fail()` itself throws partway through (e.g.
-    // `updateDeployment` rejects), the `catch` would otherwise re-run it and
+    // `failDeployment` rejects), the `catch` would otherwise re-run it and
     // fire a second `res.status(...).json(...)` after headers are already
     // sent. Setting the guard as the very first step — before any of
     // `fail()`'s own async work — means a re-entrant call always short-
@@ -342,10 +342,12 @@ export function createDeploymentsRoutes(
     const fail = async (message: string): Promise<void> => {
       if (responded) return
       responded = true
-      await deps.storage.updateDeployment(deployment.id, {
-        status: "failed",
-        buildLog: message,
-        failureReason: message,
+      await deps.storage.updateDeployment(deployment.id, { buildLog: message })
+      // Emailed like any other failed deployment. The response reaches whoever
+      // sent the request, but that can be a script nobody is watching.
+      await deps.storage.failDeployment(deployment.id, {
+        reason: message,
+        notify: deps.email?.isConfigured() ?? false,
       })
       deps.buildChangeBus?.emitSettled(project.id)
       await rm(workDir, { recursive: true, force: true })

@@ -4,7 +4,7 @@ import type { InstanceRole, ProjectAccess } from "../storage/types"
 import { upsertTestUser } from "../__tests__/user-fixtures"
 import {
   deploymentFailedEmail,
-  deploymentFailureRecipients,
+  deploymentFailureRecipient,
   type DeploymentFailedEmailInput,
 } from "./deployment-failed-email"
 
@@ -90,7 +90,7 @@ describe("deploymentFailedEmail", () => {
   })
 })
 
-describe("deploymentFailureRecipients", () => {
+describe("deploymentFailureRecipient", () => {
   async function seed(access: ProjectAccess = "all-members") {
     const storage = new InMemoryStorage()
     const user = (email: string, role: InstanceRole, providerUserId = email) =>
@@ -103,54 +103,52 @@ describe("deploymentFailureRecipients", () => {
     const project = await storage.createProject({ slug: "p", name: "P", access })
     const to = async (startedByUserId: string | null) => {
       const d = await storage.createDeployment({ projectId: project.id, startedByUserId })
-      return (await deploymentFailureRecipients(storage, d, project)).map((u) => u.email)
+      return (await deploymentFailureRecipient(storage, d, project))?.email ?? null
     }
     return { storage, user, admin, admin2, operator, project, to }
   }
-  const ADMINS = ["admin@x.com", "admin2@x.com"]
-
   it("the starter alone, when that is an Editor or an Admin who can open it", async () => {
     const { user, admin, to } = await seed()
     const editor = await user("ed@x.com", "editor")
-    expect(await to(editor.id)).toEqual(["ed@x.com"])
-    expect(await to(admin.id)).toEqual(["admin@x.com"])
+    expect(await to(editor.id)).toBe("ed@x.com")
+    expect(await to(admin.id)).toBe("admin@x.com")
   })
 
-  it("every active Admin when the starter is a Viewer", async () => {
+  it("nobody when the starter is a Viewer, who cannot fix it", async () => {
     const { user, to } = await seed()
-    expect(await to((await user("v@x.com", "viewer")).id)).toEqual(ADMINS)
+    expect(await to((await user("v@x.com", "viewer")).id)).toBeNull()
   })
 
-  it("every active Admin when the starter was removed", async () => {
+  it("nobody when the starter was removed", async () => {
     const { storage, user, to } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.setUserStatus(editor.id, "removed")
-    expect(await to(editor.id)).toEqual(ADMINS)
+    expect(await to(editor.id)).toBeNull()
   })
 
-  it("every active Admin when the starter cannot open an invited project, and the starter once invited", async () => {
+  it("nobody when the starter cannot open an invited project, and the starter once invited", async () => {
     const { storage, user, project, to } = await seed("invited")
     const editor = await user("ed@x.com", "editor")
-    expect(await to(editor.id)).toEqual(ADMINS)
+    expect(await to(editor.id)).toBeNull()
     await storage.addProjectMember({ projectId: project.id, userId: editor.id })
-    expect(await to(editor.id)).toEqual(["ed@x.com"])
+    expect(await to(editor.id)).toBe("ed@x.com")
   })
 
-  it("every active Admin when nobody is known to have started it, or the account is gone", async () => {
+  it("nobody when it is not known who started it, or the account is gone", async () => {
     const { to } = await seed()
-    expect(await to(null)).toEqual(ADMINS)
-    expect(await to("no-such-user")).toEqual(ADMINS)
+    expect(await to(null)).toBeNull()
+    expect(await to("no-such-user")).toBeNull()
   })
 
-  it("never the built-in local account, as starter or as Admin", async () => {
+  it("nobody when the built-in local account started it, because its address cannot receive mail", async () => {
     const { operator, to } = await seed()
-    expect(await to(operator.id)).toEqual(ADMINS)
+    expect(await to(operator.id)).toBeNull()
   })
 
   it("uses the role the starter has NOW", async () => {
     const { storage, user, to } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.updateUserRole(editor.id, "viewer")
-    expect(await to(editor.id)).toEqual(ADMINS)
+    expect(await to(editor.id)).toBeNull()
   })
 })

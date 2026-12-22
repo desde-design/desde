@@ -6,7 +6,12 @@
  * the short reason, and is never given the log.
  */
 
-import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
+import {
+  canReadProject,
+  hasProjectManageAuthority,
+  loadProjectReadPolicy,
+  makeProjectMembership,
+} from "../auth/authorize"
 import { isLocalOperatorUser } from "../auth/local-operator"
 import type { Deployment, Project, StorageAdapter, User } from "../storage/types"
 import { BODY_TEXT, ctaButton, emailShell, escapeHtml } from "./auth-email"
@@ -64,34 +69,28 @@ export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subj
 }
 
 /**
- * Who to tell, decided when the email is SENT, so a role changed since the
- * deployment started counts.
+ * Who to tell: the person who started the deployment, or nobody. Decided when
+ * the email is SENT, so a role changed since the deployment started counts.
  *
- * The person who started it, as long as they can act on it: an active Admin or
- * Editor who can open the project. Otherwise every active Admin. Never the
- * built-in local account, whose address cannot receive mail.
+ * They get it only if they can act on it: an active Admin or Editor who can
+ * open the project. There is no fallback to anyone else, because the failure
+ * already shows on the review page, the project card and the Deployments tab.
+ * The built-in local account gets none, because its address cannot receive mail.
  */
-export async function deploymentFailureRecipients(
+export async function deploymentFailureRecipient(
   storage: StorageAdapter,
   deployment: Pick<Deployment, "startedByUserId">,
   project: Project,
-): Promise<User[]> {
+): Promise<User | null> {
   const starter = deployment.startedByUserId ? await storage.getUser(deployment.startedByUserId) : null
-  if (
-    starter &&
-    starter.status === "active" &&
-    (starter.role === "admin" || starter.role === "editor") &&
-    !isLocalOperatorUser(starter) &&
-    (await canReadProject(
-      { user: starter, isAdmin: false },
-      project,
-      makeProjectMembership(storage),
-      await loadProjectReadPolicy(storage),
-    ))
-  ) {
-    return [starter]
-  }
-  return (await storage.listUsers()).filter(
-    (user) => user.status === "active" && user.role === "admin" && !isLocalOperatorUser(user),
+  if (!starter || starter.status !== "active" || isLocalOperatorUser(starter)) return null
+  const ctx = { user: starter, isAdmin: false }
+  if (!hasProjectManageAuthority(ctx)) return null
+  const canOpen = await canReadProject(
+    ctx,
+    project,
+    makeProjectMembership(storage),
+    await loadProjectReadPolicy(storage),
   )
+  return canOpen ? starter : null
 }

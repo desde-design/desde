@@ -20,7 +20,7 @@ import type {
   Project,
   StorageAdapter,
 } from "../storage/types"
-import { deploymentFailedEmail, deploymentFailureRecipients } from "./deployment-failed-email"
+import { deploymentFailedEmail, deploymentFailureRecipient } from "./deployment-failed-email"
 import {
   processIntent,
   type MentionComment,
@@ -118,9 +118,9 @@ function buildProcessIntentDeps(
 }
 
 /**
- * Sends one failed-deployment email per recipient, then marks the row. Same
- * rules as a mention: `error` when the thing it is about is gone or any send
- * failed, and `sent` when there was simply nobody to tell.
+ * Sends the one failed-deployment email, then marks the row. Same rules as a
+ * mention: `error` when the thing it is about is gone or the send failed, and
+ * `sent` when there was simply nobody to tell.
  */
 async function processDeploymentFailure(
   storage: StorageAdapter,
@@ -145,11 +145,9 @@ async function processDeploymentFailure(
     hasLiveVersion: project.activeDeploymentId !== null,
     baseUrl: config.publicUrl,
   })
-  let allSent = true
-  for (const user of await deploymentFailureRecipients(storage, deployment, project)) {
-    if (!(await email.send(user.email, subject, html))) allSent = false
-  }
-  await storage.setNotificationStatus(notification.id, allSent ? "sent" : "error")
+  const user = await deploymentFailureRecipient(storage, deployment, project)
+  const ok = user === null || (await email.send(user.email, subject, html))
+  await storage.setNotificationStatus(notification.id, ok ? "sent" : "error")
 }
 
 async function deliver(
