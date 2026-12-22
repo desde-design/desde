@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { formatRelativeSpan } from "@/lib/relative-time"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { presentStatus, shortSha, stepDuration, type DeploymentView } from "../build-log-utils"
+import { asSentence, presentStatus, shortSha, stepDuration, type DeploymentView } from "../build-log-utils"
 
 /**
  * One deployment, opened from its row in the list.
@@ -55,11 +55,14 @@ export function DeploymentDetailDialog({
   deployment,
   isLive,
   onClose,
+  onOpenRepoSettings,
 }: {
   deployment: DeploymentView | null
   /** This is the build currently being served. */
   isLive: boolean
   onClose: () => void
+  /** Where the commands, branch and output folder are changed. Offered on a failed build. */
+  onOpenRepoSettings?: () => void
 }) {
   if (!deployment) return null
   const status = presentStatus(deployment.status)
@@ -131,6 +134,13 @@ export function DeploymentDetailDialog({
               ) : null}
             </div>
           </DialogDescription>
+          {/* Above the log, whose last line it also is: the log opens at its
+              top, so down there it went unread. */}
+          {buildFailed && deployment.failureReason ? (
+            <p className="text-base break-words" data-testid="failure-reason">
+              {asSentence(deployment.failureReason)}
+            </p>
+          ) : null}
         </DialogHeader>
 
         {/* Only for a server deployment — a static one says nothing extra,
@@ -174,7 +184,7 @@ export function DeploymentDetailDialog({
 
         {deployment.buildLog === undefined ? (
           <p className="text-sm text-muted-foreground">
-            The build log is only shown to project owners.
+            The build log is only shown to editors and admins.
           </p>
         ) : deployment.buildLog.length === 0 ? (
           <p className="text-sm text-muted-foreground">This build produced no output.</p>
@@ -211,6 +221,20 @@ export function DeploymentDetailDialog({
         )}
 
         <DialogFooter>
+          {/* `steps` is null for an upload, which has no repository to change.
+              A missing reason means this reader cannot change it either. */}
+          {buildFailed && deployment.failureReason && deployment.steps && onOpenRepoSettings ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onClose()
+                onOpenRepoSettings()
+              }}
+            >
+              Repository settings
+            </Button>
+          ) : null}
           <Button size="sm" onClick={onClose}>
             Close
           </Button>

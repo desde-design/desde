@@ -1,7 +1,6 @@
 import { Router, type Request } from "express"
 import type { AppDeps } from "../create-app"
 import {
-  hasProjectManageAuthority,
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
   type ProjectReadPolicy,
@@ -589,8 +588,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
    * deployment) or re-runs the full resolution because the project's active
    * deployment changed under the stream (see `handleProcessStatus` below).
    *
-   * A second event, `deployment-failure`, goes to project MANAGERS only: the
-   * standing failure or `null`, on connect and whenever one of the project's
+   * A second event, `deployment-failure`, carries the project's standing
+   * failure or `null`, on connect and whenever one of the project's
    * deployments succeeds or fails (MOD-122). It rides this stream rather than
    * one of its own because a browser allows about six connections per site
    * over plain HTTP, and a review tab already holds two.
@@ -649,8 +648,6 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      * `capabilityRequired` that applied when the stream opened.
      */
     let policy: ProjectReadPolicy = access.policy
-    /** Whether the caller can manage the project, replaced on every re-check like `policy`. */
-    let canManage = hasProjectManageAuthority(access.ctx)
 
     // Bound how many of these one client may hold open — see `rate-limit.ts`.
     // Acquired here, after the read gate, so a refused read (404) never
@@ -877,7 +874,6 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
         return null
       }
       policy = outcome.access.policy
-      canManage = hasProjectManageAuthority(outcome.access.ctx)
       return outcome.access.project
     }
 
@@ -1113,17 +1109,19 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     }
 
     /**
-     * Sends a manager the project's standing failure, or `null`. Anyone else
-     * gets nothing at all, not even a `null`: the event's arrival would say
-     * that a deployment had just finished.
+     * Sends the project's standing failure, or `null`, to everyone who can
+     * read the project (Mo, 2026-12-14): a reviewer looking at an older
+     * version needs to know that they are. It says nothing the deployments
+     * list does not already tell the same readers, and leaves out the reason,
+     * which that list keeps for managers.
      *
-     * The role is read again every time, through the same gate as every other
-     * update here, so someone demoted while connected hears no more.
+     * Access is read again every time, through the same gate as every other
+     * update here, so someone removed while connected hears no more.
      */
     const sendDeploymentFailure = async (): Promise<void> => {
       if (closed) return
       const freshProject = await readableProjectNow()
-      if (closed || !freshProject || !canManage) return
+      if (closed || !freshProject) return
       const failure = await loadDeploymentFailure(deps.storage, freshProject)
       if (closed) return
       res.write(`event: deployment-failure\ndata: ${JSON.stringify(failure)}\n\n`)

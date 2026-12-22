@@ -1133,11 +1133,22 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         await expectRejected({ name: "" })
       })
 
-      it("rejects a missing/empty branch, installCommand, or buildCommand", async () => {
+      it("rejects an empty branch, and a command that is missing, not text, or too long", async () => {
         await expectRejected({ branch: "" })
-        await expectRejected({ installCommand: "" })
-        await expectRejected({ buildCommand: "" })
+        await expectRejected({ installCommand: undefined })
         await expectRejected({ installCommand: 12345 })
+        await expectRejected({ buildCommand: "a".repeat(2001) })
+      })
+
+      it("stores empty commands: a plain HTML site has nothing to install or build", async () => {
+        const built = appWithGithub()
+        const { project, ownerCookie } = await seedOwnedProject()
+        await request(built)
+          .put(`/api/v1/projects/${project.id}/repo`)
+          .set("Cookie", ownerCookie)
+          .send({ ...VALID_REPO_BODY, installCommand: "", buildCommand: "  " })
+          .expect(200)
+        expect((await storage.getProject(project.id))?.repoConfig).toMatchObject({ installCommand: "", buildCommand: "" })
       })
 
       it("rejects a non-boolean autoDeploy", async () => {
@@ -1146,8 +1157,19 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       })
 
       describe("outputDir — repo-relative path, no traversal", () => {
-        it("rejects an empty string", async () => {
-          await expectRejected({ outputDir: "" })
+        it("stores empty, which means the build finds it", async () => {
+          const built = appWithGithub()
+          const { project, ownerCookie } = await seedOwnedProject()
+          await request(built)
+            .put(`/api/v1/projects/${project.id}/repo`)
+            .set("Cookie", ownerCookie)
+            .send({ ...VALID_REPO_BODY, outputDir: "  " })
+            .expect(200)
+          expect((await storage.getProject(project.id))?.repoConfig?.outputDir).toBe("")
+        })
+
+        it("rejects a missing one", async () => {
+          await expectRejected({ outputDir: undefined })
         })
 
         it("rejects an absolute POSIX path ('/etc')", async () => {
@@ -1188,10 +1210,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           await expectRejected({ outputDir: "." })
           await expectRejected({ outputDir: "./" })
           await expectRejected({ outputDir: "./." })
-        })
-
-        it("rejects a whitespace-only value", async () => {
-          await expectRejected({ outputDir: "   " })
         })
 
         it("trims surrounding whitespace rather than rejecting a typo", async () => {

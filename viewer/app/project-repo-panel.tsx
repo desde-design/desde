@@ -818,11 +818,11 @@ function ConnectedRepoSummary({
       <dt className="text-muted-foreground">Branch</dt>
       <dd className="truncate">{repoConfig.branch}</dd>
       <dt className="text-muted-foreground">Install</dt>
-      <dd className="truncate">{repoConfig.installCommand}</dd>
+      <dd className="truncate">{repoConfig.installCommand || "None"}</dd>
       <dt className="text-muted-foreground">Build</dt>
-      <dd className="truncate">{repoConfig.buildCommand}</dd>
+      <dd className="truncate">{repoConfig.buildCommand || "None"}</dd>
       <dt className="text-muted-foreground">Output</dt>
-      <dd className="truncate">{repoConfig.outputDir}</dd>
+      <dd className="truncate">{repoConfig.outputDir || "Found automatically"}</dd>
       <dt className="text-muted-foreground">Auto-deploy</dt>
       <dd>
         {autoDeployStalled ? "On, but pushes will not rebuild" : repoConfig.autoDeploy ? "On" : "Off"}
@@ -1373,7 +1373,8 @@ function ConnectWizard({
       <Field
         label="Install command"
         htmlFor="repo-install-command"
-        error={buildFields.installCommand.length > 0 ? errors.installCommand : null}
+        hint="Leave empty if there is nothing to install."
+        error={errors.installCommand}
       >
         <Input
           id="repo-install-command"
@@ -1385,7 +1386,8 @@ function ConnectWizard({
       <Field
         label="Build command"
         htmlFor="repo-build-command"
-        error={buildFields.buildCommand.length > 0 ? errors.buildCommand : null}
+        hint="Leave empty if there is nothing to build."
+        error={errors.buildCommand}
       >
         <Input
           id="repo-build-command"
@@ -1394,17 +1396,24 @@ function ConnectWizard({
         />
       </Field>
 
-      <Field
-        label="Output dir"
-        htmlFor="repo-output-dir"
-        error={buildFields.outputDir.length > 0 ? errors.outputDir : null}
-      >
-        <Input
-          id="repo-output-dir"
-          value={buildFields.outputDir}
-          onChange={(e) => onChangeBuildFields({ ...buildFields, outputDir: e.target.value })}
-        />
-      </Field>
+      {/* Settings only (Mo, 2026-12-14). The build finds the folder itself in
+          most projects, so a first connect does not ask. When it cannot, the
+          failed deployment says so and links here. */}
+      {mode === "edit" ? (
+        <Field
+          label="Output folder"
+          htmlFor="repo-output-dir"
+          hint="The folder the build puts the finished site in. Leave empty to find it automatically."
+          error={errors.outputDir}
+        >
+          <Input
+            id="repo-output-dir"
+            value={buildFields.outputDir}
+            placeholder="Found automatically"
+            onChange={(e) => onChangeBuildFields({ ...buildFields, outputDir: e.target.value })}
+          />
+        </Field>
+      ) : null}
 
       <label className="flex items-center gap-2 text-sm">
         <Switch

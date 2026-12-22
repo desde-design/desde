@@ -143,7 +143,7 @@ export const REVIEW_NEVER_DEPLOYED_SURFACE: SurfaceEntry = {
     },
     {
       id: "review-never-deployed/failed",
-      label: "Editor — the first build failed, offered Try again and the log",
+      label: "Editor — the first build failed, offered Try again, the settings and the log",
       readyWhen: '[data-testid="first-deploy-button"]',
       render: () =>
         state(
@@ -155,6 +155,8 @@ export const REVIEW_NEVER_DEPLOYED_SURFACE: SurfaceEntry = {
                 commitSha: null,
                 commitMessage: null,
                 buildLog: SAMPLE_FAILED_BUILD_LOG,
+                failureReason:
+                  "More than one folder could be the finished site: apps/docs/dist, apps/web/dist. Set Output folder in Repository settings to the right one.",
               }),
             ],
           }),

@@ -3,10 +3,8 @@
 /**
  * MOD-122 S0: the review page says when the latest deployment failed.
  *
- * Who sees it is the server's decision. It sends the `deployment-failure`
- * event to project managers and to nobody else (`prototype-origin-routes.ts`
- * has those tests), so there is no role check to cover here: no event, no
- * banner.
+ * Everyone who can open the project sees it. Only the link's words depend on
+ * the role: "what went wrong" is the log, which Viewers are not shown.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -72,6 +70,7 @@ function deployment(id: string, status: "deployed" | "failed" | "building") {
 /** What `GET …/deployments` answers. A test replaces it to make the list move. */
 let rows: ReturnType<typeof deployment>[] = []
 let repoConfig: unknown = null
+let me: { user: typeof EDITOR.user | null; authEnabled: boolean } = EDITOR
 
 function Routes({ children }: { children: ReactNode }): ReactNode {
   const base = `GET /api/v1/projects/${PROJECT_ID}`
@@ -82,7 +81,7 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
     [`${base}/deployments`]: () => ok({ deployments: rows }),
     [base]: () => ok({ id: PROJECT_ID, slug: "checkout", name: "Checkout", repoConfig, activeDeploymentId: "live" }),
     "GET /api/v1/github/installations": ok({ configured: false, installations: [] }),
-    "GET /api/v1/me": ok(EDITOR),
+    "GET /api/v1/me": ok(me),
   }
   useFetchOverride(routeTable(routes))
   return children
@@ -116,6 +115,7 @@ beforeEach(() => {
   localStorage.clear()
   rows = [deployment("live", "deployed")]
   repoConfig = null
+  me = EDITOR
   window.history.replaceState(null, "", "/review/checkout")
 })
 
@@ -125,15 +125,31 @@ afterEach(() => {
 })
 
 describe("the failed-deployment banner", () => {
-  it("is absent until the server says a deployment failed, then appears without a reload", () => {
+  it.each([
+    ["a Viewer", { ...EDITOR, user: { ...EDITOR.user, role: "viewer" } }],
+    ["someone with a public link", { user: null, authEnabled: true }],
+  ])("does not promise the reason to %s", async (_who, who) => {
+    me = who
+    renderShell()
+    sendFailure(failed("d1"))
+    await waitFor(() =>
+      expect(banner()?.textContent).toBe(
+        "The latest deployment failed. This is still the version from 3 days ago. See the deployment",
+      ),
+    )
+  })
+
+  it("is absent until the server says a deployment failed, then appears without a reload", async () => {
     renderShell()
     expect(banner()).toBeNull()
     sendFailure(null)
     expect(banner()).toBeNull()
 
     sendFailure(failed("d1"))
-    expect(banner()?.textContent).toBe(
-      "The latest deployment failed. This is still the version from 3 days ago. See what went wrong",
+    await waitFor(() =>
+      expect(banner()?.textContent).toBe(
+        "The latest deployment failed. This is still the version from 3 days ago. See what went wrong",
+      ),
     )
   })
 
@@ -203,7 +219,7 @@ describe("See what went wrong", () => {
     rows = [deployment("d1", "failed"), deployment("live", "deployed")]
     renderShell()
     sendFailure(failed("d1"))
-    fireEvent.click(screen.getByText("See what went wrong"))
+    fireEvent.click(await screen.findByText("See what went wrong"))
 
     expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
     expect(screen.getByTestId("rail-tab-deployments").getAttribute("data-state")).toBe("active")
@@ -217,7 +233,7 @@ describe("See what went wrong", () => {
     rows = [deployment("d1", "failed"), ...rows]
     sendFailure(failed("d1"))
     for (let i = 0; i < 2; i += 1) {
-      fireEvent.click(screen.getByText("See what went wrong"))
+      fireEvent.click(await screen.findByText("See what went wrong"))
       expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
       fireEvent.click(screen.getByText("Close", { selector: "button" }))
       await waitFor(() => expect(screen.queryByTestId("deployment-detail")).toBeNull())

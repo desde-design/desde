@@ -397,7 +397,7 @@ function BuildFormFreshFixture({ ctx }: { ctx: SurfaceRenderContext }) {
 }
 
 /**
- * All four fields invalid at once, rather than the audit's four separate
+ * All three fields invalid at once, rather than the audit's four separate
  * states — `Field`'s error rendering is identical from field to field, so one
  * state showing every error line together demonstrates the pattern better
  * than four screens that differ by which single line is red.
@@ -410,14 +410,12 @@ function BuildFormErrorsFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       const branch = await waitForElement(() => document.getElementById("repo-branch") as HTMLInputElement | null, { isCancelled: () => cancelled })
       const install = document.getElementById("repo-install-command") as HTMLInputElement | null
       const build = document.getElementById("repo-build-command") as HTMLInputElement | null
-      const output = document.getElementById("repo-output-dir") as HTMLInputElement | null
-      if (cancelled || !branch || !install || !build || !output) return
-      // Argument-injection-shaped branch (leading `-`), whitespace-only
-      // commands, and a leading-slash output dir — one failure mode per field.
+      if (cancelled || !branch || !install || !build) return
+      // Argument-injection-shaped branch (leading `-`) and over-long commands:
+      // one failure mode per field.
       setNativeValue(branch, "-invalid..branch")
-      setNativeValue(install, " ")
-      setNativeValue(build, " ")
-      setNativeValue(output, "/etc/escape")
+      setNativeValue(install, "npm ci ".repeat(300))
+      setNativeValue(build, "npm run build ".repeat(200))
     })
     return () => {
       cancelled = true

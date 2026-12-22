@@ -2161,48 +2161,44 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
       ])
     })
 
-    it.each(["viewer", "anonymous"] as const)("sends nothing to a reader who is %s", async (who) => {
+    // The same people the Deployments list is open to. It says that an older
+    // version is on screen, and never why the newer one failed.
+    it.each(["viewer", "anonymous"] as const)("tells a reader who is %s too, without the reason", async (who) => {
       const t = await seedStream()
-      await t.settle("failed")
       const options =
         who === "viewer" ? { cookie: (await signInAs(t.storage, "viewer")).cookie } : { anonymous: true }
-      let settledAt = -1
+      let failedId = ""
+      let started = false
       const { received, destroy } = await readUntil(
         t.app,
         t.project,
         (r) => {
-          const pings = r.split(": ping").length
-          if (settledAt === -1 && pings >= 2) {
-            settledAt = pings
-            void t.settle("failed")
+          const seen = failureFrames(r).length
+          if (seen === 1 && !started) {
+            started = true
+            void t.settle("failed").then((id) => (failedId = id))
           }
-          return settledAt !== -1 && pings >= settledAt + 5
+          return seen >= 2
         },
         options,
       )
       destroy()
-      expect(received).not.toContain("deployment-failure")
+      expect(failureFrames(received)).toEqual([
+        null,
+        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+      ])
+      expect(received).not.toContain("Install failed")
     })
 
-    it("stops telling an Editor who was demoted while connected", async () => {
+    it("stops when the reader can no longer open the project", async () => {
       const t = await seedStream()
-      const { user, cookie } = await signInAs(t.storage, "editor")
-      let demotedAt = -1
-      const { received, destroy } = await readUntil(
-        t.app,
-        t.project,
-        (r) => {
-          const pings = r.split(": ping").length
-          if (demotedAt === -1 && failureFrames(r).length === 1) {
-            demotedAt = pings
-            void t.storage.updateUserRole(user.id, "viewer").then(() => t.settle("failed"))
-          }
-          return demotedAt !== -1 && pings >= demotedAt + 5
+      // Resolves only once the server itself ends the stream.
+      const received = await streamUntilClosed(t.app, t.project, {
+        onFirstByte: () => {
+          void t.storage.updateProject(t.project.id, { access: "invited" }).then(() => t.settle("failed"))
         },
-        { cookie },
-      )
-      destroy()
-      expect(failureFrames(received)).toEqual([null])
+      })
+      expect(failureFrames(received).filter((f) => f !== null)).toEqual([])
     })
 
     it("stops listening when the connection closes", async () => {

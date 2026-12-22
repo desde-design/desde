@@ -352,8 +352,9 @@ describe("validateBranch", () => {
 })
 
 describe("validateCommand", () => {
-  it("rejects empty", () => {
-    expect(validateCommand("", "Install command")).not.toBeNull()
+  it("accepts empty: there is nothing to run", () => {
+    expect(validateCommand("", "Install command")).toBeNull()
+    expect(validateCommand("   ", "Build command")).toBeNull()
   })
   it("rejects over 2000 characters", () => {
     expect(validateCommand("a".repeat(2001), "Build command")).not.toBeNull()
@@ -404,10 +405,14 @@ describe("isSafeRepoRelativePath — repo-relative path, no traversal (mirrors t
 
 describe("validateOutputDir", () => {
   it("rejects an unsafe path with a user-facing message", () => {
-    expect(validateOutputDir("../../etc")).toEqual(expect.any(String))
+    expect(validateOutputDir("../../etc")).toMatch(/^Output folder must be/)
   })
   it("accepts a safe path", () => {
     expect(validateOutputDir("dist")).toBeNull()
+  })
+  it("accepts empty: the build finds the folder", () => {
+    expect(validateOutputDir("")).toBeNull()
+    expect(validateOutputDir("  ")).toBeNull()
   })
 })
 

@@ -18,7 +18,6 @@ import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -52,6 +51,7 @@ import {
 import { resolveAuthor, saveReviewerIdentity } from "../reviewer-identity"
 import { useViewerBridge, type BridgeGeneration } from "../use-viewer-bridge"
 import { DeploymentsPanel } from "../deployments-panel"
+import { RepoSettingsDialog } from "../repo-settings-dialog"
 import { AccountMenu } from "../../account-menu"
 import { failureMessage } from "../../api-client"
 import { repoSourceBase, useProjectDetail } from "../use-project-detail"
@@ -63,8 +63,6 @@ import { ProjectAccess } from "../../project-access"
 import type { ProjectAccessValue } from "../../project-access-copy"
 import { canAdministerInstance, canManageProjects } from "../../instance-role"
 import { clearUrlParams } from "../../github-access-flow"
-import { ProjectRepoPanel } from "../../project-repo-panel"
-import { GITHUB_APP_SETUP_INTRO, GithubAccessSetupStep } from "../../github-app-setup-card"
 import { RootAbsoluteWarningCallout } from "../../root-absolute-warning"
 import { shouldShowRootAbsoluteWarning } from "../../build-log-utils"
 import type { ProcessStatus } from "../../../server/serve/prototype-processes"
@@ -781,12 +779,8 @@ export function ReviewShell({
    * it to (codex, 2026-08-29). The parameter's only job is to REOPEN, so it
    * has to die with the dialog.
    */
-  /** The App-setup step inside the repo dialog — see `projects-list.tsx`'s
-   * `addingGithubAccess` for the pattern (Mo, 2026-08-29: its own step). */
-  const [repoGithubAccess, setRepoGithubAccess] = useState(false)
   const closeRepoDialog = useCallback(() => {
     setRepoOpen(false)
-    setRepoGithubAccess(false)
     clearUrlParams("repo")
   }, [])
 
@@ -1845,6 +1839,7 @@ export function ReviewShell({
         {deploymentFailure && deploymentFailure.deploymentId !== dismissedFailureId ? (
           <DeploymentFailedBanner
             failure={deploymentFailure}
+            canSeeReason={canManageAccess}
             className="flex-none shadow-xs"
             onOpen={() => {
               setOpenDeploymentId(deploymentFailure.deploymentId)
@@ -2208,6 +2203,7 @@ export function ReviewShell({
               openDeploymentId={openDeploymentId}
               onOpenDeployment={setOpenDeploymentId}
               onCloseDeployment={closeDeployment}
+              onOpenRepoSettings={() => setRepoOpen(true)}
             />
           </TabsContent>
         </Tabs>
@@ -2274,39 +2270,7 @@ export function ReviewShell({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={repoOpen} onOpenChange={(next) => (next ? setRepoOpen(true) : closeRepoDialog())}>
-        <DialogContent size="lg">
-          {repoGithubAccess ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Set up GitHub access</DialogTitle>
-                <DialogDescription>{GITHUB_APP_SETUP_INTRO}</DialogDescription>
-              </DialogHeader>
-              <GithubAccessSetupStep
-                onBack={() => setRepoGithubAccess(false)}
-                onClose={() => closeRepoDialog()}
-                returnTo={`/review/${project.slug}?repo=1`}
-              />
-            </>
-          ) : (
-            <>
-              <DialogHeader>
-                {/* "Repository settings", not "Repo: {name}" (Mo, 2026-08-29):
-                    the reader is already inside this project, and the colon
-                    form read as if a repo were named after it. */}
-                <DialogTitle>Repository settings</DialogTitle>
-              </DialogHeader>
-              <ProjectRepoPanel
-                projectId={project.id}
-                onClose={() => closeRepoDialog()}
-                /* Come back with this dialog open, not to a bare review screen. */
-                returnPath={`/review/${project.slug}?repo=1`}
-                onSetUpGithub={() => setRepoGithubAccess(true)}
-              />
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <RepoSettingsDialog projectId={project.id} slug={project.slug} open={repoOpen} onClose={closeRepoDialog} />
     </div>
   )
 }

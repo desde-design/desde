@@ -28,6 +28,7 @@ export interface DeploymentsPanelProps {
   openDeploymentId: string | null
   onOpenDeployment: (id: string) => void
   onCloseDeployment: () => void
+  onOpenRepoSettings: () => void
   className?: string
 }
 
@@ -75,6 +76,7 @@ export function DeploymentsPanel({
   openDeploymentId,
   onOpenDeployment,
   onCloseDeployment,
+  onOpenRepoSettings,
   className,
 }: DeploymentsPanelProps) {
   const [deployments, setDeployments] = useState<DeploymentView[] | null>(null)
@@ -510,6 +512,7 @@ export function DeploymentsPanel({
         deployment={deployments?.find((d) => d.id === openDeploymentId) ?? null}
         isLive={openDeploymentId === detail?.activeDeploymentId}
         onClose={onCloseDeployment}
+        onOpenRepoSettings={onOpenRepoSettings}
       />
     </div>
   )

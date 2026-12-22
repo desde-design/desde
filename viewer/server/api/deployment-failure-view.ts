@@ -1,12 +1,13 @@
 import type { StorageAdapter } from "../storage/types"
 
 /**
- * What a project manager's screen needs to say "the latest deployment
- * failed": which one, and how old the version still being served is.
+ * What a screen needs to say "the latest deployment failed": which one, and
+ * how old the version still being served is.
  *
- * MANAGERS ONLY. Callers check `hasProjectManageAuthority` before they ask
- * for this. It carries no reason and no starter: the Deployments tab shows
- * those, from a route that does its own check.
+ * Safe for anyone who can read the project, who can see the same in the
+ * deployments list. It carries no reason and no starter, which are for
+ * managers: the Deployments tab shows those, from a route that does its own
+ * check.
  */
 export interface DeploymentFailureView {
   deploymentId: string

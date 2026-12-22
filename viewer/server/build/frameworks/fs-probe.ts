@@ -400,4 +400,13 @@ export async function findNextExportDir(checkoutRoot: string, within?: string | 
   )
 }
 
-export { isDir, isFile, dependsOn, dependsOnAt, owningPackageDir }
+export {
+  EXCLUDED_OUTPUT_DIR_NAMES,
+  dependsOn,
+  dependsOnAt,
+  isAuthoredPackage,
+  isDir,
+  isFile,
+  owningPackageDir,
+  walkDirs,
+}

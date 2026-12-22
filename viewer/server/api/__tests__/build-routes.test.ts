@@ -414,6 +414,14 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     expect(res.text).toContain("event: done")
   })
 
+  it("ends with the reason when the deployment failed", async () => {
+    const { project, owner } = await makeMembersProject(storage)
+    const dep = await storage.createDeployment({ projectId: project.id })
+    await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
+    const res = await request(app()).get(`/api/v1/deployments/${dep.id}/log/stream`).set("Cookie", owner.cookie)
+    expect(res.text).toMatch(/event: done\ndata: .*"failureReason":"Install failed"/)
+  })
+
   it("streams for the admin bearer", async () => {
     const { project } = await makeMembersProject(storage)
     const dep = await storage.createDeployment({ projectId: project.id })

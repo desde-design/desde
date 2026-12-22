@@ -635,7 +635,7 @@ describe("inspectBuild", () => {
     expect(await inspectBuild(await checkout({ next: false }), "dist")).toEqual({
       kind: "static",
       outputDir: "dist",
-      reason: "No framework recognised; using the configured output dir",
+      reason: "No framework recognised; using the configured output folder",
     })
   })
   it("returns the first adapter's answer", async () => {
@@ -736,7 +736,7 @@ describe("inspectBuild", () => {
     expect(await inspectBuild(root, "dist", ADAPTERS)).toEqual({
       kind: "static",
       outputDir: "dist",
-      reason: "No framework recognised; using the configured output dir",
+      reason: "No framework recognised; using the configured output folder",
     })
   })
 
