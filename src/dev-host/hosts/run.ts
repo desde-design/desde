@@ -90,6 +90,8 @@ export interface HostRunOptions {
    * would put "we booted a dev server and then discovered we cannot front it"
    * on the reachable path, which is a teardown and a refusal for a fact the
    * caller already had. `core.ts` has all three values before it calls in.
+   *
+   * Null when the caller has its own proxy: no proxy here and no bridge tags.
    */
   bridge: {
     /** Absolute path to the built bridge bundle (`dist/bridge-bundle.js`). */
@@ -98,7 +100,7 @@ export interface HostRunOptions {
     html2canvasPath: string
     /** Origin the shell posts from. Rides on `data-shell-origin`. */
     shellOrigin: string
-  }
+  } | null
   /**
    * The plugins to inject, given the policy this pipeline built.
    *
@@ -393,9 +395,9 @@ export async function runResolvedHost(
   // `!attachCovers` rung, which § 1 marks unreachable. The raw error names the
   // port or the path, which is the actionable fact.
   const front =
-    boot.transport.kind === "direct"
+    boot.transport.kind === "direct" || opts.bridge === null
       ? { url: boot.transport.origin, close: () => boot.close() }
-      : await frontWithProxy(boot, opts, controller)
+      : await frontWithProxy(boot, opts, opts.bridge, controller)
 
   if (boot.sideDoorOrigins.length > 0) {
     // Disclosed, not hidden. These frameworks bind their own listener and offer
@@ -475,6 +477,7 @@ export async function runResolvedHost(
 async function frontWithProxy(
   boot: HostBoot,
   opts: HostRunOptions,
+  bridge: NonNullable<HostRunOptions["bridge"]>,
   controller: AbortController,
 ): Promise<{ url: string; close: () => Promise<void> }> {
   try {
@@ -482,9 +485,9 @@ async function frontWithProxy(
       upstreamUrl: boot.transport.origin,
       host: opts.frontDoor.host,
       port: opts.frontDoor.port,
-      bridgeBundlePath: opts.bridge.bundlePath,
-      html2canvasPath: opts.bridge.html2canvasPath,
-      shellOrigin: opts.bridge.shellOrigin,
+      bridgeBundlePath: bridge.bundlePath,
+      html2canvasPath: bridge.html2canvasPath,
+      shellOrigin: bridge.shellOrigin,
       // The proxy owns the composed teardown from here.
       onClose: () => boot.close(),
     })
