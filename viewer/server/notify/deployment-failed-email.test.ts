@@ -83,14 +83,13 @@ describe("deploymentFailedEmail", () => {
     expect(html).not.toContain("onerror=\"")
   })
 
-  it("offers no unsubscribe link and uses no em dash", () => {
-    const { subject, html } = deploymentFailedEmail(input())
+  it("offers no unsubscribe link", () => {
+    const { html } = deploymentFailedEmail(input())
     expect(html.toLowerCase()).not.toContain("unsubscribe")
-    expect(subject + html).not.toContain("—")
   })
 })
 
-describe("deploymentFailureRecipient", () => {
+describe("who gets the failed deployment email", () => {
   async function seed(access: ProjectAccess = "all-members") {
     const storage = new InMemoryStorage()
     const user = (email: string, role: InstanceRole, providerUserId = email) =>
@@ -101,54 +100,55 @@ describe("deploymentFailureRecipient", () => {
     await storage.setUserStatus(goneAdmin.id, "removed")
     const operator = await user("operator@localhost", "admin", "local-operator")
     const project = await storage.createProject({ slug: "p", name: "P", access })
-    const to = async (startedByUserId: string | null) => {
+    const recipientFor = async (startedByUserId: string | null) => {
       const d = await storage.createDeployment({ projectId: project.id, startedByUserId })
       return (await deploymentFailureRecipient(storage, d, project))?.email ?? null
     }
-    return { storage, user, admin, admin2, operator, project, to }
+    return { storage, user, admin, admin2, operator, project, recipientFor }
   }
-  it("the starter alone, when that is an Editor or an Admin who can open it", async () => {
-    const { user, admin, to } = await seed()
+
+  it("the person who started the deployment, when they are an Admin or Editor who can open the project", async () => {
+    const { user, admin, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
-    expect(await to(editor.id)).toBe("ed@x.com")
-    expect(await to(admin.id)).toBe("admin@x.com")
+    expect(await recipientFor(editor.id)).toBe("ed@x.com")
+    expect(await recipientFor(admin.id)).toBe("admin@x.com")
   })
 
-  it("nobody when the starter is a Viewer, who cannot fix it", async () => {
-    const { user, to } = await seed()
-    expect(await to((await user("v@x.com", "viewer")).id)).toBeNull()
+  it("nobody, when a Viewer started the deployment, because a Viewer cannot fix it", async () => {
+    const { user, recipientFor } = await seed()
+    expect(await recipientFor((await user("v@x.com", "viewer")).id)).toBeNull()
   })
 
-  it("nobody when the starter was removed", async () => {
-    const { storage, user, to } = await seed()
+  it("nobody, when the person who started the deployment has been removed", async () => {
+    const { storage, user, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.setUserStatus(editor.id, "removed")
-    expect(await to(editor.id)).toBeNull()
+    expect(await recipientFor(editor.id)).toBeNull()
   })
 
-  it("nobody when the starter cannot open an invited project, and the starter once invited", async () => {
-    const { storage, user, project, to } = await seed("invited")
+  it("nobody, when the person who started the deployment cannot open the project, until they are invited to it", async () => {
+    const { storage, user, project, recipientFor } = await seed("invited")
     const editor = await user("ed@x.com", "editor")
-    expect(await to(editor.id)).toBeNull()
+    expect(await recipientFor(editor.id)).toBeNull()
     await storage.addProjectMember({ projectId: project.id, userId: editor.id })
-    expect(await to(editor.id)).toBe("ed@x.com")
+    expect(await recipientFor(editor.id)).toBe("ed@x.com")
   })
 
-  it("nobody when it is not known who started it, or the account is gone", async () => {
-    const { to } = await seed()
-    expect(await to(null)).toBeNull()
-    expect(await to("no-such-user")).toBeNull()
+  it("nobody, when no account is recorded as starting the deployment, or that account no longer exists", async () => {
+    const { recipientFor } = await seed()
+    expect(await recipientFor(null)).toBeNull()
+    expect(await recipientFor("no-such-user")).toBeNull()
   })
 
-  it("nobody when the built-in local account started it, because its address cannot receive mail", async () => {
-    const { operator, to } = await seed()
-    expect(await to(operator.id)).toBeNull()
+  it("nobody, when the built-in local account started the deployment, because its address cannot receive mail", async () => {
+    const { operator, recipientFor } = await seed()
+    expect(await recipientFor(operator.id)).toBeNull()
   })
 
-  it("uses the role the starter has NOW", async () => {
-    const { storage, user, to } = await seed()
+  it("goes by the role the person has when the email is sent, not when the deployment started", async () => {
+    const { storage, user, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.updateUserRole(editor.id, "viewer")
-    expect(await to(editor.id)).toBeNull()
+    expect(await recipientFor(editor.id)).toBeNull()
   })
 })

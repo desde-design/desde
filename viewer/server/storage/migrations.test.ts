@@ -992,7 +992,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
  * rebuilt. What matters is that no queued mention is lost, resent or
  * reordered on the way across.
  */
-describe("migration 12 - failed deployments and the second kind of email", () => {
+describe("migration 12: deployments record who started them and why they failed; the email queue supports more than one kind of email, starting with failed deployments", () => {
   const dirs: string[] = []
   afterEach(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
@@ -1044,7 +1044,7 @@ describe("migration 12 - failed deployments and the second kind of email", () =>
     return dbPath
   }
 
-  it("reads old deployments back with no starter and no reason", async () => {
+  it("a deployment from before the migration has no record of who started it or why it failed", async () => {
     const store = new SqliteStorage(await version11DbPath())
     expect(await store.getDeployment("d-failed")).toMatchObject({
       status: "failed",
@@ -1055,7 +1055,7 @@ describe("migration 12 - failed deployments and the second kind of email", () =>
     await store.close()
   })
 
-  it("keeps every queued mention: id, status, contents and order", async () => {
+  it("keeps every mention email in the queue, with the same id, status, contents and order", async () => {
     const store = new SqliteStorage(await version11DbPath())
     expect(await store.listPendingNotifications(10)).toEqual([
       { id: "z", projectId: "p1", kind: "mention", commentId: "c1", replyId: null, recipientIds: ["r1", "r2"], status: "pending", createdAt: "2026-02-02T00:00:00.000Z" },
@@ -1066,9 +1066,8 @@ describe("migration 12 - failed deployments and the second kind of email", () =>
     await store.close()
   })
 
-  it("queues a failure beside them, and refuses a second row for one deployment", async () => {
-    const dbPath = await version11DbPath()
-    const store = new SqliteStorage(dbPath)
+  it("queues a failed deployment email behind the mention emails already waiting", async () => {
+    const store = new SqliteStorage(await version11DbPath())
     const d = await store.createDeployment({ projectId: "p1" })
     await store.failDeployment(d.id, { reason: "Build failed", notify: true })
     expect((await store.listPendingNotifications(10)).map((n) => n.kind)).toEqual([
@@ -1076,6 +1075,14 @@ describe("migration 12 - failed deployments and the second kind of email", () =>
       "mention",
       "deployment-failed",
     ])
+    await store.close()
+  })
+
+  it("the email queue refuses a second failed deployment email for the same deployment", async () => {
+    const dbPath = await version11DbPath()
+    const store = new SqliteStorage(dbPath)
+    const d = await store.createDeployment({ projectId: "p1" })
+    await store.failDeployment(d.id, { reason: "Build failed", notify: true })
     await store.close()
 
     const db = new DatabaseSync(dbPath)
@@ -1087,6 +1094,13 @@ describe("migration 12 - failed deployments and the second kind of email", () =>
         )
         .run(d.id),
     ).toThrow(/UNIQUE/)
+    db.close()
+  })
+
+  it("the rebuilt email queue keeps the index used to find waiting emails", async () => {
+    const dbPath = await version11DbPath()
+    await new SqliteStorage(dbPath).close()
+    const db = new DatabaseSync(dbPath)
     const indexes = (
       db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'notification_outbox'`).all() as {
         name: string

@@ -1053,7 +1053,7 @@ describe("deployments API", () => {
 
     // MOD-122 S0. The reason is written for the people who can fix it, and the
     // starter is an account id. Neither is a reader's business.
-    it("a VIEWER and an anonymous visitor get neither the failure reason nor the starter, an EDITOR gets both", async () => {
+    it("a VIEWER and an anonymous visitor get neither the failure reason nor who started the deployment, an EDITOR gets both", async () => {
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
       const cookieFor = async (role: "viewer" | "editor") => {
@@ -1107,7 +1107,7 @@ describe("deployments API", () => {
     // MOD-122 S0. Whoever starts a deployment hears about its failure, however
     // they started it. A script uploading with a token may have nobody reading
     // its response.
-    describe("an upload that fails", () => {
+    describe("deploying by uploading a build", () => {
       async function uploader({ emailConfigured = true } = {}) {
         const storage = new InMemoryStorage()
         const project = await storage.createProject({ slug: "up", name: "Up" })
@@ -1153,7 +1153,7 @@ describe("deployments API", () => {
       }
       const BAD = { "readme.txt": "no entry point" }
 
-      it("stores who started it and why it failed, announces it, and queues one email", async () => {
+      it("when the uploaded build is refused, records who uploaded it and why it failed, updates open review pages, and queues one email", async () => {
         const { storage, editor, onSettled, upload } = await uploader()
         const bad = await upload(BAD)
         expect(bad.status).toBe(400)
@@ -1169,7 +1169,7 @@ describe("deployments API", () => {
         ])
       })
 
-      it("queues one email for an upload made with a token, naming the token's owner", async () => {
+      it("when the build was uploaded with an access token, records the token's owner as the person who started the deployment, and queues one email", async () => {
         const { storage, editor, upload } = await uploader()
         const { id, token, tokenHash } = generateMachineToken()
         await storage.createMachineToken({
@@ -1188,13 +1188,13 @@ describe("deployments API", () => {
         ])
       })
 
-      it("queues nothing while email is off, so turning it on later sends no backlog", async () => {
+      it("queues no email while email is off, so turning it on later does not send old failures", async () => {
         const { storage, upload } = await uploader({ emailConfigured: false })
         expect((await upload(BAD)).status).toBe(400)
         expect(await storage.listPendingNotifications(10)).toEqual([])
       })
 
-      it("a good upload stores who started it, announces it, and queues nothing", async () => {
+      it("when the uploaded build goes live, records who uploaded it, updates open review pages, and queues no email", async () => {
         const { storage, editor, onSettled, upload } = await uploader()
         const good = await upload({ "index.html": "<body>hi</body>" })
         expect(good.status).toBe(201)

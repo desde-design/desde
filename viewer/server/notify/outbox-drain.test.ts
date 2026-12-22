@@ -206,7 +206,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     return { storage, email, config, editor, project, deployment, notification }
   }
 
-  it("emails the starter once, with the short reason and none of the log", async () => {
+  it("sends one email, to the person who started the deployment, with the short reason and none of the build log", async () => {
     const { storage, email, config, deployment, notification } = await seedFailure()
     await runOutboxDrainTick({ storage, email, config })
     await runOutboxDrainTick({ storage, email, config })

@@ -75,17 +75,17 @@ async function setup(
   return { storage, project, queue, start, settled, settledProjects }
 }
 
-describe("a deployment that settles", () => {
+describe("when a deployment finishes", () => {
   it.each([
     ["fails", failure()],
     ["succeeds", failure({ ok: true, failureReason: undefined })],
-  ])("announces the project once when it %s", async (_name, result) => {
+  ])("open review pages are told once when it %s", async (_name, result) => {
     const { project, start, settled, settledProjects } = await setup({ run: async () => result })
     await settled(await start())
     expect(settledProjects).toEqual([project.id])
   })
 
-  it("announces a success as soon as it is live, not after the old version is cleaned up", async () => {
+  it("open review pages are told of a success as soon as it is live, not after the old version is cleaned up", async () => {
     let cleaned = () => {}
     let cleaning = false
     const { project, queue, start, settled, settledProjects } = await setup(
@@ -109,7 +109,7 @@ describe("a deployment that settles", () => {
 })
 
 describe("a failed build", () => {
-  it("stores the starter and the runner's reason, and queues one email", async () => {
+  it("records who started the deployment and why it failed, and queues one email", async () => {
     const { storage, start, settled } = await setup({ run: async () => failure() })
     const id = await start()
     expect(await settled(id)).toMatchObject({
