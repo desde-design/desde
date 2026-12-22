@@ -63,6 +63,8 @@ export interface CreateGithubRuntimeArgs {
   storage: StorageAdapter
   assets: AssetStore
   onBuildChange: (deploymentId: string) => void
+  /** One of this project's builds has succeeded or failed, and is stored. */
+  onBuildSettled: (projectId: string) => void
   /**
    * Awaited before a superseded deployment's checkout directory is deleted
    * (`build/build-queue.ts`), so a server prototype still running out of that
@@ -93,6 +95,8 @@ export interface CreateGithubRuntimeArgs {
    * `closeForDeployment` (codex round 32).
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
+  /** Asked by the build queue when a build fails. See `BuildQueueDeps.emailConfigured`. */
+  emailConfigured: () => boolean
   /** Injected fakes. Each one pins its field permanently, including across `reload`. */
   overrides?: Partial<Pick<GithubRuntime, "authProvider" | "appClient" | "buildQueue">>
 }
@@ -199,6 +203,8 @@ export function createGithubRuntime(args: CreateGithubRuntimeArgs): GithubRuntim
                 assets: args.assets,
                 checkoutsRoot: join(config.dataDir, "checkouts"),
                 onChange: args.onBuildChange,
+                onSettled: args.onBuildSettled,
+                emailConfigured: args.emailConfigured,
                 ...(args.beforeCheckoutRemove
                   ? { beforeCheckoutRemove: args.beforeCheckoutRemove }
                   : {}),

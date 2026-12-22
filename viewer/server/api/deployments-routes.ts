@@ -9,6 +9,7 @@ import { createGunzip } from "node:zlib"
 import * as tar from "tar"
 import type { AppDeps } from "../create-app"
 import {
+  getRequestContext,
   hasProjectManageAuthority,
   requireReadableProject,
   resolveReadContext,
@@ -113,10 +114,14 @@ async function scanUploadedBundleForWarnings(
 }
 
 /**
- * Strips `buildLog` for a caller who isn't project owner/admin (S7). Omits the
- * key entirely rather than blanking it, so a client can't mistake "not shown
- * to you" for "this deployment genuinely logged nothing" (same reasoning as
- * `members-routes.ts`'s `includeEmail`).
+ * A deployment as someone who can open the project, but not manage it, sees
+ * it: without `buildLog` (S7), and without why it failed or who started it
+ * (MOD-122). Each key is left out rather than blanked, so a client can't
+ * mistake "not shown to you" for "this deployment genuinely logged nothing"
+ * (same reasoning as `members-routes.ts`'s `includeEmail`).
+ *
+ * Everything else on `Deployment` passes through, so a new private field has
+ * to be added HERE.
  *
  * `steps` deliberately SURVIVES this projection and goes to every reader. The
  * log is withheld because it carries the operator's install/build command line
@@ -125,8 +130,10 @@ async function scanUploadedBundleForWarnings(
  * reader who can see that a deployment failed is better served knowing it
  * failed at Install than being told only that it failed.
  */
-function omitBuildLog(d: Deployment): Omit<Deployment, "buildLog"> {
-  const { buildLog: _buildLog, ...rest } = d
+function toReaderDeployment(
+  d: Deployment,
+): Omit<Deployment, "buildLog" | "failureReason" | "startedByUserId"> {
+  const { buildLog: _buildLog, failureReason: _reason, startedByUserId: _starter, ...rest } = d
   return rest
 }
 
@@ -276,11 +283,11 @@ export function createDeploymentsRoutes(
     // stream but handed the identical bytes in this list has not been gated
     // at all. Applied downstream of the read gate above, which is the
     // precondition `hasProjectManageAuthority` cannot check for itself.
-    const includeBuildLog = hasProjectManageAuthority(ctx)
+    const canManage = hasProjectManageAuthority(ctx)
 
     const deployments = await deps.storage.listDeployments(project.id)
     res.json({
-      deployments: includeBuildLog ? deployments : deployments.map(omitBuildLog),
+      deployments: canManage ? deployments : deployments.map(toReaderDeployment),
     })
   })
 
@@ -309,6 +316,7 @@ export function createDeploymentsRoutes(
       const deployment = await deps.storage.createDeployment({
         projectId: project.id,
         commitSha: typeof commitShaParam === "string" ? commitShaParam : null,
+        startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
       return { project, deployment }
     })
@@ -325,7 +333,7 @@ export function createDeploymentsRoutes(
     // Guards against responding twice: the no-index.html branch below calls
     // `fail()` from inside the `try`, whose `catch` also calls `fail()` on
     // any thrown error. If `fail()` itself throws partway through (e.g.
-    // `updateDeployment` rejects), the `catch` would otherwise re-run it and
+    // `failDeployment` rejects), the `catch` would otherwise re-run it and
     // fire a second `res.status(...).json(...)` after headers are already
     // sent. Setting the guard as the very first step — before any of
     // `fail()`'s own async work — means a re-entrant call always short-
@@ -334,10 +342,14 @@ export function createDeploymentsRoutes(
     const fail = async (message: string): Promise<void> => {
       if (responded) return
       responded = true
-      await deps.storage.updateDeployment(deployment.id, {
-        status: "failed",
-        buildLog: message,
+      await deps.storage.updateDeployment(deployment.id, { buildLog: message })
+      // Emailed like any other failed deployment. The response reaches whoever
+      // sent the request, but that can be a script nobody is watching.
+      await deps.storage.failDeployment(deployment.id, {
+        reason: message,
+        notify: deps.email?.isConfigured() ?? false,
       })
+      deps.buildChangeBus?.emitSettled(project.id)
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
@@ -476,6 +488,7 @@ export function createDeploymentsRoutes(
       // The pointer and the durable "went live" stamp, as one change (codex
       // rounds 48 and 49); the stamped row is what the response carries.
       const activated = await deps.storage.activateDeployment(project.id, deployment.id)
+      deps.buildChangeBus?.emitSettled(project.id)
       await rm(workDir, { recursive: true, force: true })
 
       // S5: this project just got a new active deployment — reclaim

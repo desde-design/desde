@@ -21,6 +21,7 @@ import { webhooksReachable } from "../webhook-reachability"
 import { ConflictError, NotFoundError } from "../storage/errors"
 import { nextSlugCandidate } from "./free-slug"
 import { deriveSlug } from "../../../src/core/project-identity"
+import { loadDeploymentFailure, type DeploymentFailureView } from "./deployment-failure-view"
 import { decideResolution, parseRepoRemote } from "./project-resolve"
 import type {
   Deployment,
@@ -112,6 +113,12 @@ export interface ProjectView {
    * at `/p/{slug}/`, so they add no disclosure.
    */
   activeDeployment?: ActiveDeploymentView | null
+  /**
+   * Managers only, and only in `GET /projects`, for the project card. `null`
+   * when the latest finished deployment did not fail. Absent for everyone
+   * else, and on every other route.
+   */
+  latestFailure?: DeploymentFailureView | null
   /** Owner/admin only — carries the GitHub App installation id and the build command line. */
   repoConfig?: ProjectRepoConfig | null
   /** Owner/admin only — free-text repo URL, i.e. the repo's identity. */
@@ -167,6 +174,8 @@ function toProjectView(
      * rather than `null` — see `ProjectView.activeDeployment`.
      */
     activeDeployment?: Deployment | null
+    /** `undefined` leaves the key out. Never pass it for a caller who cannot manage. */
+    latestFailure?: DeploymentFailureView | null
     /**
      * Include the `repoMatch` summary. True only when the caller filtered by
      * remote — see `ProjectView.repoMatch`.
@@ -192,6 +201,7 @@ function toProjectView(
             : null,
         }
       : {}),
+    ...(opts.latestFailure !== undefined ? { latestFailure: opts.latestFailure } : {}),
     ...(opts.includePrivate
       ? {
           repoConfig: project.repoConfig,
@@ -400,6 +410,7 @@ export function createProjectsRoutes(
           toProjectView(project, {
             includePrivate: canManage,
             activeDeployment: await loadActiveDeployment(deps.storage, project),
+            latestFailure: canManage ? await loadDeploymentFailure(deps.storage, project) : undefined,
             repoMatch: remoteUrl !== null,
           }),
         )

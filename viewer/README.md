@@ -1031,6 +1031,10 @@ Registering the App by hand needs one more step: set
 `{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`. A push to a project's configured
 branch builds it, if that project has `autoDeploy` on.
 
+A push that arrives while the project is already building, or while both build
+slots are taken, waits and builds afterwards. Only the newest push per project
+waits. The waiting list is in memory, so restarting the viewer forgets it.
+
 Unset ⇒ the route answers **503**. It never processes an unverified payload:
 GitHub is not a user and carries no session, so the signature is the entire
 security boundary.

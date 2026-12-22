@@ -135,7 +135,7 @@ describe("mention directory includes instance members", () => {
     expect(materialized?.id).toBe(posted.body.mentions[0])
 
     const queued = await storage.listPendingNotifications(50)
-    expect(queued.flatMap((n) => n.recipientIds)).toEqual([materialized!.id])
+    expect(queued.flatMap((n) => (n.kind === "mention" ? n.recipientIds : []))).toEqual([materialized!.id])
   })
 
   it("drops a member mention from an ANONYMOUS caller on a public-link project", async () => {

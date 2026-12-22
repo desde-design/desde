@@ -53,6 +53,8 @@ function baseArgs(config: ViewerConfig): CreateGithubRuntimeArgs {
     storage: new InMemoryStorage(),
     assets: nullAssets,
     onBuildChange: () => {},
+    onBuildSettled: () => {},
+    emailConfigured: () => false,
   }
 }
 
@@ -70,6 +72,7 @@ function recordingQueue(events: string[], label: string): BuildQueue {
     async start() {
       return `${label}-dep`
     },
+    startFromPush: async () => "dropped",
     activeDeploymentFor: () => undefined,
     async shutdown() {
       events.push(`${label}:shutdown`)
@@ -177,6 +180,7 @@ describe("createGithubRuntime", () => {
       async start() {
         return "dep-1"
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {
         // Recorded at the moment of the drain: a request arriving now must
@@ -201,6 +205,7 @@ describe("createGithubRuntime", () => {
       async start() {
         return "dep-1"
       },
+      startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
       async shutdown() {
         // `BuildQueue` is an interface — an impl may reject, and an unhandled

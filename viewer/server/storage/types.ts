@@ -236,6 +236,17 @@ export interface Deployment {
    * live while an older build is still running.
    */
   activatedAt: string | null
+  /**
+   * The user who clicked Deploy, uploaded the bundle, or pushed the commit.
+   * `null` when nobody could be matched: an unknown pusher, the admin bearer,
+   * or a row from before this was recorded. Managers only.
+   */
+  startedByUserId: string | null
+  /**
+   * Why it failed, in one short sentence, or `null`. Never carries the
+   * prototype's own output, which is what makes it safe to email. Managers only.
+   */
+  failureReason: string | null
   /** ISO-8601 UTC timestamp. Not guaranteed unique; `createdAt` has millisecond resolution. */
   createdAt: string
 }
@@ -244,6 +255,7 @@ export interface DeploymentCreateInput {
   projectId: string
   status?: DeploymentStatus
   commitSha?: string | null
+  startedByUserId?: string | null
 }
 
 export interface DeploymentUpdatePatch {
@@ -273,6 +285,8 @@ export interface DeploymentUpdatePatch {
   serverStart?: string[] | null
   serverCwd?: string | null
   activatedAt?: string | null
+  /** For boot cleanup, which sends no email. A build or an upload goes through `failDeployment`. */
+  failureReason?: string | null
 }
 
 /** Input for creating a comment. The author snapshot is denormalized — no user table exists until Phase 3. */
@@ -309,15 +323,31 @@ export interface Participant {
   createdAt: string
 }
 
-export interface NotificationOutbox {
+interface NotificationBase {
   id: string
   projectId: string
-  commentId: string
-  replyId: string | null
-  recipientIds: string[]
   status: "pending" | "sending" | "sent" | "error"
   createdAt: string
 }
+
+/** A comment mention waiting to be emailed. `recipientIds` are PARTICIPANT ids. */
+export interface MentionNotification extends NotificationBase {
+  kind: "mention"
+  commentId: string
+  replyId: string | null
+  recipientIds: string[]
+}
+
+/**
+ * A failed deployment waiting to be emailed. Carries no recipients: who gets
+ * it depends on roles, which are read when it is sent, not when it is queued.
+ */
+export interface DeploymentFailedNotification extends NotificationBase {
+  kind: "deployment-failed"
+  deploymentId: string
+}
+
+export type NotificationOutbox = MentionNotification | DeploymentFailedNotification
 
 export interface EnqueueNotificationInput {
   projectId: string
@@ -655,7 +685,23 @@ export interface StorageAdapter {
    * secondary ordering key (e.g., insertion sequence or SQL rowid).
    */
   listDeployments(projectId: string): Promise<Deployment[]>
+  /**
+   * The newest deployment that is not still building, or `null`. Same
+   * ordering and tie-break as `listDeployments`.
+   */
+  getLatestFinishedDeployment(projectId: string): Promise<Deployment | null>
   updateDeployment(id: string, patch: DeploymentUpdatePatch): Promise<Deployment>
+  /**
+   * Marks a deployment failed, stores the reason and, when `notify` is true,
+   * queues its one email. ONE transaction, so a kill in between can leave
+   * neither a failure nobody is told about nor an email about a deployment
+   * that is still building.
+   *
+   * A deployment that already failed is returned unchanged: the first reason
+   * is the real one, and nothing is queued twice. Throws `NotFoundError` on a
+   * missing id.
+   */
+  failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment>
   /**
    * Appends to a deployment's build log, bounded by `maxBytes`.
    *
@@ -674,7 +720,8 @@ export interface StorageAdapter {
 
   /**
    * Flip every deployment still `"building"` to `"failed"`, appending
-   * `INTERRUPTED_BUILD_LOG_LINE` (`log-append.ts`) to each one's log.
+   * `INTERRUPTED_BUILD_LOG_LINE` (`log-append.ts`) to each one's log and
+   * storing `INTERRUPTED_DEPLOYMENT_REASON`. Queues no email.
    * Returns the number of rows flipped.
    *
    * Called once at boot (`server/index.ts`), before the app starts serving.
@@ -713,7 +760,7 @@ export interface StorageAdapter {
   upsertParticipant(projectId: string, input: { email: string; displayName: string; status: "active" | "pending" }): Promise<Participant>
 
   /** Enqueue a mention notification (status: pending). */
-  enqueueNotification(input: EnqueueNotificationInput): Promise<NotificationOutbox>
+  enqueueNotification(input: EnqueueNotificationInput): Promise<MentionNotification>
 
   /** List all pending notifications, oldest-first by createdAt. */
   listPendingNotifications(limit: number): Promise<NotificationOutbox[]>

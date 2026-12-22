@@ -31,7 +31,8 @@ import { tmpViewerDataDir } from "../../__tests__/test-config"
  */
 const stable = createSwappableApp()
 import { InMemoryStorage } from "../../storage/in-memory-storage"
-import type { BuildQueue } from "../../build/build-queue"
+import type { Project } from "../../storage/types"
+import type { BuildQueue, PushOutcome } from "../../build/build-queue"
 import { branchFromRef } from "../webhook-routes"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
@@ -82,16 +83,22 @@ function pushPayload(over: Record<string, unknown> = {}): string {
 
 describe("GitHub push webhook (Phase 3c-3)", () => {
   let storage: InMemoryStorage
-  let started: Array<{ projectId: string; commitSha: string | null }>
+  let started: Array<{ projectId: string; commitSha: string | null; startedByUserId: string | null }>
   let queue: BuildQueue
+  const stillWantedBy = new Map<string, (p: Project) => boolean>()
 
   beforeEach(() => {
     storage = new InMemoryStorage()
     started = []
+    stillWantedBy.clear()
     queue = {
-      async start(projectId, commitSha) {
-        started.push({ projectId, commitSha: commitSha ?? null })
-        return `dep-${started.length}`
+      start: async () => {
+        throw new Error("a push must never use start(): it can be refused")
+      },
+      async startFromPush(projectId, { commitSha, startedByUserId, stillWanted }) {
+        stillWantedBy.set(projectId, stillWanted)
+        started.push({ projectId, commitSha, startedByUserId })
+        return "started"
       },
       activeDeploymentFor: () => undefined,
       async shutdown() {},
@@ -154,7 +161,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const project = await seedProject()
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40) }])
+    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
   it("rejects a bad signature", async () => {
@@ -251,19 +258,28 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started.map((s) => s.projectId).sort()).toEqual([a.id, b.id].sort())
   })
 
-  /**
-   * A 5xx makes GitHub retry the delivery, which would hammer a project that
-   * is already mid-build. The in-flight build produces the same tip anyway.
-   */
-  it("still 200s when a build cannot start", async () => {
-    await seedProject()
-    queue.start = async () => {
-      throw new Error("already building")
-    }
+  /** A push that cannot start yet is not an error GitHub should retry: the queue has it. */
+  it("200s and says so when the push has to wait, or is dropped", async () => {
+    const outcomes: PushOutcome[] = ["waiting", "dropped", "started"]
+    for (const _ of outcomes) await seedProject()
+    queue.startFromPush = async () => outcomes.pop()!
     const body = pushPayload()
     const res = await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) })
     expect(res.status).toBe(200)
-    expect(res.body).toMatchObject({ matched: 1, started: 0 })
+    expect(res.body).toEqual({ ok: true, matched: 3, started: 1, waiting: 1 })
+  })
+
+  it("lets the queue ask again, before a push that waited is built, whether the project still wants it", async () => {
+    const p = await seedProject()
+    const body = pushPayload()
+    await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
+    const now = (await storage.getProject(p.id))!
+    const stillWanted = stillWantedBy.get(p.id)!
+    expect(stillWanted(now)).toBe(true)
+    for (const change of [{ autoDeploy: false }, { branch: "next" }, { name: "other" }]) {
+      expect(stillWanted({ ...now, repoConfig: { ...now.repoConfig!, ...change } })).toBe(false)
+    }
+    expect(stillWanted({ ...now, repoConfig: null })).toBe(false)
   })
 
   it("200s when no project matches, so GitHub does not show a failed delivery", async () => {
@@ -295,7 +311,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const first = await post(built, body, headers)
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ matched: 1, started: 1 })
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40) }])
+    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
 
     const replay = await post(built, body, headers)
     expect(replay.status).toBe(200)
@@ -345,31 +361,43 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started.map((s) => s.projectId)).toEqual([project.id])
   })
 
-  /**
-   * K01 — the fan-out loop stops calling `buildQueue.start()` once global
-   * capacity is exhausted, rather than trying (and failing) every remaining
-   * matched project one at a time.
-   */
-  it("stops the fan-out once the build queue reports it is full (K01)", async () => {
-    const { BuildQueueFullError: RealBuildQueueFullError } = await import("../../build/build-queue")
-    await seedProject()
-    await seedProject()
-    await seedProject()
-    let calls = 0
-    queue.start = async (projectId, commitSha) => {
-      calls += 1
-      if (calls === 2) throw new RealBuildQueueFullError()
-      started.push({ projectId, commitSha: commitSha ?? null })
-      return `dep-${calls}`
+  /** MOD-122 S0: who pushed, so a failure can reach them. */
+  describe("who started the build", () => {
+    async function push(over: Record<string, unknown>) {
+      await seedProject()
+      const body = pushPayload(over)
+      const res = await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) })
+      expect(res.body).toMatchObject({ started: 1 })
+      return started[0].startedByUserId
     }
-    const body = pushPayload()
-    const res = await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) })
-    expect(res.status).toBe(200)
-    // 3 matched, but the loop stopped after the 2nd call hit capacity —
-    // the 3rd project was never even attempted.
-    expect(res.body.matched).toBe(3)
-    expect(calls).toBe(2)
-    expect(started).toHaveLength(1)
+
+    it("matches the pusher's GitHub id to an account", async () => {
+      const user = await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "4242",
+        email: "ed@x.com",
+        displayName: "Ed",
+        avatarUrl: "",
+      })
+      expect(await push({ sender: { id: 4242, login: "ed" } })).toBe(user.id)
+    })
+
+    it.each([
+      ["an unknown GitHub id", { sender: { id: 999 } }],
+      ["no sender", {}],
+      // Not a GitHub id: the built-in local account is keyed on a word.
+      ["a sender id that is not a number", { sender: { id: "local-operator" } }],
+      ["a null sender", { sender: null }],
+    ])("stores null for %s", async (_name, over) => {
+      await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "local-operator",
+        email: "operator@localhost",
+        displayName: "Operator",
+        avatarUrl: "",
+      })
+      expect(await push(over)).toBeNull()
+    })
   })
 
   describe("branchFromRef", () => {

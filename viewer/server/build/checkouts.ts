@@ -1,5 +1,6 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
+import { INTERRUPTED_DEPLOYMENT_REASON } from "../storage/log-append"
 import type { Deployment, StorageAdapter } from "../storage/types"
 
 /**
@@ -68,6 +69,7 @@ export async function reconcileCheckouts(
         // real one.
         await storage.updateDeployment(row.id, {
           status: "failed",
+          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
       }
@@ -104,6 +106,7 @@ export async function reconcileActivations(
         if (row.status !== "deployed" || row.activatedAt !== null || row.id === project.activeDeploymentId) continue
         await storage.updateDeployment(row.id, {
           status: "failed",
+          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
         marked++

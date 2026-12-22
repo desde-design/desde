@@ -224,6 +224,73 @@ describe("projects API", () => {
     expect(list.body.projects[0].activeDeployment.warnings).toEqual(warnings)
   })
 
+  // MOD-122 S0. What the project card reads.
+  describe("GET /projects `latestFailure`", () => {
+    const entry = async (pending: request.Test) => (await pending.expect(200)).body.projects[0]
+    const manager = () => entry(request(ctx.app).get("/api/v1/projects").set(auth))
+
+    it("names the failed deployment and when the live version was made, for a manager", async () => {
+      const { storage } = ctx.deps
+      const project = await storage.createProject({ slug: "acme", name: "Acme" })
+      expect(await manager()).toHaveProperty("latestFailure", null)
+
+      const live = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+      await storage.updateProject(project.id, { activeDeploymentId: live.id })
+      expect(await manager()).toHaveProperty("latestFailure", null)
+
+      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
+      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      expect((await manager()).latestFailure).toEqual({
+        deploymentId: failed.id,
+        liveVersionCreatedAt: live.createdAt,
+      })
+
+      // Choice B: a retry in progress has not fixed anything yet.
+      const retry = await storage.createDeployment({ projectId: project.id, status: "building" })
+      expect((await manager()).latestFailure?.deploymentId).toBe(failed.id)
+      await storage.updateDeployment(retry.id, { status: "deployed" })
+      expect((await manager()).latestFailure).toBeNull()
+    })
+
+    it("says nothing is live when the first deployment failed", async () => {
+      const { storage } = ctx.deps
+      const project = await storage.createProject({ slug: "acme", name: "Acme" })
+      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
+      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      expect((await manager()).latestFailure).toEqual({
+        deploymentId: failed.id,
+        liveVersionCreatedAt: null,
+      })
+    })
+
+    it("leaves the key out for a Viewer and for an anonymous visitor", async () => {
+      const storage = ctx.deps.storage
+      const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
+      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
+      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const viewer = await upsertTestUser(storage, {
+        provider: "github",
+        providerUserId: "reader",
+        email: "reader@x.com",
+        displayName: "Reader",
+        avatarUrl: "",
+        role: "viewer",
+      })
+      const session = await storage.createSession({
+        userId: viewer.id,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })
+      const cookie = `${sessionCookieName(isSecurePublicUrl(config.publicUrl))}=${signSessionId(config.sessionSecret, session.id)}`
+
+      const asViewer = await entry(request(ctx.app).get("/api/v1/projects").set("Cookie", cookie))
+      const asAnonymous = await entry(request(ctx.app).get("/api/v1/projects"))
+      expect(asViewer.id).toBe(project.id)
+      expect(asAnonymous.id).toBe(project.id)
+      expect(asViewer).not.toHaveProperty("latestFailure")
+      expect(asAnonymous).not.toHaveProperty("latestFailure")
+    })
+  })
+
   // Authorization v2: `POST /projects` routes to `requireInstanceEditor`,
   // which treats "no credential presented" as nothing to REJECT — 401 is
   // reserved for a credential that was presented and did not resolve. So an
@@ -1658,6 +1725,7 @@ describe("projects API", () => {
 
         const buildQueue = createBuildQueue({
           storage,
+          emailConfigured: () => false,
           assets: new NullAssetStore(),
           checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
           // Never resolves on its own — `queue.start()` resolves as soon as
@@ -1720,6 +1788,7 @@ describe("projects API", () => {
 
         const buildQueue = createBuildQueue({
           storage,
+          emailConfigured: () => false,
           assets: new NullAssetStore(),
           checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
           runner: { run: () => new Promise<never>(() => {}) },

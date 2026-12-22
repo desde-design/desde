@@ -73,6 +73,8 @@ import { decidePrototypeEmbed } from "./prototype-embed-decision"
 import { PrototypeUnavailable } from "./prototype-unavailable"
 import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
+import { DeploymentFailedBanner } from "../deployment-failed-banner"
+import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useRouterRefresh } from "../use-router-refresh"
 import { INITIAL_FRAME_KEY, nextFrameKey } from "../frame-key"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
@@ -212,9 +214,17 @@ export function ReviewShell({
    * with a tiny value so its watchdog state does not need a real 8s wait.
    */
   watchdogMs = PORT_WATCHDOG_MS,
+  initialDeploymentId = null,
 }: {
   project: ReviewShellProject
   watchdogMs?: number
+  /**
+   * A deployment to open on arrival, from `?deployment={id}`: the link in the
+   * failed-deployment email. Read by the server page rather than from
+   * `window` here, because it decides which tab is selected and that is part
+   * of the server-rendered markup.
+   */
+  initialDeploymentId?: string | null
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
@@ -259,7 +269,7 @@ export function ReviewShell({
    * each found a defect in one of those pieces. The server pushes the body
    * now, and the decision below is simply recomputed from it.
    */
-  const liveOrigin = useLivePrototypeOrigin(project.id, initialOrigin)
+  const { origin: liveOrigin, failure: deploymentFailure } = useLivePrototypeOrigin(project.id, initialOrigin)
 
   /**
    * What the iframe slot shows for THIS prototype right now — the frame
@@ -574,6 +584,12 @@ export function ReviewShell({
    * root-absolute warning reports a standing condition of the deployed
    * build, so a dismissal lasts the session, not forever. */
   const [rootAbsoluteWarningDismissed, setRootAbsoluteWarningDismissed] = useState(false)
+  /**
+   * The failure this reader closed the banner for. Unlike the two above, this
+   * one IS remembered across reloads: a failed deployment is an event, and
+   * the next one has its own id, so it still shows.
+   */
+  const [dismissedFailureId, setDismissedFailureId] = useState(() => readDismissedFailure(project.id))
   /**
    * The prototype's own load, which had no signal at all: a reviewer opening
    * a review link watched a blank rectangle until the iframe painted.
@@ -1072,7 +1088,7 @@ export function ReviewShell({
    * prototype makes ordinary clicking impossible. It is armed by the panel's
    * own "Add comment" button instead.
    */
-  const [activeTab, setActiveTab] = useState<RailTab>("comments")
+  const [activeTab, setActiveTab] = useState<RailTab>(initialDeploymentId ? "deployments" : "comments")
 
   const handleTabChange = useCallback(
     (next: string) => {
@@ -1084,6 +1100,17 @@ export function ReviewShell({
     },
     [activeTab, activateInspector, deactivateInspector],
   )
+
+  /**
+   * The deployment whose details are open on the Deployments tab. It lives
+   * here rather than in the panel because the banner above the tabs, and the
+   * link in the failed-deployment email, both open one.
+   */
+  const [openDeploymentId, setOpenDeploymentId] = useState<string | null>(initialDeploymentId)
+  const closeDeployment = useCallback(() => {
+    setOpenDeploymentId(null)
+    clearUrlParams("deployment")
+  }, [])
 
   /**
    * Collapsing hands the whole window to the prototype — the reviewer's actual
@@ -1815,6 +1842,21 @@ export function ReviewShell({
           </Callout>
         ) : null}
 
+        {deploymentFailure && deploymentFailure.deploymentId !== dismissedFailureId ? (
+          <DeploymentFailedBanner
+            failure={deploymentFailure}
+            className="flex-none shadow-xs"
+            onOpen={() => {
+              setOpenDeploymentId(deploymentFailure.deploymentId)
+              handleTabChange("deployments")
+            }}
+            onDismiss={() => {
+              setDismissedFailureId(deploymentFailure.deploymentId)
+              saveDismissedFailure(project.id, deploymentFailure.deploymentId)
+            }}
+          />
+        ) : null}
+
         {rootAbsoluteWarning && !rootAbsoluteWarningDismissed ? (
           /* Same flat-banner treatment as the public-link notice above:
              between the header card and the tabs card, `shadow-xs` so it
@@ -2163,6 +2205,9 @@ export function ReviewShell({
               projectId={project.id}
               detail={projectDetail}
               error={projectDetailError}
+              openDeploymentId={openDeploymentId}
+              onOpenDeployment={setOpenDeploymentId}
+              onCloseDeployment={closeDeployment}
             />
           </TabsContent>
         </Tabs>

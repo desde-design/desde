@@ -21,7 +21,6 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
 import { LoadFailure } from "./load-failure"
-import { formatRelativeTimeShort } from "@/lib/relative-time"
 import { AddPrototypeSource } from "./add-prototype-source"
 import { CreateProjectDialog } from "./create-project-dialog"
 import { GITHUB_APP_SETUP_INTRO, GithubAccessSetupStep } from "./github-app-setup-card"
@@ -29,6 +28,7 @@ import { clearUrlParams } from "./github-access-flow"
 import { ProjectRepoPanel } from "./project-repo-panel"
 import { failureMessage, fetchJson } from "./api-client"
 import { prototypeAnonymouslyReadable, prototypeHref } from "./prototype-origin"
+import { projectMetaLine, type ProjectDeploymentState } from "./project-meta-line"
 import { useCurrentUser } from "./use-current-user"
 import { canManageProjects } from "./instance-role"
 import type { ProjectAccessValue } from "./project-access-copy"
@@ -46,28 +46,13 @@ export interface ProjectsListProps {
   publicUrl: string
 }
 
-/** The public half of the active deployment — see `ProjectView` on the server. */
-interface ActiveDeployment {
-  status: "building" | "deployed" | "failed"
-  /** When the build STARTED. No completion time is stored. */
-  createdAt: string
-}
-
-interface ProjectSummary {
+interface ProjectSummary extends ProjectDeploymentState {
   id: string
   slug: string
   name: string
   activeDeploymentId: string | null
   access: ProjectAccessValue
   createdAt: string
-  /**
-   * Absent on an older server that predates the field; `null` when there is
-   * genuinely no active deployment. Both render as "never deployed", so the
-   * distinction does not reach the screen — but keep them distinct in the
-   * type, because "the server didn't say" and "there isn't one" are not the
-   * same claim and a future card may want to tell them apart.
-   */
-  activeDeployment?: ActiveDeployment | null
   /**
    * Present only for a caller who can manage (the server omits it for anyone
    * else). The card reads only whether it is set.
@@ -491,36 +476,6 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
   )
 }
 
-/**
- * The uppercase meta strip under each card — the Viewer's answer to the
- * Editor launcher's "Opened 3 days ago".
- *
- * It says ONE thing: what happened to the last build, and when. It used to
- * lead with the project's visibility ("MEMBERS · DEPLOYED 3H AGO") and the
- * card body carried two more status lines above it — a public-link warning
- * and "Last build failed". Mo cut all of it on 2026-08-19: the failure was
- * being said twice on the same card, and visibility is not what someone
- * scanning a grid of projects is looking for.
- *
- * "Deployed" reports the build's START time, because that is the only
- * timestamp `Deployment` stores. For a finished build the difference is the
- * build duration and nobody will notice; for a `building` row it would be
- * actively misleading, which is why that case says "Building now" and gives
- * no time at all.
- *
- * `formatRelativeTimeShort` rather than the long form, measured: at four
- * columns this strip is 215px, and `Build failed 40 minutes ago` rendered
- * 237px there.
- */
-function metaLine(project: ProjectSummary): string {
-  const deployment = project.activeDeployment
-  if (!deployment) return "Never deployed"
-  if (deployment.status === "building") return "Building now"
-  const when = formatRelativeTimeShort(deployment.createdAt)
-  const verb = deployment.status === "failed" ? "Failed" : "Deployed"
-  return when ? `${verb} ${when}` : verb
-}
-
 /*
  * The card carries NO access badge (Mo, 2026-08-25). It used to show two:
  * "Public" for a reachable public-link project, then "Invited". Both are
@@ -531,7 +486,7 @@ function metaLine(project: ProjectSummary): string {
  * silently: a public-link project is readable by anyone holding the URL with
  * no sign-in, and the pill was the only marking that said so at a glance.
  * That fact now lives only in the access dialog, which is also where it gets
- * chosen. The card's one status line is `metaLine` above, about the build.
+ * chosen. The card's one status line is `projectMetaLine`, about the build.
  */
 
 /**
@@ -763,7 +718,7 @@ function ProjectCard({
           className="min-w-0 flex-1 truncate border border-transparent px-3 py-1 text-2xs font-medium tracking-wide text-foreground/85 uppercase"
           data-testid={`project-meta-${project.slug}`}
         >
-          {metaLine(project)}
+          {projectMetaLine(project)}
         </span>
         {canManage ? (
           <DropdownMenu>
