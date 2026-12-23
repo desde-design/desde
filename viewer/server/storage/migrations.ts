@@ -501,6 +501,37 @@ const deploymentFailures: Migration = {
   },
 }
 
+/** Working versions: one person's current files on one branch, and their history. */
+const workingVersions: Migration = {
+  version: 13,
+  description: "working_versions and working_version_entries",
+  up(db) {
+    db.exec(`
+      CREATE TABLE working_versions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        commit_sha TEXT,
+        uncommitted_files INTEGER NOT NULL DEFAULT 0,
+        unpushed_commits INTEGER NOT NULL DEFAULT 0,
+        problem TEXT
+      );
+      CREATE INDEX working_versions_by_project ON working_versions (project_id, updated_at);
+      CREATE TABLE working_version_entries (
+        version_id TEXT NOT NULL,
+        commit_sha TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        files TEXT NOT NULL,
+        PRIMARY KEY (version_id, commit_sha)
+      );
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -524,6 +555,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentActivatedAt,
   deploymentActivationBackfill,
   deploymentFailures,
+  workingVersions,
 ]
 
 /**
