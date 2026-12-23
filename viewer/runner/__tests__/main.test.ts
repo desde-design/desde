@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process"
 import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
@@ -85,6 +86,38 @@ describe("a runner", () => {
     await expect(launcher.open(spec(""))).rejects.toThrow()
     // It got past the install, to the check on the project itself.
     expect(unsupportedReason(launcher.log(id))).toContain("neither React nor Vue")
+  })
+
+  it("stops, with its install, when the server that started it is gone", async () => {
+    const { repo, spec, folder, id } = await setup((to) => writeFile(join(to, "package.json"), "{}"))
+    await mkdir(folder, { recursive: true })
+    // Stands in for the server: it starts the runner the same way, and is then killed.
+    const config = { gitUrl: repo, ref: spec("").ref, key: "k", secret: "s", installCommand: "echo $$ > ../install.pid; sleep 60" }
+    const parent = spawn(
+      process.execPath,
+      [
+        "-e",
+        `const [args, cwd, config] = JSON.parse(process.argv[1])
+         const env = { ...process.env, PORT: "0", DESDE_RUNNER: JSON.stringify({ ...config, serverPid: process.pid }) }
+         console.log(require("node:child_process").spawn(process.execPath, args, { cwd, env, detached: true, stdio: "ignore" }).pid)
+         setInterval(() => {}, 1000)`,
+        JSON.stringify([["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("../main.ts", import.meta.url))], folder, config]),
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    )
+    const runner = Number(await new Promise<string>((done) => parent.stdout.once("data", (chunk: Buffer) => done(chunk.toString()))))
+    const install = await vi.waitFor(async () => {
+      const read = Number(await readFile(join(folder, "install.pid"), "utf8"))
+      expect(read).toBeGreaterThan(0)
+      return read
+    }, { timeout: 10_000 })
+    expect([runner, install].map(alive), id).toEqual([true, true])
+    parent.kill("SIGKILL")
+    try {
+      await vi.waitFor(() => expect([runner, install].map(alive)).toEqual([false, false]), { timeout: 5000 })
+    } finally {
+      for (const pid of [runner, install]) if (alive(pid)) process.kill(-pid, "SIGKILL")
+    }
   })
 
   it("takes its install with it when it is stopped", async () => {

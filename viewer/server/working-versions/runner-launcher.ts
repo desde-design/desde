@@ -107,6 +107,7 @@ export function createLocalRunnerLauncher(deps: {
         gitUrl: `${deps.serverUrl}/git/${spec.versionId}.git`,
         ref: spec.ref,
         installCommand: spec.installCommand,
+        serverPid: process.pid,
         ...own,
       }
       const { port } = await processes.ensure({

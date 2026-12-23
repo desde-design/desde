@@ -22,6 +22,8 @@ export interface RunnerConfig {
   key: string
   secret: string
   installCommand: string
+  /** The server's process. When it is gone, this one has nobody to work for. */
+  serverPid: number
 }
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
@@ -41,6 +43,16 @@ async function main(): Promise<void> {
     stopped.abort()
     process.exit(143)
   })
+  // A server that was killed could not stop this one, or anything it started.
+  setInterval(() => {
+    if (process.ppid === config.serverPid) return
+    stopped.abort()
+    try {
+      process.kill(-process.pid, "SIGKILL")
+    } catch {
+      process.exit(143)
+    }
+  }, 1000).unref()
 
   const updater = createUpdater({
     files,
