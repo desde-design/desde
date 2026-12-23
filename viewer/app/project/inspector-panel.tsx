@@ -132,7 +132,9 @@ function ElementHeader({
 }) {
   const componentName = data.component?.name
   const displayName = componentName ?? data.tagName
-  const source = data.pageSourceFile ?? data.authoredAt?.file
+  // The element's own place first. The page's file has no line, and is another
+  // file for anything a shared component drew.
+  const source = data.authoredAt?.file ?? data.pageSourceFile
 
   // No `#id` here. It reads as a selector, and the Selector section says the
   // same thing a few rows down — where it sits next to the classes it belongs
@@ -161,7 +163,7 @@ function ElementHeader({
         <SourceLink
           repo={repo}
           file={source}
-          line={data.pageSourceFile ? undefined : data.authoredAt?.line}
+          line={data.authoredAt?.line}
         />
       ) : null}
     </div>
