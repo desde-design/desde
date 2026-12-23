@@ -117,7 +117,7 @@ npm start
 ```
 
 Nothing is compiled ahead of time into a standalone binary. `npm start`
-runs the same `tsx server/index.ts` as `npm run dev`, just with
+runs the same `server/index.ts` as `npm run dev`, with
 `NODE_ENV=production`. It reads no env file either, so pass configuration
 as real environment variables. The
 [run without Docker](https://desde.design/docs/viewer/deploy/without-docker)
