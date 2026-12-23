@@ -168,6 +168,24 @@ describe("working versions", () => {
     expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
   })
 
+  it("sends a runner that was still starting the work that arrived meanwhile", async () => {
+    let ready = (): void => undefined
+    const starting = new Promise<void>((done) => (ready = done))
+    launcher.open = async (spec) => {
+      opened.push(spec.versionId)
+      await starting
+      return (at = { host: "127.0.0.1", port: 1, secret: "x" })
+    }
+    const { id, repo, sync } = await syncedVersion(people.mo)
+    await sync()
+    await writeFile(join(repo, "a.txt"), "three")
+    await sync()
+    await vi.waitFor(() => expect(opened).toEqual([id, id]))
+    expect(launcher.update).not.toHaveBeenCalled()
+    ready()
+    await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+  })
+
   it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {
     const { id } = await syncedVersion(people.mo)
     await startServer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
@@ -337,6 +355,21 @@ describe("working versions", () => {
       expect(opened).toEqual([])
       expect((await call("GET", path, { host, "sec-fetch-dest": "iframe" })).body).toContain("Starting")
       expect(opened).toEqual([id])
+    })
+  })
+
+  it("asks a version that a page started whether its packages could be installed", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await sync()
+    await vi.waitFor(() => expect(opened).toEqual([id]))
+    launcher.open = async () => (at = { host: "127.0.0.1", port: 1, secret: "x" })
+    launcher.update = async () => ({ shown: "a", shownAt: "2026-12-22T10:00:00Z", installing: false, failed: { commit: "b", log: "" } })
+    const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.ana.id })
+    await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
+    const headers = await session(people.ana)
+    await vi.waitFor(async () => {
+      const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body) as { version: WorkingVersionView }
+      expect(version.installFailed).toEqual({ showing: "2026-12-22T10:00:00Z" })
     })
   })
 

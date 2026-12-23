@@ -115,7 +115,7 @@ export async function serveWorkingVersion(
     if (status.state === "crashed" && !status.retryable) return send(503, "text/html", page("Stopped", status.reason, false))
     if (status.state !== "starting") {
       const refused = await Promise.race([
-        launcher.open(deps.versions.spec(found.version, found.project)).then(
+        deps.versions.start(found.version, found.project).then(
           () => null,
           (error: unknown) => (error instanceof PrototypeProcessError ? error : null),
         ),
