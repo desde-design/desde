@@ -24,6 +24,7 @@ import {
   type Server,
 } from "node:http"
 import { Server as NetServer, type AddressInfo } from "node:net"
+import type { Duplex } from "node:stream"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore, StoredAsset } from "../assets/types"
 import { loadConfig } from "../config"
@@ -145,6 +146,7 @@ function makeRegistry(
     portRange?: { from: number; to: number } | null
     /** Whether the socket binds every interface instead of a loopback one. See `open()`. */
     bindAllInterfaces?: boolean
+    onUpgrade?: (id: string, req: IncomingMessage, socket: Duplex, head: Buffer) => void
   } = {},
 ) {
   const { storage: seeded, prototypeProcesses, ...registryOptions } = options
@@ -174,6 +176,31 @@ function deployment(id: string, slug = "acme") {
 }
 
 describe("createLoopbackListenerRegistry", () => {
+  it("passes a live-reload connection on, and only for its own address", async () => {
+    const seen: string[] = []
+    const registry = makeRegistry({}, {
+      onUpgrade: (id, _req, socket) => {
+        seen.push(id)
+        socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+      },
+    })
+    const { origin } = await registry.ensure(deployment("d1"), { bindHost: "127.0.0.1", shellOrigin: "http://localhost:3100" })
+    const { hostname, port, host } = new URL(origin)
+    const upgrade = (asHost: string) =>
+      new Promise<string>((done) => {
+        const req = httpRequest({ hostname, port, headers: { host: asHost, connection: "Upgrade", upgrade: "websocket" } })
+        req.on("upgrade", (res, socket) => {
+          socket.destroy()
+          done(String(res.statusCode))
+        })
+        req.on("error", () => done("refused"))
+        req.end()
+      })
+    expect(await upgrade("evil.test")).toBe("refused")
+    expect(await upgrade(host)).toBe("101")
+    expect(seen).toEqual(["d1"])
+  })
+
   /**
    * Task 4b reconciled `pairedLoopbackHost` (`prototype-origin-resolve.ts`)
    * and this module's own bind-host handling into ONE mapping: the caller

@@ -80,6 +80,8 @@ export interface LoopbackListenerAppDeps extends LoopbackListenerAppContext {
    * ports and two idle timers for one prototype.
    */
   prototypeProcesses: PrototypeProcesses
+  /** Set when this address shows a working version instead of a deployment. */
+  serveVersion?: RequestHandler
 }
 
 /**
@@ -221,6 +223,11 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
     next()
   })
 
+  if (deps.serveVersion) {
+    app.use(deps.serveVersion)
+    app.use(createErrorHandler())
+    return app
+  }
   app.use(createPinnedDeploymentRewrite({ deploymentId: deps.deploymentId, slug: deps.slug }))
 
   // Inert after the rewrite, exactly as it is in subdomain mode: every path
