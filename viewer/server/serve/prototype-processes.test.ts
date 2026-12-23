@@ -1100,6 +1100,20 @@ describe("createPrototypeProcesses", () => {
     expect(aged.state === "crashed" && aged.reason).toBe("The server exited.")
   })
 
+  it("starts again at once after its files changed, though its tries were used up", async () => {
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]), spawnEnv: { FAKE_EXIT_CODE: "1" } })
+    managers.push(procs)
+    for (let i = 0; i < 4; i++) await expect(procs.ensure({ id: "d1", serverStart: start() })).rejects.toThrow()
+    const spent = procs.status("d1")
+    expect(spent).toMatchObject({ state: "crashed", retryable: false })
+    const told: unknown[] = []
+    procs.subscribe("d1", (status) => told.push(status))
+    await procs.filesChanged("d1")
+    expect(told).toEqual([expect.objectContaining({ state: "crashed", retryable: true })])
+    await procs.filesChanged("never-seen")
+    expect(procs.recordCount()).toBe(1)
+  })
+
   it("refuses to ensure after shutdown, and spawns nothing", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
     managers.push(procs)

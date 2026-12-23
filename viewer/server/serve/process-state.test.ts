@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  BUDGET_REFUSAL,
   transition,
   newRecord,
   retryable,
@@ -235,6 +236,7 @@ describe("invariants over random sequences", () => {
     () => ({ type: "start-failed", reason: "gone forever", permanent: true }),
     () => ({ type: "timed-out" }),
     () => ({ type: "stop-requested" }),
+    () => ({ type: "files-changed" }),
     () => ({ type: "retire" }),
     () => ({ type: "forget" }),
     () => ({ type: "lease-acquired" }),
@@ -317,6 +319,21 @@ describe("review additions", () => {
     const starting = transition(newRecord(t0), { type: "start-requested" }, t0, limits).record
     const crashed = transition(starting, { type: "start-failed", reason: "The checkout is missing. Rebuild it.", permanent: true }, t0, limits).record
     expect(transition(crashed, { type: "start-requested" }, t0 + 1e9, limits).refused).toBe("The checkout is missing. Rebuild it.")
+  })
+  it("new files give a crashed one all its tries back, unless it can never start", () => {
+    let r = newRecord(t0)
+    for (let i = 0; i < limits.restartBudget; i++) {
+      r = transition(r, { type: "start-requested" }, t0, limits).record
+      r = transition(r, { type: "exited", code: 1 }, t0, limits).record
+    }
+    expect(transition(r, { type: "start-requested" }, t0, limits).refused).toBe(BUDGET_REFUSAL)
+    const changed = transition(r, { type: "files-changed" }, t0, limits)
+    expect(changed.effects).toEqual([])
+    expect(changed.record).toEqual({ ...r, attempts: [] })
+    expect(transition(changed.record, { type: "start-requested" }, t0, limits).refused).toBeUndefined()
+    const starting = transition(newRecord(t0), { type: "start-requested" }, t0, limits).record
+    const gone = transition(starting, { type: "start-failed", reason: "gone", permanent: true }, t0, limits).record
+    expect(transition(transition(gone, { type: "files-changed" }, t0, limits).record, { type: "start-requested" }, t0, limits).refused).toBe("gone")
   })
   it("recording an attempt drops attempts that fell out of the budget window", () => {
     let r = newRecord(t0)

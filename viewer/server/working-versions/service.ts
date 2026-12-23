@@ -231,6 +231,7 @@ export function createWorkingVersions(deps: {
       // Not waited for: the laptop's push is done, and an install can take minutes.
       void (async () => {
         launcher.touch(versionId)
+        await launcher.filesChanged(versionId)
         await start(updated, project)
       })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
       void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))

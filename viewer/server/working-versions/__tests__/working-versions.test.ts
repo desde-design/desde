@@ -65,6 +65,7 @@ describe("working versions", () => {
       },
       address: () => at,
       update: vi.fn(async () => null),
+      filesChanged: vi.fn(async () => undefined),
       stop: vi.fn(async () => undefined),
       status: () => log ? { state: "crashed", exitCode: 1, restarts: 1, reason: "It stopped.", retryable: true, generation: 1 } : (at ? { state: "running", port: at.port, since: "", generation: 1 } : { state: "stopped" }),
       log: () => log,
@@ -184,6 +185,18 @@ describe("working versions", () => {
     expect(launcher.update).not.toHaveBeenCalled()
     ready()
     await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+  })
+
+  it("gives a version that kept failing a fresh start when new work arrives", async () => {
+    const calls: string[] = []
+    launcher.filesChanged = async () => void calls.push("files changed")
+    launcher.open = async () => {
+      calls.push("open")
+      throw refusal
+    }
+    const { sync } = await syncedVersion(people.mo)
+    await sync()
+    await vi.waitFor(() => expect(calls).toEqual(["files changed", "open"]))
   })
 
   it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {

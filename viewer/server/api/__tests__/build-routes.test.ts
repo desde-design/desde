@@ -461,6 +461,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
       stop: () => Promise.resolve(),
       forget: () => Promise.resolve(),
       retire: () => Promise.resolve(),
+      filesChanged: async () => undefined,
       markUnreachable: () => Promise.resolve(),
       status: () => fakeStatus,
       subscribe: () => () => {},
