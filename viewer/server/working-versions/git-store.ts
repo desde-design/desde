@@ -1,0 +1,119 @@
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { git, readRef, splitNul, tryGit } from "../../../src/sync/git"
+import type { EntryKind } from "../../../src/sync/snapshot"
+import { UPDATE_HOOK } from "../git-store/update-hook"
+
+export interface StoredEntry {
+  commit: string
+  kind: EntryKind
+  at: string
+  files: string[]
+}
+
+export interface VersionFacts {
+  commit: string
+  head: string
+  uncommittedFiles: number
+  unpushedCommits: number
+}
+
+export interface GitStore {
+  dirFor(projectId: string): string
+  /** Creates the project's repo when it isn't there yet. */
+  ensure(projectId: string): Promise<string>
+  /** Fetches the project's branches from GitHub. */
+  refresh(projectId: string, remote: { url: string; authHeader: string }): Promise<void>
+  facts(projectId: string, ref: string): Promise<VersionFacts | null>
+  /** How many commits GitHub's branch has that this version does not. */
+  behind(projectId: string, ref: string, branch: string): Promise<number>
+  /** The entries after `since`, oldest first. */
+  entries(projectId: string, ref: string, since: string | null): Promise<StoredEntry[]>
+  remove(projectId: string): Promise<void>
+}
+
+const MAX_ENTRIES_PER_PUSH = 200
+const KINDS: readonly string[] = ["claude", "hand", "combined"]
+
+export function createGitStore(root: string): GitStore {
+  const dirFor = (projectId: string): string => {
+    if (!/^[A-Za-z0-9_-]+$/.test(projectId)) throw new Error(`Refusing a git folder for project id "${projectId}"`)
+    return join(root, `${projectId}.git`)
+  }
+  const headOf = async (dir: string, commit: string): Promise<string> =>
+    (await git(dir, ["log", "-1", "--format=%(trailers:key=Desde-Head,valueonly)", commit])).trim() || commit
+
+  return {
+    dirFor,
+    async ensure(projectId) {
+      const dir = dirFor(projectId)
+      const hook = join(dir, "hooks", "update")
+      if (!existsSync(join(dir, "HEAD"))) {
+        await mkdir(root, { recursive: true })
+        await git(root, ["init", "-q", "--bare", dir])
+      }
+      await mkdir(join(dir, "hooks"), { recursive: true })
+      await writeFile(hook, UPDATE_HOOK)
+      await chmod(hook, 0o755)
+      return dir
+    },
+    async refresh(projectId, remote) {
+      const dir = dirFor(projectId)
+      const before = (await git(dir, ["for-each-ref", "--format=%(objectname)", "refs/heads"])).split("\n").filter(Boolean)
+      await git(dir, ["fetch", "--quiet", "--prune", "--no-tags", remote.url, "+refs/heads/*:refs/heads/*"], {
+        env: {
+          GIT_CONFIG_COUNT: "1",
+          GIT_CONFIG_KEY_0: "http.extraHeader",
+          GIT_CONFIG_VALUE_0: remote.authHeader,
+        },
+      })
+      // A branch GitHub deleted or rewrote keeps its old tip here. Otherwise the
+      // commits of a squash-merged branch would count as "not pushed" again.
+      for (const tip of new Set(before)) {
+        const still = await git(dir, ["for-each-ref", "--count=1", "--contains", tip, "--format=x", "refs/heads"])
+        if (still === "") await git(dir, ["update-ref", `refs/desde/seen/${tip}`, tip])
+      }
+    },
+    async facts(projectId, ref) {
+      const dir = dirFor(projectId)
+      const commit = await readRef(dir, ref)
+      if (commit === null) return null
+      const head = await headOf(dir, commit)
+      const changed = await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", head, commit])
+      const count = await git(dir, ["rev-list", "--count", head, "--not", "--glob=refs/heads/*", "--glob=refs/desde/seen/*"])
+      return { commit, head, uncommittedFiles: splitNul(changed).length, unpushedCommits: Number(count) }
+    },
+    async behind(projectId, ref, branch) {
+      const dir = dirFor(projectId)
+      const commit = await readRef(dir, ref)
+      const theirs = await readRef(dir, `refs/heads/${branch}`)
+      if (commit === null || theirs === null) return 0
+      return Number(await git(dir, ["rev-list", "--count", theirs, `^${await headOf(dir, commit)}`]))
+    },
+    async entries(projectId, ref, since) {
+      const dir = dirFor(projectId)
+      const range = since !== null && (await tryGit(dir, ["cat-file", "-e", since])).code === 0 ? [`^${since}`] : []
+      const log = await git(dir, [
+        "log",
+        `--max-count=${MAX_ENTRIES_PER_PUSH}`,
+        "--format=%H%x09%cI%x09%(trailers:key=Desde-Entry,valueonly,separator=%x2C)",
+        ref,
+        ...range,
+      ])
+      const found: StoredEntry[] = []
+      for (const line of log.split("\n").reverse()) {
+        const [commit = "", at = "", kind = ""] = line.split("\t")
+        if (!KINDS.includes(kind)) continue
+        const first = await readRef(dir, `${commit}^1`)
+        const files =
+          first === null ? [] : splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", first, commit]))
+        found.push({ commit, kind: kind as EntryKind, at, files })
+      }
+      return found
+    },
+    async remove(projectId) {
+      await rm(dirFor(projectId), { recursive: true, force: true })
+    },
+  }
+}
