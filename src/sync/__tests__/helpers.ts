@@ -1,10 +1,13 @@
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtempSync } from "node:fs"
+import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { git } from "../git"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "../sync"
 
 process.env.GIT_CONFIG_GLOBAL = "/dev/null"
+// The token and the turns are kept in the user's own folder. No test may write to the real one.
+process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), "desde-config-"))
 for (const who of ["AUTHOR", "COMMITTER"]) {
   process.env[`GIT_${who}_NAME`] = "Test"
   process.env[`GIT_${who}_EMAIL`] = "test@example.com"
@@ -40,4 +43,14 @@ export function sync(world: World, repo: string, over: Partial<SyncOptions> = {}
     turnActive: async () => false,
     ...over,
   })
+}
+
+/** A repo with one commit on `main`. The path is the one git reports. */
+export async function makeRepo(): Promise<string> {
+  const repo = await realpath(await mkdtemp(join(tmpdir(), "desde-laptop-")))
+  await git(repo, ["init", "-q", "-b", "main"])
+  await writeFile(join(repo, "a.txt"), "one")
+  await git(repo, ["add", "."])
+  await git(repo, ["commit", "-qm", "one"])
+  return repo
 }

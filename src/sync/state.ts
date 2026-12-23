@@ -1,0 +1,125 @@
+import { execFile } from "node:child_process"
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
+import { git } from "./git"
+import type { SyncOutcome } from "./sync"
+
+/** This checkout's own folder for sync, inside its git folder. */
+export async function stateDir(repo: string): Promise<string> {
+  const dir = resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde")
+  await mkdir(join(dir, "turns"), { recursive: true })
+  return dir
+}
+
+/** This user's own folder, for what belongs to no single repo. */
+export const userDir = (): string => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "desde")
+
+export async function readJson<T>(file: string): Promise<T | null> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T
+  } catch {
+    return null
+  }
+}
+
+export async function writeJson(file: string, value: unknown): Promise<void> {
+  const next = `${file}.${process.pid}`
+  await writeFile(next, JSON.stringify(value))
+  await rename(next, file)
+}
+
+/** A process id can be used again by another program. Its start time tells them apart. */
+export function startedAt(pid: number): Promise<string | null> {
+  return new Promise((done) => {
+    execFile("ps", ["-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C" } }, (error, out) =>
+      done(error ? null : out.trim() || null),
+    )
+  })
+}
+
+const exists = (file: string): Promise<boolean> => readFile(file).then(() => true, () => false)
+
+export interface Owner {
+  pid: number
+  started: string | null
+}
+export const ownerOf = async (pid: number): Promise<Owner> => ({ pid, started: await startedAt(pid) })
+export const alive = async (owner: Owner | null): Promise<boolean> =>
+  owner !== null && owner.started !== null && (await startedAt(owner.pid)) === owner.started
+
+export interface Turn extends Owner {
+  running: boolean
+  /** Agents the last turn left running. */
+  agents: number
+}
+
+export const turnFile = (dir: string, session: string): string =>
+  join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`)
+
+export async function setTurn(dir: string, session: string, pid: number, running: boolean, agents = 0): Promise<void> {
+  await writeJson(turnFile(dir, session), { ...(await ownerOf(pid)), running, agents } satisfies Turn)
+}
+
+/** Also works when the checkout is gone: then there is nothing left to remove. */
+export const clearTurn = (dir: string, session: string): Promise<void> => rm(turnFile(dir, session), { force: true })
+
+/** True while any open session on this checkout is in a turn, or has agents still working. */
+export async function anyTurnActive(dir: string): Promise<boolean> {
+  for (const name of await readdir(join(dir, "turns"))) {
+    if (!name.endsWith(".json")) continue
+    const file = join(dir, "turns", name)
+    const turn = await readJson<Turn>(file)
+    if (!(await alive(turn))) await rm(file, { force: true })
+    else if (turn && (turn.running || turn.agents > 0)) return true
+  }
+  return false
+}
+
+/**
+ * Runs `work` for one process at a time. When another one is at work it is
+ * told to go round again, and this call returns null at once.
+ */
+export async function withSyncLock<T>(dir: string, work: () => Promise<T>): Promise<T | null> {
+  const lock = join(dir, "lock.json")
+  const again = join(dir, "again")
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await writeFile(again, "")
+    try {
+      await writeFile(lock, JSON.stringify(await ownerOf(process.pid)), { flag: "wx" })
+    } catch {
+      const owner = await readJson<Owner>(lock)
+      if (await alive(owner)) return null
+      // Unreadable can also mean "being written right now", so look twice.
+      await new Promise((done) => setTimeout(done, 100))
+      const second = await readJson<Owner>(lock)
+      if (!(await alive(second)) && second?.pid === owner?.pid) await rm(lock, { force: true })
+      continue
+    }
+    let result: T
+    try {
+      do {
+        await rm(again, { force: true })
+        result = await work()
+      } while (await exists(again))
+    } finally {
+      await rm(lock, { force: true })
+    }
+    // Somebody can knock between the last look and the unlock. Then do it once more.
+    if (!(await exists(again))) return result
+  }
+  return null
+}
+
+export interface LastSync {
+  branch: string
+  outcome: SyncOutcome | { state: "not-connected" } | { state: "crashed"; detail: string }
+  /** Package files the last sync wrote to the laptop. */
+  packages: string[]
+  at: string
+  /** The list of left-out files that was already shown. */
+  shown?: string
+}
+
+export const readLast = (dir: string): Promise<LastSync | null> => readJson(join(dir, "last.json"))
+export const writeLast = (dir: string, last: LastSync): Promise<void> => writeJson(join(dir, "last.json"), last)
