@@ -5,7 +5,8 @@
  * that can read this one version and stops working when this process stops.
  */
 import { fork, type ChildProcess } from "node:child_process"
-import { mkdir } from "node:fs/promises"
+import { rmSync } from "node:fs"
+import { mkdir, mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { git } from "../../src/sync/git"
@@ -37,6 +38,11 @@ async function main(): Promise<void> {
   await mkdir(files, { recursive: true })
   await git(files, ["init", "--quiet"])
   let server: { child: ChildProcess; host: string; port: number } | null = null
+  // Nuxt puts sockets in the temporary folder, and a socket's whole path has to fit in about 100 characters.
+  // The one this process got is inside the version's own folder, which is too deep for that on many machines.
+  const temporary = await mkdtemp("/tmp/desde-")
+  const removeTemporary = () => rmSync(temporary, { recursive: true, force: true })
+  process.once("exit", removeTemporary)
   // An install runs in a process group of its own, so stopping this one does not reach it.
   const stopped = new AbortController()
   process.once("SIGTERM", () => {
@@ -47,6 +53,7 @@ async function main(): Promise<void> {
   setInterval(() => {
     if (process.ppid === config.serverPid) return
     stopped.abort()
+    removeTemporary()
     try {
       process.kill(-process.pid, "SIGKILL")
     } catch {
@@ -89,7 +96,7 @@ async function main(): Promise<void> {
           execArgv: ["--import", import.meta.resolve("tsx")],
           stdio: ["ignore", "inherit", "inherit", "ipc"],
           // PORT is this process's own port, and Nuxt would listen on it instead of the one it is given.
-          env: { ...process.env, PORT: port },
+          env: { ...process.env, PORT: port, TMPDIR: temporary },
         },
       )
       const message = await new Promise<DevServerMessage>((resolve, reject) => {

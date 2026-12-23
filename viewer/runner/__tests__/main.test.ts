@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
 import { cp, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises"
 import { request } from "node:http"
 import { tmpdir } from "node:os"
@@ -86,6 +87,21 @@ describe("a runner", () => {
     const said = /PORT is (\d+)\./.exec(launcher.log(id))
     expect(Number(said?.[1])).toBeGreaterThan(0)
     expect(Number(said?.[1])).not.toBe(at.port)
+  })
+
+  it("gives the dev server a temporary folder with a short path, and removes it", async () => {
+    const { id, spec } = await setup(async (to) => {
+      await cp(DEMO, to, { recursive: true, filter: (path) => !/\/(node_modules|dist)(\/|$)/.test(path) })
+      const config = await readFile(join(to, "vite.config.ts"), "utf8")
+      await writeFile(join(to, "vite.config.ts"), `import { tmpdir } from "node:os"\n${config}\nconsole.log(\`TMP is \${tmpdir()}.\`)\n`)
+    })
+    await launcher.open(spec("true"))
+    const folder = /TMP is (.+)\./.exec(launcher.log(id))?.[1] ?? ""
+    expect(existsSync(folder)).toBe(true)
+    // A socket's whole path has to fit in 103 characters on a Mac, and Nuxt's own names take about 40.
+    expect(folder.length).toBeLessThan(40)
+    await launcher.stop(id)
+    await vi.waitFor(() => expect(existsSync(folder)).toBe(false), { timeout: 3000 })
   })
 
   it("says why a project can't run", async () => {
