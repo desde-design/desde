@@ -5,6 +5,8 @@ allowed-tools: Bash(node:*), Bash(git show:*), Bash(git diff:*), Bash(git for-ea
 
 Run `node "${CLAUDE_PLUGIN_ROOT}/dist/desde.mjs" sync`. It prints the result as JSON, then one line for the user.
 
+Run each command here exactly as it is written, from the folder you are in. In another form, such as `git -C <folder> show`, the user has to approve it. When you ask the user something, use the AskUserQuestion tool if you have it. If you end your turn to ask, the user has to approve each command again after the answer.
+
 **`synced`, `offline`, `paused`, `refused`, `busy`, `crashed` or `not-connected`:** tell the user the last line. You are done.
 
 **`running`:** another sync is at work. Wait a few seconds and run the same command again, up to 5 times.
