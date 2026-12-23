@@ -27,7 +27,7 @@ import {
   type ResolvedRoot,
 } from "./resolve-editable-path"
 import { readRawBody, BodyTooLargeError } from "./http-body.js"
-import { sourceVersionOf } from "../plugins/source-version.js"
+import { sourceVersionOf } from "../../../src/dev-host/plugins/source-version.js"
 
 export interface ResolveCallsitesItem {
   /** Repo-relative path of the file the element's stamp names. */

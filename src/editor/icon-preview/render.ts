@@ -47,7 +47,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
  * `null` when that's unset/empty, meaning "no packaged candidate; keep
  * probing." Throws on a relative value, same as the sibling below.
  *
- * This is a LOCAL COPY of `editor-cli/src/payload-paths.ts`'s
+ * This is a LOCAL COPY of `src/dev-host/payload-paths.ts`'s
  * `payloadRoot()` validation — not an import of it. Root `src/` must not
  * import from `editor-cli/`; the dependency runs the other way (`editor-cli`
  * depends on root `src/`, never the reverse), so importing would invert it.
@@ -121,7 +121,7 @@ async function candidateFileExists(path: string): Promise<boolean> {
  * collapses to the bundle's URL for every module the bundler pulls in, and
  * this one IS pulled in: `core.ts` → `icon-sets/auto-detect.ts` →
  * `adapters/icon-sets/npm-named-exports/index.ts` → here. The trick
- * `editor-cli/src/payload-paths.ts` uses — anchor on the repo root via a
+ * `src/dev-host/payload-paths.ts` uses — anchor on the repo root via a
  * FIXED walk-up count, because every location that resolves paths there sits
  * at the SAME depth under `editor-cli/` (`src/payload-paths.ts` and
  * `dist/cli.js` are both one segment down) — does not transfer here, because

@@ -6,7 +6,7 @@
  * future npm package would ship.
  *
  * The directory shape is NOT this script's choice — it must match what
- * `editor-cli/src/payload-paths.ts`'s resolvers look for under
+ * `src/dev-host/payload-paths.ts`'s resolvers look for under
  * `EDITOR_PAYLOAD_ROOT`:
  *
  *   <out>/dist/cli.js, dist/cli.js.map, dist/mcp.js, dist/mcp.js.map
@@ -60,7 +60,7 @@ import {
   resolveIconPreviewDir,
   resolveStampersDir,
   resolveUiBundleRoot,
-} from "../editor-cli/src/payload-paths.js"
+} from "../src/dev-host/payload-paths.js"
 // Plain `.mjs`, no transpilation needed — see that module's own doc comment
 // for why it exists as its own file: `desktop/scripts/payload-manifest-guard.mjs`
 // (packaging time) needs to import the IDENTICAL algorithm this file uses
@@ -265,7 +265,7 @@ interface CopyResult {
  * is included anyway, cheaply, rather than betting the boundary is exactly
  * where the erasure happens on every future Vite version).
  *
- * Paths are relative to `editor-cli/src/`, and land at the SAME relative path
+ * Paths are relative to `src/dev-host/`, and land at the SAME relative path
  * under `<out>/` — this is what makes the entries' own `../../plugins/…` /
  * `../../hosts/…` imports resolve once `<out>/attach/stampers/*.entry.ts`
  * sits at the matching depth. See `payload-paths.ts`'s `resolveStampersDir`
@@ -273,6 +273,9 @@ interface CopyResult {
  * — the entries alone are not enough once they sit somewhere resolvable, they
  * also need somewhere real to resolve TO.
  */
+/** Where the hosts, the source-mark plugins and the stampers live. */
+const DEV_HOST_ROOT = join(REPO_ROOT, "src", "dev-host")
+
 const STAMPER_SUPPORT_FILES = [
   "plugins/source-tag-plugin.ts",
   "plugins/jsx-source-tag-plugin.ts",
@@ -284,7 +287,7 @@ const STAMPER_SUPPORT_FILES = [
 
 /**
  * Copies every artifact per the layout table in the module doc comment.
- * Each destination matches a resolver in `editor-cli/src/payload-paths.ts`
+ * Each destination matches a resolver in `src/dev-host/payload-paths.ts`
  * exactly — {@link verifyPayloadPaths} checks that after the fact instead
  * of trusting this function's own bookkeeping.
  */
@@ -348,7 +351,7 @@ async function copyArtifacts(out: string): Promise<CopyResult> {
   // boot with `Could not resolve '../../plugins/source-tag-plugin.js'` —
   // this script's own verification never actually bundled the entry, only
   // confirmed the FILE existed, which is not the same claim.
-  const stampersSrcDir = join(EDITOR_CLI_ROOT, "src", "attach", "stampers")
+  const stampersSrcDir = join(DEV_HOST_ROOT, "attach", "stampers")
   const stamperPaths = await globEntryFiles(stampersSrcDir, ".entry.ts")
   if (stamperPaths.length === 0) {
     throw new Error(`no *.entry.ts files found in ${stampersSrcDir} — expected at least one.`)
@@ -358,7 +361,7 @@ async function copyArtifacts(out: string): Promise<CopyResult> {
   }
 
   for (const rel of STAMPER_SUPPORT_FILES) {
-    await copyFile(join(EDITOR_CLI_ROOT, "src", rel), join(out, rel))
+    await copyFile(join(DEV_HOST_ROOT, rel), join(out, rel))
   }
 
   // Raw render-*.mjs — spawned as a child process (src/editor/icon-preview/
@@ -454,7 +457,7 @@ async function generatePackageJson(out: string): Promise<Record<string, string>>
 
   const payloadPkg = {
     name: editorCliPkg.name,
-    // Read at runtime by `editorCliVersion()` (editor-cli/src/hosts/next/
+    // Read at runtime by `editorCliVersion()` (src/dev-host/hosts/next/
     // loader-cache.ts) as a cache-namespace key; falls back to
     // "unversioned" if this file is absent. Copied verbatim from
     // editor-cli's own package.json — the payload IS that build, so its

@@ -54,12 +54,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { createServer, type Plugin, type ViteDevServer } from "vite"
+import { createServer, type Plugin, type ViteDevServer, type PluginOption } from "vite"
 import react from "@vitejs/plugin-react"
 import { chromium, type Browser, type Frame, type Page } from "playwright"
 
-import { jsxSourceTagPlugin } from "../plugins/jsx-source-tag-plugin.js"
-import { bridgePlugin } from "../plugins/bridge-plugin.js"
+import { jsxSourceTagPlugin } from "../../../src/dev-host/plugins/jsx-source-tag-plugin.js"
+import { bridgePlugin } from "../../../src/dev-host/plugins/bridge-plugin.js"
 import { applyEdit, defaultApplicatorLoaders } from "../server/edit-handler.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -162,7 +162,8 @@ beforeAll(async () => {
     // the next free port and navigating to the wrong (unrelated) server.
     server: { port: PORT, strictPort: true },
     plugins: [
-      jsxSourceTagPlugin({ repoRoot: scratchApp }),
+      // Typed by the root's copy of Vite; this file uses the Editor's copy.
+      jsxSourceTagPlugin({ repoRoot: scratchApp }) as unknown as PluginOption,
       react(),
       bridgePlugin({ bridgeBundlePath: BRIDGE, shellOrigin: "http://localhost:9999" }),
       parentPagePlugin,

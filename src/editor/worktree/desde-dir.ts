@@ -85,7 +85,7 @@
  *    on the serving path. The two hint-GENERATING routes are the exception
  *    and use the throwing form, since a run that wrote nothing must not
  *    report success.
- *  - `editor-cli/src/attach/write-stampers.ts` — `.desde/stamp`, the
+ *  - `src/dev-host/attach/write-stampers.ts` — `.desde/stamp`, the
  *    generated source-tag plugins. Non-throwing: a refusal is reported
  *    through the `warnings` channel that function already returns, so a
  *    boot degrades to an editor without stamping instead of failing.

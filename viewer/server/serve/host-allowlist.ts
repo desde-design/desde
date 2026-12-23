@@ -27,7 +27,7 @@ import { slugFromHost } from "./subdomain"
  * downstream code emits is then one of at most a handful of fixed strings,
  * none of which a request can influence.
  *
- * This is the same shape as the CLI's `editor-cli/src/server/host-guard.ts`,
+ * This is the same shape as the CLI's `src/dev-host/host-guard.ts`,
  * including its IPv6 re-bracketing. It is deliberately a separate
  * implementation rather than an import: that module is a DNS-rebinding guard
  * for a loopback-only listener and derives its answer from

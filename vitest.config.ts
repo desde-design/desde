@@ -58,6 +58,7 @@ export default defineConfig({
       "**/dist/**",
       "**/.next/**",
       "**/editor-cli/**",
+      "src/dev-host/**",
       "**/viewer/**",
       // desktop/ is a sibling package with its own vitest config
       // (desktop/vitest.config.mts) — same reasoning as editor-cli/ above.

@@ -18,9 +18,9 @@
  */
 import { describe, expect, it } from "vitest"
 import { runSmokeCheck } from "../core.js"
-import { stampingCoverage } from "../hosts/coverage.js"
-import type { ModuleStampNotice, StampEvidence } from "../hosts/types.js"
-import type { RouteProbe, StampVerification } from "../hosts/verify.js"
+import { stampingCoverage } from "../../../src/dev-host/hosts/coverage.js"
+import type { ModuleStampNotice, StampEvidence } from "../../../src/dev-host/hosts/types.js"
+import type { RouteProbe, StampVerification } from "../../../src/dev-host/hosts/verify.js"
 
 const refused: ModuleStampNotice = {
   file: "src/App.tsx",

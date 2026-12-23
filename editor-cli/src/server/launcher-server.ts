@@ -41,7 +41,7 @@ import {
   type SpawnedEditorSeed,
 } from "./running-editors.js"
 import { newSecurityContext, checkAuth, type SecurityContext } from "./auth.js"
-import { checkHost, isCrossSiteFetch, listenOriginFor } from "./host-guard.js"
+import { checkHost, isCrossSiteFetch, listenOriginFor } from "../../../src/dev-host/host-guard.js"
 import { readJsonBody, sendJson, runHandler } from "./artifact-http.js"
 import {
   LLM_CREDENTIALS_ROUTE,
