@@ -81,10 +81,16 @@ async function main(): Promise<void> {
       return { ok: done.code === 0, log: done.output }
     },
     startServer: async () => {
+      const port = String(await pickLoopbackPort())
       const child = fork(
         fileURLToPath(new URL("./dev-server.ts", import.meta.url)),
-        [files, String(await pickLoopbackPort()), join(root, "artifacts")],
-        { execArgv: ["--import", import.meta.resolve("tsx")], stdio: ["ignore", "inherit", "inherit", "ipc"] },
+        [files, port, join(root, "artifacts")],
+        {
+          execArgv: ["--import", import.meta.resolve("tsx")],
+          stdio: ["ignore", "inherit", "inherit", "ipc"],
+          // PORT is this process's own port, and Nuxt would listen on it instead of the one it is given.
+          env: { ...process.env, PORT: port },
+        },
       )
       const message = await new Promise<DevServerMessage>((resolve, reject) => {
         child.once("message", (value) => resolve(value as DevServerMessage))

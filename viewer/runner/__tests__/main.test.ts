@@ -75,6 +75,19 @@ describe("a runner", () => {
     await vi.waitFor(async () => expect((await get(at, page)).body).toContain("the next version"), { timeout: 5000 })
   })
 
+  it("gives the dev server a port of its own in PORT, not the runner's", async () => {
+    const { id, spec } = await setup(async (to) => {
+      await cp(DEMO, to, { recursive: true, filter: (path) => !/\/(node_modules|dist)(\/|$)/.test(path) })
+      // Nuxt listens on PORT whatever port it is given, and a project's own config may read it too.
+      const config = await readFile(join(to, "vite.config.ts"), "utf8")
+      await writeFile(join(to, "vite.config.ts"), `${config}\nconsole.log(\`PORT is \${process.env.PORT}.\`)\n`)
+    })
+    const at = await launcher.open(spec("true"))
+    const said = /PORT is (\d+)\./.exec(launcher.log(id))
+    expect(Number(said?.[1])).toBeGreaterThan(0)
+    expect(Number(said?.[1])).not.toBe(at.port)
+  })
+
   it("says why a project can't run", async () => {
     const { id, spec } = await setup((to) => writeFile(join(to, "package.json"), "{}"))
     await expect(launcher.open(spec("true"))).rejects.toThrow()
