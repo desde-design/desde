@@ -79,7 +79,7 @@ import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useRouterRefresh } from "../use-router-refresh"
 import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
-import { pagePath } from "../page-path"
+import { addressOfPage, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
@@ -483,6 +483,21 @@ export function ReviewShell({
     // overlay below can tell THIS frame's hello from the one it replaced.
     generation: frameGeneration,
   })
+
+  /**
+   * A working version's frame loads again on the page the reader was on. The
+   * page is read once for each load: following it all the time would change
+   * the frame's address, and so load it again, on every click in the prototype.
+   */
+  const frameLoad = `${frameGeneration} ${iframeProps.src}`
+  const [frameStart, setFrameStart] = useState<{ load: string; path: string | null }>({ load: frameLoad, path: null })
+  let startPath = frameStart.path
+  if (frameStart.load !== frameLoad) {
+    startPath = page && pagePath(page.url)
+    setFrameStart({ load: frameLoad, path: startPath })
+  }
+  const frameSrc =
+    openVersion && bridgeOrigin !== null && startPath !== null ? addressOfPage(iframeProps.src, startPath) : iframeProps.src
 
   /**
    * Reads from the server always; writes go to the server only when this caller
@@ -1447,6 +1462,7 @@ export function ReviewShell({
               key={frameGeneration}
               ref={iframeRef}
               {...iframeProps}
+              src={frameSrc}
               className="h-full w-full border-0"
               onLoad={() => setLoadedGeneration(frameGeneration)}
             />
@@ -1790,7 +1806,7 @@ export function ReviewShell({
               className="min-w-0 truncate text-sm font-medium text-muted-foreground"
               data-testid="rail-page-path"
             >
-              {(page && pagePath(page.url)) ?? "—"}
+              {(page && pagePath(page.url, iframeProps.src)) ?? "—"}
             </span>
           )}
           </div>

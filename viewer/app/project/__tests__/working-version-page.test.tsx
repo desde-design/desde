@@ -80,6 +80,16 @@ function send(process: object, version: Partial<WorkingVersionSummary> = {}): vo
   })
 }
 
+/** What the prototype says when the reader goes to another of its pages. */
+function goTo(iframe: HTMLIFrameElement | null, url: string): void {
+  const event = new MessageEvent("message", {
+    data: { source: "desde-bridge", type: "ROUTE_CHANGED", payload: { url } },
+    origin: ORIGIN,
+  })
+  Object.defineProperty(event, "source", { value: iframe?.contentWindow })
+  act(() => void window.dispatchEvent(event))
+}
+
 const sendList = (versions: WorkingVersionSummary[]): void =>
   act(() => {
     for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
@@ -138,6 +148,20 @@ describe("a working version on the project page", () => {
     expect(container.querySelector("iframe")).toBe(before)
     send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
     expect(container.querySelector("iframe")).not.toBe(before)
+  })
+
+  it("stays on the reader's page when a paused version runs again", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    const frame = () => container.querySelector("iframe")
+    send(RUNNING)
+    goTo(frame(), `${ORIGIN}/workspaces?tab=all`)
+    expect(screen.getByTestId("rail-page-path").textContent).toBe("/workspaces?tab=all")
+    // Moving inside the prototype must not load the frame again.
+    expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/?~c=the-key`)
+    send({ state: "stopped" })
+    expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/?~c=the-key`)
+    send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
+    expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/workspaces?~c=the-key&tab=all`)
   })
 
   it("offers the log only to people who may read it", async () => {
