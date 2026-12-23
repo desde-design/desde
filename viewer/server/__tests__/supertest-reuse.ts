@@ -49,7 +49,10 @@ function ensureListening(app: AnyApp): Promise<Server> {
 
   const pending = new Promise<Server>((resolve, reject) => {
     // `app.listen` exists on an express app and on an http.Server alike.
-    const server = (app as unknown as { listen: (p: number) => Server }).listen(0)
+    // On 127.0.0.1 by name, because that is where supertest connects. A server on
+    // every address does not stop another process from binding the same number on
+    // 127.0.0.1, and that process then gets our requests: `read ECONNRESET`.
+    const server = (app as unknown as { listen: (p: number, host: string) => Server }).listen(0, "127.0.0.1")
     openServers.add(server)
     server.once("listening", () => resolve(server))
     server.once("error", reject)
