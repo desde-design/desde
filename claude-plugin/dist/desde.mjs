@@ -63,13 +63,23 @@ async function setting(repo, name) {
   const got = await tryGit(repo, ["config", "--local", "--get", name]);
   return got.code === 0 ? got.stdout.trim() : null;
 }
+async function saveSetting(repo, name, value) {
+  const args = ["config", "--local", name, value];
+  const until = Date.now() + 5e3;
+  for (; ; ) {
+    const saved = await tryGit(repo, args);
+    if (saved.code === 0) return;
+    if (!saved.stderr.includes("could not lock config file") || Date.now() > until) throw new GitError(args, saved);
+    await new Promise((done) => setTimeout(done, 10 + Math.random() * 40));
+  }
+}
 async function readRepoLink(repo) {
   const [server, projectId] = await Promise.all([setting(repo, "desde.server"), setting(repo, "desde.project")]);
   return server && projectId ? { server, projectId } : null;
 }
 async function writeRepoLink(repo, link) {
-  await git(repo, ["config", "--local", "desde.server", link.server]);
-  await git(repo, ["config", "--local", "desde.project", link.projectId]);
+  await saveSetting(repo, "desde.server", link.server);
+  await saveSetting(repo, "desde.project", link.projectId);
 }
 async function readBranchLink(repo, branch) {
   const [projectId, versionId, ref, name] = await Promise.all(
@@ -83,7 +93,7 @@ async function readBranchLink(repo, branch) {
 async function writeBranchLink(repo, branch, link) {
   const values = { project: link.projectId, version: link.versionId, ref: link.ref, name: branch };
   for (const [key, value] of Object.entries(values)) {
-    await git(repo, ["config", "--local", `branch.${branch}.desde-${key}`, value]);
+    await saveSetting(repo, `branch.${branch}.desde-${key}`, value);
   }
 }
 

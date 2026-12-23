@@ -1,4 +1,4 @@
-import { git, tryGit } from "./git"
+import { GitError, tryGit } from "./git"
 
 /**
  * Which project a repo belongs to, and which working version a branch belongs
@@ -15,14 +15,29 @@ async function setting(repo: string, name: string): Promise<string | null> {
   return got.code === 0 ? got.stdout.trim() : null
 }
 
+/**
+ * Worktrees of one repo share its settings, and git refuses a second writer
+ * instead of waiting for the first. Each write takes a few milliseconds.
+ */
+async function saveSetting(repo: string, name: string, value: string): Promise<void> {
+  const args = ["config", "--local", name, value]
+  const until = Date.now() + 5_000
+  for (;;) {
+    const saved = await tryGit(repo, args)
+    if (saved.code === 0) return
+    if (!saved.stderr.includes("could not lock config file") || Date.now() > until) throw new GitError(args, saved)
+    await new Promise((done) => setTimeout(done, 10 + Math.random() * 40))
+  }
+}
+
 export async function readRepoLink(repo: string): Promise<RepoLink | null> {
   const [server, projectId] = await Promise.all([setting(repo, "desde.server"), setting(repo, "desde.project")])
   return server && projectId ? { server, projectId } : null
 }
 
 export async function writeRepoLink(repo: string, link: RepoLink): Promise<void> {
-  await git(repo, ["config", "--local", "desde.server", link.server])
-  await git(repo, ["config", "--local", "desde.project", link.projectId])
+  await saveSetting(repo, "desde.server", link.server)
+  await saveSetting(repo, "desde.project", link.projectId)
 }
 
 export interface BranchLink {
@@ -53,6 +68,6 @@ export async function readBranchLink(
 export async function writeBranchLink(repo: string, branch: string, link: BranchLink): Promise<void> {
   const values = { project: link.projectId, version: link.versionId, ref: link.ref, name: branch }
   for (const [key, value] of Object.entries(values)) {
-    await git(repo, ["config", "--local", `branch.${branch}.desde-${key}`, value])
+    await saveSetting(repo, `branch.${branch}.desde-${key}`, value)
   }
 }

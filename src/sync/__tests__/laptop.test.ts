@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
@@ -33,6 +33,15 @@ describe("the link between a branch and its working version", () => {
     expect(await readBranchLink(repo, "copy")).toBeNull()
     await git(repo, ["branch", "-m", "main", "feature/new"])
     expect(await readBranchLink(repo, "feature/new")).toEqual({ link: VERSION, renamed: true })
+  })
+
+  // A turn that moves to another worktree starts a sync in both, and they share one settings file.
+  it("waits while another sync is saving to the same settings file", async () => {
+    const lock = join(repo, ".git", "config.lock")
+    await writeFile(lock, "")
+    setTimeout(() => void rm(lock), 200)
+    await writeBranchLink(repo, "main", VERSION)
+    expect(await readBranchLink(repo, "main")).toEqual({ link: VERSION, renamed: false })
   })
 
   it("is not brought along by a clone", async () => {
