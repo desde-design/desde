@@ -439,6 +439,10 @@ export async function resolveReadContext(
     if (verified.user.status !== "active") {
       return { error: "Invalid credentials" }
     }
+    // A `sync` token opens the sync routes and the git address, and nothing else.
+    if (verified.token.scopes.includes("sync")) {
+      return { error: "This token can only sync working versions" }
+    }
     return { user: verified.user, isAdmin: false, scopes: verified.token.scopes }
   }
   return { error: "Invalid credentials" }
@@ -1056,4 +1060,14 @@ async function requireManageAuthority(
   if (hasProjectManageAuthority(ctx)) return project
   res.status(403).json({ error: manageRefusal(action) })
   return null
+}
+
+/** The person behind a `sync` token, or null. No other kind of sign-in is accepted here. */
+export async function resolveSyncUser(
+  deps: Pick<AuthorizeDeps, "storage">,
+  req: Pick<Request, "get">,
+): Promise<User | null> {
+  const verified = await verifyMachineToken({ storage: deps.storage }, extractBearerToken(req))
+  if (!verified?.token.scopes.includes("sync") || verified.user.status !== "active") return null
+  return verified.user
 }

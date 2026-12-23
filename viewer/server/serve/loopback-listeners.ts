@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto"
 import { ChildCookieJar } from "./child-cookie-jar"
 import type express from "express"
-import { createServer, type Server } from "node:http"
+import { createServer, type IncomingMessage, type Server } from "node:http"
+import type { Duplex } from "node:stream"
 import type { AddressInfo } from "node:net"
 import { assertIsolatedOrigins } from "./prototype-origin-resolve"
 import type { PrototypeHostRegistry } from "./prototype-host-scope"
@@ -268,6 +269,8 @@ export interface LoopbackListenerRegistry extends PrototypeHostRegistry {
 export interface LoopbackListenerRegistryDeps {
   /** Builds the Express app for one listener. See `loopback-listener-app.ts`. */
   makeApp: (context: LoopbackListenerAppContext) => express.Express
+  /** Live reload for a working version. Without it every upgrade is refused. */
+  onUpgrade?: (deploymentId: string, req: IncomingMessage, socket: Duplex, head: Buffer) => void
   /** Idle bound for `reapIdle` and the reaper. Default 30 minutes. */
   idleMs?: number
   /** Injected clock, so idle reaping is testable without real time. */
@@ -535,6 +538,16 @@ export function createLoopbackListenerRegistry(
       app(req, res)
     })
 
+    server.on("upgrade", (req, socket, head) => {
+      // The same rule as for a page: only this listener's own address is answered.
+      const bound = server.address()
+      const own = typeof bound === "object" && bound !== null ? `${host}:${bound.port}` : null
+      if (!deps.onUpgrade || own === null || req.headers.host?.toLowerCase() !== own) {
+        socket.destroy()
+        return
+      }
+      deps.onUpgrade(deployment.id, req, socket, head)
+    })
     const listenOn = (port: number): Promise<void> =>
       new Promise<void>((resolve, reject) => {
         const onError = (error: Error): void => {

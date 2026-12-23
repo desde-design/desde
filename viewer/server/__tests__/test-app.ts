@@ -5,6 +5,11 @@ import {
   createLoopbackListenerRegistry,
   type LoopbackListenerRegistry,
 } from "../serve/loopback-listeners"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createGitStore } from "../working-versions/git-store"
+import { createLocalRunnerLauncher, type RunnerLauncher } from "../working-versions/runner-launcher"
+import { createWorkingVersions, type WorkingVersions } from "../working-versions/service"
 import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototype-processes"
 
 /**
@@ -22,9 +27,11 @@ import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototy
  * with `createTestPrototypeListeners` and pass it here, so it can close the
  * listeners it opened.
  */
-export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses"> & {
+export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "workingVersions" | "runnerLauncher"> & {
   prototypeListeners?: LoopbackListenerRegistry
   prototypeProcesses?: PrototypeProcesses
+  workingVersions?: WorkingVersions
+  runnerLauncher?: RunnerLauncher
 }
 
 /**
@@ -55,6 +62,7 @@ export function nullPrototypeProcesses(): PrototypeProcesses {
     status: () => ({ state: "stopped" }),
     subscribe: () => () => {},
     serverLog: () => "",
+    waitingForMemory: () => false,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),
@@ -93,6 +101,23 @@ export function createTestPrototypeListeners(
   })
 }
 
+/** Working versions over a git store that is never written to, unless a test passes its own. */
+export function idleWorkingVersions(
+  deps: Pick<AppDeps, "storage" | "github">,
+): Pick<RealAppDeps, "workingVersions" | "runnerLauncher"> {
+  const root = join(tmpdir(), "desde-test-unused")
+  const runnerLauncher = createLocalRunnerLauncher({
+    processes: nullPrototypeProcesses(),
+    root,
+    serverUrl: "http://127.0.0.1:0",
+  })
+  const store = createGitStore(root)
+  return {
+    runnerLauncher,
+    workingVersions: createWorkingVersions({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
+  }
+}
+
 /**
  * `createApp` for tests. Same function, one relaxation.
  *
@@ -129,6 +154,7 @@ export function createApp(deps: AppDeps): Express {
   // opened on the shell and on its listener shares a single child.
   const prototypeProcesses = deps.prototypeProcesses ?? nullPrototypeProcesses()
   return createRealApp({
+    ...idleWorkingVersions(deps),
     ...deps,
     prototypeProcesses,
     prototypeListeners:

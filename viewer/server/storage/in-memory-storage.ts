@@ -37,6 +37,9 @@ import type {
   UserInstallations,
   UserProfilePatch,
   UserStatus,
+  WorkingVersion,
+  WorkingVersionEntry,
+  WorkingVersionPatch,
 } from "./types"
 import type { Comment } from "@/types/bridge"
 
@@ -207,6 +210,9 @@ export class InMemoryStorage implements StorageAdapter {
     this.outbox = this.outbox.filter((o) => o.projectId !== id)
     this.optouts = this.optouts.filter((opt) => opt.projectId !== id) // keep global optouts (projectId === null)
     this.members = this.members.filter((m) => m.projectId !== id)
+    const gone = new Set([...this.workingVersions.values()].filter((v) => v.projectId === id).map((v) => v.id))
+    for (const versionId of gone) this.workingVersions.delete(versionId)
+    this.workingVersionEntries = this.workingVersionEntries.filter((e) => !gone.has(e.versionId))
   }
 
   async setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project> {
@@ -1075,6 +1081,60 @@ export class InMemoryStorage implements StorageAdapter {
 
   async setInstanceSetting(key: string, value: string): Promise<void> {
     this.instanceSettings.set(key, value)
+  }
+
+  private workingVersions = new Map<string, WorkingVersion>()
+  private workingVersionEntries: WorkingVersionEntry[] = []
+
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+    const now = this.nextTimestamp()
+    const version: WorkingVersion = {
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+      commitSha: null,
+      uncommittedFiles: 0,
+      unpushedCommits: 0,
+      problem: null,
+    }
+    this.workingVersions.set(input.id, version)
+    return structuredClone(version)
+  }
+
+  async getWorkingVersion(id: string): Promise<WorkingVersion | null> {
+    return structuredClone(this.workingVersions.get(id) ?? null)
+  }
+
+  async listWorkingVersions(projectId: string): Promise<WorkingVersion[]> {
+    return structuredClone(
+      [...this.workingVersions.values()]
+        .filter((version) => version.projectId === projectId)
+        .reverse()
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    )
+  }
+
+  async updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion> {
+    const current = this.workingVersions.get(id)
+    if (!current) throw new NotFoundError("Working version", id)
+    const next = { ...current, ...omitUndefined(structuredClone(patch)) }
+    this.workingVersions.set(id, next)
+    return structuredClone(next)
+  }
+
+  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
+    for (const entry of entries) {
+      const known = this.workingVersionEntries.some(
+        (e) => e.versionId === entry.versionId && e.commitSha === entry.commitSha,
+      )
+      if (!known) this.workingVersionEntries.push(structuredClone(entry))
+    }
+  }
+
+  async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
+    return structuredClone(
+      this.workingVersionEntries.filter((entry) => entry.versionId === versionId).reverse().slice(0, limit),
+    )
   }
 
   async close(): Promise<void> {

@@ -41,8 +41,33 @@ import type {
   UserInstallations,
   UserProfilePatch,
   UserStatus,
+  WorkingVersion,
+  WorkingVersionEntry,
+  WorkingVersionPatch,
+  WorkingVersionProblem,
 } from "./types"
 import type { Comment, CommentAuthor, CommentReply } from "@/types/bridge"
+
+interface WorkingVersionRow {
+  id: string
+  project_id: string
+  user_id: string
+  branch: string
+  created_at: string
+  updated_at: string
+  commit_sha: string | null
+  uncommitted_files: number
+  unpushed_commits: number
+  problem: string | null
+}
+
+interface WorkingVersionEntryRow {
+  version_id: string
+  commit_sha: string
+  kind: WorkingVersionEntry["kind"]
+  created_at: string
+  files: string
+}
 
 interface ProjectRow {
   id: string
@@ -171,7 +196,7 @@ interface DomainRuleRow {
   created_at: string
 }
 
-const KNOWN_SCOPES: readonly string[] = ["read", "write"]
+const KNOWN_SCOPES: readonly string[] = ["read", "write", "sync"]
 
 /**
  * True iff `error` is `node:sqlite`'s shape for "a UNIQUE (or PRIMARY KEY)
@@ -837,6 +862,10 @@ export class SqliteStorage implements StorageAdapter {
       this.db.prepare(`DELETE FROM project_members WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_repo_configs WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_embedded_ids WHERE project_id = ?`).run(id)
+      this.db
+        .prepare(`DELETE FROM working_version_entries WHERE version_id IN (SELECT id FROM working_versions WHERE project_id = ?)`)
+        .run(id)
+      this.db.prepare(`DELETE FROM working_versions WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM projects WHERE id = ?`).run(id)
       this.db.exec("COMMIT")
     } catch (error) {
@@ -2158,6 +2187,86 @@ export class SqliteStorage implements StorageAdapter {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(key, value)
+  }
+
+  private toWorkingVersion(row: WorkingVersionRow): WorkingVersion {
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      userId: row.user_id,
+      branch: row.branch,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      commitSha: row.commit_sha,
+      uncommittedFiles: row.uncommitted_files,
+      unpushedCommits: row.unpushed_commits,
+      problem: row.problem === null ? null : (JSON.parse(row.problem) as WorkingVersionProblem),
+    }
+  }
+
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+    const now = new Date().toISOString()
+    this.db
+      .prepare(
+        `INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(input.id, input.projectId, input.userId, input.branch, now, now)
+    return (await this.getWorkingVersion(input.id))!
+  }
+
+  async getWorkingVersion(id: string): Promise<WorkingVersion | null> {
+    const row = this.db.prepare(`SELECT * FROM working_versions WHERE id = ?`).get(id) as WorkingVersionRow | undefined
+    return row ? this.toWorkingVersion(row) : null
+  }
+
+  async listWorkingVersions(projectId: string): Promise<WorkingVersion[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM working_versions WHERE project_id = ? ORDER BY updated_at DESC, rowid DESC`)
+      .all(projectId) as unknown as WorkingVersionRow[]
+    return rows.map((row) => this.toWorkingVersion(row))
+  }
+
+  async updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion> {
+    const current = await this.getWorkingVersion(id)
+    if (!current) throw new NotFoundError("Working version", id)
+    const next = { ...current, ...omitUndefined(patch) }
+    this.db
+      .prepare(
+        `UPDATE working_versions SET branch = ?, updated_at = ?, commit_sha = ?, uncommitted_files = ?,
+           unpushed_commits = ?, problem = ? WHERE id = ?`,
+      )
+      .run(
+        next.branch,
+        next.updatedAt,
+        next.commitSha,
+        next.uncommittedFiles,
+        next.unpushedCommits,
+        next.problem === null ? null : JSON.stringify(next.problem),
+        id,
+      )
+    return next
+  }
+
+  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES (?, ?, ?, ?, ?)`,
+    )
+    for (const entry of entries) {
+      insert.run(entry.versionId, entry.commitSha, entry.kind, entry.createdAt, JSON.stringify(entry.files))
+    }
+  }
+
+  async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? ORDER BY rowid DESC LIMIT ?`)
+      .all(versionId, limit) as unknown as WorkingVersionEntryRow[]
+    return rows.map((row) => ({
+      versionId: row.version_id,
+      commitSha: row.commit_sha,
+      kind: row.kind,
+      createdAt: row.created_at,
+      files: JSON.parse(row.files) as string[],
+    }))
   }
 
   async close(): Promise<void> {

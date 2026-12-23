@@ -1803,6 +1803,44 @@ export function storageAdapterContract(
       })
     })
 
+    describe("working versions", () => {
+      const at = (second: number): string => `2027-01-01T00:00:${String(second).padStart(2, "0")}.000Z`
+
+      it("creates one, updates it, and lists the most recently changed first", async () => {
+        const store = await fresh()
+        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main" })
+        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null })
+        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main" })
+        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main" })
+        await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
+        const problem = { state: "conflict" as const, files: ["src/App.tsx"], detail: "" }
+        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problem })
+        expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problem })
+        expect(await store.getWorkingVersion("a".repeat(16))).toEqual(updated)
+        expect((await store.listWorkingVersions("p1")).map((v) => v.id[0])).toEqual(["a", "b"])
+        expect((await store.updateWorkingVersion("a".repeat(16), { problem: null })).problem).toBeNull()
+        await expect(store.updateWorkingVersion("nope", {})).rejects.toBeInstanceOf(NotFoundError)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("keeps entries newest first, once each, and drops them with the project", async () => {
+        const store = await fresh()
+        const project = await store.createProject({ slug: "acme", name: "Acme" })
+        const id = "a".repeat(16)
+        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main" })
+        const entry = (commitSha: string) => ({ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] })
+        await store.addWorkingVersionEntries([entry("1"), entry("2")])
+        await store.addWorkingVersionEntries([entry("2"), entry("3")])
+        expect((await store.listWorkingVersionEntries(id, 2)).map((e) => e.commitSha)).toEqual(["3", "2"])
+        await store.deleteProject(project.id)
+        expect(await store.getWorkingVersion(id)).toBeNull()
+        expect(await store.listWorkingVersionEntries(id, 10)).toEqual([])
+        await store.close()
+        await opts.cleanup?.()
+      })
+    })
+
     describe("machine tokens", () => {
       async function makeUser(store: StorageAdapter, providerUserId: string) {
         return store.createUser({
@@ -1835,6 +1873,27 @@ export function storageAdapterContract(
         expect(created.expiresAt).toBeNull()
         expect(Date.parse(created.createdAt)).not.toBeNaN()
 
+        expect(await store.getMachineToken(created.id)).toEqual(created)
+
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("round-trips the sync scope", async () => {
+        const store = await fresh()
+        const u = await makeUser(store, "mt-2")
+        const expiresAt = new Date(Date.UTC(2099, 0, 1)).toISOString()
+        const created = await store.createMachineToken({
+          id: "1111111111111111",
+          userId: u.id,
+          name: "ci-token",
+          scopes: ["sync"],
+          tokenHash: "abc123",
+          expiresAt,
+        })
+
+        expect(created.scopes).toEqual(["sync"])
+        expect(created.expiresAt).toBe(expiresAt)
         expect(await store.getMachineToken(created.id)).toEqual(created)
 
         await store.close()

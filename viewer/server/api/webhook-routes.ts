@@ -210,12 +210,22 @@ export function createWebhookRoutes(deps: AppDeps): Router {
         return
       }
 
+      const projects = await deps.storage.listProjects()
+      // Every connected project hears about every branch: its working versions
+      // may have been pushed, whether or not it deploys by itself.
+      for (const project of projects) {
+        const cfg = project.repoConfig
+        if (!cfg || `${cfg.owner}/${cfg.name}`.toLowerCase() !== fullName) continue
+        void deps.workingVersions
+          .refresh(project, true)
+          .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+      }
       const deploysThisPush = (p: Project): boolean => {
         const cfg = p.repoConfig
         if (!cfg || !cfg.autoDeploy) return false
         return `${cfg.owner}/${cfg.name}`.toLowerCase() === fullName && cfg.branch === branch
       }
-      const matches = (await deps.storage.listProjects()).filter(deploysThisPush)
+      const matches = projects.filter(deploysThisPush)
 
       // Before the queue is read, not after: an await in between could leave
       // this holding a queue a reload has already replaced.

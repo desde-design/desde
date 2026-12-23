@@ -23,6 +23,9 @@ import { createPrototypeOriginRoutes } from "./prototype-origin-routes"
 import { createSetupRoutes } from "./setup-routes"
 import { createTokensRoutes } from "./tokens-routes"
 import { createUnsubscribeRoutes } from "./unsubscribe-routes"
+import { createConnectRoutes } from "./connect-routes"
+import { createSyncRoutes } from "./sync-routes"
+import { createWorkingVersionRoutes } from "./working-version-routes"
 
 /**
  * The write guard for `POST /projects`, `PATCH /projects/:id`, and
@@ -344,6 +347,9 @@ export function createApiRouter(deps: AppDeps): Router {
   router.use(createBuildRoutes(deps))
   router.use(createWebhookRoutes(deps))
   router.use(createSetupRoutes(deps))
+  router.use(createSyncRoutes(deps))
+  router.use(createConnectRoutes(deps))
+  router.use(createWorkingVersionRoutes(deps))
 
   // Scoped to this router only (mounted at /api/v1 in create-app.ts), so it
   // cannot shadow /p/** or the Next-served dashboard. Without this, an

@@ -1,0 +1,71 @@
+import { existsSync } from "node:fs"
+import { mkdir, mkdtemp, utimes } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { beforeEach, describe, expect, it } from "vitest"
+import type { ProcessLaunch, ProcessStatus, PrototypeProcesses } from "../../serve/prototype-processes"
+import { createLocalRunnerLauncher, type RunnerLauncher } from "../runner-launcher"
+import { newVersionId } from "../version-id"
+
+describe("the local runner launcher", () => {
+  const id = newVersionId()
+  let root: string
+  let status: ProcessStatus
+  let started: ProcessLaunch[]
+  let tell: (status: ProcessStatus) => void
+  let launcher: RunnerLauncher
+  const keyOf = (launch: ProcessLaunch | undefined): string => JSON.parse(launch?.env.DESDE_RUNNER ?? "{}").key
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "desde-live-"))
+    status = { state: "stopped" }
+    started = []
+    const processes = {
+      ensure: async (target: { launch: ProcessLaunch }) => {
+        started.push(target.launch)
+        tell({ state: "running", port: 4000, since: "", generation: 1 })
+        return { port: 4000 }
+      },
+      status: () => status,
+      subscribe: (_id: string, listener: (status: ProcessStatus) => void) => {
+        tell = (next) => {
+          status = next
+          listener(next)
+        }
+        return () => undefined
+      },
+    } as unknown as PrototypeProcesses
+    launcher = createLocalRunnerLauncher({ processes, root, serverUrl: "http://127.0.0.1:3100" })
+  })
+
+  it("gives a runner a key that ends with it", async () => {
+    const spec = { versionId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
+    expect(launcher.address(id)).toBeNull()
+    const at = await launcher.open(spec)
+    expect(launcher.address(id)).toEqual(at)
+    const first = keyOf(started[0])
+    expect(launcher.versionForKey(first)).toBe(id)
+    tell({ state: "stopped" })
+    expect(launcher.versionForKey(first)).toBeNull()
+    await launcher.open(spec)
+    expect(keyOf(started[1])).not.toBe(first)
+  })
+
+  it("does not start a running one twice, and refuses an odd id", async () => {
+    const spec = { versionId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
+    await launcher.open(spec)
+    await launcher.open(spec)
+    expect(started).toHaveLength(1)
+    await expect(launcher.open({ ...spec, versionId: "../../etc" })).rejects.toThrow("Refusing")
+  })
+
+  it("removes only the folders nobody used", async () => {
+    const [old, recent] = [newVersionId(), newVersionId()]
+    for (const name of [old, recent, "something-else"]) await mkdir(join(root, name))
+    const longAgo = new Date(Date.now() - 8 * 24 * 60 * 60_000)
+    await utimes(join(root, old), longAgo, longAgo)
+    await utimes(join(root, "something-else"), longAgo, longAgo)
+    expect(await launcher.removeUnused(Date.now() - 7 * 24 * 60 * 60_000)).toEqual([old])
+    expect([old, recent, "something-else"].map((name) => existsSync(join(root, name)))).toEqual([false, true, true])
+  })
+})

@@ -495,7 +495,7 @@ export interface ProjectMember {
   createdAt: string
 }
 
-export type MachineTokenScope = "read" | "write"
+export type MachineTokenScope = "read" | "write" | "sync"
 
 /**
  * A user-owned, named, scoped, revocable personal-access token (Phase 3b-2).
@@ -591,6 +591,47 @@ export interface DomainRule {
   createdAt: string
 }
 
+
+/** Why a working version is not up to date, in the laptop's own words. Null when it is. */
+export interface WorkingVersionProblem {
+  state: "conflict" | "paused" | "needs-choice" | "refused" | "busy" | "crashed"
+  /** The files both sides changed, or a short reason. Never file contents. */
+  files: string[]
+  detail: string
+}
+
+/** One person's current files on one branch. */
+export interface WorkingVersion {
+  id: string
+  projectId: string
+  userId: string
+  branch: string
+  createdAt: string
+  /** The last time its files or commits changed. */
+  updatedAt: string
+  commitSha: string | null
+  uncommittedFiles: number
+  unpushedCommits: number
+  problem: WorkingVersionProblem | null
+}
+
+export interface WorkingVersionPatch {
+  branch?: string
+  updatedAt?: string
+  commitSha?: string
+  uncommittedFiles?: number
+  unpushedCommits?: number
+  problem?: WorkingVersionProblem | null
+}
+
+/** One saved step in a working version's history. */
+export interface WorkingVersionEntry {
+  versionId: string
+  commitSha: string
+  kind: "claude" | "hand" | "combined"
+  createdAt: string
+  files: string[]
+}
 export interface StorageAdapter {
   createProject(input: ProjectCreateInput): Promise<Project>
   getProject(id: string): Promise<Project | null>
@@ -1235,6 +1276,17 @@ export interface StorageAdapter {
 
   /** Set (create or replace) an instance setting's value. */
   setInstanceSetting(key: string, value: string): Promise<void>
+
+  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion>
+  getWorkingVersion(id: string): Promise<WorkingVersion | null>
+  /** Most recently changed first. */
+  listWorkingVersions(projectId: string): Promise<WorkingVersion[]>
+  /** Throws `NotFoundError` on an unknown id. */
+  updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion>
+  /** Adding the same commit twice keeps the first. */
+  addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void>
+  /** Newest first. */
+  listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>

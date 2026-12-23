@@ -1,3 +1,7 @@
+import { createGitHttp } from "./git-store/git-http"
+import type { RunnerLauncher } from "./working-versions/runner-launcher"
+import { createWorkingVersionRoute, type WorkingVersionServeDeps } from "./working-versions/serve"
+import type { WorkingVersions } from "./working-versions/service"
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express"
 import type { AssetStore } from "./assets/types"
 import type { ViewerConfig } from "./config"
@@ -180,6 +184,8 @@ export interface AppDeps {
    * `nullPrototypeProcesses()` through `__tests__/test-app.ts`.
    */
   prototypeProcesses: PrototypeProcesses
+  workingVersions: WorkingVersions
+  runnerLauncher: RunnerLauncher
   /**
    * The boot-time local sign-in token, when one was generated. Absent means
    * `GET /auth/local` 404s — which is also what it does, at request time,
@@ -242,6 +248,21 @@ export interface AppDeps {
 /** Carries the unparsed request body for signature verification. */
 export interface RawBodyRequest {
   rawBody?: Buffer
+}
+
+export function workingVersionServeDeps(
+  deps: AppDeps,
+  resolveShellOrigin: (req: Request) => string,
+): WorkingVersionServeDeps {
+  return {
+    config: deps.config,
+    storage: deps.storage,
+    versions: deps.workingVersions,
+    launcher: deps.runnerLauncher,
+    bridgeScript: deps.bridgeScript,
+    bridgeVersion: deps.bridgeVersion ?? "dev",
+    resolveShellOrigin,
+  }
 }
 
 /**
@@ -389,6 +410,7 @@ export function createApp(deps: AppDeps): express.Express {
   // The API is therefore not merely CSP-blocked on a prototype origin — it
   // is not routed there at all, which is the property that makes subdomain
   // mode a real boundary rather than a policy we emit.
+  app.use(createWorkingVersionRoute(workingVersionServeDeps(deps, resolveShellOriginForRequest)))
   app.use(createSubdomainRewrite(serveDomain))
 
   // Beside the subdomain rewrite: mark a request on the single
@@ -414,6 +436,16 @@ export function createApp(deps: AppDeps): express.Express {
   // being changed or dropped. The loopback listener app mounts the same fence
   // for the same reason.
   app.use(createPrototypeHostApiFence())
+
+  const gitHttp = createGitHttp({
+    authorize: (req, versionId) => deps.workingVersions.authorizeGit(req, versionId),
+    onPushed: (versionId) => deps.workingVersions.onPushed(versionId),
+  })
+  app.use((req, res, next) => {
+    gitHttp(req, res).then((handled) => {
+      if (!handled) next()
+    }, next)
+  })
 
   // Local subdomain mode spec, decision 6: a request carrying the session
   // cookie name twice on http can only be a tossed `Domain` copy, and

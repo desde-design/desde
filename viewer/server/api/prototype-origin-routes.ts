@@ -108,7 +108,7 @@ function normalizeOrigin(value: string): string | null {
  * Built once per app, from the same `config` the Host allowlist is built
  * from.
  */
-function acceptableShellOrigins(config: { publicUrl: string; port: number }): ReadonlySet<string> {
+export function acceptableShellOrigins(config: { publicUrl: string; port: number }): ReadonlySet<string> {
   const set = new Set<string>()
   const publicUrl = normalizeOrigin(config.publicUrl)
   if (publicUrl) set.add(publicUrl)
@@ -487,7 +487,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
  * `UNEXPECTED_SHELL_ORIGIN` and go no further" — the header is a statement
  * about the REQUEST, so this always runs before any project lookup.
  */
-function readStatedShellOrigin(
+export function readStatedShellOrigin(
   req: Pick<Request, "get">,
   acceptableOrigins: ReadonlySet<string>,
 ): { ok: true; origin: string | null } | { ok: false } {

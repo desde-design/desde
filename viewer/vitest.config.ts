@@ -36,6 +36,7 @@ export default defineConfig({
     setupFiles: ["./server/__tests__/close-servers.ts", "./gallery/gallery-test-setup.ts"],
     include: [
       "server/**/*.test.ts",
+      "runner/**/*.test.ts",
       "app/**/__tests__/*.test.ts",
       "app/**/*.test.ts",
       // A `.tsx` test under `app/` (colocated or in `__tests__/`) was not

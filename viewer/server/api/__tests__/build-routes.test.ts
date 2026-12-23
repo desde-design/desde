@@ -465,6 +465,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
       status: () => fakeStatus,
       subscribe: () => () => {},
       serverLog: () => "hello",
+      waitingForMemory: () => false,
       startReaper: () => () => {},
       recordCount: () => 0,
       reapOrphans: () => Promise.resolve(0),
