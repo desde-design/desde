@@ -135,6 +135,22 @@ describe.each(["clear", "resume"])("leaving a conversation with /%s while its ag
     expect(await anyTurnActive(await stateDir(second))).toBe(false)
   })
 
+  // `SessionEnd` can come late, or be stopped at its time limit and never come at all.
+  it.each([true, false])("waits for them when the next conversation starts first (and SessionEnd comes later: %s)", async (later) => {
+    await send("UserPromptSubmit", repo)
+    await send("Stop", repo, AGENT)
+    await send("SessionStart", repo, { session_id: "s2", source: how })
+    started = []
+    if (later) await send("SessionEnd", repo, { reason: how })
+    expect(started).toEqual([])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(true)
+    await send("UserPromptSubmit", repo, { session_id: "s2" })
+    await send("Stop", repo, { session_id: "s2", background_tasks: [] })
+    expect(started).toEqual([`claude ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+    expect(await savedTurns()).toEqual([])
+  })
+
   it("sends the work at once when the turn itself was still running", async () => {
     await send("UserPromptSubmit", repo)
     await send("SessionEnd", repo, { reason: how })

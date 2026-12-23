@@ -19,8 +19,6 @@ interface Saved extends Owner {
   folders: TurnFolder[]
   /** Agents the last turn left running. 0 while a turn is running. */
   agents: number
-  /** The person left this conversation, and its agents go on in the next one. */
-  left?: boolean
 }
 
 const read = (session: string): Promise<Saved | null> => readJson(turnFile(userDir(), session))
@@ -46,18 +44,16 @@ export function withFolder(folders: TurnFolder[], folder: TurnFolder | null): Tu
   return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders
 }
 
+/** True when the last turn of this conversation left agents running. */
+export const hasAgents = async (session: string): Promise<boolean> => ((await read(session))?.agents ?? 0) > 0
+
 /**
  * `/clear` and `/resume` end a conversation, and not the agents it left running.
- * Claude Code reports those in the next conversation. True when there are any.
+ * Claude Code reports those in the next conversation, so that one waits for them.
+ *
+ * One Claude Code has one conversation at a time. So this needs no word from the
+ * old one, whose `SessionEnd` can be stopped at its time limit.
  */
-export async function leaveAgents(session: string): Promise<boolean> {
-  const saved = await read(session)
-  if (!saved || saved.agents === 0) return false
-  await writeJson(turnFile(userDir(), session), { ...saved, left: true } satisfies Saved)
-  return true
-}
-
-/** The new conversation waits for the agents that the last one, in the same Claude Code, left running. */
 export async function takeOverAgents(session: string, pid: number): Promise<void> {
   const names = await readdir(join(userDir(), "turns")).catch(() => [])
   if (names.length === 0) return
@@ -65,7 +61,7 @@ export async function takeOverAgents(session: string, pid: number): Promise<void
   for (const name of names) {
     const before = name.replace(/\.json$/, "")
     const saved = await read(before)
-    if (!saved?.left || saved.pid !== me.pid || saved.started !== me.started) continue
+    if (!saved || saved.agents === 0 || saved.pid !== me.pid || saved.started !== me.started) continue
     await saveTurnFolders(session, pid, saved.folders, saved.agents)
     for (const { dir } of saved.folders) {
       // The new mark first, so the folder is never free in between. It may be gone by now.
