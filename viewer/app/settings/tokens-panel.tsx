@@ -35,6 +35,7 @@ import {
 const SCOPE_LABELS: Record<MachineTokenScope, string> = {
   read: "Read: Access projects",
   write: "Write: Create projects and deployments",
+  sync: "Sync from Claude Code",
 }
 
 /** What `POST /api/v1/tokens` returns: the metadata plus the ONE-TIME plaintext. */

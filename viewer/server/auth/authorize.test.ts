@@ -29,6 +29,7 @@ import {
   requireProjectWrite,
   resolveReadContext,
   resolveReadContextLenient,
+  resolveSyncUser,
   WRITE_SCOPE_REQUIRED,
   type ProjectMembership,
   type ProjectReadPolicy,
@@ -624,6 +625,42 @@ describe("resolveReadContext", () => {
     )
     expect("error" in ctx).toBe(false)
     if (!("error" in ctx)) expect(ctx.user?.id).toBe(user.id)
+  })
+})
+
+describe("the sync scope", () => {
+  async function tokenFor(scopes: ("read" | "write" | "sync")[]) {
+    const storage = new InMemoryStorage()
+    const user = await upsertTestUser(storage, {
+      provider: "github",
+      providerUserId: "1",
+      email: "mo@x.com",
+      displayName: "Mo",
+      avatarUrl: "",
+      role: "admin",
+    })
+    const gen = generateMachineToken()
+    await storage.createMachineToken({ id: gen.id, userId: user.id, name: "t", scopes, tokenHash: gen.tokenHash, expiresAt: null })
+    const req = fakeReq({ authorization: `Bearer ${gen.token}` })
+    return { storage, user, req, deps: { storage, config: baseConfig } }
+  }
+
+  it("syncs, and opens nothing else, even for an Admin", async () => {
+    const { user, req, deps } = await tokenFor(["sync"])
+    expect((await resolveSyncUser(deps, req))?.id).toBe(user.id)
+    expect(await resolveReadContext(deps, req)).toEqual({ error: "This token can only sync working versions" })
+  })
+
+  it("is not part of a read and write token", async () => {
+    const { req, deps } = await tokenFor(["read", "write"])
+    expect(await resolveSyncUser(deps, req)).toBeNull()
+  })
+
+  it("ends when its owner is removed, with the same answer as a wrong token", async () => {
+    const { storage, user, req, deps } = await tokenFor(["sync"])
+    await storage.setUserStatus(user.id, "removed")
+    expect(await resolveSyncUser(deps, req)).toBeNull()
+    expect(await resolveReadContext(deps, req)).toEqual({ error: "Invalid credentials" })
   })
 })
 

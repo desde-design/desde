@@ -10,7 +10,7 @@
  * `ProjectMemberView` and `use-current-user.ts`'s `ViewerUser`.
  */
 
-export type MachineTokenScope = "read" | "write"
+export type MachineTokenScope = "read" | "write" | "sync"
 
 export interface MachineTokenView {
   id: string
@@ -22,7 +22,7 @@ export interface MachineTokenView {
 }
 
 export function isMachineTokenScope(v: unknown): v is MachineTokenScope {
-  return v === "read" || v === "write"
+  return v === "read" || v === "write" || v === "sync"
 }
 
 export function isMachineTokenView(v: unknown): v is MachineTokenView {

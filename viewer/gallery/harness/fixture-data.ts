@@ -375,6 +375,15 @@ export const SAMPLE_TOKENS = [
     // Already past — the row renders its expiry as expired.
     expiresAt: "2026-07-01T00:00:00.000Z",
   },
+  {
+    // Nobody makes this one here. Approving a connection from Claude Code does.
+    id: "tok-sync",
+    name: "Claude Code on sam-laptop",
+    scopes: ["sync"],
+    createdAt: "2026-08-15T09:12:00.000Z",
+    lastUsedAt: "2026-08-18T21:40:00.000Z",
+    expiresAt: "2027-08-15T09:12:00.000Z",
+  },
 ]
 
 /** Shown once at mint time and never again — see `machine-token.ts`. */
