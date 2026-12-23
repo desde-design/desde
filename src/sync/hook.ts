@@ -7,7 +7,7 @@ import { takeSnapshot } from "./snapshot"
 import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, writeLast } from "./state"
 import {
   forgetTurnFolders,
-  leaveAgents,
+  hasAgents,
   readTurnFolders,
   saveTurnFolders,
   takeOverAgents,
@@ -91,7 +91,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
     }
     case "SessionEnd": {
       // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
-      if (LEAVING.has(input.reason ?? "") && (await leaveAgents(session))) return null
+      if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return null
       // Also runs when nothing is going on, as when the desktop app puts a session away.
       const folders = await readTurnFolders(session)
       if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0)

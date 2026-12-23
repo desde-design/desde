@@ -536,12 +536,7 @@ var forgetTurnFolders = (session) => rm3(turnFile(userDir(), session), { force: 
 function withFolder(folders, folder) {
   return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders;
 }
-async function leaveAgents(session) {
-  const saved = await read(session);
-  if (!saved || saved.agents === 0) return false;
-  await writeJson(turnFile(userDir(), session), { ...saved, left: true });
-  return true;
-}
+var hasAgents = async (session) => ((await read(session))?.agents ?? 0) > 0;
 async function takeOverAgents(session, pid) {
   const names = await readdir2(join4(userDir(), "turns")).catch(() => []);
   if (names.length === 0) return;
@@ -549,7 +544,7 @@ async function takeOverAgents(session, pid) {
   for (const name of names) {
     const before = name.replace(/\.json$/, "");
     const saved = await read(before);
-    if (!saved?.left || saved.pid !== me.pid || saved.started !== me.started) continue;
+    if (!saved || saved.agents === 0 || saved.pid !== me.pid || saved.started !== me.started) continue;
     await saveTurnFolders(session, pid, saved.folders, saved.agents);
     for (const { dir } of saved.folders) {
       await setTurn(dir, session, pid, false, saved.agents).catch(() => void 0);
@@ -606,7 +601,7 @@ async function handleHook(input, deps) {
       return null;
     }
     case "SessionEnd": {
-      if (LEAVING.has(input.reason ?? "") && await leaveAgents(session)) return null;
+      if (LEAVING.has(input.reason ?? "") && await hasAgents(session)) return null;
       const folders = await readTurnFolders(session);
       if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0);
       return null;
