@@ -79,6 +79,7 @@ import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useRouterRefresh } from "../use-router-refresh"
 import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
+import { pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
@@ -1789,7 +1790,7 @@ export function ReviewShell({
               className="min-w-0 truncate text-sm font-medium text-muted-foreground"
               data-testid="rail-page-path"
             >
-              {page?.url ?? "—"}
+              {(page && pagePath(page.url)) ?? "—"}
             </span>
           )}
           </div>
