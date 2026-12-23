@@ -45,7 +45,7 @@ describe("viewer match dismissal", () => {
 
   it("treats an origin as one key however it was typed", async () => {
     tmpHome()
-    await dismissViewerMatch("/repo/a", "https://Viewer.test/review/x")
+    await dismissViewerMatch("/repo/a", "https://Viewer.test/project/x")
     expect(await isViewerMatchDismissed("/repo/a", "https://viewer.test/")).toBe(true)
   })
 

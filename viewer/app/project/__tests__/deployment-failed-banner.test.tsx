@@ -116,7 +116,7 @@ beforeEach(() => {
   rows = [deployment("live", "deployed")]
   repoConfig = null
   me = EDITOR
-  window.history.replaceState(null, "", "/review/checkout")
+  window.history.replaceState(null, "", "/project/checkout")
 })
 
 afterEach(() => {
@@ -244,7 +244,7 @@ describe("See what went wrong", () => {
 describe("a link from the email, ?deployment={id}", () => {
   it("opens that deployment's details, and closing them drops the parameter", async () => {
     rows = [deployment("d1", "failed"), deployment("live", "deployed")]
-    window.history.replaceState(null, "", "/review/checkout?deployment=d1")
+    window.history.replaceState(null, "", "/project/checkout?deployment=d1")
     renderShell({ initialDeploymentId: "d1" })
 
     expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
@@ -275,7 +275,7 @@ describe("a project whose first deployment failed", () => {
   it("opens the deployment the email linked to, not the newest one, over that page", async () => {
     rows = [deployment("d2", "failed"), deployment("d1", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
-    window.history.replaceState(null, "", "/review/checkout?deployment=d1")
+    window.history.replaceState(null, "", "/project/checkout?deployment=d1")
     render(
       <Routes>
         <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d1" />

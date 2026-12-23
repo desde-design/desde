@@ -67,7 +67,7 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
 beforeEach(() => {
   installFakeEventSource()
   saved.mockClear()
-  window.history.replaceState(null, "", "/review/checkout")
+  window.history.replaceState(null, "", "/project/checkout")
 })
 afterEach(cleanup)
 

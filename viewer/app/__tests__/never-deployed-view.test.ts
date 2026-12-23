@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest"
 import {
   decideNeverDeployedView,
   type NeverDeployedInput,
-} from "../review/[slug]/never-deployed-view"
+} from "../project/[slug]/never-deployed-view"
 
 /** Everything loaded, a repository connected, no build yet. Rows override one thing. */
 function input(over: Partial<NeverDeployedInput> = {}): NeverDeployedInput {

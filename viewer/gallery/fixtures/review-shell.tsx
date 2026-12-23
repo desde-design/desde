@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { ReviewShell, type ReviewShellProject } from "../../app/review/[slug]/review-shell"
-import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/review/reviewer-identity"
+import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
+import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
 import {
   ME_SIGNED_OUT,
   SAMPLE_COMMENTS,
@@ -637,7 +637,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
   id: "review",
   title: "Review screen",
   kind: "page",
-  sourceFile: "viewer/app/review/[slug]/review-shell.tsx",
+  sourceFile: "viewer/app/project/[slug]/review-shell.tsx",
   states: [
     {
       id: "review/rail-loading",

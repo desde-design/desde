@@ -274,7 +274,7 @@ function FirstBuild({ project }: { project: ProjectSummary }) {
       return (
         <PageMessage title="Built" description="The build finished.">
           <Button asChild size="sm">
-            <a href={`/review/${encodeURIComponent(project.slug)}`}>Open the prototype</a>
+            <a href={`/project/${encodeURIComponent(project.slug)}`}>Open the prototype</a>
           </Button>
         </PageMessage>
       )

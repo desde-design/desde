@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { INITIAL_FRAME_KEY, nextFrameKey, type FrameKeyState } from "../review/frame-key"
+import { INITIAL_FRAME_KEY, nextFrameKey, type FrameKeyState } from "../project/frame-key"
 import type { ProcessStatus } from "../../server/serve/prototype-processes"
 
 const running = (generation: number): ProcessStatus => ({

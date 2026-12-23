@@ -13,7 +13,7 @@ import { DEFAULT_RETURN_PATH, safeReturnPath } from "../return-path"
 
 describe("safeReturnPath — accepts same-origin paths", () => {
   it("keeps a plain path", () => {
-    expect(safeReturnPath("/review/ai-gateway")).toBe("/review/ai-gateway")
+    expect(safeReturnPath("/project/ai-gateway")).toBe("/project/ai-gateway")
   })
 
   it("keeps a path that merely LOOKS like a host — it is same-origin", () => {
@@ -24,7 +24,7 @@ describe("safeReturnPath — accepts same-origin paths", () => {
 
   it("keeps a query string and a hash", () => {
     expect(safeReturnPath("/settings?section=github")).toBe("/settings?section=github")
-    expect(safeReturnPath("/review/x?repo=1#top")).toBe("/review/x?repo=1#top")
+    expect(safeReturnPath("/project/x?repo=1#top")).toBe("/project/x?repo=1#top")
   })
 })
 
@@ -72,7 +72,7 @@ describe("safeReturnPath — refuses anything that could leave this origin", () 
       "/..//evil.example",
       "/./../../evil.example",
       "\t//evil.example",
-      "/review/ok",
+      "/project/ok",
     ]
     for (const probe of probes) {
       const resolved = new URL(safeReturnPath(probe), "https://viewer.test")

@@ -1,5 +1,5 @@
-import { NeverDeployed } from "../../app/review/[slug]/never-deployed"
-import type { ProjectSummary } from "../../app/review/[slug]/page"
+import { NeverDeployed } from "../../app/project/[slug]/never-deployed"
+import type { ProjectSummary } from "../../app/project/[slug]/page"
 import { Scenario } from "../harness/scenario"
 import {
   ME_SIGNED_IN,
@@ -100,7 +100,7 @@ export const REVIEW_NEVER_DEPLOYED_SURFACE: SurfaceEntry = {
   id: "review-never-deployed",
   title: "Review — never deployed",
   kind: "page",
-  sourceFile: "viewer/app/review/[slug]/never-deployed.tsx",
+  sourceFile: "viewer/app/project/[slug]/never-deployed.tsx",
   states: [
     {
       id: "review-never-deployed/viewer-role",

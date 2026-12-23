@@ -33,7 +33,7 @@ describe("normalizeOrigin", () => {
       "https://v.example.com",
       "https://v.example.com/",
       "https://V.Example.com",
-      "https://v.example.com/review/abc",
+      "https://v.example.com/project/abc",
     ]
     const keys = new Set(forms.map(normalizeOrigin))
     expect(keys.size).toBe(1)

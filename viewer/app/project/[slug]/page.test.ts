@@ -4,6 +4,7 @@ import {
   internalApiBaseUrl,
   internalProjectsFetchInit,
   internalPrototypeOriginFetchInit,
+  projectTitle,
   readPrototypeOrigin,
   resolveReviewProject,
   reviewOriginResolution,
@@ -503,5 +504,18 @@ describe("resolveReviewProject", () => {
     // exactly what the byte-identical 404 exists to prevent.
     expect(resolveReviewProject([undeployed], "locked")).toEqual({ kind: "not-found" })
     expect(resolveReviewProject([], "no-deploy")).toEqual({ kind: "not-found" })
+  })
+})
+
+describe("projectTitle", () => {
+  const project: ProjectSummary = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" }
+
+  it("names the project, and the person and branch of a working version", () => {
+    expect(projectTitle({ kind: "ok", project })).toEqual({ title: "Checkout" })
+    expect(projectTitle({ kind: "no-deployment", project }, { owner: "Mo", branch: "feature-x" })).toEqual({ title: "Checkout · Mo · feature-x" })
+  })
+
+  it("says nothing about a project this person can't open", () => {
+    expect(projectTitle({ kind: "not-found" })).toEqual({})
   })
 })

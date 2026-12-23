@@ -82,7 +82,7 @@ export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"] as const
  * Host would put the prototype on `[::1]` for a reviewer on `localhost` — or,
  * worse, hand back the shell's OWN origin for a reviewer on `127.0.0.1`. See
  * `server/api/prototype-origin-routes.ts` for the closed set of values the
- * route will believe, and `app/review/[slug]/page.tsx` for the sender.
+ * route will believe, and `app/project/[slug]/page.tsx` for the sender.
  *
  * Declared HERE rather than in the route module because both ends need it and
  * one of them is a page that must not pull Express, storage and the auth stack
@@ -425,7 +425,7 @@ interface PrototypeDeployment {
  * review page's internal `GET /api/v1/projects` fetch always targets
  * `http://127.0.0.1:<config.port>` (see `host-allowlist.ts`'s "the
  * process's own loopback address" section, and
- * `app/review/[slug]/page.tsx`'s `internalApiBaseUrl`). Trusting that
+ * `app/project/[slug]/page.tsx`'s `internalApiBaseUrl`). Trusting that
  * request's Host would flip mode to "loopback" and set `shellOrigin` to
  * `127.0.0.1:<port>` — but a deployed instance reached on its own loopback
  * address is still the deployed shell. It must not flip into loopback mode

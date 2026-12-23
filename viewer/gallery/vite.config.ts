@@ -25,7 +25,7 @@ const repoRoot = path.resolve(viewerRoot, "..")
  *  1. `next/link` -> `harness/shims/next-link.tsx`. Five viewer files import
  *     it, all for ordinary in-app navigation. The shim is an `<a>`.
  *  2. `viewer/server/config` -> `harness/shims/server-config.ts`. Three SERVER
- *     components (`app/page.tsx`, `app/review/[slug]/not-found.tsx`,
+ *     components (`app/page.tsx`, `app/project/[slug]/not-found.tsx`,
  *     `app/setup/page.tsx`) call `loadConfig()`. The real module imports
  *     `node:crypto`, which cannot be bundled for a browser. The shim serves
  *     a fixture `ViewerConfig` that a fixture can vary, which is what makes

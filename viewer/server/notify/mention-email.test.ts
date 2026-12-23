@@ -34,7 +34,7 @@ describe("mentionEmail", () => {
     // (`config.publicUrl` — see outbox-drain.ts). The pre-fix test used a
     // project-scoped `baseUrl` ("https://app.example.com/p/demo") production
     // never actually supplies, which masked the CTA link pointing at the
-    // bare origin instead of `/review/<slug>` (Fix 2, phase-2b-2 review) —
+    // bare origin instead of `/project/<slug>` (Fix 2, phase-2b-2 review) —
     // same masking pattern as the subject bug fixed in 87fbaecb.
     const { subject, html } = mentionEmail(comment, "Bob", "https://app.example.com")
     // The author's name is deliberately NOT in the subject any more
@@ -50,7 +50,7 @@ describe("mentionEmail", () => {
     // The CTA must deep-link to the review surface for this project, not
     // just the bare origin — a recipient clicking through has to land on
     // their comment, not the project-list home page.
-    expect(html).toContain("https://app.example.com/review/demo-project?commentId=c-1")
+    expect(html).toContain("https://app.example.com/project/demo-project?commentId=c-1")
   })
 
   it("renders the project NAME in the subject and body, never the raw project id (UUID in production)", () => {

@@ -30,7 +30,7 @@ export function RepoSettingsDialog({
     onClose()
   }
   /* Come back with this dialog open, not to a bare page. */
-  const returnPath = `/review/${slug}?repo=1`
+  const returnPath = `/project/${slug}?repo=1`
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>

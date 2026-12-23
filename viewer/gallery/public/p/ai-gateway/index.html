@@ -30,7 +30,7 @@
       // call `window.parent.postMessage`. That is the only way to make the
       // received message's `event.source` genuinely equal this iframe's
       // `contentWindow`, which is exactly what
-      // `viewer/app/review/use-viewer-comment-bridge.ts` checks before
+      // `viewer/app/project/use-viewer-comment-bridge.ts` checks before
       // trusting a message. A plain `window.postMessage(...)` called from the
       // fixture's OWN script would carry the fixture's window as `source`
       // instead — `source` is always the CALLING realm, not the object a

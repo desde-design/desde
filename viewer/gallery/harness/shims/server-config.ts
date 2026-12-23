@@ -5,7 +5,7 @@ import type { ViewerConfig } from "../../../server/config"
  * `viewer-gallery-shims` plugin in `../../vite.config.ts`).
  *
  * Three SERVER components call `loadConfig()` at render time — `app/page.tsx`
- * (the dashboard), `app/review/[slug]/not-found.tsx`, and `app/setup/page.tsx`.
+ * (the dashboard), `app/project/[slug]/not-found.tsx`, and `app/setup/page.tsx`.
  * All three are plain synchronous function components, so `react-dom/client`
  * renders them for real; the only thing stopping them is that the real
  * config module imports `node:crypto`, which no browser bundle can carry.
@@ -70,7 +70,7 @@ export function loadConfig(): ViewerConfig {
 
 /**
  * Re-exported because two SERVER components reach for it through this module
- * (`app/page.tsx` and `app/review/[slug]/page.tsx`), and the shim replaces the
+ * (`app/page.tsx` and `app/project/[slug]/page.tsx`), and the shim replaces the
  * module wholesale — anything it does not name is simply absent, which is a
  * runtime "does not provide an export named" that takes the whole gallery
  * down rather than one state with it.

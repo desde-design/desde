@@ -28,11 +28,11 @@ The **real** components, imported from `viewer/app/**`. Nothing here re-creates
 a screen's markup, so a fixture cannot drift into showing a viewer that does
 not exist. Where a screen is a Server Component, it is imported and rendered
 directly: `app/page.tsx`, `app/settings/page.tsx` and
-`app/review/[slug]/not-found.tsx` are all synchronous, so `react-dom` renders
+`app/project/[slug]/not-found.tsx` are all synchronous, so `react-dom` renders
 them for real.
 
 The one screen that is NOT rendered as its own module is
-`app/review/[slug]/page.tsx`. It is an `async` Server Component whose entire
+`app/project/[slug]/page.tsx`. It is an `async` Server Component whose entire
 job is resolving a project and handing it to `<ReviewShell project={…}>`; the
 gallery renders `ReviewShell` directly with a fixture project, which is the
 same thing the page does.
