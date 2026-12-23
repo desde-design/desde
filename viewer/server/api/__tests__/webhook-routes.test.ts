@@ -9,7 +9,7 @@
 import { createHmac, generateKeyPairSync } from "node:crypto"
 import express from "express"
 import request from "supertest"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore } from "../../assets/types"
 import { loadConfig } from "../../config"
 import { createApp } from "../../__tests__/test-app"
@@ -33,6 +33,7 @@ const stable = createSwappableApp()
 import { InMemoryStorage } from "../../storage/in-memory-storage"
 import type { Project } from "../../storage/types"
 import type { BuildQueue, PushOutcome } from "../../build/build-queue"
+import type { WorkingVersions } from "../../working-versions/service"
 import { branchFromRef } from "../webhook-routes"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
@@ -86,6 +87,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
   let started: Array<{ projectId: string; commitSha: string | null; startedByUserId: string | null }>
   let queue: BuildQueue
   const stillWantedBy = new Map<string, (p: Project) => boolean>()
+  const refresh = vi.fn(async () => undefined)
 
   beforeEach(() => {
     storage = new InMemoryStorage()
@@ -120,6 +122,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         // webhook secret off `deps.github.config`, not the boot snapshot, so a
         // runtime built from a different config would 503 every delivery.
         github: testGithubRuntime({ config, overrides: { buildQueue: queue } }),
+        workingVersions: { refresh } as unknown as WorkingVersions,
       }),
     )
     return stable.app
@@ -162,6 +165,16 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
     expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
+  })
+
+  it("tells working versions about a push to any branch, with automatic deploys off", async () => {
+    const project = await seedProject({ autoDeploy: false })
+    await seedProject({ name: "another-repo" })
+    refresh.mockClear()
+    const body = pushPayload({ ref: "refs/heads/feature-x" })
+    await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
+    expect(refresh.mock.calls).toEqual([[expect.objectContaining({ id: project.id }), true]])
+    expect(started).toEqual([])
   })
 
   it("rejects a bad signature", async () => {

@@ -774,7 +774,7 @@ export function createProjectsRoutes(
       // built files were already gone. Doing the DB delete first means a
       // failure here leaves the project exactly as it was, files included,
       // and the request 500s instead of quietly half-deleting it.
-      await deps.storage.deleteProject(project.id)
+      await deps.workingVersions.removeProject(project.id, () => deps.storage.deleteProject(project.id))
       // Asset directories are keyed by DEPLOYMENT id, not project id, and
       // `storage.deleteProject` above only ever cleans DB rows — it never
       // touches `deps.assets`. The only other caller of `assets.deleteDeployment`

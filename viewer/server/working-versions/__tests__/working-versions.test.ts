@@ -1,0 +1,363 @@
+import { createHash } from "node:crypto"
+import { EventEmitter } from "node:events"
+import { mkdtemp, writeFile } from "node:fs/promises"
+import { createServer, request, type IncomingMessage, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import type { Duplex } from "node:stream"
+import type { Express } from "express"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { git } from "../../../../src/sync/git"
+import { syncOnce, type SyncTarget } from "../../../../src/sync/sync"
+import { startRunnerFront } from "../../../runner/front"
+import { createApp } from "../../__tests__/test-app"
+import { workingVersionServeDeps } from "../../create-app"
+import { testGithubRuntime } from "../../__tests__/test-github-runtime"
+import { tmpViewerDataDir } from "../../__tests__/test-config"
+import { upsertTestUser } from "../../__tests__/user-fixtures"
+import type { AssetStore } from "../../assets/types"
+import { generateMachineToken } from "../../auth/machine-token"
+import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
+import { loadConfig } from "../../config"
+import { SHELL_ORIGIN_HEADER } from "../../serve/prototype-origin-resolve"
+import type { RunnerAddress } from "../../serve/ws-tunnel"
+import { InMemoryStorage } from "../../storage/in-memory-storage"
+import type { Project, User } from "../../storage/types"
+import { createGitStore } from "../git-store"
+import type { RunnerLauncher } from "../runner-launcher"
+import { attachWorkingVersionUpgrades } from "../serve"
+import { createWorkingVersions, type WorkingVersionView } from "../service"
+import { versionLabel } from "../version-id"
+import { mintVersionKey, VERSION_KEY_TTL_MS } from "../version-key"
+import { UNSUPPORTED } from "../unsupported"
+import { PrototypeProcessError } from "../../serve/prototype-processes"
+
+for (const who of ["AUTHOR", "COMMITTER"]) {
+  process.env[`GIT_${who}_NAME`] = "Test"
+  process.env[`GIT_${who}_EMAIL`] = "test@example.com"
+}
+const SECRET = "s".repeat(40)
+
+describe("working versions", () => {
+  const storage = new InMemoryStorage()
+  let server: Server
+  let shell: EventEmitter
+  let port: number
+  let at: RunnerAddress | null
+  let opened: string[]
+  let log: string
+  let refusal: Error
+  let launcher: RunnerLauncher
+  let people: Record<"mo" | "ana" | "vic", User>
+  let project: Project
+  const closers: (() => void)[] = []
+
+  beforeEach(async () => {
+    at = null
+    opened = []
+    log = ""
+    refusal = new Error("no runner in this test")
+    launcher = {
+      open: async (spec) => {
+        opened.push(spec.versionId)
+        throw refusal
+      },
+      address: () => at,
+      update: vi.fn(async () => null),
+      stop: vi.fn(async () => undefined),
+      status: () => log ? { state: "crashed", exitCode: 1, restarts: 1, reason: "It stopped.", retryable: true, generation: 1 } : (at ? { state: "running", port: at.port, since: "", generation: 1 } : { state: "stopped" }),
+      log: () => log,
+      waitingForMemory: () => false,
+      touch: vi.fn(),
+      withLease: (_id, fn) => fn(),
+      subscribe: () => () => undefined,
+      versionForKey: () => null,
+      removeUnused: async () => [],
+    }
+    const run = Math.random().toString(36).slice(2)
+    const user = (name: string, role: User["role"]) =>
+      upsertTestUser(storage, { provider: "github", providerUserId: `${name}-${run}`, email: `${name}-${run}@example.com`, displayName: name, avatarUrl: "", role })
+    people = { mo: await user("mo", "editor"), ana: await user("ana", "editor"), vic: await user("vic", "viewer") }
+    const created = await storage.createProject({ slug: `demo-${run}`, name: "Demo", access: "all-members" })
+    project = await storage.setProjectRepoConfig(created.id, {
+      owner: "acme",
+      name: run,
+      installationId: 1,
+      defaultBranch: "main",
+      branch: "main",
+      installCommand: "npm ci",
+      buildCommand: "",
+      outputDir: "",
+      autoDeploy: false,
+    })
+    await startViewer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+  })
+  const startViewer = async (env: Record<string, string>) => {
+    const config = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_SESSION_SECRET: SECRET, ...env })
+    const github = testGithubRuntime()
+    const workingVersions = createWorkingVersions({
+      storage,
+      store: createGitStore(await mkdtemp(join(tmpdir(), "desde-store-"))),
+      launcher,
+      github,
+    })
+    const deps = { storage, assets: {} as AssetStore, config, bridgeScript: "/* bridge */", github, workingVersions, runnerLauncher: launcher }
+    shell = new EventEmitter()
+    // desde-allow-own-server: live reload is an upgrade on a real server, which supertest cannot make.
+    const app: Express = createApp(deps)
+    server = createServer(app)
+    attachWorkingVersionUpgrades(server, shell, workingVersionServeDeps(deps as never, () => "http://desde.test"))
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+    port = (server.address() as AddressInfo).port
+    const started = server
+    closers.push(() => started.close())
+  }
+  afterEach(() => closers.splice(0).forEach((close) => close()))
+
+  const call = (method: string, path: string, headers: Record<string, string> = {}, body?: unknown) =>
+    new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((resolve, reject) => {
+      const text = body === undefined ? undefined : JSON.stringify(body)
+      const req = request(
+        { host: "127.0.0.1", port, method, path, headers: { host: "desde.test", ...(text ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) } : {}), ...headers } },
+        (res) => {
+          const chunks: Buffer[] = []
+          res.on("data", (c: Buffer) => chunks.push(c))
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString(), headers: res.headers }))
+        },
+      )
+      req.on("upgrade", (res, socket) => {
+        socket.destroy()
+        resolve({ status: res.statusCode ?? 0, body: "", headers: res.headers })
+      })
+      req.on("error", reject)
+      req.end(text)
+    })
+  const session = async (user: User) => {
+    const { id } = await storage.createSession({ userId: user.id, expiresAt: new Date(Date.now() + 60_000).toISOString() })
+    return { cookie: `${SESSION_COOKIE_NAME}=${signSessionId(SECRET, id)}`, origin: "http://desde.test" }
+  }
+  const token = async (user: User, scopes: ("read" | "write" | "sync")[] = ["sync"]) => {
+    const made = generateMachineToken()
+    await storage.createMachineToken({ id: made.id, userId: user.id, name: "t", scopes, tokenHash: made.tokenHash, expiresAt: null } as never)
+    return { authorization: `Bearer ${made.token}` }
+  }
+  /** A repo with one pushed commit and one uncommitted change, sent to the Viewer once. */
+  const syncedVersion = async (user: User) => {
+    const auth = await token(user)
+    const made = await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "feature-x" })
+    const { id, ref } = JSON.parse(made.body) as { id: string; ref: string }
+    const repo = await mkdtemp(join(tmpdir(), "desde-laptop-"))
+    await git(repo, ["init", "-q", "-b", "feature-x"])
+    await writeFile(join(repo, "a.txt"), "one")
+    await git(repo, ["add", "."])
+    await git(repo, ["commit", "-qm", "one"])
+    await writeFile(join(repo, "a.txt"), "two")
+    const target: SyncTarget = { versionId: id, ref, gitUrl: `http://127.0.0.1:${port}/git/${id}.git`, authHeader: auth.authorization }
+    const sync = () => syncOnce({ repo, target, kind: "claude", turnActive: async () => false })
+    return { id, repo, auth, sync }
+  }
+
+  it("lists a synced version for the team, with its counts", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    expect((await sync()).state).toBe("synced")
+    await vi.waitFor(() => expect(opened).toEqual([id]))
+    const got = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.vic))).body)
+    expect(got.version satisfies WorkingVersionView).toMatchObject({ branch: "feature-x", owner: { name: "mo" }, uncommittedFiles: 1 })
+    expect(got.origin).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.test`, serve: "server" })
+    expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
+  })
+
+  it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {
+    const { id } = await syncedVersion(people.mo)
+    await startViewer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
+    const ask = async (stated: string) => {
+      const { cookie } = await session(people.mo)
+      const got = await call("GET", `/api/v1/working-versions/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: stated })
+      return JSON.parse(got.body).origin
+    }
+    expect(await ask("http://desde.localhost:3100")).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.desde.localhost:3100` })
+    expect(await ask("http://evil.test")).not.toMatchObject({ origin: expect.stringContaining("evil") })
+  })
+
+  it("gives the same branch the same version, and each person their own", async () => {
+    const make = async (user: User) =>
+      JSON.parse((await call("POST", "/api/v1/sync/versions", await token(user), { projectId: project.id, branch: "main" })).body).id
+    const mine = await make(people.mo)
+    expect(await make(people.mo)).toBe(mine)
+    expect(await make(people.ana)).not.toBe(mine)
+  })
+
+  it("keeps a sync token away from everything else, and other tokens away from sync", async () => {
+    const auth = await token(people.mo)
+    for (const path of ["/api/v1/projects", `/api/v1/projects/${project.id}`, "/api/v1/tokens"]) {
+      expect((await call("GET", path, auth)).status, path).toBe(401)
+    }
+    const wide = await token(people.mo, ["read", "write"])
+    expect((await call("POST", "/api/v1/sync/versions", wide, { projectId: project.id, branch: "x" })).status).toBe(401)
+    expect((await call("POST", "/api/v1/sync/versions", await token(people.vic), { projectId: project.id, branch: "x" })).status).toBe(403)
+  })
+
+  it("lets nobody sync somebody else's version", async () => {
+    const { id } = await syncedVersion(people.mo)
+    const other = await token(people.ana)
+    expect((await call("PUT", `/api/v1/sync/versions/${id}/branch`, other, { branch: "y" })).status).toBe(404)
+    expect((await call("GET", `/git/${id}.git/info/refs?service=git-receive-pack`, other)).status).toBe(404)
+  })
+
+  it("stops a push as soon as the person loses the editor role", async () => {
+    const { sync } = await syncedVersion(people.mo)
+    await sync()
+    await storage.updateUserRole(people.mo.id, "viewer")
+    expect((await sync()).state).not.toBe("synced")
+  })
+
+  it("shows a reported problem", async () => {
+    const { id, auth, sync } = await syncedVersion(people.mo)
+    await sync()
+    const problem = { state: "conflict", files: ["a.txt"], detail: "" }
+    expect((await call("PUT", `/api/v1/sync/versions/${id}/problem`, auth, { problem })).status).toBe(204)
+    expect(JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.ana))).body).version.problem).toEqual(problem)
+  })
+
+  describe("the page", () => {
+    let id: string
+    let host: string
+    let liveReloadPaths: (string | undefined)[]
+    const key = (user: User) => mintVersionKey({ secret: SECRET, versionId: id, userId: user.id })
+    beforeEach(async () => {
+      const made = await syncedVersion(people.mo)
+      id = made.id
+      host = `${versionLabel(id)}.apps.test`
+      opened.length = 0
+      const dev = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<head></head>hello"))
+      liveReloadPaths = []
+      dev.on("upgrade", (req, socket) => {
+        liveReloadPaths.push(req.url)
+        socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
+      })
+      await new Promise<void>((done) => dev.listen(0, "127.0.0.1", done))
+      const front = await startRunnerFront({
+        secret: "x",
+        port: 0,
+        devServer: () => ({ host: "127.0.0.1", port: (dev.address() as AddressInfo).port }),
+        control: async (_req, res) => void res.end(),
+      })
+      closers.push(() => dev.close(), () => front.close())
+      at = { host: "127.0.0.1", port: (front.address() as AddressInfo).port, secret: "x" }
+    })
+
+    it("needs a key that still works", async () => {
+      expect((await call("GET", "/", { host })).status).toBe(404)
+      const page = await call("GET", `/?~c=${key(people.vic)}`, { host })
+      expect(page.status).toBe(200)
+      expect(page.body).toMatch(/__desde\/bridge.*hello/s)
+      const cookie = String(page.headers["set-cookie"]).split(";")[0] ?? ""
+      expect((await call("GET", "/", { host, cookie })).status).toBe(200)
+      await storage.setUserStatus(people.vic.id, "removed")
+      expect((await call("GET", "/", { host, cookie })).status).toBe(404)
+    })
+
+    it("opens live reload only with a key and from its own page", async () => {
+      const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
+      const path = `/?~c=${key(people.ana)}`
+      expect((await call("GET", path, ws)).status).toBe(101)
+      expect((await call("GET", "/", ws)).status).toBe(404)
+      expect((await call("GET", path, { ...ws, origin: "http://evil.test" })).status).toBe(403)
+      at = null
+      expect((await call("GET", path, ws)).status).toBe(503)
+    })
+
+    it("never passes the key on to the prototype", async () => {
+      const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
+      expect((await call("GET", `/hmr?token=a%20b&~c=${key(people.ana)}`, ws)).status).toBe(101)
+      expect(liveReloadPaths).toEqual(["/hmr?token=a%20b"])
+    })
+
+    it("keeps live reload away from the Viewer's own Next, which closes a socket for a page it has", async () => {
+      const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
+      expect((await call("GET", "/", { ...ws, host: "desde.test" })).status).toBe(404)
+      const seen: string[] = []
+      shell.on("upgrade", (req: IncomingMessage, socket: Duplex) => {
+        seen.push(String(req.headers.host))
+        socket.end("HTTP/1.1 418 Mine\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+      })
+      expect((await call("GET", `/?~c=${key(people.ana)}`, ws)).status).toBe(101)
+      expect((await call("GET", "/", { ...ws, host: "desde.test" })).status).toBe(418)
+      expect(seen).toEqual(["desde.test"])
+    })
+
+    it("says to reload when the key ran out, and only for a key that was real", async () => {
+      const old = mintVersionKey({ secret: SECRET, versionId: id, userId: people.ana.id, now: Date.now() - VERSION_KEY_TTL_MS - 1000 })
+      const page = await call("GET", `/?~c=${old}`, { host })
+      expect(page.status).toBe(401)
+      expect(page.body).toContain("open for 12 hours. Reload the project page.")
+      expect((await call("GET", `/?~c=${old.slice(0, -2)}xx`, { host })).status).toBe(404)
+      const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
+      expect((await call("GET", `/?~c=${old}`, ws)).status).toBe(404)
+    })
+
+    it("says why a project can't run live", async () => {
+      at = null
+      log = `installing\n${UNSUPPORTED} It uses <b>nothing</b> we know.\n`
+      const page = await call("GET", `/?~c=${key(people.vic)}`, { host, "sec-fetch-dest": "iframe" })
+      expect(page.body).toContain("This prototype can't run live yet. It uses &lt;b>nothing&lt;/b> we know.")
+      expect(opened).toEqual([])
+    })
+
+    it("says how much memory is in use when there is none left", async () => {
+      at = null
+      const GB = 1024 ** 3
+      refusal = new PrototypeProcessError({ state: "stopped" }, "busy", 5, { used: 7.6 * GB, budget: 8 * GB, inUseMs: 120_000 })
+      const page = await call("GET", `/?~c=${key(people.vic)}`, { host, "sec-fetch-dest": "iframe" })
+      expect(page.status).toBe(503)
+      expect(page.body).toContain("7.6 GB of the 8 GB")
+    })
+
+    it("starts for a page load, and not for a forgotten tab", async () => {
+      at = null
+      const path = `/?~c=${key(people.ana)}`
+      expect((await call("GET", path, { host, "sec-fetch-dest": "empty" })).body).toBe("Paused")
+      expect(opened).toEqual([])
+      expect((await call("GET", path, { host, "sec-fetch-dest": "iframe" })).body).toContain("Starting")
+      expect(opened).toEqual([id])
+    })
+  })
+
+  it("stops everything and deletes the git folder with the project", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await sync()
+    const headers = await session(people.mo)
+    expect((await call("DELETE", `/api/v1/projects/${project.id}`, headers)).status).toBe(204)
+    expect(launcher.stop).toHaveBeenCalledWith(id)
+    expect(await storage.getWorkingVersion(id)).toBeNull()
+    expect((await sync()).state).not.toBe("synced")
+  })
+
+  it("keeps the git folder when the project could not be deleted", async () => {
+    const { repo, sync } = await syncedVersion(people.mo)
+    await sync()
+    const broken = vi.spyOn(storage, "deleteProject").mockRejectedValueOnce(new Error("disk full"))
+    expect((await call("DELETE", `/api/v1/projects/${project.id}`, await session(people.mo))).status).toBe(500)
+    broken.mockRestore()
+    await writeFile(join(repo, "a.txt"), "three")
+    expect((await sync()).state).toBe("synced")
+  })
+
+  it("connects a repo with a one-time code that only the asking plugin can use", async () => {
+    const remote = `https://github.com/acme/${project.repoConfig?.name}.git`
+    const verifier = "v".repeat(50)
+    const challenge = createHash("sha256").update(verifier).digest("base64url")
+    const approve = async (user: User) =>
+      call("POST", "/api/v1/connect/approve", await session(user), { remote, projectId: project.id, challenge, device: "Mo's Mac" })
+    expect((await approve(people.vic)).status).toBe(403)
+    const swap = async (code: string, proof: string) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
+    const stolen = JSON.parse((await approve(people.mo)).body).code
+    expect((await swap(stolen, "wrong")).status).toBe(400)
+    expect((await swap(stolen, verifier)).status).toBe(400)
+    const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code, verifier)).body)
+    expect(got.project.id).toBe(project.id)
+    const auth = { authorization: `Bearer ${got.token}` }
+    expect((await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "z" })).status).toBe(200)
+  })
+})

@@ -80,6 +80,13 @@ describe("a runner", () => {
     expect(unsupportedReason(launcher.log(id))).toContain("neither React nor Vue")
   })
 
+  it("skips the install when the project's install command is empty", async () => {
+    const { id, spec } = await setup((to) => writeFile(join(to, "package.json"), "{}"))
+    await expect(launcher.open(spec(""))).rejects.toThrow()
+    // It got past the install, to the check on the project itself.
+    expect(unsupportedReason(launcher.log(id))).toContain("neither React nor Vue")
+  })
+
   it("takes its install with it when it is stopped", async () => {
     const { id, spec, folder } = await setup((to) => writeFile(join(to, "package.json"), "{}"))
     const opening = launcher.open(spec("echo $$ > ../install.pid; sleep 60")).catch(() => undefined)

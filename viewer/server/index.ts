@@ -1,6 +1,7 @@
+import { Server } from "node:http"
 import next from "next"
 import { fileURLToPath } from "node:url"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { DiskAssetStore } from "./assets/disk-asset-store"
 import { seedDomainRulesFromEnv } from "./auth/gate"
 import { createLocalOperatorToken, ensureLocalOperatorUser, shouldMintLocalOperatorToken } from "./auth/local-operator"
@@ -8,7 +9,14 @@ import { startSessionSweep } from "./auth/session-sweep"
 import { loadConfig } from "./config"
 import { decideBrowserOpen, openUrl } from "./open-browser"
 import { loadRuntimeConfig, updateRuntimeConfig } from "./runtime-config"
-import { createApp, type AppDeps } from "./create-app"
+import { createApp, workingVersionServeDeps, type AppDeps } from "./create-app"
+import { parseMemoryBudget } from "./serve/process-memory"
+import { createGitStore } from "./working-versions/git-store"
+import { startPackageCleanup } from "./working-versions/package-cleanup"
+import { createLocalRunnerLauncher } from "./working-versions/runner-launcher"
+import { attachWorkingVersionUpgrades, createLocalWorkingVersion, upgradeWorkingVersion } from "./working-versions/serve"
+import { createWorkingVersions } from "./working-versions/service"
+import { isVersionId } from "./working-versions/version-id"
 import { DEMO_SLUG, seedDemoProject } from "./demo/seed-demo-project"
 import { resolveOrigins } from "./serve/prototype-origin-resolve"
 import { createReloadableEmailProvider } from "./notify/reloadable-email-provider"
@@ -100,8 +108,11 @@ async function main(): Promise<void> {
   // built from the same `checkouts` root the build queue and the build runner
   // use. Nothing starts at boot: the serve router starts a child on the first
   // request that needs one, and the reaper below stops it once idle.
+  const liveRoot = resolve(config.dataDir, "live")
   const prototypeProcesses = createPrototypeProcesses({
     checkoutsRoot: join(config.dataDir, "checkouts"),
+    extraRoots: [liveRoot],
+    memoryBudget: parseMemoryBudget(process.env.VIEWER_PROTOTYPE_MEMORY_MB),
   })
   // A previous Viewer that died without its graceful shutdown (SIGKILL, an
   // uncaught exception) left its detached children running, and this
@@ -125,10 +136,19 @@ async function main(): Promise<void> {
   // boot — the prototype-origin API opens one on first review and the reaper
   // below closes it again once nobody is looking. See
   // `serve/loopback-listeners.ts`.
+  // Read when a page is asked for, by which time `appDeps` exists.
+  const serveDeps = (resolveShellOrigin: () => string) => workingVersionServeDeps(appDeps, resolveShellOrigin)
   const prototypeListeners = createLoopbackListenerRegistry({
+    onUpgrade: (id, req, socket, head) => {
+      if (!isVersionId(id)) return void socket.destroy()
+      upgradeWorkingVersion(serveDeps(() => ""), id, req, socket, head, { local: true }).catch(() => socket.destroy())
+    },
     makeApp: (context) =>
       createLoopbackListenerApp({
         ...context,
+        ...(isVersionId(context.deploymentId)
+          ? { serveVersion: createLocalWorkingVersion(serveDeps(() => context.shellOrigin), context.deploymentId) }
+          : {}),
         storage,
         assets,
         config,
@@ -189,6 +209,18 @@ async function main(): Promise<void> {
     // a container that is one of the fixed range's twenty ports held for up
     // to thirty minutes per superseded deployment (codex round 32).
     beforeAssetsRemove: (deploymentId) => prototypeListeners.closeForDeployment(deploymentId),
+  })
+
+  const runnerLauncher = createLocalRunnerLauncher({
+    processes: prototypeProcesses,
+    root: liveRoot,
+    viewerUrl: `http://127.0.0.1:${config.port}`,
+  })
+  const workingVersions = createWorkingVersions({
+    storage,
+    store: createGitStore(resolve(config.dataDir, "git")),
+    launcher: runnerLauncher,
+    github,
   })
 
   // No GitHub sign-in configured means nobody could otherwise obtain a
@@ -260,6 +292,8 @@ async function main(): Promise<void> {
     // so this wiring cannot be forgotten — see its doc comment.
     prototypeListeners,
     prototypeProcesses,
+    workingVersions,
+    runnerLauncher,
     buildChangeBus,
     localOperatorToken,
     email,
@@ -297,11 +331,15 @@ async function main(): Promise<void> {
   // hit that crash (symlinked node_modules is the tell) to force the stable
   // webpack dev bundler instead. Bundler choice only, not a behavior change,
   // and only meaningful in dev — production serves the prebuilt `.next`.
-  const nextApp = next(
-    dev && config.devBundler === "webpack"
-      ? { dev, dir: viewerRoot, webpack: true }
-      : { dev, dir: viewerRoot },
-  )
+  // Never listens. Next gets its socket upgrades through it, so it only sees
+  // the ones `attachWorkingVersionUpgrades` passes on.
+  const shellUpgrades = new Server()
+  const nextApp = next({
+    dev,
+    dir: viewerRoot,
+    httpServer: shellUpgrades,
+    ...(dev && config.devBundler === "webpack" ? { webpack: true } : {}),
+  })
   await nextApp.prepare()
   const handle = nextApp.getRequestHandler()
   // Mounted last: the API and /p/* routers claim their paths first.
@@ -309,6 +347,7 @@ async function main(): Promise<void> {
     void handle(req, res)
   })
 
+  const stopCleanup = startPackageCleanup(runnerLauncher)
   const server = app.listen(config.port, () => {
     const signInUrl = localOperatorToken
       ? `${config.publicUrl}/api/v1/auth/local?token=${localOperatorToken}`
@@ -357,11 +396,14 @@ async function main(): Promise<void> {
     // longer occur.
   })
 
+  attachWorkingVersionUpgrades(server, shellUpgrades, workingVersionServeDeps(appDeps, () => ""))
+
   const shutdown = async (): Promise<void> => {
     stopOutboxDrain()
     stopSessionSweep()
     stopListenerReaper()
     stopProcessReaper()
+    stopCleanup()
     // BEFORE the listeners close: a listener answering a request that is
     // mid-proxy still needs the child on the other end, and a child is a
     // detached process group that nothing else will ever reap — leaving one

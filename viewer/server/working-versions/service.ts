@@ -1,0 +1,258 @@
+import type { IncomingMessage } from "node:http"
+import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
+import { verifyMachineToken } from "../auth/machine-token"
+import type { GitGrant } from "../git-store/git-http"
+import type { GithubRuntime } from "../github-runtime"
+import { createKeyedLock } from "../keyed-lock"
+import type { RunnerStatus } from "../../runner/updater"
+import type { ProcessStatus } from "../serve/prototype-processes"
+import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
+import type { GitStore } from "./git-store"
+import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
+import { liveRef, newVersionId } from "./version-id"
+
+export interface WorkingVersionView {
+  id: string
+  branch: string
+  owner: { id: string; name: string }
+  uncommittedFiles: number
+  unpushedCommits: number
+  /** Commits on GitHub's branch that this version does not have. */
+  commitsToPull: number
+  updatedAt: string
+  problem: WorkingVersionProblem | null
+  process: ProcessStatus
+  waitingForMemory: boolean
+  /** Set when the newest packages could not be installed. */
+  installFailed: { showing: string } | null
+}
+
+export interface WorkingVersions {
+  /** The person's version for a branch. An older one with the same branch name is used again. */
+  findOrCreate(user: User, project: Project, branch: string): Promise<WorkingVersion>
+  /** The version, when this person owns it and may still sync it. */
+  own(user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  /** The project, when this signed-in person may open it. */
+  readableProject(user: User | null, projectId: string): Promise<Project | null>
+  /** The version, when this signed-in person may open it. */
+  readable(user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  /** The version, for a page on the owner's own machine, where the address itself is the access. */
+  local(versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  authorizeGit(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
+  onPushed(versionId: string): Promise<void>
+  rename(versionId: string, branch: string): Promise<void>
+  report(versionId: string, problem: WorkingVersionProblem | null): Promise<void>
+  /** Versions with changes that are not on GitHub yet, most recently changed first. */
+  list(projectId: string): Promise<WorkingVersionView[]>
+  view(version: WorkingVersion): Promise<WorkingVersionView>
+  spec(version: WorkingVersion, project: Project): RunnerSpec
+  /** Fetches GitHub's branches and counts again. At most once a minute per project unless forced. */
+  refresh(project: Project, force?: boolean): Promise<void>
+  subscribe(projectId: string, listener: () => void): () => void
+  /**
+   * Stops the project's programs, deletes its rows, then its git history. In
+   * that order, so a failed delete loses nothing.
+   */
+  removeProject(projectId: string, deleteRows: () => Promise<void>): Promise<void>
+}
+
+const REFRESH_EVERY_MS = 60_000
+
+export function maySync(user: User): boolean {
+  return user.status === "active" && (user.role === "admin" || user.role === "editor")
+}
+
+export function bearerOf(req: Pick<IncomingMessage, "headers">): string | null {
+  return /^bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null
+}
+
+export function createWorkingVersions(deps: {
+  storage: StorageAdapter
+  store: GitStore
+  launcher: RunnerLauncher
+  github: Pick<GithubRuntime, "appClient" | "config">
+  now?: () => number
+}): WorkingVersions {
+  const { storage, store, launcher } = deps
+  const now = deps.now ?? Date.now
+  const lock = createKeyedLock()
+  const listeners = new Map<string, Set<() => void>>()
+  const refreshedAt = new Map<string, number>()
+  const installFailed = new Map<string, { showing: string }>()
+  const watched = new Set<string>()
+  const changed = (projectId: string): void => {
+    for (const listener of listeners.get(projectId) ?? []) listener()
+  }
+
+  const canRead = async (user: User | null, project: Project): Promise<boolean> =>
+    user !== null &&
+    user.status === "active" &&
+    canReadProject({ user, isAdmin: false }, project, makeProjectMembership(storage), await loadProjectReadPolicy(storage))
+
+  const withProject = async (versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
+    const version = await storage.getWorkingVersion(versionId)
+    const project = version ? await storage.getProject(version.projectId) : null
+    return version && project ? { version, project } : null
+  }
+
+  const recount = async (version: WorkingVersion): Promise<void> => {
+    const facts = await store.facts(version.projectId, liveRef(version.userId, version.id))
+    if (facts) {
+      await storage.updateWorkingVersion(version.id, {
+        uncommittedFiles: facts.uncommittedFiles,
+        unpushedCommits: facts.unpushedCommits,
+      })
+    }
+  }
+
+  const refresh = async (project: Project, force = false): Promise<void> => {
+    const repo = project.repoConfig
+    const app = deps.github.appClient
+    if (!repo || !app) return
+    if (!force && now() - (refreshedAt.get(project.id) ?? 0) < REFRESH_EVERY_MS) return
+    refreshedAt.set(project.id, now())
+    await lock.run(`github:${project.id}`, async () => {
+      await store.ensure(project.id)
+      const { token } = await app.createInstallationToken(repo.installationId)
+      const api = deps.github.config.githubApp?.apiBaseUrl ?? "https://api.github.com"
+      const basic = Buffer.from(`x-access-token:${token}`).toString("base64")
+      await store.refresh(project.id, {
+        url: `https://${new URL(api).host.replace(/^api\./, "")}/${repo.owner}/${repo.name}.git`,
+        authHeader: `Authorization: basic ${basic}`,
+      })
+    })
+    for (const version of await storage.listWorkingVersions(project.id)) await recount(version)
+    changed(project.id)
+  }
+
+  const noteRunner = (projectId: string, versionId: string, status: RunnerStatus | null): void => {
+    if (status?.failed && status.shownAt) installFailed.set(versionId, { showing: status.shownAt })
+    else installFailed.delete(versionId)
+    changed(projectId)
+  }
+
+  const watch = (version: WorkingVersion): void => {
+    if (watched.has(version.id)) return
+    watched.add(version.id)
+    launcher.subscribe(version.id, () => changed(version.projectId))
+  }
+
+  const spec = (version: WorkingVersion, project: Project): RunnerSpec => ({
+    versionId: version.id,
+    ref: liveRef(version.userId, version.id),
+    installCommand: project.repoConfig?.installCommand ?? "npm ci",
+  })
+
+  const view = async (version: WorkingVersion): Promise<WorkingVersionView> => {
+    watch(version)
+    const owner = await storage.getUser(version.userId)
+    return {
+      id: version.id,
+      branch: version.branch,
+      owner: { id: version.userId, name: owner?.displayName ?? "Removed member" },
+      uncommittedFiles: version.uncommittedFiles,
+      unpushedCommits: version.unpushedCommits,
+      commitsToPull: await store.behind(version.projectId, liveRef(version.userId, version.id), version.branch).catch(() => 0),
+      updatedAt: version.updatedAt,
+      problem: version.problem,
+      process: launcher.status(version.id),
+      waitingForMemory: launcher.waitingForMemory(version.id),
+      installFailed: installFailed.get(version.id) ?? null,
+    }
+  }
+
+  return {
+    refresh,
+    spec,
+    view,
+    async findOrCreate(user, project, branch) {
+      return lock.run(`create:${project.id}:${user.id}`, async () => {
+        const known = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
+        // GitHub's branches first, so the laptop only sends what GitHub doesn't have.
+        await store.ensure(project.id)
+        await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+        return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch })
+      })
+    },
+    async own(user, versionId) {
+      const found = await withProject(versionId)
+      if (!found || found.version.userId !== user.id || !maySync(user)) return null
+      return (await canRead(user, found.project)) ? found : null
+    },
+    async readableProject(user, projectId) {
+      const project = await storage.getProject(projectId)
+      return project && (await canRead(user, project)) ? project : null
+    },
+    async readable(user, versionId) {
+      const found = await withProject(versionId)
+      return found && (await canRead(user, found.project)) ? found : null
+    },
+    local: withProject,
+    async authorizeGit(req, versionId) {
+      const key = bearerOf(req)
+      if (key === null) return null
+      const found = await withProject(versionId)
+      if (!found) return null
+      const grant = { repoDir: store.dirFor(found.project.id), ref: liveRef(found.version.userId, versionId) }
+      if (launcher.versionForKey(key) === versionId) return { ...grant, canWrite: false }
+      const verified = await verifyMachineToken({ storage }, key)
+      if (!verified?.token.scopes.includes("sync")) return null
+      if (found.version.userId !== verified.user.id || !maySync(verified.user)) return null
+      return (await canRead(verified.user, found.project)) ? { ...grant, canWrite: true } : null
+    },
+    async onPushed(versionId) {
+      const found = await withProject(versionId)
+      if (!found) return
+      const { version, project } = found
+      const ref = liveRef(version.userId, versionId)
+      const facts = await store.facts(project.id, ref)
+      if (!facts || facts.commit === version.commitSha) return
+      const entries = await store.entries(project.id, ref, version.commitSha)
+      await storage.addWorkingVersionEntries(
+        entries.map((e) => ({ versionId, commitSha: e.commit, kind: e.kind, createdAt: e.at, files: e.files })),
+      )
+      const updated = await storage.updateWorkingVersion(versionId, {
+        commitSha: facts.commit,
+        uncommittedFiles: facts.uncommittedFiles,
+        unpushedCommits: facts.unpushedCommits,
+        updatedAt: new Date(now()).toISOString(),
+        problem: null,
+      })
+      watch(updated)
+      changed(project.id)
+      // Not waited for: the laptop's push is done, and an install can take minutes.
+      void (async () => {
+        launcher.touch(versionId)
+        if (launcher.address(versionId)) noteRunner(project.id, versionId, await launcher.update(versionId))
+        else await launcher.open(spec(updated, project))
+      })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
+      void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+    },
+    async rename(versionId, branch) {
+      const version = await storage.updateWorkingVersion(versionId, { branch })
+      changed(version.projectId)
+    },
+    async report(versionId, problem) {
+      const version = await storage.updateWorkingVersion(versionId, { problem })
+      changed(version.projectId)
+    },
+    async list(projectId) {
+      const versions = await storage.listWorkingVersions(projectId)
+      return Promise.all(versions.filter((v) => v.uncommittedFiles > 0 || v.unpushedCommits > 0).map(view))
+    },
+    subscribe(projectId, listener) {
+      const set = listeners.get(projectId) ?? new Set()
+      listeners.set(projectId, set.add(listener))
+      return () => {
+        set.delete(listener)
+        if (set.size === 0 && listeners.get(projectId) === set) listeners.delete(projectId)
+      }
+    },
+    async removeProject(projectId, deleteRows) {
+      for (const version of await storage.listWorkingVersions(projectId)) await launcher.stop(version.id)
+      await deleteRows()
+      // The project is gone by now, so a folder left behind is not a failed delete.
+      await store.remove(projectId).catch((error: unknown) => console.error("[viewer] could not delete a git folder:", error))
+    },
+  }
+}

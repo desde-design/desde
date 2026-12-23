@@ -64,7 +64,14 @@ export function refuseUpgrade(socket: Duplex, status: number, phrase: string): v
  * Viewer said yes first and then hung up, the page would think the server was
  * back, reload, fail again, and loop.
  */
-export function tunnelUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, runner: RunnerAddress): void {
+export function tunnelUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  runner: RunnerAddress,
+  /** What the runner is asked for. The browser's address may carry a key that is not the prototype's to see. */
+  path = req.url,
+): void {
   const browser = socket as Socket
   browser.setTimeout(0)
   browser.setNoDelay(true)
@@ -73,7 +80,7 @@ export function tunnelUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer
     host: runner.host,
     port: runner.port,
     method: "GET",
-    path: req.url,
+    path,
     agent: false,
     headers: { ...runnerHeaders(req.headers, runner), connection: "Upgrade", upgrade: "websocket" },
   })
