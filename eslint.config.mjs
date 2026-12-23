@@ -2,6 +2,19 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+// One place for the AI SDK rule: a later block for the same rule replaces an
+// earlier one, so the server's block below has to repeat it.
+const AI_SDK_MESSAGE =
+  "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.";
+const AI_SDK_DYNAMIC_IMPORT = {
+  selector:
+    "ImportExpression > Literal[value=/^(ai|ai\\u002F[a-z]+|@ai-sdk\\u002F.+)$/]",
+  message:
+    "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. A dynamic import() is still an import. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.",
+};
+const RUNNER_MESSAGE =
+  "The server's own process must not load dev servers or edit code. Put it in viewer/runner/, which runs as a separate process.";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -33,18 +46,10 @@ const eslintConfig = defineConfig([
         "error",
         {
           paths: [
-            {
-              name: "ai",
-              message:
-                "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.",
-            },
+            { name: "ai", message: AI_SDK_MESSAGE },
           ],
           patterns: [
-            {
-              group: ["ai/*", "@ai-sdk/*"],
-              message:
-                "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.",
-            },
+            { group: ["ai/*", "@ai-sdk/*"], message: AI_SDK_MESSAGE },
           ],
         },
       ],
@@ -55,12 +60,7 @@ const eslintConfig = defineConfig([
       // `ai-sdk-import-boundary.test.ts` covers the same gap at test time.
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "ImportExpression > Literal[value=/^(ai|ai\\u002F[a-z]+|@ai-sdk\\u002F.+)$/]",
-          message:
-            "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. A dynamic import() is still an import. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.",
-        },
+        AI_SDK_DYNAMIC_IMPORT,
       ],
     },
   },
@@ -172,6 +172,43 @@ const eslintConfig = defineConfig([
   // app-router rules still cover viewer/app and every React component here.
   {
     rules: { "@next/next/no-html-link-for-pages": "off" },
+  },
+  // The server's process holds the database and the keys. The code that runs a
+  // prototype loads the project's own config file, so it runs in a process of
+  // its own. viewer/runner/** is the only folder here that may import it.
+  {
+    files: ["viewer/server/**/*.ts", "viewer/app/**/*.{ts,tsx}"],
+    ignores: ["**/__tests__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "ai", message: AI_SDK_MESSAGE }],
+          patterns: [
+            { group: ["ai/*", "@ai-sdk/*"], message: AI_SDK_MESSAGE },
+            { regex: "(^@/|/src/)(editor|dev-host|edit-engine)(/|$)", message: RUNNER_MESSAGE },
+            { regex: "/runner/", allowTypeImports: true, message: RUNNER_MESSAGE },
+          ],
+        },
+      ],
+    },
+  },
+  // The same boundary for `import()`. The .tsx files are left out: the house
+  // style block above already sets this rule for them, and this would replace it.
+  {
+    files: ["viewer/server/**/*.ts", "viewer/app/**/*.ts"],
+    ignores: ["**/__tests__/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        AI_SDK_DYNAMIC_IMPORT,
+        {
+          selector:
+            "ImportExpression > Literal[value=/((^@|\\u002Fsrc)\\u002F(editor|dev-host|edit-engine)|\\u002Frunner)(\\u002F|$)/]",
+          message: RUNNER_MESSAGE,
+        },
+      ],
+    },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([
