@@ -129,6 +129,17 @@ describe("a working version on the project page", () => {
     expect(await screen.findByText("npm error missing script: dev")).toBeTruthy()
   })
 
+  it("loads the version again when a paused one runs again, so the page never shows old work", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send(RUNNING)
+    const before = container.querySelector("iframe")
+    send({ state: "stopped" })
+    expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+    expect(container.querySelector("iframe")).toBe(before)
+    send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
+    expect(container.querySelector("iframe")).not.toBe(before)
+  })
+
   it("offers the log only to people who may read it", async () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     send(CRASHED)

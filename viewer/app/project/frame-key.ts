@@ -94,3 +94,43 @@ export function nextFrameKey(
   }
   return kept
 }
+
+/** The same answer for a working version, which `nextVersionFrameKey` keeps. */
+export interface VersionFrameKeyState {
+  key: BridgeGeneration
+  /** When the server behind this frame started, `DOWN` when there was none, or null before any was seen. */
+  since: string | null
+  /** This frame's own request is starting the server again, so the next one belongs to it. */
+  retrying: boolean
+}
+
+export const INITIAL_VERSION_FRAME_KEY: VersionFrameKeyState = { key: "static", since: null, retrying: false }
+
+const DOWN = "down"
+
+/**
+ * When a working version's frame loads again: each time its server is a new
+ * one. A sync starts a paused version again, not a click in the frame, so
+ * waiting for that click would leave old work on screen with nothing to say so.
+ *
+ * A server is known by when it started. Its generation counts from 1 again
+ * after Desde restarts, so two servers can share one.
+ *
+ * A paused version keeps its frame: loading it would start it again. A crash
+ * that may be tried again loads the frame at once, because that load is what
+ * starts the server.
+ */
+export function nextVersionFrameKey(
+  previous: VersionFrameKeyState,
+  status: ProcessStatus | undefined,
+): VersionFrameKeyState {
+  if (status?.state === "crashed") {
+    // Nothing starts it now but a sync, so whatever runs next is not this frame's own.
+    if (!status.retryable) return previous.since === DOWN ? previous : { ...previous, since: DOWN, retrying: false }
+    const key = `${previous.since ?? DOWN}#${status.generation + 1}`
+    return key === previous.key ? previous : { ...previous, key, retrying: true }
+  }
+  if (status?.state !== "running" || status.since === previous.since) return previous
+  const own = previous.since === null || previous.retrying
+  return { key: own ? previous.key : status.since, since: status.since, retrying: false }
+}

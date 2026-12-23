@@ -78,7 +78,7 @@ import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useRouterRefresh } from "../use-router-refresh"
-import { INITIAL_FRAME_KEY, nextFrameKey } from "../frame-key"
+import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
@@ -391,7 +391,11 @@ export function ReviewShell({
   const [frameKey, setFrameKey] = useState(INITIAL_FRAME_KEY)
   const nextKey = nextFrameKey(frameKey, liveOrigin.serve, liveProcess, liveOrigin.deploymentId)
   if (nextKey !== frameKey) setFrameKey(nextKey)
-  const frameGeneration: BridgeGeneration = nextKey.key
+  // A working version has its own table: a sync starts it again, so its frame must follow.
+  const [versionKey, setVersionKey] = useState(INITIAL_VERSION_FRAME_KEY)
+  const nextVersionKey = openVersion ? nextVersionFrameKey(versionKey, liveProcess) : versionKey
+  if (nextVersionKey !== versionKey) setVersionKey(nextVersionKey)
+  const frameGeneration: BridgeGeneration = openVersion ? nextVersionKey.key : nextKey.key
 
   /**
    * The one resolved answer to "where is this prototype, and how contained".
