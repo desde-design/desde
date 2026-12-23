@@ -16,7 +16,7 @@ export interface World {
   b: string
 }
 
-/** One Viewer git store and two laptops on the same branch, `main`, with one commit. */
+/** One git store on the server and two laptops on the same branch, `main`, with one commit. */
 export async function makeWorld(): Promise<World> {
   const root = await mkdtemp(join(tmpdir(), "desde-sync-"))
   const store = join(root, "store.git")

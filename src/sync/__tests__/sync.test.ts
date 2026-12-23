@@ -230,7 +230,7 @@ describe("syncOnce", () => {
     expect(await sync(w, w.a)).toMatchObject({ state: "synced", sent: true })
   })
 
-  it("reports an unreachable Viewer as offline and changes nothing", async () => {
+  it("reports an unreachable server as offline and changes nothing", async () => {
     const w = await makeWorld()
     await writeFile(join(w.a, "new.txt"), "new\n")
     await rm(w.store, { recursive: true })

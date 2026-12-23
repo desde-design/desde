@@ -462,7 +462,7 @@ export interface PrototypeProcessesDeps {
   inUseMs?: number
   /** Bytes in use, by process group. Replaced in tests. */
   measureMemory?: () => Promise<Map<number, number>>
-  /** Other folders whose processes a crashed Viewer may have left running. */
+  /** Other folders whose processes a crashed server may have left running. */
   extraRoots?: string[]
   pickPort?: () => Promise<number>
   /** Overrides how a child's start time is read for its pid record, synchronously. Tests only. */

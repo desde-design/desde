@@ -35,7 +35,7 @@ describe("the local runner launcher", () => {
         return () => undefined
       },
     } as unknown as PrototypeProcesses
-    launcher = createLocalRunnerLauncher({ processes, root, viewerUrl: "http://127.0.0.1:3100" })
+    launcher = createLocalRunnerLauncher({ processes, root, serverUrl: "http://127.0.0.1:3100" })
   })
 
   it("gives a runner a key that ends with it", async () => {

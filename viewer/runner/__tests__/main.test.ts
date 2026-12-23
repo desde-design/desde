@@ -25,7 +25,7 @@ const alive = (pid: number): boolean => {
   }
 }
 
-/** The real program, started the way the Viewer starts it. Only the git address is a folder. */
+/** The real program, started the way the server starts it. Only the git address is a folder. */
 describe("a runner", () => {
   let processes: PrototypeProcesses
   let launcher: RunnerLauncher
@@ -44,7 +44,7 @@ describe("a runner", () => {
     }
     await save()
     processes = createPrototypeProcesses({ checkoutsRoot: join(root, "checkouts"), extraRoots: [join(root, "live")] })
-    launcher = createLocalRunnerLauncher({ processes, root: join(root, "live"), viewerUrl: root })
+    launcher = createLocalRunnerLauncher({ processes, root: join(root, "live"), serverUrl: root })
     const spec = (installCommand: string) => ({ versionId: id, ref: "refs/heads/main", installCommand })
     return { id, repo, save, spec, folder: join(root, "live", id) }
   }

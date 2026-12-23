@@ -176,8 +176,8 @@ export async function upgradeWorkingVersion(
 }
 
 /**
- * Live reload. Only this listens on the Viewer's server. Every upgrade that is
- * not for a working version goes to `shell`, where the Viewer's own Next
+ * Live reload. Only this listens for it on the server. Every upgrade that is
+ * not for a working version goes to `shell`, where Desde's own Next
  * listens. Next must not see the others: it closes a socket whose path is also
  * one of its pages, and `/` is one.
  */

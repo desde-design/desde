@@ -15,7 +15,7 @@ import {
 
 export interface SyncTarget {
   versionId: string
-  /** The Viewer's git address for this working version. */
+  /** The server's git address for this working version. */
   gitUrl: string
   /** The one ref this person may write there. */
   ref: string
@@ -29,7 +29,7 @@ export interface SyncOptions {
   repo: string
   target: SyncTarget
   kind: EntryKind
-  /** Answers the question a first sync asks when the Viewer already has older work. */
+  /** Answers the question a first sync asks when the server already has older work. */
   choice?: FirstSyncChoice
   /** Ends a conflict: files both sides changed in the same place keep the laptop's version. */
   keepLaptop?: boolean
@@ -60,7 +60,7 @@ function remoteEnv(target: SyncTarget): Record<string, string> {
 
 type Fetched = { ok: true; commit: string | null } | { ok: false; detail: string }
 
-async function fetchViewer(repo: string, target: SyncTarget): Promise<Fetched> {
+async function fetchServer(repo: string, target: SyncTarget): Promise<Fetched> {
   const env = remoteEnv(target)
   const list = await tryGit(repo, ["ls-remote", target.gitUrl, target.ref], { env })
   if (list.code !== 0) return { ok: false, detail: list.stderr.trim() }
@@ -99,7 +99,7 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
 
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
     const mine = await takeSnapshot(repo, target.versionId, opts.kind)
-    const fetched = await fetchViewer(repo, target)
+    const fetched = await fetchServer(repo, target)
     if (!fetched.ok) return { state: "offline", detail: fetched.detail }
     const theirs = fetched.commit
     const shared = await readRef(repo, sharedRef(target.versionId))
@@ -136,10 +136,10 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
         env: remoteEnv(target),
       })
       if (push.code !== 0) {
-        const now = await fetchViewer(repo, target)
+        const now = await fetchServer(repo, target)
         if (!now.ok) return { state: "offline", detail: now.detail }
         if (now.commit !== theirs) continue
-        // The next sync starts again from the last version the Viewer took. Built on
+        // The next sync starts again from the last version the server took. Built on
         // this one, it would send the refused files again, even after they are gone.
         const back = shared === null ? ["-d", localRef(target.versionId)] : [localRef(target.versionId), shared]
         await tryGit(repo, ["update-ref", ...back, mine.commit])

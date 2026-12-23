@@ -2,7 +2,7 @@ const GB = 1024 * 1024 * 1024
 /** A short address on purpose: the review frame blocks links that open a new tab, so people copy it. */
 const HELP = "desde.design/docs/viewer/deploy/memory"
 
-/** What the Viewer knew when it had no memory for another prototype. */
+/** What the server knew when it had no memory for another prototype. */
 export interface MemoryWait {
   /** Bytes the running prototypes use. */
   used: number

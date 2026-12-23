@@ -64,8 +64,8 @@ export function createLocalRunnerLauncher(deps: {
   processes: PrototypeProcesses
   /** One folder per version: its files, its packages and its home folder. */
   root: string
-  /** The Viewer's own address on this machine. */
-  viewerUrl: string
+  /** The server's own address on this machine. */
+  serverUrl: string
 }): RunnerLauncher {
   const { processes } = deps
   const secrets = new Map<string, { key: string; secret: string }>()
@@ -104,7 +104,7 @@ export function createLocalRunnerLauncher(deps: {
       }
       secrets.set(spec.versionId, own)
       const config: RunnerConfig = {
-        gitUrl: `${deps.viewerUrl}/git/${spec.versionId}.git`,
+        gitUrl: `${deps.serverUrl}/git/${spec.versionId}.git`,
         ref: spec.ref,
         installCommand: spec.installCommand,
         ...own,

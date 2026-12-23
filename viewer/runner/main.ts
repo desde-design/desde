@@ -1,7 +1,7 @@
 /**
- * Runs one working version. The Viewer starts it as a separate process.
+ * Runs one working version. The server starts it as a separate process.
  *
- * It gets its files only with git, from the Viewer's git address, with a key
+ * It gets its files only with git, from the server's git address, with a key
  * that can read this one version and stops working when this process stops.
  */
 import { fork, type ChildProcess } from "node:child_process"

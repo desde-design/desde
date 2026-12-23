@@ -91,9 +91,9 @@ describe("working versions", () => {
       outputDir: "",
       autoDeploy: false,
     })
-    await startViewer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+    await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
   })
-  const startViewer = async (env: Record<string, string>) => {
+  const startServer = async (env: Record<string, string>) => {
     const config = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_SESSION_SECRET: SECRET, ...env })
     const github = testGithubRuntime()
     const workingVersions = createWorkingVersions({
@@ -142,7 +142,7 @@ describe("working versions", () => {
     await storage.createMachineToken({ id: made.id, userId: user.id, name: "t", scopes, tokenHash: made.tokenHash, expiresAt: null } as never)
     return { authorization: `Bearer ${made.token}` }
   }
-  /** A repo with one pushed commit and one uncommitted change, sent to the Viewer once. */
+  /** A repo with one pushed commit and one uncommitted change, sent to the server once. */
   const syncedVersion = async (user: User) => {
     const auth = await token(user)
     const made = await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "feature-x" })
@@ -170,7 +170,7 @@ describe("working versions", () => {
 
   it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {
     const { id } = await syncedVersion(people.mo)
-    await startViewer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
+    await startServer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
     const ask = async (stated: string) => {
       const { cookie } = await session(people.mo)
       const got = await call("GET", `/api/v1/working-versions/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: stated })
@@ -274,7 +274,7 @@ describe("working versions", () => {
       expect(liveReloadPaths).toEqual(["/hmr?token=a%20b"])
     })
 
-    it("keeps live reload away from the Viewer's own Next, which closes a socket for a page it has", async () => {
+    it("keeps live reload away from Desde's own Next, which closes a socket for a page it has", async () => {
       const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
       expect((await call("GET", "/", { ...ws, host: "desde.test" })).status).toBe(404)
       const seen: string[] = []

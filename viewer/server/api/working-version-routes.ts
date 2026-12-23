@@ -42,7 +42,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
 
   const addressFor = (req: Request) => {
     // The project page asks from inside, as 127.0.0.1. It states the address the
-    // person opened, and only this Viewer's own addresses are accepted.
+    // person opened, and only this server's own addresses are accepted.
     const stated = readStatedShellOrigin(req, shellOrigins)
     const host = stated.ok && stated.origin !== null ? new URL(stated.origin).host : req.headers.host
     return resolveOrigins({

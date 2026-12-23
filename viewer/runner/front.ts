@@ -8,11 +8,11 @@ export interface RunnerFrontOptions {
   port: number
   /** Where the dev server listens now. Null while packages install or it restarts. */
   devServer: () => { host: string; port: number } | null
-  /** Handles `/__desde-runner/*`, the Viewer's own requests. */
+  /** Handles `/__desde-runner/*`, the server's own requests. */
   control: (req: IncomingMessage, res: ServerResponse) => Promise<void>
 }
 
-/** The runner's only door. Every request needs the secret the Viewer made for it. */
+/** The runner's only door. Every request needs the secret the server made for it. */
 export function startRunnerFront(opts: RunnerFrontOptions): Promise<Server> {
   const expected = Buffer.from(opts.secret)
   const allowed = (req: IncomingMessage): boolean => {

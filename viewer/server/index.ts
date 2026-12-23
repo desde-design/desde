@@ -214,7 +214,7 @@ async function main(): Promise<void> {
   const runnerLauncher = createLocalRunnerLauncher({
     processes: prototypeProcesses,
     root: liveRoot,
-    viewerUrl: `http://127.0.0.1:${config.port}`,
+    serverUrl: `http://127.0.0.1:${config.port}`,
   })
   const workingVersions = createWorkingVersions({
     storage,

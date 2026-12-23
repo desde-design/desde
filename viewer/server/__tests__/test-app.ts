@@ -109,7 +109,7 @@ export function idleWorkingVersions(
   const runnerLauncher = createLocalRunnerLauncher({
     processes: nullPrototypeProcesses(),
     root,
-    viewerUrl: "http://127.0.0.1:0",
+    serverUrl: "http://127.0.0.1:0",
   })
   const store = createGitStore(root)
   return {
