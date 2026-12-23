@@ -2,6 +2,7 @@ import type { ChildCookieJar } from "./child-cookie-jar"
 import type { Request, Response } from "express"
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http"
 import { injectBridge } from "./html-inject"
+import { runnerHeaders, type RunnerAddress } from "./ws-tunnel"
 import { capabilityCookieName } from "./prototype-capability-path"
 
 /**
@@ -10,6 +11,8 @@ import { capabilityCookieName } from "./prototype-capability-path"
  * only. See the server-prototypes spec, "Proxy".
  */
 export interface ProxyOptions {
+  /** Set for a working version: the request goes to its runner, which needs a secret. */
+  runner?: RunnerAddress
   port: number
   /** The path the child sees: the browser's own `originalUrl`, with only the `~c` capability query parameter removed. See `childPathFor` in `serve-router.ts`. */
   path: string
@@ -351,6 +354,8 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
     // at all than a value neither it nor the viewer can stand behind.
     if (typeof req.ip === "string" && req.ip !== "") headers["x-forwarded-for"] = req.ip
 
+    const outgoing = opts.runner ? { ...runnerHeaders(headers, opts.runner), ...(headers.cookie ? { cookie: headers.cookie } : {}) } : headers
+
     const maxRewriteBytes = opts.maxRewriteBytes ?? MAX_REWRITTEN_HTML_BYTES
     const upstreamTimeoutMs = opts.upstreamTimeoutMs ?? UPSTREAM_TIMEOUT_MS
     // Whether the child sent a status line at all. Gates onUnreachable: once a
@@ -364,7 +369,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         port: opts.port,
         method: req.method,
         path: opts.path,
-        headers,
+        headers: outgoing,
         timeout: upstreamTimeoutMs,
       },
       (up) => {
