@@ -1,3 +1,5 @@
+import { CONNECT_SURFACE } from "./fixtures/connect"
+import { NO_LIVE_ADDRESS_SURFACE } from "./fixtures/no-live-address"
 import type { SurfaceEntry, SurfaceState } from "@/components/gallery/types"
 import { findStateInRegistry } from "@/components/gallery/types"
 import { DASHBOARD_SURFACE } from "./fixtures/dashboard"
@@ -38,6 +40,8 @@ export const SURFACE_REGISTRY: readonly SurfaceEntry[] = [
   REVIEW_NOT_FOUND_SURFACE,
   DENIED_SURFACE,
   SIGNIN_SURFACE,
+  CONNECT_SURFACE,
+  NO_LIVE_ADDRESS_SURFACE,
   // Dialogs the dashboard opens.
   CREATE_PROJECT_SURFACE,
   // Dialogs the review screen opens.

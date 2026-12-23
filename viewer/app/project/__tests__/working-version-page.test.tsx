@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+
+/** The project page with a working version in the frame: what it must do differently from a deployed prototype. */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
+import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
+import type { WorkingVersionSummary } from "../working-versions"
+import { installFakeEventSource, openEventSources } from "./fake-event-source"
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }))
+
+const PROJECT_ID = "proj-live"
+const ORIGIN = "http://wv-abcdefghijklmnop.apps.desde.localhost:3100"
+const VERSION: WorkingVersionSummary = {
+  id: "abcdefghijklmnop",
+  branch: "feature-x",
+  owner: { id: "u-mo", name: "Mo" },
+  uncommittedFiles: 3,
+  unpushedCommits: 0,
+  commitsToPull: 0,
+  updatedAt: "2026-12-21T14:32:00Z",
+  problem: null,
+  process: { state: "starting" },
+  waitingForMemory: false,
+  installFailed: null,
+}
+const RUNNING = { state: "running", port: 4321, since: "2026-12-21T14:32:00Z", generation: 1 } as const
+const CRASHED = { state: "crashed", exitCode: 1, restarts: 3, reason: "It kept stopping.", retryable: false, generation: 1 } as const
+
+const PROJECT: ReviewShellProject = {
+  id: PROJECT_ID,
+  slug: "demo",
+  name: "Demo",
+  access: "public-link",
+  publicLinksEnabled: true,
+  serveDomain: "apps.desde.localhost",
+  capability: "the-key",
+  capabilityRequired: true,
+  shellOrigin: "http://desde.localhost:3100",
+  prototypeOrigin: ORIGIN,
+  mode: "subdomain",
+  serve: "server",
+  process: { state: "starting", generation: 1 },
+  range: null,
+  deploymentId: VERSION.id,
+  version: VERSION,
+}
+
+function Page({ user }: { user: { id: string; role: string } }): ReactNode {
+  useFetchOverride(
+    routeTable({
+      "GET /api/v1/me": ok({ user: { ...user, email: "p@example.test", displayName: "P", avatarUrl: "", provider: "email", createdAt: "" }, authEnabled: true, signInUrl: null }),
+      [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/participants`]: ok({ participants: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/deployments`]: ok({ deployments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}`]: ok({ id: PROJECT_ID, name: "Demo" }),
+      [`GET /api/v1/working-versions/${VERSION.id}/log`]: ok({ log: "npm error missing script: dev" }),
+    }),
+  )
+  return <ReviewShell project={PROJECT} />
+}
+
+/** What the version's own stream sends. */
+function send(process: object, version: Partial<WorkingVersionSummary> = {}): void {
+  act(() => {
+    for (const source of openEventSources(`/working-versions/${VERSION.id}/stream`)) {
+      source.dispatch("origin", {
+        mode: "subdomain",
+        origin: ORIGIN,
+        serve: "server",
+        process,
+        deploymentId: VERSION.id,
+        capabilityRequired: true,
+        version: { ...VERSION, process, ...version },
+      })
+    }
+  })
+}
+
+const sendList = (versions: WorkingVersionSummary[]): void =>
+  act(() => {
+    for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
+      source.dispatch("versions", { versions, unavailable: null })
+    }
+  })
+
+describe("a working version on the project page", () => {
+  beforeEach(() => installFakeEventSource())
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it("opens with the reader's key, also in a project anyone with the link can open", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(`${ORIGIN}/?~c=the-key`)
+  })
+
+  it("follows its own stream, so it stays current after everything is on GitHub and it leaves the list", () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
+    sendList([])
+    send(RUNNING, { uncommittedFiles: 0 })
+    expect(screen.queryByTestId("version-notice")).toBeNull()
+  })
+
+  it("keeps the frame when it stops for good, because the frame says why, and never offers a rebuild", async () => {
+    const { container } = render(<Page user={{ id: "u-mo", role: "editor" }} />)
+    send(RUNNING)
+    send(CRASHED)
+    expect(container.querySelector("iframe")).not.toBeNull()
+    expect(screen.queryByTestId("crashed-rebuild")).toBeNull()
+    fireEvent.click(await screen.findByRole("button", { name: "View log" }))
+    expect(await screen.findByText("npm error missing script: dev")).toBeTruthy()
+  })
+
+  it("offers the log only to people who may read it", async () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send(CRASHED)
+    expect(screen.getByTestId("version-notice").textContent).toBe("This version isn't running.")
+    await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
+    expect(screen.queryByRole("button", { name: "View log" })).toBeNull()
+  })
+
+  it("does not say that anyone with the link can view it", async () => {
+    render(<Page user={{ id: "u-mo", role: "admin" }} />)
+    send(CRASHED)
+    // The log button shows once the page knows who is reading, which is also when the notice would.
+    await screen.findByRole("button", { name: "View log" })
+    expect(screen.queryByTestId("public-notice")).toBeNull()
+  })
+
+  it("holds a connection for the list only while the menu is open", async () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    const lists = () => openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`).length
+    expect(lists()).toBe(1)
+    sendList([VERSION])
+    expect(lists()).toBe(0)
+    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
+    await screen.findByRole("menuitem", { name: /Mo · feature-x/ })
+    expect(lists()).toBe(1)
+  })
+})

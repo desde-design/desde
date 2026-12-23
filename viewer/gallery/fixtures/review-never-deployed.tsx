@@ -1,3 +1,6 @@
+import { useEffect } from "react"
+import { emitNamedEvent, hasOpenStream } from "../harness/fake-event-source"
+import type { WorkingVersionList } from "../../app/project/working-versions"
 import { NeverDeployed } from "../../app/project/[slug]/never-deployed"
 import type { ProjectSummary } from "../../app/project/[slug]/page"
 import { Scenario } from "../harness/scenario"
@@ -96,6 +99,37 @@ function state(routes: Record<string, FetchOverrideResult>) {
   )
 }
 
+const VERSIONS_STREAM = `${PROJECT_PATH}/working-versions/stream`
+
+function WithWorkingVersion() {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!hasOpenStream(VERSIONS_STREAM)) return
+      clearInterval(timer)
+      emitNamedEvent(VERSIONS_STREAM, "versions", {
+        versions: [
+          {
+            id: "abcdefghijkmnpqr",
+            branch: "feature-x",
+            owner: { id: "u-sam", name: "Sam" },
+            uncommittedFiles: 3,
+            unpushedCommits: 1,
+            commitsToPull: 0,
+            updatedAt: "2026-12-22T09:14:00.000Z",
+            problem: null,
+            process: { state: "running" },
+            waitingForMemory: false,
+            installFailed: null,
+          },
+        ],
+        unavailable: null,
+      } satisfies WorkingVersionList)
+    }, 50)
+    return () => clearInterval(timer)
+  }, [])
+  return state(managerRoutes())
+}
+
 export const REVIEW_NEVER_DEPLOYED_SURFACE: SurfaceEntry = {
   id: "review-never-deployed",
   title: "Review — never deployed",
@@ -166,6 +200,12 @@ export const REVIEW_NEVER_DEPLOYED_SURFACE: SurfaceEntry = {
       id: "review-never-deployed/built-elsewhere",
       label: "Editor — a finished build this page did not watch, offered the link (no reload loop)",
       render: () => state(managerRoutes({ deployments: [sampleDeployment({ id: "dep-422" })] })),
+    },
+    {
+      id: "review-never-deployed/working-versions",
+      label: "Editor: not deployed yet, but someone has a working version",
+      readyWhen: '[aria-label="Choose a version"]',
+      render: () => <WithWorkingVersion />,
     },
     {
       id: "review-never-deployed/load-failed",

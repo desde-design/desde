@@ -58,6 +58,17 @@ describe("useLivePrototypeOrigin", () => {
     )
   })
 
+  it("follows the working version's own stream when one is on screen", () => {
+    installFakeEventSource()
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, "abcdefghijkmnpqr"))
+    expect(latestEventSource()?.url).toBe("/api/v1/working-versions/abcdefghijkmnpqr/stream")
+    expect(result.current.version).toBeNull()
+
+    const version = { id: "abcdefghijkmnpqr", branch: "feature-x" }
+    act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), version }))
+    expect(result.current.version).toEqual(version)
+  })
+
   it("does nothing at all when the environment has no EventSource", () => {
     // A server render, and any host without one. The hook must answer the
     // initial body rather than throw.

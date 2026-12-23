@@ -60,6 +60,8 @@ import { RepoSettingsDialog } from "../repo-settings-dialog"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useProjectDetail } from "../use-project-detail"
+import { VersionMenu } from "../version-menu"
+import { useWorkingVersions } from "../working-versions"
 import { decideNeverDeployedView } from "./never-deployed-view"
 import type { ProjectSummary } from "./page"
 
@@ -79,6 +81,7 @@ export function NeverDeployed({
   // Found by a codex review.
   const { user, loading } = useCurrentUser()
   const canManage = canManageProjects(user?.role)
+  const list = useWorkingVersions(project.id)
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -86,6 +89,9 @@ export function NeverDeployed({
           surface outside the review iframe. `href="/"` so the wordmark goes
           back to the dashboard. */}
       <AppHeader href="/">
+        {list && list.versions.length > 0 ? (
+          <VersionMenu slug={project.slug} list={list} current={null} label="Working versions" />
+        ) : null}
         <AccountMenu size="icon" />
       </AppHeader>
 
