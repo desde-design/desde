@@ -663,7 +663,11 @@ export function ReviewShell({
    * has the frame ON SCREEN said hello. It is false for a freshly remounted,
    * not yet booted frame, and true again the moment its own bridge speaks.
    */
-  const prototypeVisible = prototypeLoaded || bridgeReadyGeneration === frameGeneration
+  // A version that stopped or waits for memory has a page in the frame that says
+  // so. That page has no bridge, so when its load event is lost, nothing else
+  // would ever clear the overlay.
+  const frameExplains = openVersion !== null && (openVersion.process.state === "crashed" || openVersion.waitingForMemory)
+  const prototypeVisible = prototypeLoaded || bridgeReadyGeneration === frameGeneration || frameExplains
 
   /**
    * The port-unreachable watchdog's real signal: does the shell page's OWN

@@ -99,6 +99,18 @@ describe("a working version on the project page", () => {
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(`${ORIGIN}/?~c=the-key`)
   })
 
+  it("doesn't cover the page that says why the version isn't on screen", () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    // Nothing here fires the frame's load event. It is lost when the frame loads before the page's own code runs.
+    expect(screen.queryByTestId("prototype-loader")).not.toBeNull()
+    send(CRASHED)
+    expect(screen.queryByTestId("prototype-loader")).toBeNull()
+    send({ state: "starting", generation: 2 })
+    expect(screen.queryByTestId("prototype-loader")).not.toBeNull()
+    send({ state: "stopped" }, { waitingForMemory: true })
+    expect(screen.queryByTestId("prototype-loader")).toBeNull()
+  })
+
   it("follows its own stream, so it stays current after everything is on GitHub and it leaves the list", () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
