@@ -519,25 +519,49 @@ async function takeSnapshot(repo, versionId, kind) {
 // src/sync/turn-folders.ts
 import { readdir as readdir2, mkdir as mkdir3, rm as rm3 } from "node:fs/promises";
 import { join as join4 } from "node:path";
+var read = (session) => readJson(turnFile(userDir(), session));
 async function readTurnFolders(session) {
-  return (await readJson(turnFile(userDir(), session)))?.folders ?? [];
+  return (await read(session))?.folders ?? [];
 }
-async function saveTurnFolders(session, pid, folders) {
+async function saveTurnFolders(session, pid, folders, agents = 0) {
   const dir = join4(userDir(), "turns");
   await mkdir3(dir, { recursive: true, mode: 448 });
   for (const name of await readdir2(dir)) {
     const file = join4(dir, name);
     if (name.endsWith(".json") && !await alive(await readJson(file))) await rm3(file, { force: true });
   }
-  await writeJson(turnFile(userDir(), session), { ...await ownerOf(pid), folders });
+  await writeJson(turnFile(userDir(), session), { ...await ownerOf(pid), folders, agents });
 }
 var forgetTurnFolders = (session) => rm3(turnFile(userDir(), session), { force: true });
 function withFolder(folders, folder) {
   return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders;
 }
+async function leaveAgents(session) {
+  const saved = await read(session);
+  if (!saved || saved.agents === 0) return false;
+  await writeJson(turnFile(userDir(), session), { ...saved, left: true });
+  return true;
+}
+async function takeOverAgents(session, pid) {
+  const names = await readdir2(join4(userDir(), "turns")).catch(() => []);
+  if (names.length === 0) return;
+  const me = await ownerOf(pid);
+  for (const name of names) {
+    const before = name.replace(/\.json$/, "");
+    const saved = await read(before);
+    if (!saved?.left || saved.pid !== me.pid || saved.started !== me.started) continue;
+    await saveTurnFolders(session, pid, saved.folders, saved.agents);
+    for (const { dir } of saved.folders) {
+      await setTurn(dir, session, pid, false, saved.agents).catch(() => void 0);
+      if (before !== session) await clearTurn(dir, before);
+    }
+    if (before !== session) await forgetTurnFolders(before);
+  }
+}
 
 // src/sync/hook.ts
 var AGENTS = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
+var LEAVING = /* @__PURE__ */ new Set(["clear", "resume"]);
 async function connectedFolder(cwd) {
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
   if (top?.code !== 0) return null;
@@ -556,7 +580,7 @@ async function endTurn(input, deps, folders, agents) {
     }
     if (connected) deps.startSync(folder.repo, "claude");
   }
-  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting);
+  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents);
   else await forgetTurnFolders(input.session_id);
 }
 async function handleHook(input, deps) {
@@ -564,10 +588,10 @@ async function handleHook(input, deps) {
   const here = await connectedFolder(input.cwd);
   switch (input.hook_event_name) {
     case "SessionStart":
-      if (here && input.source !== "compact") {
-        await clearTurn(here.dir, session);
-        deps.startSync(here.repo, "hand");
-      }
+      if (input.source === "compact") return null;
+      if (here) await clearTurn(here.dir, session);
+      await takeOverAgents(session, deps.claudePid);
+      if (here) deps.startSync(here.repo, "hand");
       return null;
     case "UserPromptSubmit": {
       const folders = withFolder(await readTurnFolders(session), here);
@@ -582,6 +606,7 @@ async function handleHook(input, deps) {
       return null;
     }
     case "SessionEnd": {
+      if (LEAVING.has(input.reason ?? "") && await leaveAgents(session)) return null;
       const folders = await readTurnFolders(session);
       if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0);
       return null;

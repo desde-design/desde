@@ -5,7 +5,15 @@ import { readBranchLink, readRepoLink } from "./link"
 import { messageFor } from "./messages"
 import { takeSnapshot } from "./snapshot"
 import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, writeLast } from "./state"
-import { forgetTurnFolders, readTurnFolders, saveTurnFolders, withFolder, type TurnFolder } from "./turn-folders"
+import {
+  forgetTurnFolders,
+  leaveAgents,
+  readTurnFolders,
+  saveTurnFolders,
+  takeOverAgents,
+  withFolder,
+  type TurnFolder,
+} from "./turn-folders"
 
 export interface HookInput {
   hook_event_name: string
@@ -17,6 +25,8 @@ export interface HookInput {
 }
 
 const AGENTS = new Set(["subagent", "workflow", "teammate"])
+/** Reasons for `SessionEnd` where only the conversation ends. */
+const LEAVING = new Set(["clear", "resume"])
 
 export interface HookDeps {
   /** Claude Code's process id. */
@@ -49,7 +59,7 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[], 
     }
     if (connected) deps.startSync(folder.repo, "claude")
   }
-  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting)
+  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents)
   else await forgetTurnFolders(input.session_id)
 }
 
@@ -61,10 +71,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
   switch (input.hook_event_name) {
     case "SessionStart":
       // A long conversation being shortened can happen in the middle of a turn.
-      if (here && input.source !== "compact") {
-        await clearTurn(here.dir, session)
-        deps.startSync(here.repo, "hand")
-      }
+      if (input.source === "compact") return null
+      if (here) await clearTurn(here.dir, session)
+      await takeOverAgents(session, deps.claudePid)
+      if (here) deps.startSync(here.repo, "hand")
       return null
     case "UserPromptSubmit": {
       // Folders from the last turn are still here when its agents are running.
@@ -80,6 +90,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
       return null
     }
     case "SessionEnd": {
+      // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
+      if (LEAVING.has(input.reason ?? "") && (await leaveAgents(session))) return null
       // Also runs when nothing is going on, as when the desktop app puts a session away.
       const folders = await readTurnFolders(session)
       if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0)

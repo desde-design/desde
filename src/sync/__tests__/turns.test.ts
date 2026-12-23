@@ -72,6 +72,92 @@ describe("quitting Claude Code", () => {
   })
 })
 
+describe.each(["clear", "resume"])("leaving a conversation with /%s while its agents still run", (how) => {
+  const leave = async (): Promise<void> => {
+    await send("UserPromptSubmit", repo)
+    await send("Stop", repo, AGENT)
+    started = []
+    await send("SessionEnd", repo, { reason: how })
+    expect(started).toEqual([])
+    await send("SessionStart", repo, { session_id: "s2", source: how })
+    // The usual sync at a start. It finds the folder in use, and waits.
+    expect(started).toEqual([`hand ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(true)
+    started = []
+  }
+
+  it("sends their work once, when they end", async () => {
+    await leave()
+    await send("UserPromptSubmit", repo, { session_id: "s2" })
+    await send("Stop", repo, { session_id: "s2", ...AGENT })
+    expect(await anyTurnActive(await stateDir(repo))).toBe(true)
+    started = []
+    await send("UserPromptSubmit", repo, { session_id: "s2" })
+    await send("Stop", repo, { session_id: "s2", background_tasks: [] })
+    expect(started).toEqual([`claude ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+    expect(await savedTurns()).toEqual([])
+  })
+
+  it("still sends their work when Claude Code quits first", async () => {
+    await leave()
+    await send("SessionEnd", repo, { session_id: "s2", reason: "other" })
+    expect(started).toEqual([`claude ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+    expect(await savedTurns()).toEqual([])
+  })
+
+  it("keeps waiting when it happens twice", async () => {
+    await leave()
+    await send("SessionEnd", repo, { session_id: "s2", reason: how })
+    await send("SessionStart", repo, { session_id: "s3", source: how })
+    expect(started).toEqual([`hand ${repo}`])
+    started = []
+    await send("Stop", repo, { session_id: "s3" })
+    expect(started).toEqual([`claude ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+  })
+
+  it("keeps every folder waiting, also when the next conversation starts elsewhere", async () => {
+    const second = await makeRepo()
+    await connectRepo(second)
+    const stranger = await makeRepo()
+    await send("UserPromptSubmit", repo)
+    await send("Stop", second, AGENT)
+    await send("SessionEnd", second, { reason: how })
+    await send("SessionStart", stranger, { session_id: "s2", source: how })
+    expect(await anyTurnActive(await stateDir(repo))).toBe(true)
+    expect(await anyTurnActive(await stateDir(second))).toBe(true)
+    started = []
+    await send("Stop", stranger, { session_id: "s2" })
+    expect(started).toEqual([`claude ${repo}`, `claude ${second}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+    expect(await anyTurnActive(await stateDir(second))).toBe(false)
+  })
+
+  it("sends the work at once when the turn itself was still running", async () => {
+    await send("UserPromptSubmit", repo)
+    await send("SessionEnd", repo, { reason: how })
+    expect(started).toEqual([`claude ${repo}`])
+    expect(await anyTurnActive(await stateDir(repo))).toBe(false)
+  })
+
+  it("leaves the agents of another Claude Code alone", async () => {
+    const other = spawn("sleep", ["30"])
+    try {
+      await send("UserPromptSubmit", repo, { session_id: "theirs" }, other.pid!)
+      await send("Stop", repo, { session_id: "theirs", ...AGENT }, other.pid!)
+      await send("SessionEnd", repo, { session_id: "theirs", reason: how }, other.pid!)
+      await send("SessionStart", repo, { session_id: "s2", source: how })
+      await send("Stop", repo, { session_id: "s2" })
+      expect(await anyTurnActive(await stateDir(repo))).toBe(true)
+      expect(await savedTurns()).toEqual(["theirs.json"])
+    } finally {
+      other.kill("SIGKILL")
+    }
+  })
+})
+
 describe("a turn that changes folders", () => {
   it("syncs the worktree it began in and the one it ended in", async () => {
     const other = join(await realpath(await mkdtemp(join(tmpdir(), "desde-worktree-"))), "w")
