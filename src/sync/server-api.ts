@@ -19,6 +19,9 @@ export async function readToken(server: string): Promise<string | null> {
   return (await readConnections())[server]?.token ?? null
 }
 
+/** Every Desde this laptop is signed in to. */
+export const signedInServers = async (): Promise<string[]> => Object.keys(await readConnections())
+
 /** One token per server, in a file only this user can read. */
 export async function saveToken(server: string, token: string): Promise<void> {
   const file = connectionsFile()
@@ -70,6 +73,17 @@ export async function callServer<T>(
     // Not JSON: keep the status.
   }
   throw new ServerError(message, answer.status)
+}
+
+export interface SyncProject {
+  id: string
+  name: string
+  owner: string
+  repo: string
+}
+
+export async function listProjects(server: string, token: string): Promise<SyncProject[]> {
+  return (await callServer<{ projects: SyncProject[] }>(server, "GET", "/sync/projects", undefined, token)).projects
 }
 
 export async function openVersion(server: string, token: string, projectId: string, branch: string): Promise<BranchLink> {

@@ -19,12 +19,13 @@ async function setting(repo: string, name: string): Promise<string | null> {
  * Worktrees of one repo share its settings, and git refuses a second writer
  * instead of waiting for the first. Each write takes a few milliseconds.
  */
-async function saveSetting(repo: string, name: string, value: string): Promise<void> {
-  const args = ["config", "--local", name, value]
+async function saveSetting(repo: string, name: string, value: string | null): Promise<void> {
+  const args = value === null ? ["config", "--local", "--unset-all", name] : ["config", "--local", name, value]
   const until = Date.now() + 5_000
   for (;;) {
     const saved = await tryGit(repo, args)
-    if (saved.code === 0) return
+    // 5: there was nothing to remove.
+    if (saved.code === 0 || (value === null && saved.code === 5)) return
     if (!saved.stderr.includes("could not lock config file") || Date.now() > until) throw new GitError(args, saved)
     await new Promise((done) => setTimeout(done, 10 + Math.random() * 40))
   }
@@ -38,6 +39,25 @@ export async function readRepoLink(repo: string): Promise<RepoLink | null> {
 export async function writeRepoLink(repo: string, link: RepoLink): Promise<void> {
   await saveSetting(repo, "desde.server", link.server)
   await saveSetting(repo, "desde.project", link.projectId)
+  await saveSetting(repo, "desde.by-itself", null)
+}
+
+/**
+ * What keeps a repo from connecting by itself. "off": the person disconnected
+ * it. "asked": several projects use it, and the person was told to choose.
+ */
+export async function readByItself(repo: string): Promise<"off" | "asked" | null> {
+  const saved = await setting(repo, "desde.by-itself")
+  return saved === "off" || saved === "asked" ? saved : null
+}
+
+export const writeAsked = (repo: string): Promise<void> => saveSetting(repo, "desde.by-itself", "asked")
+
+/** Each branch keeps its working version, so connecting again goes on where it stopped. */
+export async function removeRepoLink(repo: string): Promise<void> {
+  await saveSetting(repo, "desde.by-itself", "off")
+  await saveSetting(repo, "desde.server", null)
+  await saveSetting(repo, "desde.project", null)
 }
 
 export interface BranchLink {

@@ -13,7 +13,7 @@ import { runSync } from "../run-sync"
 import { localRef } from "../snapshot"
 import { anyTurnActive, readLast, setTurn, stateDir, withSyncLock, writeLast, type LastSync } from "../state"
 import { readToken, saveToken } from "../server-api"
-import { serverOrigin, tooOld } from "../connect"
+import { disconnect, serverOrigin, tooOld } from "../connect"
 import { makeRepo } from "./helpers"
 
 let repo: string
@@ -105,6 +105,23 @@ describe("hooks", () => {
     await git(repo, ["config", "--unset", "desde.server"])
     expect(await send("Stop")).toBeNull()
     expect(started).toEqual([])
+  })
+
+  it("looks for a project when Claude Code opens in a repo that is not connected, once the laptop is signed in", async () => {
+    await git(repo, ["config", "--unset", "desde.server"])
+    process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))
+    await send("SessionStart", { source: "startup" })
+    await saveToken("https://v.test", "dsv_secret")
+    await send("SessionStart", { source: "startup" })
+    expect(started).toEqual([])
+    await git(repo, ["remote", "add", "origin", "https://github.com/acme/shop.git"])
+    for (const event of ["UserPromptSubmit", "Stop", "SessionEnd"]) await send(event)
+    expect(started).toEqual([])
+    await send("SessionStart", { source: "startup" })
+    expect(started).toEqual(["hand"])
+    await disconnect(repo)
+    await send("SessionStart", { source: "startup" })
+    expect(started).toEqual(["hand"])
   })
 
   it("syncs when Claude Code opens and when a turn ends, however it ends", async () => {

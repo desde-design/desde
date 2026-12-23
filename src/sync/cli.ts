@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url"
-import { connect } from "./connect"
-import { git } from "./git"
+import { connect, connectByItself, disconnect } from "./connect"
+import { git, tryGit } from "./git"
 import { handleHook, startDetachedSync, type HookInput } from "./hook"
 import { crashMessage, messageFor } from "./messages"
 import { runSync } from "./run-sync"
@@ -24,17 +24,44 @@ async function main(): Promise<void> {
       return
     }
     case "worker":
+      await connectByItself(cwd)
       await runSync({ repo: cwd, kind: args[0] === "hand" ? "hand" : "claude" })
       return
     case "connect": {
-      const server = args[0]
-      if (!server) throw new Error("Say which address: /desde:connect https://desde.example.com")
-      const repo = await git(cwd, ["rev-parse", "--show-toplevel"])
-      console.log(`Connected to ${await connect({ repo, server })}.`)
-      const last = await runSync({ repo, kind: "hand", inTurn: true })
-      console.log(last ? (messageFor(last) ?? "Synced.") : "Another sync is running.")
+      const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"])
+      const repo = top.code === 0 ? top.stdout.trim() : null
+      const choice = args.indexOf("--project")
+      const projectId = choice === -1 ? undefined : args[choice + 1]
+      const server = args[0]?.startsWith("--") ? undefined : args[0]
+      const result = await connect({ repo, server, projectId })
+      switch (result.state) {
+        case "signed-in":
+          console.log("Signed in. A repo that belongs to a project in Desde connects when you start Claude Code in it.")
+          return
+        case "no-project":
+          console.log(
+            result.address
+              ? `Signed in. No project in Desde uses this repo (${result.address}). Add it there, then run /desde:connect again.`
+              : "Signed in. This repo has no remote named origin. Desde uses its address to find the project.",
+          )
+          return
+        case "choose-project":
+          console.log(JSON.stringify(result, null, 2))
+          console.log("Several projects in Desde use this repo.")
+          return
+        case "connected": {
+          console.log(`Connected to ${result.name}.`)
+          const last = await runSync({ repo: cwd, kind: "hand", inTurn: true })
+          console.log(last ? (messageFor(last) ?? "Synced.") : "Another sync is running.")
+          return
+        }
+      }
       return
     }
+    case "disconnect":
+      await disconnect(await git(cwd, ["rev-parse", "--show-toplevel"]))
+      console.log("This copy of the repo no longer syncs with Desde. Work that is already there stays. Run /desde:connect to start again.")
+      return
     case "sync": {
       const last = await runSync({
         repo: cwd,

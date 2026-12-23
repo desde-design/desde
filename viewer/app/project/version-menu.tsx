@@ -44,7 +44,7 @@ export function VersionMenu({ slug, list, current, label = "Deployed", onOpenCha
         {list.versions.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
             {list.unavailable ??
-              "Work that is not on GitHub yet shows here after someone connects the repo with /desde:connect."}
+              "Work that is not on GitHub yet shows here when someone uses Claude Code in this repo. They run /desde:connect once on their laptop first."}
           </p>
         ) : (
           list.versions.map((version) => (

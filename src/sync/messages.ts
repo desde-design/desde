@@ -49,5 +49,7 @@ export function messageFor(last: LastSync): string | null {
       return crashMessage(outcome.detail)
     case "not-connected":
       return "Desde: this repo isn't connected. Run /desde:connect."
+    case "signed-out":
+      return "Desde: this laptop is signed out. Run /desde:connect."
   }
 }

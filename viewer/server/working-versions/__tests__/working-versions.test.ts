@@ -406,20 +406,44 @@ describe("working versions", () => {
     expect((await sync()).state).toBe("synced")
   })
 
-  it("connects a repo with a one-time code that only the asking plugin can use", async () => {
-    const remote = `https://github.com/acme/${project.repoConfig?.name}.git`
-    const verifier = "v".repeat(50)
-    const challenge = createHash("sha256").update(verifier).digest("base64url")
-    const approve = async (user: User) =>
-      call("POST", "/api/v1/connect/approve", await session(user), { remote, projectId: project.id, challenge, device: "Mo's Mac" })
+  const CHALLENGED = "v".repeat(50)
+  const approve = async (user: User) =>
+    call("POST", "/api/v1/connect/approve", await session(user), {
+      challenge: createHash("sha256").update(CHALLENGED).digest("base64url"),
+      device: "Mo's Mac",
+    })
+  const swap = async (code: string, proof = CHALLENGED) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
+
+  it("signs a laptop in with a one-time code that only the asking plugin can use", async () => {
     expect((await approve(people.vic)).status).toBe(403)
-    const swap = async (code: string, proof: string) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
     const stolen = JSON.parse((await approve(people.mo)).body).code
     expect((await swap(stolen, "wrong")).status).toBe(400)
-    expect((await swap(stolen, verifier)).status).toBe(400)
-    const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code, verifier)).body)
-    expect(got.project.id).toBe(project.id)
+    expect((await swap(stolen)).status).toBe(400)
+    const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body)
+    expect(Object.keys(got)).toEqual(["token"])
     const auth = { authorization: `Bearer ${got.token}` }
     expect((await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "z" })).status).toBe(200)
+  })
+
+  it("says who is signing in, and whether they may sync", async () => {
+    const account = async (user: User) => JSON.parse((await call("GET", "/api/v1/connect/account", await session(user))).body)
+    expect(await account(people.mo)).toEqual({ name: "mo", canSync: true })
+    expect(await account(people.vic)).toEqual({ name: "vic", canSync: false })
+    expect((await call("GET", "/api/v1/connect/account")).status).toBe(401)
+  })
+
+  it("lists the projects a laptop can match its repos with, and no others", async () => {
+    await storage.createProject({ slug: `no-repo-${project.slug}`, name: "No repo", access: "all-members" })
+    const hidden = await storage.createProject({ slug: `hidden-${project.slug}`, name: "Hidden", access: "invited" })
+    await storage.setProjectRepoConfig(hidden.id, { ...project.repoConfig!, name: "hidden" })
+    const auth = { authorization: `Bearer ${JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body).token}` }
+    const listed = await call("GET", "/api/v1/sync/projects", auth)
+    expect(listed.status).toBe(200)
+    const mine = (JSON.parse(listed.body) as { projects: { id: string }[] }).projects.filter((p) => [project.id, hidden.id].includes(p.id))
+    expect(mine).toEqual([{ id: project.id, name: "Demo", owner: "acme", repo: project.repoConfig!.name }])
+    expect(listed.body).not.toContain("No repo")
+    // A browser session is not a laptop, and nobody at all is nobody.
+    expect((await call("GET", "/api/v1/sync/projects", await session(people.mo))).status).toBe(401)
+    expect((await call("GET", "/api/v1/sync/projects")).status).toBe(401)
   })
 })

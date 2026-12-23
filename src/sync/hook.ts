@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process"
 import { readCheckoutState } from "./checkout-state"
+import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
 import { readBranchLink, readRepoLink } from "./link"
 import { messageFor } from "./messages"
 import { takeSnapshot } from "./snapshot"
-import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, writeLast } from "./state"
+import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast } from "./state"
 import {
   forgetTurnFolders,
   hasAgents,
@@ -35,12 +36,17 @@ export interface HookDeps {
   startSync: (repo: string, kind: "claude" | "hand") => void
 }
 
-/** The checkout around `cwd`, or null when it isn't connected or no longer exists. */
-async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
+/** The checkout around `cwd`, or null when there is none, or no longer. */
+async function checkoutAround(cwd: string): Promise<string | null> {
   // Git can't start in a folder that is gone.
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null)
-  if (top?.code !== 0) return null
-  const repo = top.stdout.trim()
+  return top?.code === 0 ? top.stdout.trim() : null
+}
+
+/** The checkout around `cwd`, or null when it isn't connected or no longer exists. */
+async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
+  const repo = await checkoutAround(cwd)
+  if (repo === null) return null
   // The one rule that protects every other repo: not connected, nothing happens.
   return (await readRepoLink(repo)) ? { repo, dir: await stateDir(repo) } : null
 }
@@ -74,13 +80,22 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
       if (input.source === "compact") return null
       if (here) await clearTurn(here.dir, session)
       await takeOverAgents(session, deps.claudePid)
-      if (here) deps.startSync(here.repo, "hand")
+      if (here) {
+        deps.startSync(here.repo, "hand")
+      } else {
+        // The other program looks for the project, so that Claude Code never waits for a server.
+        const repo = await checkoutAround(input.cwd)
+        if (repo && (await mayConnectByItself(repo))) deps.startSync(repo, "hand")
+      }
       return null
     case "UserPromptSubmit": {
       // Folders from the last turn are still here when its agents are running.
       const folders = withFolder(await readTurnFolders(session), here)
       if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders)
-      return here ? startTurn(here, session, deps.claudePid) : null
+      const repo = here?.repo ?? (await checkoutAround(input.cwd))
+      const notice = repo ? await takeNotice(repo) : null
+      const message = here ? await startTurn(here, session, deps.claudePid) : null
+      return [notice, message].filter((line) => line !== null).join("\n") || null
     }
     case "Stop":
     case "StopFailure":

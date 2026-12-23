@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { ConnectCard } from "./connect-card"
 
-export const metadata: Metadata = { title: "Connect a repo" }
+export const metadata: Metadata = { title: "Sign in on a laptop" }
 
 export default async function ConnectPage({
   searchParams,
@@ -15,7 +15,6 @@ export default async function ConnectPage({
   }
   return (
     <ConnectCard
-      remote={text("remote")}
       challenge={text("challenge")}
       state={text("state")}
       port={Number(text("port"))}

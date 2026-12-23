@@ -5,9 +5,12 @@ import { join, resolve } from "node:path"
 import { git } from "./git"
 import type { SyncOutcome } from "./sync"
 
+const stateFolder = async (repo: string): Promise<string> =>
+  resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde")
+
 /** This checkout's own folder for sync, inside its git folder. */
 export async function stateDir(repo: string): Promise<string> {
-  const dir = resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde")
+  const dir = await stateFolder(repo)
   await mkdir(join(dir, "turns"), { recursive: true })
   return dir
 }
@@ -113,12 +116,25 @@ export async function withSyncLock<T>(dir: string, work: () => Promise<T>): Prom
 
 export interface LastSync {
   branch: string
-  outcome: SyncOutcome | { state: "not-connected" } | { state: "crashed"; detail: string }
+  outcome: SyncOutcome | { state: "not-connected" } | { state: "signed-out" } | { state: "crashed"; detail: string }
   /** Package files the last sync wrote to the laptop. */
   packages: string[]
   at: string
   /** The list of left-out files that was already shown. */
   shown?: string
+}
+
+const NOTICE = "notice.json"
+
+/** A line that Claude Code shows once, at the next prompt. */
+export const writeNotice = async (repo: string, line: string): Promise<void> => writeJson(join(await stateDir(repo), NOTICE), line)
+
+/** Makes no folder, so asking changes nothing in a repo that has no line waiting. */
+export async function takeNotice(repo: string): Promise<string | null> {
+  const file = join(await stateFolder(repo), NOTICE)
+  const line = await readJson<string>(file)
+  if (line !== null) await rm(file, { force: true })
+  return line
 }
 
 export const readLast = (dir: string): Promise<LastSync | null> => readJson(join(dir, "last.json"))

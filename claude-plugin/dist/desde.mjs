@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawn as spawn2 } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
-import { hostname } from "node:os";
+import { homedir as homedir2, hostname } from "node:os";
 
 // src/sync/git.ts
 import { spawn } from "node:child_process";
@@ -64,11 +64,11 @@ async function setting(repo, name) {
   return got.code === 0 ? got.stdout.trim() : null;
 }
 async function saveSetting(repo, name, value) {
-  const args = ["config", "--local", name, value];
+  const args = value === null ? ["config", "--local", "--unset-all", name] : ["config", "--local", name, value];
   const until = Date.now() + 5e3;
   for (; ; ) {
     const saved = await tryGit(repo, args);
-    if (saved.code === 0) return;
+    if (saved.code === 0 || value === null && saved.code === 5) return;
     if (!saved.stderr.includes("could not lock config file") || Date.now() > until) throw new GitError(args, saved);
     await new Promise((done) => setTimeout(done, 10 + Math.random() * 40));
   }
@@ -80,6 +80,17 @@ async function readRepoLink(repo) {
 async function writeRepoLink(repo, link) {
   await saveSetting(repo, "desde.server", link.server);
   await saveSetting(repo, "desde.project", link.projectId);
+  await saveSetting(repo, "desde.by-itself", null);
+}
+async function readByItself(repo) {
+  const saved = await setting(repo, "desde.by-itself");
+  return saved === "off" || saved === "asked" ? saved : null;
+}
+var writeAsked = (repo) => saveSetting(repo, "desde.by-itself", "asked");
+async function removeRepoLink(repo) {
+  await saveSetting(repo, "desde.by-itself", "off");
+  await saveSetting(repo, "desde.server", null);
+  await saveSetting(repo, "desde.project", null);
 }
 async function readBranchLink(repo, branch) {
   const [projectId, versionId, ref, name] = await Promise.all(
@@ -97,6 +108,21 @@ async function writeBranchLink(repo, branch, link) {
   }
 }
 
+// src/sync/repo-address.ts
+function parseRepoRemote(remoteUrl) {
+  const trimmed = remoteUrl.trim();
+  if (trimmed === "") return null;
+  const match = trimmed.match(/[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/);
+  if (!match) return null;
+  const [, owner, name] = match;
+  if (!owner || !name) return null;
+  return { owner, name };
+}
+async function repoAddress(repo) {
+  const origin = await tryGit(repo, ["remote", "get-url", "origin"]);
+  return origin.code === 0 ? parseRepoRemote(origin.stdout) : null;
+}
+
 // src/sync/server-api.ts
 import { chmod, mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
 import { dirname, join as join2 } from "node:path";
@@ -106,8 +132,9 @@ import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+var stateFolder = async (repo) => resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
 async function stateDir(repo) {
-  const dir = resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
+  const dir = await stateFolder(repo);
   await mkdir(join(dir, "turns"), { recursive: true });
   return dir;
 }
@@ -180,6 +207,14 @@ async function withSyncLock(dir, work) {
   }
   return null;
 }
+var NOTICE = "notice.json";
+var writeNotice = async (repo, line) => writeJson(join(await stateDir(repo), NOTICE), line);
+async function takeNotice(repo) {
+  const file = join(await stateFolder(repo), NOTICE);
+  const line = await readJson(file);
+  if (line !== null) await rm(file, { force: true });
+  return line;
+}
 var readLast = (dir) => readJson(join(dir, "last.json"));
 var writeLast = (dir, last) => writeJson(join(dir, "last.json"), last);
 
@@ -195,6 +230,7 @@ async function readConnections() {
 async function readToken(server) {
   return (await readConnections())[server]?.token ?? null;
 }
+var signedInServers = async () => Object.keys(await readConnections());
 async function saveToken(server, token) {
   const file = connectionsFile();
   const all = { ...await readConnections(), [server]: { token } };
@@ -232,6 +268,9 @@ async function callServer(server, method, path, body, token) {
   } catch {
   }
   throw new ServerError(message, answer.status);
+}
+async function listProjects(server, token) {
+  return (await callServer(server, "GET", "/sync/projects", void 0, token)).projects;
 }
 async function openVersion(server, token, projectId, branch) {
   const { id, ref } = await callServer(server, "POST", "/sync/versions", { projectId, branch }, token);
@@ -283,13 +322,7 @@ function tooOld(gitVersion, nodeVersion) {
   }
   return null;
 }
-async function connect(opts) {
-  const old = tooOld((await git(opts.repo, ["--version"])).replace(/^git version /, ""), process.versions.node);
-  if (old) throw new Error(old);
-  const server = serverOrigin(opts.server);
-  const origin = await tryGit(opts.repo, ["remote", "get-url", "origin"]);
-  if (origin.code !== 0) throw new Error("This repo has no remote named origin. Desde uses its address to find the project.");
-  const remote = origin.stdout.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
+async function signIn(server, open) {
   const state = randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -308,29 +341,93 @@ async function connect(opts) {
           return;
         }
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", connection: "close" });
-        res.end("<!doctype html><title>Approved</title><p>Approved. You can close this tab.</p>");
+        res.end("<!doctype html><title>Signed in</title><p>Signed in. You can close this tab and go back to Claude Code.</p>");
         resolve4(url.searchParams.get("code") ?? "");
       });
     });
-    const query = new URLSearchParams({ remote, challenge, state, port: String(port), device: hostname() });
-    const page = `${server}/connect?${query}`;
+    const device = hostname().split(".")[0] ?? "";
+    const page = `${server}/connect?${new URLSearchParams({ challenge, state, port: String(port), device })}`;
     console.log(`Approve in the browser: ${page}`);
-    (opts.open ?? openInBrowser)(page);
-    const got = await callServer(
-      server,
-      "POST",
-      "/connect/token",
-      { code: await code, verifier },
-      null
-    );
-    await saveToken(server, got.token);
-    await writeRepoLink(opts.repo, { server, projectId: got.project.id });
-    return got.project.name;
+    open(page);
+    const { token } = await callServer(server, "POST", "/connect/token", { code: await code, verifier }, null);
+    await saveToken(server, token);
+    return token;
   } finally {
     clearTimeout(timer);
     answers.close();
   }
 }
+async function matching(repo, server, token) {
+  const projects = await listProjects(server, token);
+  const address = await repoAddress(repo);
+  const same = (a, b) => a.toLowerCase() === b?.toLowerCase();
+  return projects.filter((project) => same(project.owner, address?.owner) && same(project.repo, address?.name));
+}
+async function chooseServer(repo, asked) {
+  if (asked) return serverOrigin(asked);
+  const linked = repo ? await readRepoLink(repo) : null;
+  if (linked) return linked.server;
+  const [first, ...more] = await signedInServers();
+  if (!first) throw new Error("Say which address: /desde:connect https://desde.example.com");
+  if (more.length > 0) {
+    const each = [first, ...more].map((server) => `/desde:connect ${server}`);
+    throw new Error(`This laptop uses more than one Desde. Say which: ${each.join(" or ")}`);
+  }
+  return first;
+}
+async function connect(opts) {
+  const { repo } = opts;
+  const old = tooOld((await git(repo ?? homedir2(), ["--version"])).replace(/^git version /, ""), process.versions.node);
+  if (old) throw new Error(old);
+  const server = await chooseServer(repo, opts.server);
+  let token = await readToken(server);
+  if (token) {
+    const works = await listProjects(server, token).then(() => true, (error) => {
+      if (error instanceof ServerError && error.status === 401) return false;
+      throw error;
+    });
+    if (!works) token = null;
+  }
+  const signedIn = token === null;
+  token ??= await signIn(server, opts.open ?? openInBrowser);
+  if (!repo) return { state: "signed-in" };
+  const found = await matching(repo, server, token);
+  const before = await readRepoLink(repo);
+  const wanted = opts.projectId ?? (signedIn && before?.server === server ? before.projectId : void 0);
+  const chosen = found.find((project) => project.id === wanted) ?? (found.length === 1 ? found[0] : void 0);
+  if (opts.projectId && chosen?.id !== opts.projectId) throw new Error("That project doesn't use this repo.");
+  if (chosen) {
+    await writeRepoLink(repo, { server, projectId: chosen.id });
+    return { state: "connected", name: chosen.name };
+  }
+  if (found.length > 1) return { state: "choose-project", projects: found.map(({ id, name }) => ({ id, name })) };
+  const address = await repoAddress(repo);
+  return { state: "no-project", address: address && `${address.owner}/${address.name}` };
+}
+async function mayConnectByItself(repo) {
+  return (await signedInServers()).length > 0 && await readRepoLink(repo) === null && await readByItself(repo) !== "off" && await repoAddress(repo) !== null;
+}
+async function connectByItself(repo) {
+  if (!await mayConnectByItself(repo)) return;
+  const found = await Promise.all(
+    (await signedInServers()).map(async (server) => {
+      const token = await readToken(server);
+      const projects = token ? await matching(repo, server, token).catch(() => []) : [];
+      return projects.map((project) => ({ server, project }));
+    })
+  );
+  const [first, ...more] = found.flat();
+  if (!first) return;
+  if (more.length > 0) {
+    if (await readByItself(repo) === "asked") return;
+    await writeAsked(repo);
+    await writeNotice(repo, "Desde: several projects use this repo. Run /desde:connect to choose one.");
+    return;
+  }
+  await writeRepoLink(repo, { server: first.server, projectId: first.project.id });
+  await writeNotice(repo, `Desde: connected to ${first.project.name}.`);
+}
+var disconnect = (repo) => removeRepoLink(repo);
 
 // src/sync/hook.ts
 import { spawn as spawn3 } from "node:child_process";
@@ -402,6 +499,8 @@ function messageFor(last) {
       return crashMessage(outcome.detail);
     case "not-connected":
       return "Desde: this repo isn't connected. Run /desde:connect.";
+    case "signed-out":
+      return "Desde: this laptop is signed out. Run /desde:connect.";
   }
 }
 
@@ -557,10 +656,13 @@ async function takeOverAgents(session, pid) {
 // src/sync/hook.ts
 var AGENTS = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
 var LEAVING = /* @__PURE__ */ new Set(["clear", "resume"]);
-async function connectedFolder(cwd) {
+async function checkoutAround(cwd) {
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
-  if (top?.code !== 0) return null;
-  const repo = top.stdout.trim();
+  return top?.code === 0 ? top.stdout.trim() : null;
+}
+async function connectedFolder(cwd) {
+  const repo = await checkoutAround(cwd);
+  if (repo === null) return null;
   return await readRepoLink(repo) ? { repo, dir: await stateDir(repo) } : null;
 }
 async function endTurn(input, deps, folders, agents) {
@@ -586,12 +688,20 @@ async function handleHook(input, deps) {
       if (input.source === "compact") return null;
       if (here) await clearTurn(here.dir, session);
       await takeOverAgents(session, deps.claudePid);
-      if (here) deps.startSync(here.repo, "hand");
+      if (here) {
+        deps.startSync(here.repo, "hand");
+      } else {
+        const repo = await checkoutAround(input.cwd);
+        if (repo && await mayConnectByItself(repo)) deps.startSync(repo, "hand");
+      }
       return null;
     case "UserPromptSubmit": {
       const folders = withFolder(await readTurnFolders(session), here);
       if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders);
-      return here ? startTurn(here, session, deps.claudePid) : null;
+      const repo = here?.repo ?? await checkoutAround(input.cwd);
+      const notice = repo ? await takeNotice(repo) : null;
+      const message = here ? await startTurn(here, session, deps.claudePid) : null;
+      return [notice, message].filter((line) => line !== null).join("\n") || null;
     }
     case "Stop":
     case "StopFailure":
@@ -784,8 +894,9 @@ async function attempt(opts, dir) {
   const checkout = await readCheckoutState(repo);
   const branch = checkout.ready ? checkout.branch : await branchOf(repo);
   const link = await readRepoLink(repo);
-  const token = link ? await readToken(link.server) : null;
-  if (!link || !token) return { branch, outcome: { state: "not-connected" } };
+  if (!link) return { branch, outcome: { state: "not-connected" } };
+  const token = await readToken(link.server);
+  if (!token) return { branch, outcome: { state: "signed-out" } };
   let versionId = null;
   const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
   try {
@@ -824,7 +935,7 @@ async function attempt(opts, dir) {
       if (versionId) await reportProblem(link.server, token, versionId, outcome).catch(() => void 0);
       return { branch, outcome };
     }
-    if (error.status === 401) return { branch, outcome: { state: "not-connected" } };
+    if (error.status === 401) return { branch, outcome: { state: "signed-out" } };
     const unanswered = error.status === null || GATEWAY.has(error.status);
     return { branch, outcome: { state: unanswered ? "offline" : "refused", detail: error.message } };
   }
@@ -865,17 +976,42 @@ async function main() {
       return;
     }
     case "worker":
+      await connectByItself(cwd);
       await runSync({ repo: cwd, kind: args[0] === "hand" ? "hand" : "claude" });
       return;
     case "connect": {
-      const server = args[0];
-      if (!server) throw new Error("Say which address: /desde:connect https://desde.example.com");
-      const repo = await git(cwd, ["rev-parse", "--show-toplevel"]);
-      console.log(`Connected to ${await connect({ repo, server })}.`);
-      const last = await runSync({ repo, kind: "hand", inTurn: true });
-      console.log(last ? messageFor(last) ?? "Synced." : "Another sync is running.");
+      const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+      const repo = top.code === 0 ? top.stdout.trim() : null;
+      const choice = args.indexOf("--project");
+      const projectId = choice === -1 ? void 0 : args[choice + 1];
+      const server = args[0]?.startsWith("--") ? void 0 : args[0];
+      const result = await connect({ repo, server, projectId });
+      switch (result.state) {
+        case "signed-in":
+          console.log("Signed in. A repo that belongs to a project in Desde connects when you start Claude Code in it.");
+          return;
+        case "no-project":
+          console.log(
+            result.address ? `Signed in. No project in Desde uses this repo (${result.address}). Add it there, then run /desde:connect again.` : "Signed in. This repo has no remote named origin. Desde uses its address to find the project."
+          );
+          return;
+        case "choose-project":
+          console.log(JSON.stringify(result, null, 2));
+          console.log("Several projects in Desde use this repo.");
+          return;
+        case "connected": {
+          console.log(`Connected to ${result.name}.`);
+          const last = await runSync({ repo: cwd, kind: "hand", inTurn: true });
+          console.log(last ? messageFor(last) ?? "Synced." : "Another sync is running.");
+          return;
+        }
+      }
       return;
     }
+    case "disconnect":
+      await disconnect(await git(cwd, ["rev-parse", "--show-toplevel"]));
+      console.log("This copy of the repo no longer syncs with Desde. Work that is already there stays. Run /desde:connect to start again.");
+      return;
     case "sync": {
       const last = await runSync({
         repo: cwd,

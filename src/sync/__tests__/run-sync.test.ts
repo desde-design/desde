@@ -39,11 +39,11 @@ describe("when git can't reach this version", () => {
   })
   afterEach(() => new Promise((done) => server.close(done)))
 
-  it("says the repo isn't connected when the token ran out", async () => {
-    api = { status: 401, error: "Connect this repo again with /desde:connect" }
+  it("says the laptop is signed out when the token ran out", async () => {
+    api = { status: 401, error: "Sign in again with /desde:connect" }
     const last = await runSync({ repo, kind: "claude" })
-    expect(last?.outcome).toEqual({ state: "not-connected" })
-    expect(messageFor(last!)).toBe("Desde: this repo isn't connected. Run /desde:connect.")
+    expect(last?.outcome).toEqual({ state: "signed-out" })
+    expect(messageFor(last!)).toBe("Desde: this laptop is signed out. Run /desde:connect.")
   })
 
   it.each([
@@ -82,11 +82,11 @@ it("writes nothing in a repo that isn't connected, even when asked to sync", asy
   expect(await git(repo, ["for-each-ref", "refs/desde"])).toBe("")
 })
 
-it("says the repo isn't connected when the token is gone", async () => {
+it("says the laptop is signed out when the token is gone", async () => {
   const repo = await makeRepo()
   await writeRepoLink(repo, { server: "https://nobody.test", projectId: "p1" })
-  expect((await runSync({ repo, kind: "claude" }))?.outcome).toEqual({ state: "not-connected" })
+  expect((await runSync({ repo, kind: "claude" }))?.outcome).toEqual({ state: "signed-out" })
   const dir = await stateDir(repo)
-  expect((await readLast(dir))?.outcome.state).toBe("not-connected")
+  expect((await readLast(dir))?.outcome.state).toBe("signed-out")
   await setTurn(dir, "s", process.pid, false)
 })

@@ -41,8 +41,9 @@ async function attempt(opts: RunOptions, dir: string): Promise<{ branch: string;
   const checkout = await readCheckoutState(repo)
   const branch = checkout.ready ? checkout.branch : await branchOf(repo)
   const link = await readRepoLink(repo)
-  const token = link ? await readToken(link.server) : null
-  if (!link || !token) return { branch, outcome: { state: "not-connected" } }
+  if (!link) return { branch, outcome: { state: "not-connected" } }
+  const token = await readToken(link.server)
+  if (!token) return { branch, outcome: { state: "signed-out" } }
   let versionId: string | null = null
   const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
   try {
@@ -85,7 +86,7 @@ async function attempt(opts: RunOptions, dir: string): Promise<{ branch: string;
       if (versionId) await reportProblem(link.server, token, versionId, outcome).catch(() => undefined)
       return { branch, outcome }
     }
-    if (error.status === 401) return { branch, outcome: { state: "not-connected" } }
+    if (error.status === 401) return { branch, outcome: { state: "signed-out" } }
     const unanswered = error.status === null || GATEWAY.has(error.status)
     return { branch, outcome: { state: unanswered ? "offline" : "refused", detail: error.message } }
   }
