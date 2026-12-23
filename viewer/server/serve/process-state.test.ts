@@ -187,11 +187,11 @@ describe("transition", () => {
       ["idle-mid", idleMid],
       ["idle-new", idleNew],
     ])
-    expect(chooseVictim(records)).toBe("idle-mid")
+    expect(chooseVictim(records, Number.MAX_SAFE_INTEGER, 0)).toBe("idle-mid")
   })
 
   it("chooseVictim returns null when nothing is eligible", () => {
-    expect(chooseVictim(new Map())).toBeNull()
+    expect(chooseVictim(new Map(), Number.MAX_SAFE_INTEGER, 0)).toBeNull()
     const onlyBusy = new Map<string, ProcessRecord>([
       [
         "busy",
@@ -204,7 +204,7 @@ describe("transition", () => {
         },
       ],
     ])
-    expect(chooseVictim(onlyBusy)).toBeNull()
+    expect(chooseVictim(onlyBusy, Number.MAX_SAFE_INTEGER, 0)).toBeNull()
   })
 })
 

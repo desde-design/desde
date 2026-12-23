@@ -55,6 +55,7 @@ export function nullPrototypeProcesses(): PrototypeProcesses {
     status: () => ({ state: "stopped" }),
     subscribe: () => () => {},
     serverLog: () => "",
+    waitingForMemory: () => false,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),

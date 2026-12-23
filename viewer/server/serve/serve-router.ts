@@ -25,6 +25,7 @@ import { isSecurePublicUrl } from "../api/state-cookie"
 import { allowPrototypeCors } from "./prototype-cors"
 import { PROTOTYPE_NOT_FOUND_BODY, type PrototypeOriginHostRequest } from "./prototype-host-scope"
 import { resolveIsolatedOriginCsp, resolveIsolatedOriginServerCsp, type SubdomainRequest } from "./subdomain"
+import { memoryWaitPage } from "./memory-wait"
 import { isCss, isHtml } from "./mime"
 import { PrototypeProcessError, type PrototypeProcesses } from "./prototype-processes"
 import { proxyToProcess } from "./proxy-to-process"
@@ -1010,6 +1011,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         // needs no script, so the prototype CSP does not block it.
         const retryAfter = error instanceof PrototypeProcessError ? error.retryAfterSeconds : undefined
         if (retryAfter !== undefined) res.setHeader("Retry-After", String(retryAfter))
+        if (error instanceof PrototypeProcessError && error.memory) {
+          refuse(503, memoryWaitPage(error.memory, retryAfter ?? 5))
+          return
+        }
         const refreshTag = retryAfter !== undefined ? `<meta http-equiv="refresh" content="${retryAfter}">` : ""
         refuse(503, `<!doctype html>${refreshTag}<title>Prototype unavailable</title><p>${escapeHtml(message)}</p>`)
       }

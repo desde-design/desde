@@ -5,6 +5,8 @@ import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { basename, join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import { buildEnv } from "../build/exec"
+import { memoryUse, type MemoryWait } from "./memory-wait"
+import { defaultMemoryBudget, EXPECTED_BYTES, memoryByGroup } from "./process-memory"
 import { checkoutDirFor } from "../build/checkouts"
 import { createKeyedLock } from "../keyed-lock"
 import {
@@ -113,13 +115,30 @@ export class PrototypeProcessError extends Error {
      * and nothing else would ever ask again (codex round 26).
      */
     public readonly retryAfterSeconds?: number,
+    /** Set when it is waiting for memory, so the page can say how much there is. */
+    public readonly memory?: MemoryWait,
   ) {
     super(message)
   }
 }
 
+/** How to start something that is not a deployment. */
+export interface ProcessLaunch {
+  /** The folder it runs in. It must exist. */
+  root: string
+  command: string[]
+  env: Record<string, string>
+  nodeEnv: "production" | "development"
+  readyTimeoutMs: number
+}
+
+export type ProcessTarget = Pick<Deployment, "id" | "serverStart"> & {
+  serverCwd?: string | null
+  launch?: ProcessLaunch
+}
+
 export interface PrototypeProcesses {
-  ensure(deployment: Pick<Deployment, "id" | "serverStart"> & { serverCwd?: string | null }): Promise<{ port: number }>
+  ensure(target: ProcessTarget): Promise<{ port: number }>
   touch(deploymentId: string): void
   /**
    * Runs `fn` with a request lease held against this deployment's process,
@@ -196,6 +215,8 @@ export interface PrototypeProcesses {
   markUnreachable(deploymentId: string): Promise<void>
   status(deploymentId: string): ProcessStatus
   serverLog(deploymentId: string): string
+  /** True while somebody has its page open and there is no memory to start it. */
+  waitingForMemory(id: string): boolean
   /**
    * Calls `listener` with the new status every time this deployment's
    * status CHANGES, and returns the unsubscribe.
@@ -226,7 +247,10 @@ export interface PrototypeProcesses {
   shutdown(): Promise<void>
 }
 
-export const MAX_RUNNING_SERVER_PROTOTYPES = 4
+/** A prototype used this recently is never stopped to make room for another. */
+export const IN_USE_MS = 2 * 60_000
+/** A page that waits for memory asks every few seconds. After this long without asking, nobody is waiting. */
+const WAITING_MS = 90_000
 
 /** How many times a cold start asks the port picker before giving up, when every answer is a port another child already holds. */
 const PORT_PICK_ATTEMPTS = 10
@@ -422,7 +446,7 @@ const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Re
  * here, since this is never that deployment's own fault. A reload retries the
  * `ensure` and nothing else is needed on the client (codex round 8, Fix 2).
  */
-const BUSY_MESSAGE = "Every prototype server is busy. Try again in a moment."
+const BUSY_MESSAGE = "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops."
 
 /** The refusal when a start ends with no more specific reason on record. */
 const DID_NOT_START_REASON = "The server did not start."
@@ -433,7 +457,13 @@ export interface PrototypeProcessesDeps {
   readyTimeoutMs?: number
   idleMs?: number
   reapIntervalMs?: number
-  maxRunning?: number
+  /** Memory all running prototypes may use together, in bytes. */
+  memoryBudget?: number
+  inUseMs?: number
+  /** Bytes in use, by process group. Replaced in tests. */
+  measureMemory?: () => Promise<Map<number, number>>
+  /** Other folders whose processes a crashed Viewer may have left running. */
+  extraRoots?: string[]
   pickPort?: () => Promise<number>
   /** Overrides how a child's start time is read for its pid record, synchronously. Tests only. */
   processStartedAt?: (pid: number) => string | null
@@ -504,8 +534,8 @@ interface Entry {
    */
   opening: Promise<{ port: number }> | null
   /**
-   * Whether this record's cold start has passed `makeRoom` — it holds a slot
-   * against `maxRunning` and is on its way to `running`.
+   * Whether this record's cold start has passed `makeRoom` — it holds
+   * room in the memory budget and is on its way to `running`.
    *
    * True only while the record is `starting`: `applySync` clears it the
    * moment the record leaves that state, whichever way it left (ready,
@@ -521,7 +551,22 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   const readyTimeoutMs = deps.readyTimeoutMs ?? 60_000
   const idleMs = deps.idleMs ?? 30 * 60_000
   const reapIntervalMs = deps.reapIntervalMs ?? 5 * 60_000
-  const maxRunning = deps.maxRunning ?? MAX_RUNNING_SERVER_PROTOTYPES
+  const memoryBudget = deps.memoryBudget ?? defaultMemoryBudget()
+  const inUseMs = deps.inUseMs ?? IN_USE_MS
+  const measureMemory = deps.measureMemory ?? memoryByGroup
+  let measureFailed = false
+  /** Bytes by process group. When they can't be read, each prototype counts as the expected size. */
+  const measured = (): Promise<Map<number, number>> =>
+    measureMemory().catch((error: unknown) => {
+      if (!measureFailed) console.error("[viewer] could not read how much memory prototypes use:", error)
+      measureFailed = true
+      return new Map<number, number>()
+    })
+  /** What each prototype used when it was last measured. */
+  const lastBytes = new Map<string, number>()
+  /** When each prototype was last told there is no memory for it. */
+  const toldToWait = new Map<string, number>()
+  const isWaiting = (id: string): boolean => now() - (toldToWait.get(id) ?? -Infinity) < WAITING_MS
   const pickPort = deps.pickPort ?? pickLoopbackPort
   const readStartedAt = deps.processStartedAt ?? processStartedAtSync
   /**
@@ -790,7 +835,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * round 20, item 5). Eviction marks the victim idle in the same synchronous
    * step the kill starts in, so before this set existed a cold start racing
    * that window saw a free slot and spawned while the victim was still
-   * listening on its own port — `maxRunning + 1` servers at once, for the
+   * listening on its own port — one server more than the budget allows, for the
    * whole SIGTERM grace.
    *
    * A set of promises rather than a plain number because the loop needs
@@ -853,7 +898,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
 
   /**
    * Every cold start that has been ADMITTED and is still coming up: it holds
-   * a slot against `maxRunning`, and it is going somewhere (it will end as
+   * room in the memory budget, and it is going somewhere (it will end as
    * `running` or as a crash), so it is safe to wait on.
    *
    * `opening !== null` is part of the predicate rather than an assumption
@@ -863,7 +908,6 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    */
   const admittedStarts = (): [string, Entry][] =>
     [...entries].filter(([, e]) => e.record.state.kind === "starting" && e.admitted && e.opening !== null)
-  const runningCount = (): number => [...entries.values()].filter((e) => e.record.state.kind === "running").length
   const recordsById = (): Map<string, ProcessRecord> =>
     new Map([...entries].map(([id, e]) => [id, e.record] as const))
 
@@ -915,9 +959,11 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * Reserves a slot for a record that has already transitioned to `starting`,
    * and marks it ADMITTED once it has one.
    *
-   * The rule is `running + admittedStarting + dying < maxRunning`. This
-   * record is not in any of the three counts — it is `starting` and not yet
-   * admitted — so the strict `<` is what leaves the last slot for it.
+   * The rule: what the running, admitted and dying ones use, plus what this
+   * one is expected to use, fits the memory budget. A running one counts as
+   * what it was measured to use, and the others as `EXPECTED_BYTES` at least.
+   * When there are no others at all it always fits, so a small machine can
+   * still show one prototype.
    *
    * Admission is the whole of codex round 14, Fix 2. The count used to be
    * every `starting` record, admitted or not: fire more concurrent cold
@@ -939,16 +985,14 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * something stops it). A dying child never waits either: its
    * `killAndWait` SIGKILLs after five seconds and resolves on the exit. So
    * the wait graph has no cycles, and no waiter can be pointing at another
-   * waiter. The "nothing to wait on" case is not a special case either: if
-   * `running + admittedStarting + dying >= maxRunning` while
-   * `running < maxRunning`, then one of the other two counts is above zero
-   * and there IS something to wait on; and if `running >= maxRunning` with
-   * nothing evictable, every slot is held by a record answering a request,
-   * which is the busy refusal.
+   * waiter. The "nothing to wait on" case is not a special case either: there is
+   * no admitted start and no dying child, so everything counted is running, and
+   * nothing running can be stopped because all of it is in use. That is the
+   * busy refusal.
    *
    * A `running` record with an open lease (a response still being streamed)
-   * is never a victim (codex round 8, Fix 2) — that rule is `chooseVictim`'s,
-   * which skips any record with `leases > 0`.
+   * is never a victim (codex round 8, Fix 2), and neither is one used within
+   * `inUseMs`. Both rules are `chooseVictim`'s.
    */
   /**
    * `stillOurs` says whether the record this start was granted on is still
@@ -958,8 +1002,22 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * the id (codex round 19).
    */
   async function makeRoom(id: string, stillOurs: () => boolean): Promise<void> {
-    while (runningCount() + admittedStarts().length + dying.size >= maxRunning) {
-      const victimId = chooseVictim(recordsById())
+    for (;;) {
+      const groups = await measured()
+      // From here to `admitted = true` nothing waits, so two starts can't both take the last room.
+      let others = dying.size
+      let used = dying.size * EXPECTED_BYTES
+      for (const [otherId, other] of entries) {
+        if (otherId === id) continue
+        const kind = other.record.state.kind
+        if (kind !== "running" && !(kind === "starting" && other.admitted && other.opening !== null)) continue
+        const bytes = other.child?.pid === undefined ? undefined : groups.get(other.child.pid)
+        if (kind === "running" && bytes !== undefined) lastBytes.set(otherId, bytes)
+        others++
+        used += Math.max(kind === "running" ? 0 : EXPECTED_BYTES, bytes ?? EXPECTED_BYTES)
+      }
+      if (others === 0 || used + (lastBytes.get(id) ?? EXPECTED_BYTES) <= memoryBudget) break
+      const victimId = chooseVictim(recordsById(), Math.max(now(), lastStamp), inUseMs)
       if (victimId !== null) {
         await lock.run(victimId, () => applyAllowingRefusal(victimId, { type: "evict" }))
         continue
@@ -988,10 +1046,17 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         if (!stillOurs()) throw new PrototypeProcessError({ state: "stopped" }, RETIRED_REFUSAL)
         return apply(id, { type: "stop-requested" })
       })
-      throw new PrototypeProcessError(statusOf(id), BUSY_MESSAGE, 5)
+      const wait: MemoryWait = { used, budget: memoryBudget, inUseMs }
+      // Once for each wait, not for every time the page asks again.
+      if (!isWaiting(id)) {
+        console.warn(`[viewer] A prototype is waiting for memory: ${memoryUse(wait)}. VIEWER_PROTOTYPE_MEMORY_MB sets the limit.`)
+      }
+      toldToWait.set(id, now())
+      throw new PrototypeProcessError(statusOf(id), BUSY_MESSAGE, 5, wait)
     }
     // In the same synchronous step as the check above, so two waiters cannot
     // both read "there is room" and both take the last slot.
+    toldToWait.delete(id)
     const entry = entries.get(id)
     if (entry && entry.record.state.kind === "starting") entry.admitted = true
   }
@@ -1012,6 +1077,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     serverStart: string[],
     serverCwd: string | null,
     generation: number,
+    launch?: ProcessLaunch,
   ): Promise<{ port: number }> {
     // The record this start was granted on. `forget` (a prune, a project
     // delete) can drop it while the awaits below are pending, and every
@@ -1029,7 +1095,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       // Inside the try: a malformed id makes `checkoutDirFor` throw
       // synchronously, and that must land here too, not escape as an
       // uncaught rejection.
-      checkoutDir = checkoutDirFor(deps.checkoutsRoot, id)
+      checkoutDir = launch?.root ?? checkoutDirFor(deps.checkoutsRoot, id)
       // A workspace app runs from its own directory inside the checkout
       // (codex round 39). The stored path is only ever a plain relative one
       // the adapter wrote, but it is checked here all the same: a value
@@ -1086,8 +1152,8 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     // forever: `pickPort` can reject (ports exhausted), `substitutePort`
     // throws synchronously on an empty `serverStart`, and `mkdir` can reject
     // (permissions, disk full). Before this wrap, any of those rejected
-    // `ensure` while leaving the record `starting`, permanently occupying a
-    // slot against `maxRunning` — enough of them and the room-making loop
+    // `ensure` while leaving the record `starting`, permanently occupying
+    // room in the memory budget — enough of them and the room-making loop
     // waits forever on records that will never resolve (codex round 3,
     // item 3).
     let port: number
@@ -1155,7 +1221,8 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
           // `spawnEnv` first, so it can never shadow the four below — see its
           // doc comment on `PrototypeProcessesDeps`.
           ...deps.spawnEnv,
-          NODE_ENV: "production",
+          ...launch?.env,
+          NODE_ENV: launch?.nodeEnv ?? "production",
           PORT: String(port),
           HOSTNAME: "127.0.0.1",
           // Nitro/Nuxt and react-router-serve read HOST where Next reads the
@@ -1258,7 +1325,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       })
     })
 
-    const deadline = now() + readyTimeoutMs
+    const deadline = now() + (launch?.readyTimeoutMs ?? readyTimeoutMs)
     // `entry.child === child` is re-checked every iteration so a stop (or an
     // eviction) landing mid-poll ends this loop promptly instead of running
     // to the timeout against a child that is already gone.
@@ -1314,7 +1381,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       // there is nothing this manager can honestly promise, and a spawn here
       // outlives the process (children are detached).
       if (closed) throw closedError()
-      const serverStart = deployment.serverStart
+      const serverStart = deployment.launch?.command ?? deployment.serverStart
       if (!serverStart) {
         throw new PrototypeProcessError({ state: "stopped" }, "This deployment is served as files, not as a server.")
       }
@@ -1344,7 +1411,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
           // Assigned in this same lock hold, so a record that is `starting` is
           // never seen without its `opening` — the room-making loop's leader
           // wait depends on that.
-          const started = startChild(id, serverStart, deployment.serverCwd ?? null, generation).finally(() => {
+          const started = startChild(id, serverStart, deployment.serverCwd ?? null, generation, deployment.launch).finally(() => {
             entry.opening = null
           })
           entry.opening = started
@@ -1438,6 +1505,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     status(id) {
       return statusOf(id)
     },
+    waitingForMemory: isWaiting,
     serverLog(id) {
       return entries.get(id)?.log ?? ""
     },
@@ -1481,23 +1549,13 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       return () => clearInterval(timer)
     },
     async reapOrphans() {
-      let ids: string[]
-      try {
-        ids = await readdir(deps.checkoutsRoot)
-      } catch {
-        return 0
-      }
       let reaped = 0
       const pidFiles: string[] = []
-      for (const id of ids) {
-        let names: string[]
-        try {
-          names = await readdir(join(deps.checkoutsRoot, id, HOME_DIR))
-        } catch {
-          continue
-        }
-        for (const name of names) {
-          if (PID_FILE_PATTERN.test(name)) pidFiles.push(join(deps.checkoutsRoot, id, HOME_DIR, name))
+      for (const root of [deps.checkoutsRoot, ...(deps.extraRoots ?? [])]) {
+        for (const id of await readdir(root).catch(() => [] as string[])) {
+          for (const name of await readdir(join(root, id, HOME_DIR)).catch(() => [] as string[])) {
+            if (PID_FILE_PATTERN.test(name)) pidFiles.push(join(root, id, HOME_DIR, name))
+          }
         }
       }
       for (const pidFile of pidFiles) {
@@ -1559,7 +1617,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         let isOurs = startMatches && identity !== null && isRecordedCommand(identity.commandLine, recorded.command)
         if (startMatches && !isOurs) {
           const cwd = await processCwd(recorded.pid)
-          const checkout = await realpath(join(deps.checkoutsRoot, id)).catch(() => null)
+          const checkout = await realpath(join(pidFile, "..", "..")).catch(() => null)
           if (cwd !== null && checkout !== null && (cwd === checkout || cwd.startsWith(checkout + sep))) {
             isOurs = true
             console.warn(

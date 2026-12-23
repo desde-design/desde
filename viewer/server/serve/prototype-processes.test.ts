@@ -1,3 +1,4 @@
+import { EXPECTED_BYTES } from "./process-memory"
 import { spawn as spawnChild } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
@@ -160,6 +161,11 @@ function leasedEnsure(
  * manager — at spawn time, every time, so an image upgrade is picked up for
  * every existing deployment automatically.
  */
+/** A budget that fits `count` prototypes: nothing is measured, so each counts as the expected size. */
+function roomFor(count: number) {
+  return { memoryBudget: count * EXPECTED_BYTES, measureMemory: async () => new Map<number, number>(), inUseMs: 0 }
+}
+
 describe("substitutePort", () => {
   it("substitutes $PORT in every argv entry", () => {
     expect(substitutePort(["node_modules/.bin/next", "start", "-p", "$PORT", "-H", "127.0.0.1"], 4321)).toEqual({
@@ -328,7 +334,7 @@ describe("createPrototypeProcesses", () => {
   })
 
   it("stops the least recently used server when the cap is reached", async () => {
-    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b", "c"]), maxRunning: 2 })
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b", "c"]), ...roomFor(2) })
     managers.push(procs)
     await procs.ensure({ id: "a", serverStart: start() })
     await procs.ensure({ id: "b", serverStart: start() })
@@ -353,13 +359,13 @@ describe("createPrototypeProcesses", () => {
    */
   it("fails fast with a fixed sentence when the cap is full and every running entry is busy", async () => {
     const ids = ["a", "b", "c", "d"]
-    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot([...ids, "e"]), maxRunning: 4 })
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot([...ids, "e"]), ...roomFor(4) })
     managers.push(procs)
     for (const id of ids) await procs.ensure({ id, serverStart: start() })
     const releases = ids.map((id) => holdLease(procs, id))
 
     await expect(procs.ensure({ id: "e", serverStart: start() })).rejects.toMatchObject({
-      message: "Every prototype server is busy. Try again in a moment.",
+      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
     })
 
     for (const id of ids) expect(procs.status(id).state).toBe("running")
@@ -373,7 +379,7 @@ describe("createPrototypeProcesses", () => {
   })
 
   it("evicts the one idle entry among busy ones, even though it is the most recently used", async () => {
-    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b", "c"]), maxRunning: 2 })
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b", "c"]), ...roomFor(2) })
     managers.push(procs)
     await procs.ensure({ id: "a", serverStart: start() })
     const releaseA = holdLease(procs, "a")
@@ -390,13 +396,13 @@ describe("createPrototypeProcesses", () => {
   })
 
   it("evicts the busy entry once its in-flight count drops back to zero", async () => {
-    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b"]), maxRunning: 1 })
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b"]), ...roomFor(1) })
     managers.push(procs)
     await procs.ensure({ id: "a", serverStart: start() })
     const releaseA = holdLease(procs, "a")
 
     await expect(procs.ensure({ id: "b", serverStart: start() })).rejects.toMatchObject({
-      message: "Every prototype server is busy. Try again in a moment.",
+      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
     })
     expect(procs.status("a").state).toBe("running")
 
@@ -415,7 +421,7 @@ describe("createPrototypeProcesses", () => {
    * eviction.
    */
   it("withLease releases the lease even when its body rejects", async () => {
-    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b"]), maxRunning: 1 })
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["a", "b"]), ...roomFor(1) })
     managers.push(procs)
     await procs.ensure({ id: "a", serverStart: start() })
 
@@ -1400,7 +1406,7 @@ describe("createPrototypeProcesses", () => {
    * The cap only ever counted `running` entries, so several `ensure()`s for
    * DIFFERENT stopped deployments, fired without awaiting between them,
    * could all pass the "is there room" check before any of them had
-   * actually finished starting — spawning more children than `maxRunning`
+   * actually finished starting — spawning more children than the budget fits
    * allows. `FAKE_DELAY_MS` widens the starting window so a bug here would
    * reliably show more than two `running` entries at once, not just on a
    * lucky fast machine.
@@ -1409,7 +1415,7 @@ describe("createPrototypeProcesses", () => {
     const ids = ["a", "b", "c", "d"]
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(ids),
-      maxRunning: 2,
+      ...roomFor(2),
       spawnEnv: { FAKE_DELAY_MS: "80" },
     })
     managers.push(procs)
@@ -1447,7 +1453,7 @@ describe("createPrototypeProcesses", () => {
    * Eviction clears the victim's handle and marks its record idle in the same
    * synchronous step the kill starts in, and only THEN waits for the process
    * to go. A cold start racing that window saw a free slot and spawned, so
-   * the machine ran `maxRunning + 1` prototype servers at once: the new child
+   * the machine ran one prototype server too many: the new child
    * and the victim, which was still listening on its own port through its
    * whole SIGTERM grace.
    *
@@ -1461,7 +1467,7 @@ describe("createPrototypeProcesses", () => {
     const ports: number[] = []
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(["a", "b", "c"]),
-      maxRunning: 1,
+      ...roomFor(1),
       spawnEnv: { FAKE_SIGTERM_DELAY_MS: "1000" },
       pickPort: async () => {
         const port = await pickLoopbackPort()
@@ -1505,14 +1511,14 @@ describe("createPrototypeProcesses", () => {
    * MEASURED before the fix: one of six running, five refused.
    *
    * The rule now counts a start only once it has been ADMITTED (passed the
-   * room-making loop), so the cap admits exactly `maxRunning` of them and the
+   * room-making loop), so the budget admits exactly four of them and the
    * rest wait on a start that is actually going somewhere.
    */
   it("admits cold starts up to the cap, and refuses the rest only once every slot is running and busy", async () => {
     const ids = ["a", "b", "c", "d", "e", "f"]
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(ids),
-      maxRunning: 4,
+      ...roomFor(4),
       spawnEnv: { FAKE_DELAY_MS: "80" },
     })
     managers.push(procs)
@@ -1533,7 +1539,7 @@ describe("createPrototypeProcesses", () => {
     expect(refusals).toHaveLength(2)
     for (const refusal of refusals) {
       expect(refusal.refused).toMatchObject({
-        message: "Every prototype server is busy. Try again in a moment.",
+        message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
       })
       // Not refused while a slot was still free: every one of the four was up
       // and holding its request's lease before either of these gave up.
@@ -1548,7 +1554,7 @@ describe("createPrototypeProcesses", () => {
     const ids = ["a", "b", "c", "d"]
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot([...ids, "e"]),
-      maxRunning: 4,
+      ...roomFor(4),
     })
     managers.push(procs)
     for (const id of ids) await procs.ensure({ id, serverStart: start() })
@@ -1566,7 +1572,7 @@ describe("createPrototypeProcesses", () => {
     const ids = ["a", "b", "c"]
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(ids),
-      maxRunning: 4,
+      ...roomFor(4),
       spawnEnv: { FAKE_DELAY_MS: "80" },
     })
     managers.push(procs)
@@ -1653,7 +1659,7 @@ describe("createPrototypeProcesses", () => {
     const root = await checkoutsRoot(["d1", "d2"])
     const procs = createPrototypeProcesses({
       checkoutsRoot: root,
-      maxRunning: 1,
+      ...roomFor(1),
       spawnEnv: { FAKE_DELAY_MS: "800" },
     })
     managers.push(procs)
@@ -1807,7 +1813,7 @@ describe("createPrototypeProcesses", () => {
   it("a lease released after a forget is not charged to the record that replaced it", async () => {
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(["d1", "d2"]),
-      maxRunning: 1,
+      ...roomFor(1),
     })
     managers.push(procs)
     const releaseFirst = holdLease(procs, "d1")
@@ -1873,7 +1879,7 @@ describe("createPrototypeProcesses", () => {
    * `serverStart`) or the `.desde-home` `mkdir` — all AFTER `start()` marks
    * the entry "starting" to reserve its cap slot, but BEFORE `spawn` — used
    * to reject `ensure` while leaving the entry stuck `starting` forever,
-   * permanently occupying a slot against `maxRunning`.
+   * permanently occupying room in the budget.
    */
   it("a setup failure before spawn (empty serverStart) is crashed, not stuck starting", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
@@ -1904,7 +1910,7 @@ describe("createPrototypeProcesses", () => {
   it("a setup failure releases its cap slot, so a healthy deployment can still start under a tight cap", async () => {
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(["bad", "good"]),
-      maxRunning: 1,
+      ...roomFor(1),
     })
     managers.push(procs)
     await expect(procs.ensure({ id: "bad", serverStart: [] })).rejects.toBeInstanceOf(PrototypeProcessError)

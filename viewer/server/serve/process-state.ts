@@ -135,11 +135,12 @@ export function retryable(record: ProcessRecord, now: number, limits: Limits): b
 }
 
 /** The least recently used `running` record with no open leases, or `null`. */
-export function chooseVictim(records: Map<string, ProcessRecord>): string | null {
+export function chooseVictim(records: Map<string, ProcessRecord>, now: number, inUseMs: number): string | null {
   let victimId: string | null = null
   let victim: ProcessRecord | null = null
   for (const [id, record] of records) {
     if (record.state.kind !== "running" || record.leases > 0) continue
+    if (now - record.lastUsedAt < inUseMs) continue
     if (victim === null || record.lastUsedAt < victim.lastUsedAt) {
       victimId = id
       victim = record

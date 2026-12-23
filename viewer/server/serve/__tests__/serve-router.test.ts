@@ -132,6 +132,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     status: () => ({ state: "stopped" }),
     subscribe: () => () => {},
     serverLog: () => "",
+    waitingForMemory: () => false,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),
@@ -2217,7 +2218,11 @@ describe("createServeRouter", () => {
         prototypeProcesses: fakeProcesses({
           ensure: () =>
             Promise.reject(
-              new PrototypeProcessError({ state: "stopped" }, "Every prototype server is busy. Try again in a moment.", 5),
+              new PrototypeProcessError({ state: "stopped" }, "Every prototype server is busy. Try again in a moment.", 5, {
+                used: 7.6 * 1024 ** 3,
+                budget: 8 * 1024 ** 3,
+                inUseMs: 120_000,
+              }),
             ),
         }),
       })
@@ -2226,7 +2231,7 @@ describe("createServeRouter", () => {
       expect(res.status).toBe(503)
       expect(res.headers["retry-after"]).toBe("5")
       expect(res.text).toContain('<meta http-equiv="refresh" content="5">')
-      expect(res.text).toContain("busy")
+      expect(res.text).toContain("running ones use 7.6 GB of the 8 GB they may use")
     })
 
     it("still serves a static deployment from the asset store", async () => {
