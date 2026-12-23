@@ -180,6 +180,22 @@ describe("working versions", () => {
     expect(await ask("http://evil.test")).not.toMatchObject({ origin: expect.stringContaining("evil") })
   })
 
+  it("says why one shared address can't show working versions", async () => {
+    await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
+    const headers = { host: "desde.test", ...(await session(people.mo)) }
+    const first = await new Promise<string>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path: `/api/v1/projects/${project.id}/working-versions/stream`, headers }, (res) =>
+        res.once("data", (chunk: Buffer) => {
+          resolve(chunk.toString())
+          req.destroy()
+        }),
+      )
+      req.on("error", reject)
+      req.end()
+    })
+    expect(first).toContain("Desde serves every prototype from one address here, so it can't show working versions.")
+  })
+
   it("gives the same branch the same version, and each person their own", async () => {
     const make = async (user: User) =>
       JSON.parse((await call("POST", "/api/v1/sync/versions", await token(user), { projectId: project.id, branch: "main" })).body).id

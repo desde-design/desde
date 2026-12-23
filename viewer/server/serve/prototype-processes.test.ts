@@ -365,7 +365,7 @@ describe("createPrototypeProcesses", () => {
     const releases = ids.map((id) => holdLease(procs, id))
 
     await expect(procs.ensure({ id: "e", serverStart: start() })).rejects.toMatchObject({
-      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+      message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
     })
 
     for (const id of ids) expect(procs.status(id).state).toBe("running")
@@ -402,7 +402,7 @@ describe("createPrototypeProcesses", () => {
     const releaseA = holdLease(procs, "a")
 
     await expect(procs.ensure({ id: "b", serverStart: start() })).rejects.toMatchObject({
-      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+      message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
     })
     expect(procs.status("a").state).toBe("running")
 
@@ -1539,7 +1539,7 @@ describe("createPrototypeProcesses", () => {
     expect(refusals).toHaveLength(2)
     for (const refusal of refusals) {
       expect(refusal.refused).toMatchObject({
-        message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+        message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
       })
       // Not refused while a slot was still free: every one of the four was up
       // and holding its request's lease before either of these gave up.

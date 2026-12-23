@@ -30,8 +30,8 @@ export function memoryWaitPage(wait: MemoryWait, refreshSeconds: number): string
     `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="${refreshSeconds}"><title>Waiting for memory</title>`,
     `<h1>Waiting for memory</h1>`,
     `<p>This prototype will start on its own. You can leave this page open.</p>`,
-    `<p>The Viewer has no memory left for another prototype: ${memoryUse(wait)}. All of them were used in the last ${time}. When one goes ${goes} without use, it is paused and this one starts.</p>`,
+    `<p>Desde has no memory left for another prototype: ${memoryUse(wait)}. All of them were used in the last ${time}. When one goes ${goes} without use, it is paused and this one starts.</p>`,
     `<h2>Seeing this often?</h2>`,
-    `<p>This Viewer may need more memory. Send this page to an Admin. How to add memory: ${HELP}</p>`,
+    `<p>Desde may need more memory. Send this page to an Admin. How to add memory: ${HELP}</p>`,
   ].join("")
 }

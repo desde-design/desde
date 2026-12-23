@@ -446,7 +446,7 @@ const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Re
  * here, since this is never that deployment's own fault. A reload retries the
  * `ensure` and nothing else is needed on the client (codex round 8, Fix 2).
  */
-const BUSY_MESSAGE = "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops."
+const BUSY_MESSAGE = "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops."
 
 /** The refusal when a start ends with no more specific reason on record. */
 const DID_NOT_START_REASON = "The server did not start."
