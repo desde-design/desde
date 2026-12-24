@@ -112,6 +112,8 @@ function route(path: string, method: string): Response | null {
   }
   if (path.startsWith("/api/v1/tokens/")) return new Response(null, { status: 204 })
 
+  if (path === "/api/v1/connect/account") return json({ name: "Sam Rivera", canSync: true })
+
   // ---- github -------------------------------------------------------------
   if (path === "/api/v1/github/installations") {
     return json({
