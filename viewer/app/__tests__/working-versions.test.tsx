@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, describe, expect, it } from "vitest"
+import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
+import { NeverDeployed } from "../project/[slug]/never-deployed"
 import { versionHref, versionIdFromLink } from "../project/version-link"
 import { VersionMenu } from "../project/version-menu"
 import { describeChanges, versionNotice, type WorkingVersionSummary } from "../project/working-versions"
@@ -19,6 +21,10 @@ const version: WorkingVersionSummary = {
   installFailed: null,
 }
 
+afterEach(cleanup)
+
+const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
+
 describe("the version menu", () => {
   it("lists each version as a link that can be shared", async () => {
     render(<VersionMenu slug="demo" list={{ versions: [version], unavailable: null }} current={null} />)
@@ -36,6 +42,70 @@ describe("the version menu", () => {
   it("names the version on screen", () => {
     render(<VersionMenu slug="demo" list={{ versions: [], unavailable: null }} current={version} />)
     expect(screen.getByRole("button", { name: "Choose a version" }).textContent).toBe("Mo · feature-x")
+  })
+})
+
+describe("Connect Claude Code in the menu", () => {
+  function Menu({ versions, unavailable = null }: { versions: WorkingVersionSummary[]; unavailable?: string | null }) {
+    useFetchOverride(routeTable({ "GET /api/v1/connect/account": ok({ name: "Sam", canSync: true }) }))
+    return <VersionMenu slug="demo" list={{ versions, unavailable }} current={null} />
+  }
+  const second = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "new-menu" }
+
+  it.each([
+    ["no versions", []],
+    ["two versions", [version, second]],
+  ])("is the last item with %s, and opens the steps after the menu closes", async (_name, versions) => {
+    render(<Menu versions={versions} />)
+    openMenu()
+    const items = await screen.findAllByRole("menuitem")
+    expect(items).toHaveLength(versions.length + 2)
+    expect(items.at(-1)?.textContent).toBe("Connect Claude Code")
+
+    fireEvent.click(items.at(-1)!)
+    const dialog = await screen.findByRole("dialog", { name: "Connect Claude Code" })
+    expect(await within(dialog).findByText("/desde:connect http://localhost:3000")).toBeTruthy()
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    expect(screen.getByRole("dialog", { name: "Connect Claude Code" })).toBeTruthy()
+  })
+
+  it("says what will show here, without the command", async () => {
+    render(<Menu versions={[]} />)
+    openMenu()
+    expect(
+      await screen.findByText("Work that is not on GitHub yet shows here when someone uses Claude Code in this repo."),
+    ).toBeTruthy()
+  })
+
+  it.each([
+    ["no versions", []],
+    ["a version from before", [version]],
+  ])("is replaced by the reason when the project can't show unfinished work: %s", async (_name, versions) => {
+    render(<Menu versions={versions} unavailable="Uploaded projects have no repo." />)
+    openMenu()
+    expect(await screen.findByText("Uploaded projects have no repo.")).toBeTruthy()
+    expect(screen.queryByRole("menuitem", { name: "Connect Claude Code" })).toBeNull()
+  })
+})
+
+describe("the page of a project that was never deployed", () => {
+  function Page({ role }: { role: string | null }) {
+    const user = role && { id: "u1", provider: "email", email: "sam@example.com", displayName: "Sam", avatarUrl: "", role, createdAt: "" }
+    useFetchOverride(routeTable({ "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: "/signin", emailSignInEnabled: true }) }))
+    return <NeverDeployed project={{ id: "p1", slug: "demo", name: "Demo", activeDeploymentId: null, access: "public-link" }} />
+  }
+
+  it.each(["admin", "editor", "viewer"])("has the menu before anyone has a version, for the %s role", async (role) => {
+    render(<Page role={role} />)
+    expect(await screen.findByRole("button", { name: "Choose a version" })).toBeTruthy()
+    openMenu()
+    expect(await screen.findByRole("menuitem", { name: "Connect Claude Code" })).toBeTruthy()
+  })
+
+  it("has no menu for someone who is signed out, because they can't see unfinished work", async () => {
+    render(<Page role={null} />)
+    expect(await screen.findByText("Never deployed")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Choose a version" })).toBeNull()
   })
 })
 

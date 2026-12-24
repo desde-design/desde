@@ -89,8 +89,14 @@ export function NeverDeployed({
           surface outside the review iframe. `href="/"` so the wordmark goes
           back to the dashboard. */}
       <AppHeader href="/">
-        {list && list.versions.length > 0 ? (
-          <VersionMenu slug={project.slug} list={list} current={null} label="Working versions" />
+        {/* The server lists no working versions for someone who is signed out, so they get no menu. */}
+        {user ? (
+          <VersionMenu
+            slug={project.slug}
+            list={list ?? { versions: [], unavailable: null }}
+            current={null}
+            label="Working versions"
+          />
         ) : null}
         <AccountMenu size="icon" />
       </AppHeader>

@@ -7,6 +7,7 @@ import { LOCAL_OPERATOR_SENTENCE } from "../signin/sign-in-copy"
 import { cn } from "@/lib/utils"
 import { useCurrentUser } from "../use-current-user"
 import { AccountPanel } from "./account-panel"
+import { ClaudeCodePanel } from "./claude-code-panel"
 import { TokensPanel } from "./tokens-panel"
 import { MembersPanel } from "./members-panel"
 import { DomainRulesPanel } from "./domain-rules-panel"
@@ -75,8 +76,8 @@ import { InstanceSettingsPanel } from "./instance-settings-panel"
  * sections are shown ONLY to an Admin — the panels each self-gate to `null`
  * for anyone else (the server enforces the real access control via
  * `requireInstanceAdmin`), and the nav omits them entirely so a Viewer or
- * Editor never lands on a blank pane. Account and Tokens are visible to
- * everyone who can sign in.
+ * Editor never lands on a blank pane. Account, Tokens and Claude Code
+ * are visible to everyone who can sign in.
  *
  * ## Adding a section
  *
@@ -86,6 +87,7 @@ import { InstanceSettingsPanel } from "./instance-settings-panel"
 const BASE_SECTIONS = [
   { id: "account", label: "Account" },
   { id: "tokens", label: "Tokens" },
+  { id: "claude-code", label: "Claude Code" },
 ] as const
 
 const ADMIN_SECTIONS = [
@@ -137,7 +139,7 @@ export function SettingsNav() {
     this component server-renders, so the server sees "account" and the
     client may see "github" — but the two produce the SAME DOM. `user` is
     null on the server AND on the client's first render (its fetch has not
-    resolved), so `sections` holds only the base pair and `activeSection`
+    resolved), so `sections` holds only the base ones and `activeSection`
     below resolves to "account" either way. React hydrates against markup,
     not state, and the markup is identical. The requested section takes
     effect one render later, when the role arrives and makes it available.
@@ -341,6 +343,7 @@ export function SettingsNav() {
       <div className="flex min-w-0 flex-1 flex-col gap-5">
         {activeSection === "account" ? <AccountPanel /> : null}
         {activeSection === "tokens" ? <TokensPanel /> : null}
+        {activeSection === "claude-code" ? <ClaudeCodePanel /> : null}
         {activeSection === "members" ? <MembersPanel /> : null}
         {activeSection === "domains" ? <DomainRulesPanel /> : null}
         {activeSection === "github" ? <GithubPanel /> : null}

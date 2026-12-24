@@ -65,14 +65,13 @@ export interface WorkingVersions {
   view(version: WorkingVersion): Promise<WorkingVersionView>
   /** Starts it when it isn't running, and brings it up to date. */
   start(version: WorkingVersion, project: Project): Promise<void>
-  /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
   /**
    * The owner has its page open, until the returned function is called. A sync
    * starts a version only then. One that arrived while no page was open starts
    * it now: after a server restart, a sync can be faster than the open page.
    */
   pageOpened(version: WorkingVersion, project: Project): () => void
-  /** Fetches GitHub's branches and counts again. At most once a minute per project unless forced. */
+  /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
   /**

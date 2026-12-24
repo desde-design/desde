@@ -16,10 +16,14 @@ export interface ConnectCardProps {
   go?: (url: string) => void
 }
 
-interface Account {
+/** What `GET /api/v1/connect/account` answers. */
+export interface Account {
   name: string
   canSync: boolean
 }
+
+export const ONLY_EDITORS_CAN_SYNC =
+  "Only editors and admins can sync from Claude Code. Ask an admin to change your role."
 
 const SIGN_IN = (
   <>
@@ -80,7 +84,7 @@ export function ConnectCard({
   const problem = !valid
     ? "This link is incomplete. Run /desde:connect again in Claude Code."
     : account?.canSync === false
-      ? "Only editors and admins can sync from Claude Code. Ask an admin to change your role."
+      ? ONLY_EDITORS_CAN_SYNC
       : error
 
   return (

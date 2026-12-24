@@ -1,4 +1,4 @@
-import { CONNECT_SURFACE } from "./fixtures/connect"
+import { CONNECT_STEPS_SURFACE, CONNECT_SURFACE } from "./fixtures/connect"
 import { NO_LIVE_ADDRESS_SURFACE } from "./fixtures/no-live-address"
 import type { SurfaceEntry, SurfaceState } from "@/components/gallery/types"
 import { findStateInRegistry } from "@/components/gallery/types"
@@ -47,6 +47,7 @@ export const SURFACE_REGISTRY: readonly SurfaceEntry[] = [
   // Dialogs the review screen opens.
   PROJECT_ACCESS_SURFACE,
   PROJECT_REPO_PANEL_SURFACE,
+  CONNECT_STEPS_SURFACE,
   // Panels that live inside a screen or a dialog.
   ACCOUNT_MENU_SURFACE,
   BUILD_PANEL_SURFACE,
