@@ -898,10 +898,10 @@ describe("build queue", () => {
     const rounds = DEPLOYMENT_RETENTION_COUNT + 1
     const ids: string[] = []
     for (let i = 0; i < rounds; i++) {
-      const id = await queue.start(project.id, BRANCH_BUILD)
-      ids.push(id)
-      await new Promise((r) => setTimeout(r, 50))
+      // Refused until the build before it is finished.
+      ids.push(await vi.waitFor(() => queue.start(project.id, BRANCH_BUILD), 10_000))
     }
+    await vi.waitFor(() => expect(assets.deleted).toContain(ids[0]), 10_000)
     await queue.shutdown()
 
     // The oldest deployment's assets were reclaimed once it fell out of the

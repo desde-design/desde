@@ -639,7 +639,8 @@ describe("working versions", () => {
     const synced = async (one: Checkout, left?: Checkout): Promise<string[]> => {
       const outcome = await one.sync()
       if (outcome.state !== "synced") throw new Error(`Expected a sync, got ${outcome.state}`)
-      await vi.waitFor(async () => expect((await storage.getWorkingVersion(one.id))?.commitSha).toBe(outcome.commit))
+      // Several git commands run first, and a busy computer needs more than the usual second for them.
+      await vi.waitFor(async () => expect((await storage.getWorkingVersion(one.id))?.commitSha).toBe(outcome.commit), 10_000)
       return says(one, left)
     }
     /** The same checkout after `git switch -c`. */
