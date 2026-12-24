@@ -37,9 +37,13 @@ export interface DeploymentsPanelProps {
  * guard rather than cast, because `buildLog` is omitted for a non-owner
  * (security audit S7), so the shape genuinely varies by caller and an
  * unchecked cast would be a lie about it.
+ *
+ * The list has the main branch's builds. `including` adds one more, which a
+ * link in an email about another branch names.
  */
-export async function loadDeployments(projectId: string): Promise<DeploymentView[]> {
-  const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments`)
+export async function loadDeployments(projectId: string, including?: string): Promise<DeploymentView[]> {
+  const query = including === undefined ? "" : `?deployment=${encodeURIComponent(including)}`
+  const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments${query}`)
   const raw = (body as { deployments?: unknown } | null)?.deployments
   return Array.isArray(raw) ? raw.filter(isDeploymentView) : []
 }
@@ -173,7 +177,7 @@ export function DeploymentsPanel({
   useEffect(() => {
     if (!openIsStale) return
     let cancelled = false
-    loadDeployments(projectId)
+    loadDeployments(projectId, openDeploymentId)
       .then((list) => {
         if (!cancelled) setDeployments(list)
       })

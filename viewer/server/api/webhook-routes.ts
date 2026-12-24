@@ -12,6 +12,7 @@ import { Router } from "express"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { AppDeps, RawBodyRequest } from "../create-app"
 import type { Project } from "../storage/types"
+import { sameRepo } from "../build/pushed-work"
 
 /**
  * Constant-time compare of two signature strings.
@@ -203,29 +204,32 @@ export function createWebhookRoutes(deps: AppDeps): Router {
         res.json({ ok: true, ignored: "not a branch push" })
         return
       }
-      // A branch DELETE arrives as a push whose `after` is all zeroes.
-      // Building it would clone a ref that no longer exists.
-      if (after && /^0+$/.test(after)) {
-        res.json({ ok: true, ignored: "branch deleted" })
-        return
+      const pushedTo = { owner: fullName.slice(0, fullName.indexOf("/")), name: fullName.slice(fullName.indexOf("/") + 1) }
+      const isConnected = (p: Project): boolean => sameRepo(p, pushedTo)
+      const matches = (await deps.storage.listProjects()).filter(isConnected)
+      // Every connected project hears about every push: its working versions may
+      // have been pushed. After the builds are in line, because fetching finds
+      // the same push without knowing who made it.
+      const fetchFromGitHub = () => {
+        for (const project of matches) {
+          void deps.workingVersions
+            .refresh(project, true)
+            .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+        }
       }
 
-      const projects = await deps.storage.listProjects()
-      // Every connected project hears about every branch: its working versions
-      // may have been pushed, whether or not it deploys by itself.
-      for (const project of projects) {
-        const cfg = project.repoConfig
-        if (!cfg || `${cfg.owner}/${cfg.name}`.toLowerCase() !== fullName) continue
-        void deps.workingVersions
-          .refresh(project, true)
-          .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+      // A branch DELETE arrives as a push whose `after` is all zeroes.
+      if (after && /^0+$/.test(after)) {
+        for (const project of matches) {
+          // Not waited for: it can have a build to stop, and GitHub gives up after ten seconds.
+          void deps.github.buildQueue
+            ?.removeBranch(project.id, branch)
+            .catch((error: unknown) => console.error("[viewer] could not remove a deleted branch:", error))
+        }
+        fetchFromGitHub()
+        res.json({ ok: true, matched: matches.length, deleted: branch })
+        return
       }
-      const deploysThisPush = (p: Project): boolean => {
-        const cfg = p.repoConfig
-        if (!cfg || !cfg.autoDeploy) return false
-        return `${cfg.owner}/${cfg.name}`.toLowerCase() === fullName && cfg.branch === branch
-      }
-      const matches = projects.filter(deploysThisPush)
 
       // Before the queue is read, not after: an await in between could leave
       // this holding a queue a reload has already replaced.
@@ -238,16 +242,17 @@ export function createWebhookRoutes(deps: AppDeps): Router {
       const outcomes: string[] = []
       for (const project of matches) {
         if (!buildQueue) break
-        // Never throws, and never refuses: a project that is mid-build, or a
-        // Viewer with every slot taken, gets to this push afterwards.
+        // Never throws, and never refuses: a push that can't start now waits.
         outcomes.push(
           await buildQueue.startFromPush(project.id, {
+            branch,
             commitSha: after,
             startedByUserId,
-            stillWanted: deploysThisPush,
+            stillWanted: isConnected,
           }),
         )
       }
+      fetchFromGitHub()
       const count = (outcome: string) => outcomes.filter((o) => o === outcome).length
 
       // Always 200, even when nothing matched. GitHub shows a failed delivery

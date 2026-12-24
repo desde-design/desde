@@ -69,6 +69,8 @@ function deployment(id: string, status: "deployed" | "failed" | "building") {
 
 /** What `GET …/deployments` answers. A test replaces it to make the list move. */
 let rows: ReturnType<typeof deployment>[] = []
+/** And with `?deployment=d-branch`, on top of those. */
+let linkedRows: ReturnType<typeof deployment>[] = []
 let repoConfig: unknown = null
 let me: { user: typeof EDITOR.user | null; authEnabled: boolean } = EDITOR
 
@@ -83,7 +85,14 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
     "GET /api/v1/github/installations": ok({ configured: false, installations: [] }),
     "GET /api/v1/me": ok(me),
   }
-  useFetchOverride(routeTable(routes))
+  const table = routeTable(routes)
+  useFetchOverride({
+    match: table.match,
+    respond: (url, init) =>
+      url.endsWith("/deployments?deployment=d-branch")
+        ? ok({ deployments: [...linkedRows, ...rows] })
+        : table.respond(url, init),
+  })
   return children
 }
 
@@ -242,6 +251,23 @@ describe("See what went wrong", () => {
 })
 
 describe("a link from the email, ?deployment={id}", () => {
+  // The list has the main branch's builds. A branch's build is asked for by id.
+  it.each(["a project", "a project with nothing built yet"])("opens a failed build of a branch, on %s", async (which) => {
+    rows = [deployment("live", "deployed")]
+    linkedRows = [deployment("d-branch", "failed")]
+    repoConfig = { owner: "acme", name: "checkout", branch: "main" }
+    if (which === "a project") renderShell({ initialDeploymentId: "d-branch" })
+    else {
+      rows = []
+      render(
+        <Routes>
+          <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d-branch" />
+        </Routes>,
+      )
+    }
+    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d-branch")
+  })
+
   it("opens that deployment's details, and closing them drops the parameter", async () => {
     rows = [deployment("d1", "failed"), deployment("live", "deployed")]
     window.history.replaceState(null, "", "/project/checkout?deployment=d1")

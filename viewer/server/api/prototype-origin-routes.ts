@@ -1,6 +1,7 @@
 import { Router, type Request } from "express"
 import type { AppDeps } from "../create-app"
 import {
+  branchOf,
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
   type ProjectReadPolicy,
@@ -516,6 +517,18 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
   // router, so the path this route names is the one that router answers.
   const bridgeAssetPath = bridgeAssetRelPath(deps.bridgeVersion ?? "dev")
 
+  /**
+   * Opening a project finds what was pushed to it, at most once a minute, for a
+   * server that GitHub can't reach (X36). The page hears about the new build
+   * from the stream below, so nothing waits for this.
+   */
+  const lookAtGitHub = (projectId: string): void => {
+    void (async () => {
+      const project = await deps.storage.getProject(projectId)
+      if (project) await deps.workingVersions.refresh(project)
+    })().catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+  }
+
   router.get("/projects/:id/prototype-origin", async (req, res) => {
     // On EVERY response, including the refusals below. The answer names a
     // listener port that is reaped when idle, so a cached one is a link to a
@@ -534,9 +547,11 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id))
+    const branch = branchOf(req)
+    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
     if (!access) return
     const { project, policy } = access
+    lookAtGitHub(project.id)
 
     let result: PrototypeOriginResult
     try {
@@ -548,7 +563,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
         policy,
         requestHost: req.headers.host,
         statedOrigin: stated.origin,
-        stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id)).ok,
+        stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id, branch)).ok,
       })
     } catch (error) {
       if (error instanceof AccessRevokedDuringOpen) {
@@ -635,7 +650,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id))
+    const branch = branchOf(req)
+    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
     if (closed) return
     if (!access) return
     const { project } = access
@@ -667,6 +683,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
+    lookAtGitHub(project.id)
     const requestHost = req.headers.host
 
     res.status(200)
@@ -709,7 +726,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      * down pass `readableProjectNow`, which also ends the stream.
      */
     const stillReadableAtConnect = async (): Promise<boolean> =>
-      (await resolveProjectReadAccess(deps, req, project.id)).ok
+      (await resolveProjectReadAccess(deps, req, project.id, branch)).ok
     let current: PrototypeOriginResult
     try {
       current = await buildPrototypeOriginBody({
@@ -854,7 +871,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      */
     const stillReadable = async (): Promise<boolean> => (await readableProjectNow()) !== null
     const readableProjectNow = async (): Promise<Project | null> => {
-      const outcome = await resolveProjectReadAccess(deps, req, project.id)
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) {
         // Ending the stream is not enough (codex round 44): the page keeps
         // the origin it last had, and a pinned loopback request skips this
@@ -1122,7 +1139,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       if (closed) return
       const freshProject = await readableProjectNow()
       if (closed || !freshProject) return
-      const failure = await loadDeploymentFailure(deps.storage, freshProject)
+      const failure = await loadDeploymentFailure(deps.storage, freshProject, branch)
       if (closed) return
       res.write(`event: deployment-failure\ndata: ${JSON.stringify(failure)}\n\n`)
     }

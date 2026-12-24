@@ -61,6 +61,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
   return {
     async run(request: BuildRequest): Promise<BuildResult> {
       const { repo, deployment, onLog, signal } = request
+      const branch = deployment.branch ?? repo.branch
       // Populated once the installation token is minted, below. `say`
       // redacts against whatever this array holds AT CALL TIME — every
       // `say()` call in this function happens after minting, so this is a
@@ -170,11 +171,11 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         const authHeader = `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`
 
         beginStep("Clone")
-        say(`Cloning ${repo.owner}/${repo.name} @ ${repo.branch}\n`)
+        say(`Cloning ${repo.owner}/${repo.name} @ ${branch}\n`)
         // Shallow: a full-history clone of a large repo costs minutes for
         // nothing — a build only ever needs one tree.
         const cloneArgs = ["-c", `http.extraHeader=${authHeader}`, "clone", "--depth", "1"]
-        if (!request.commitSha) cloneArgs.push("--branch", repo.branch, "--single-branch")
+        if (!request.commitSha) cloneArgs.push("--branch", branch, "--single-branch")
         cloneArgs.push(cloneUrl, checkout)
         const cloned = await step("git", cloneArgs)
         if (cloned.code !== 0) {

@@ -1803,6 +1803,161 @@ export function storageAdapterContract(
       })
     })
 
+    /** MOD-140, Task 25b. Each branch has its own current build. */
+    describe("a build for each branch", () => {
+      async function connected(store: StorageAdapter, slug = "acme", branch = "main", name = "proto") {
+        const project = await store.createProject({ slug, name: "Acme" })
+        await connect(store, project.id, branch, name)
+        return project
+      }
+      const connect = (store: StorageAdapter, projectId: string, branch: string, name = "proto") =>
+        store.setProjectRepoConfig(projectId, {
+          installationId: 1,
+          owner: "acme",
+          name,
+          defaultBranch: "main",
+          branch,
+          installCommand: "npm ci",
+          buildCommand: "npm run build",
+          outputDir: "",
+          autoDeploy: true,
+        })
+      const deployed = (store: StorageAdapter, projectId: string, branch?: string) =>
+        store.createDeployment({ projectId, branch, status: "deployed" })
+
+      it("records the branch of a deployment, and null for an uploaded one", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const pushed = await deployed(store, p.id, "feature/x")
+        const uploaded = await deployed(store, p.id)
+        expect((await store.getDeployment(pushed.id))?.branch).toBe("feature/x")
+        expect((await store.getDeployment(uploaded.id))?.branch).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch's build becomes current for that branch, and the project still opens the main one", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await deployed(store, p.id, "main")
+        await store.activateDeployment(p.id, main.id)
+        const feature = await deployed(store, p.id, "feature/x")
+        expect((await store.activateDeployment(p.id, feature.id)).activatedAt).toBeTypeOf("string")
+
+        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(main.id)
+        const branches = await store.listProjectBranches(p.id)
+        expect(branches.map((b) => [b.branch, b.activeDeploymentId])).toEqual([
+          ["feature/x", feature.id],
+          ["main", main.id],
+        ])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch keeps its id from one build to the next, and can be read by it", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.activateDeployment(p.id, (await deployed(store, p.id, "feature/x")).id)
+        const [before] = await store.listProjectBranches(p.id)
+        expect(before.id).toMatch(/^[a-z0-9]{16}$/)
+        const next = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, next.id)
+        expect(await store.getProjectBranch(before.id)).toEqual({ ...before, activeDeploymentId: next.id })
+        expect(await store.getProjectBranch("nope")).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("an upload becomes what the project opens, and leaves the branches alone", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await deployed(store, p.id, "main")
+        await store.activateDeployment(p.id, main.id)
+        const upload = await deployed(store, p.id)
+        await store.activateDeployment(p.id, upload.id)
+        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(upload.id)
+        expect((await store.listProjectBranches(p.id)).map((b) => b.activeDeploymentId)).toEqual([main.id])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("remembers the last push of a branch, with or without a build", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.setBranchPush(p.id, "feature/x", "sha-1")
+        await store.setBranchPush(p.id, "feature/x", "sha-2")
+        expect(await store.listProjectBranches(p.id)).toMatchObject([
+          { projectId: p.id, branch: "feature/x", activeDeploymentId: null, lastPushSha: "sha-2" },
+        ])
+        const build = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, build.id)
+        expect(await store.listProjectBranches(p.id)).toMatchObject([
+          { activeDeploymentId: build.id, lastPushSha: "sha-2" },
+        ])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a removed branch is gone, and its deployments stay in the history", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const build = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, build.id)
+        await store.removeProjectBranch(p.id, "feature/x")
+        await store.removeProjectBranch(p.id, "never-there")
+        expect(await store.listProjectBranches(p.id)).toEqual([])
+        expect((await store.getDeployment(build.id))?.branch).toBe("feature/x")
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("notes the branches a repo already had once, until another repo is connected", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.recordStartingBranches(p.id, [{ branch: "old", sha: "sha-old" }])
+        expect(await store.hasStartingBranches(p.id)).toBe(true)
+        expect(await store.listProjectBranches(p.id)).toMatchObject([{ branch: "old", lastPushSha: "sha-old" }])
+        await connect(store, p.id, "develop")
+        expect(await store.hasStartingBranches(p.id)).toBe(true)
+        await connect(store, p.id, "develop", "another-repo")
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.recordStartingBranches(p.id, [])
+        await store.clearProjectRepoConfig(p.id)
+        await connect(store, p.id, "develop", "another-repo")
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("getLatestFinishedDeployment reads what the project opens, or one branch", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await store.createDeployment({ projectId: p.id, branch: "main", status: "failed" })
+        const feature = await store.createDeployment({ projectId: p.id, branch: "feature/x", status: "failed" })
+        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(main.id)
+        expect((await store.getLatestFinishedDeployment(p.id, "feature/x"))?.id).toBe(feature.id)
+        expect(await store.getLatestFinishedDeployment(p.id, "other")).toBeNull()
+        const upload = await deployed(store, p.id)
+        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(upload.id)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("drops a deleted project's branches and leaves another project's alone", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const other = await connected(store, "other")
+        await store.setBranchPush(p.id, "feature/x", "sha-1")
+        await store.setBranchPush(other.id, "feature/x", "sha-1")
+        await store.deleteProject(p.id)
+        expect(await store.listProjectBranches(p.id)).toEqual([])
+        expect(await store.listProjectBranches(other.id)).toHaveLength(1)
+        await store.close()
+        await opts.cleanup?.()
+      })
+    })
+
     describe("working versions", () => {
       const at = (second: number): string => `2027-01-01T00:00:${String(second).padStart(2, "0")}.000Z`
 

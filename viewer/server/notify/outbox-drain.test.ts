@@ -222,6 +222,27 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })
 
+  it.each([
+    ["not built yet, while main is live", false, "Nothing is live yet."],
+    ["built before", true, "The previous version is still live."],
+  ])("names the branch and says what is live on it: %s", async (_when, builtBefore, expected) => {
+    const { storage, email, config, editor, project } = await seedFailure()
+    await storage.setProjectRepoConfig(project.id, {
+      owner: "acme", name: "web", installationId: 1, defaultBranch: "main", branch: "main",
+      installCommand: "", buildCommand: "", outputDir: "", autoDeploy: true,
+    })
+    for (const branch of builtBefore ? ["main", "feature/x"] : ["main"]) {
+      const live = await storage.createDeployment({ projectId: project.id, branch })
+      await storage.activateDeployment(project.id, live.id)
+    }
+    const failed = await storage.createDeployment({ projectId: project.id, branch: "feature/x", startedByUserId: editor.id })
+    await storage.failDeployment(failed.id, { reason: "Build failed", notify: true })
+    await runOutboxDrainTick({ storage, email, config })
+    const html = email.calls.find((c) => c.html.includes(failed.id))?.html
+    expect(html).toContain("Branch: feature/x")
+    expect(html).toContain(expected)
+  })
+
   it("marks the row error when the deployment is gone", async () => {
     const { storage, email, config, notification } = await seedFailure()
     vi.spyOn(storage, "getDeployment").mockResolvedValue(null)

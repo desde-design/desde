@@ -6,6 +6,7 @@ import {
   INTERRUPTED_BUILD_LOG_LINE,
   INTERRUPTED_DEPLOYMENT_REASON,
 } from "./log-append"
+import { newVersionId } from "../working-versions/version-id"
 import { omitUndefined } from "./patch-utils"
 import type {
   CreateUserInput,
@@ -22,6 +23,7 @@ import type {
   NotificationOutbox,
   Participant,
   Project,
+  ProjectBranch,
   ProjectCreateInput,
   ProjectMember,
   ProjectRepoConfig,
@@ -50,6 +52,9 @@ import type { Comment } from "@/types/bridge"
 export class InMemoryStorage implements StorageAdapter {
   private projects = new Map<string, Project>()
   private deployments = new Map<string, Deployment>()
+  private branches: ProjectBranch[] = []
+  /** Projects whose repo's branches were noted when it was connected. */
+  private startingBranches = new Set<string>()
   private comments: Comment[] = []
   private participants: Participant[] = []
   private outbox: NotificationOutbox[] = []
@@ -195,13 +200,56 @@ export class InMemoryStorage implements StorageAdapter {
       throw new Error(`Deployment ${deploymentId} does not belong to project ${projectId}`)
     }
     const stamped: Deployment = { ...deployment, activatedAt: this.nextTimestamp() }
-    this.projects.set(projectId, { ...project, activeDeploymentId: deploymentId })
+    if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
+      this.projects.set(projectId, { ...project, activeDeploymentId: deploymentId })
+    }
+    if (deployment.branch !== null) {
+      this.patchBranch(projectId, deployment.branch, { activeDeploymentId: deploymentId })
+    }
     this.deployments.set(deploymentId, stamped)
     return { ...stamped }
   }
 
+  private patchBranch(projectId: string, branch: string, patch: Partial<ProjectBranch>): void {
+    const found = this.branches.find((b) => b.projectId === projectId && b.branch === branch)
+    if (found) Object.assign(found, patch)
+    else this.branches.push({ id: newVersionId(), projectId, branch, activeDeploymentId: null, lastPushSha: null, ...patch })
+  }
+
+  async listProjectBranches(projectId: string): Promise<ProjectBranch[]> {
+    return this.branches
+      .filter((b) => b.projectId === projectId)
+      // By code unit, like SQLite's default order.
+      .sort((a, b) => (a.branch < b.branch ? -1 : 1))
+      .map((b) => ({ ...b }))
+  }
+
+  async getProjectBranch(id: string): Promise<ProjectBranch | null> {
+    const found = this.branches.find((b) => b.id === id)
+    return found ? { ...found } : null
+  }
+
+  async setBranchPush(projectId: string, branch: string, sha: string): Promise<void> {
+    this.patchBranch(projectId, branch, { lastPushSha: sha })
+  }
+
+  async removeProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.branches = this.branches.filter((b) => b.projectId !== projectId || b.branch !== branch)
+  }
+
+  async hasStartingBranches(projectId: string): Promise<boolean> {
+    return this.startingBranches.has(projectId)
+  }
+
+  async recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void> {
+    for (const { branch, sha } of branches) this.patchBranch(projectId, branch, { lastPushSha: sha })
+    this.startingBranches.add(projectId)
+  }
+
   async deleteProject(id: string): Promise<void> {
     this.projects.delete(id)
+    this.branches = this.branches.filter((b) => b.projectId !== id)
+    this.startingBranches.delete(id)
     for (const [key, deployment] of this.deployments) {
       if (deployment.projectId === id) this.deployments.delete(key)
     }
@@ -218,6 +266,13 @@ export class InMemoryStorage implements StorageAdapter {
   async setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project> {
     const existing = this.projects.get(projectId)
     if (!existing) throw new NotFoundError("Project", projectId)
+    const before = existing.repoConfig
+    if (
+      before?.owner.toLowerCase() !== config.owner.toLowerCase() ||
+      before.name.toLowerCase() !== config.name.toLowerCase()
+    ) {
+      this.startingBranches.delete(projectId)
+    }
     const updated: Project = { ...existing, repoConfig: { ...config } }
     this.projects.set(projectId, updated)
     return this.cloneProject(updated)
@@ -226,6 +281,7 @@ export class InMemoryStorage implements StorageAdapter {
   async clearProjectRepoConfig(projectId: string): Promise<Project> {
     const existing = this.projects.get(projectId)
     if (!existing) throw new NotFoundError("Project", projectId)
+    this.startingBranches.delete(projectId)
     const updated: Project = { ...existing, repoConfig: null }
     this.projects.set(projectId, updated)
     return this.cloneProject(updated)
@@ -280,6 +336,7 @@ export class InMemoryStorage implements StorageAdapter {
     const deployment: Deployment = {
       id: randomUUID(),
       projectId: input.projectId,
+      branch: input.branch ?? null,
       status: input.status ?? "building",
       commitSha: input.commitSha ?? null,
       commitMessage: null,
@@ -312,8 +369,10 @@ export class InMemoryStorage implements StorageAdapter {
       .map((d) => ({ ...d }))
   }
 
-  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
-    return (await this.listDeployments(projectId)).find((d) => d.status !== "building") ?? null
+  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
+    const main = this.projects.get(projectId)?.repoConfig?.branch
+    const wanted = (d: Deployment) => (branch === undefined ? d.branch === null || d.branch === main : d.branch === branch)
+    return (await this.listDeployments(projectId)).find((d) => d.status !== "building" && wanted(d)) ?? null
   }
 
   async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {

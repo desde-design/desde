@@ -19,6 +19,7 @@ import {
   prototypePathPrefix,
   splitCapabilityPrefix,
 } from "./prototype-capability-path"
+import { projectAtAddress } from "./branch-address"
 import { verifyPrototypeCapability } from "./prototype-capability"
 import { readCookie } from "../auth/session-cookie"
 import { isSecurePublicUrl } from "../api/state-cookie"
@@ -606,7 +607,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // `null` whenever pinned — the pinned branch never reads the project
     // record, and asking for it would put a storage lookup (and a
     // slug-shaped existence oracle) on a path that has no use for either.
-    const project = pinned ? null : await deps.storage.getProjectBySlug(slug)
+    const project = pinned ? null : await projectAtAddress(deps.storage, slug)
     if (!pinned && !project) {
       // `next()`, not the 404, for anything but a read — see `writeMethod`.
       if (writeMethod) return next()

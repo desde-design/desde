@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http"
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import { verifyMachineToken } from "../auth/machine-token"
+import { createPushedWork } from "../build/pushed-work"
 import type { GitGrant } from "../git-store/git-http"
 import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
@@ -61,7 +62,7 @@ export interface WorkingVersions {
   view(version: WorkingVersion): Promise<WorkingVersionView>
   /** Starts it when it isn't running, and brings it up to date. */
   start(version: WorkingVersion, project: Project): Promise<void>
-  /** Fetches GitHub's branches and counts again. At most once a minute per project unless forced. */
+  /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
   /**
@@ -87,7 +88,7 @@ export function createWorkingVersions(deps: {
   storage: StorageAdapter
   store: GitStore
   launcher: RunnerLauncher
-  github: Pick<GithubRuntime, "appClient" | "config">
+  github: Pick<GithubRuntime, "appClient" | "config" | "buildQueue">
   now?: () => number
 }): WorkingVersions {
   const { storage, store, launcher } = deps
@@ -97,6 +98,7 @@ export function createWorkingVersions(deps: {
   const refreshedAt = new Map<string, number>()
   const installFailed = new Map<string, { showing: string }>()
   const watched = new Set<string>()
+  const pushedWork = createPushedWork({ storage, queue: () => deps.github.buildQueue, branches: store.branches })
   const changed = (projectId: string): void => {
     for (const listener of listeners.get(projectId) ?? []) listener()
   }
@@ -139,10 +141,12 @@ export function createWorkingVersions(deps: {
       const { token } = await app.createInstallationToken(repo.installationId)
       const api = deps.github.config.githubApp?.apiBaseUrl ?? "https://api.github.com"
       const basic = Buffer.from(`x-access-token:${token}`).toString("base64")
-      await store.refresh(project.id, {
-        url: `https://${new URL(api).host.replace(/^api\./, "")}/${repo.owner}/${repo.name}.git`,
-        authHeader: `Authorization: basic ${basic}`,
-      })
+      await pushedWork.look(project, () =>
+        store.refresh(project.id, {
+          url: `https://${new URL(api).host.replace(/^api\./, "")}/${repo.owner}/${repo.name}.git`,
+          authHeader: `Authorization: basic ${basic}`,
+        }),
+      )
     })
     for (const version of await storage.listWorkingVersions(project.id)) await recount(version)
     changed(project.id)

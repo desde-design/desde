@@ -26,7 +26,9 @@ export interface DeploymentFailedEmailInput {
   failureReason: string | null
   commitMessage: string | null
   commitSha: string | null
-  /** Whether an earlier version is still being served. */
+  /** `null` for an uploaded build. */
+  branch: string | null
+  /** Whether an earlier version of the same branch is still being served. */
   hasLiveVersion: boolean
   /** The Viewer's own origin, with no path. */
   baseUrl: string
@@ -54,6 +56,7 @@ export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subj
   const url = `${input.baseUrl}/project/${encodeURIComponent(input.projectSlug)}?deployment=${encodeURIComponent(input.deploymentId)}`
   const lines = [
     whatFailed(input.failedStep, input.failureReason),
+    input.branch ? `Branch: ${input.branch}` : null,
     versionLine(input),
     input.hasLiveVersion ? "The previous version is still live." : "Nothing is live yet.",
   ].filter((line) => line !== null)

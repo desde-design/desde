@@ -542,6 +542,41 @@ const workingVersionCheckedOut: Migration = {
 }
 
 /**
+ * Pushed work is built for every branch, and each branch has its own current
+ * build. What the project itself opens stays in `projects.active_deployment_id`.
+ *
+ * Until now only the branch chosen in the settings was ever built, so every
+ * existing deployment of a connected project gets that branch. `last_push_sha`
+ * starts at the newest one's commit, so opening the project builds only what
+ * was pushed since.
+ */
+const deploymentBranches: Migration = {
+  version: 15,
+  description: "deployments.branch, project_branches, project_repo_configs.starting_branches",
+  up(db) {
+    db.exec(`
+      ALTER TABLE deployments ADD COLUMN branch TEXT;
+      ALTER TABLE project_repo_configs ADD COLUMN starting_branches INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE project_branches (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        active_deployment_id TEXT,
+        last_push_sha TEXT,
+        UNIQUE (project_id, branch)
+      );
+      UPDATE deployments SET branch =
+        (SELECT branch FROM project_repo_configs rc WHERE rc.project_id = deployments.project_id);
+      INSERT INTO project_branches (id, project_id, branch, active_deployment_id, last_push_sha)
+        SELECT lower(hex(randomblob(8))), p.id, rc.branch, p.active_deployment_id,
+               (SELECT d.commit_sha FROM deployments d WHERE d.project_id = p.id
+                 ORDER BY d.created_at DESC, d.rowid DESC LIMIT 1)
+          FROM projects p JOIN project_repo_configs rc ON rc.project_id = p.id;
+    `)
+  },
+}
+
+/**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
  * `project_repo_configs` in sqlite-storage.ts for why a versioned mechanism
@@ -566,6 +601,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentFailures,
   workingVersions,
   workingVersionCheckedOut,
+  deploymentBranches,
 ]
 
 /**

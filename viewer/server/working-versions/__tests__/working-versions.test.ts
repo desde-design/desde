@@ -17,6 +17,7 @@ import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { AssetStore } from "../../assets/types"
+import type { BuildQueue } from "../../build/build-queue"
 import { generateMachineToken } from "../../auth/machine-token"
 import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
 import { loadConfig } from "../../config"
@@ -54,6 +55,7 @@ describe("working versions", () => {
   let versions: WorkingVersions
   /** A folder that plays the project's repo on GitHub, or null for a server without GitHub. */
   let onGithub: string | null
+  let buildQueue: BuildQueue | undefined
   const closers: (() => void)[] = []
 
   beforeEach(async () => {
@@ -62,6 +64,7 @@ describe("working versions", () => {
     log = ""
     refusal = new Error("no runner in this test")
     onGithub = null
+    buildQueue = undefined
     launcher = {
       open: async (spec) => {
         opened.push(spec.versionId)
@@ -101,7 +104,7 @@ describe("working versions", () => {
   const startServer = async (env: Record<string, string>) => {
     const config = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_SESSION_SECRET: SECRET, ...env })
     const appClient = { createInstallationToken: async () => ({ token: "t" }) } as never
-    const github = testGithubRuntime(onGithub === null ? {} : { overrides: { appClient } })
+    const github = testGithubRuntime(onGithub === null ? {} : { overrides: { appClient, ...(buildQueue ? { buildQueue } : {}) } })
     const store = createGitStore(await mkdtemp(join(tmpdir(), "desde-store-")))
     const workingVersions = createWorkingVersions({
       storage,
@@ -505,6 +508,47 @@ describe("working versions", () => {
       const second = await syncedVersion(people.mo)
       expect(second.id).toBe(mo.id)
       expect(await says(second)).toEqual([])
+    })
+  })
+
+  describe("with no message from GitHub", () => {
+    let queue: { startFromPush: ReturnType<typeof vi.fn>; pendingCommits: () => Map<string, string | null>; removeBranch: ReturnType<typeof vi.fn> }
+    let laptop: string
+    const pushTo = async (branch: string) => {
+      await git(laptop, ["commit", "-q", "--allow-empty", "-m", branch])
+      await git(laptop, ["push", "-q", String(onGithub), `HEAD:refs/heads/${branch}`])
+      return git(laptop, ["rev-parse", "HEAD"])
+    }
+    beforeEach(async () => {
+      const github = await mkdtemp(join(tmpdir(), "desde-github-"))
+      await git(github, ["init", "-q", "--bare"])
+      onGithub = github
+      laptop = await mkdtemp(join(tmpdir(), "desde-laptop-"))
+      await git(laptop, ["init", "-q", "-b", "main"])
+      queue = {
+        startFromPush: vi.fn(async (id: string, push: { branch: string; commitSha: string }) => {
+          await storage.setBranchPush(id, push.branch, push.commitSha)
+          return "started"
+        }),
+        pendingCommits: () => new Map(),
+        removeBranch: vi.fn(async () => true),
+      }
+      buildQueue = queue as never
+      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+    })
+    const built = () => queue.startFromPush.mock.calls.map(([, push]) => [push.branch, push.commitSha])
+
+    it("builds what was pushed, once, and looks at most once a minute", async () => {
+      const main = await pushTo("main")
+      await pushTo("old")
+      await Promise.all([versions.refresh(project), versions.refresh(project)])
+      expect(built()).toEqual([["main", main]])
+      const old = await pushTo("old")
+      await versions.refresh(project)
+      expect(built()).toEqual([["main", main]])
+      await versions.refresh(project, true)
+      await versions.refresh(project, true)
+      expect(built()).toEqual([["main", main], ["old", old]])
     })
   })
 

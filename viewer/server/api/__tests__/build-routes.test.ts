@@ -138,6 +138,8 @@ describe("POST /projects/:id/deployments/build", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -178,6 +180,8 @@ describe("POST /projects/:id/deployments/build", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -223,6 +227,8 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -244,7 +250,7 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
 
   it("a signed-in manager", async () => {
     const { opts, ownerId } = await trigger((cookie) => ({ Cookie: cookie }))
-    expect(opts).toEqual({ commitSha: null, startedByUserId: ownerId })
+    expect(opts).toEqual({ branch: "main", commitSha: null, startedByUserId: ownerId })
   })
 
   it("a machine token's owner", async () => {

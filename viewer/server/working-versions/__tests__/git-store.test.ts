@@ -61,6 +61,19 @@ describe("the git store", () => {
     expect(await store.behind("p1", ref, "no-such-branch")).toBe(0)
   })
 
+  it("lists GitHub's branches as of the last fetch, without the ones that are gone", async () => {
+    await git(laptop, ["push", "-q", github, "HEAD:refs/heads/feature/x"])
+    await refresh()
+    const main = await git(github, ["rev-parse", "main"])
+    expect(await store.branches("p1")).toEqual([
+      { branch: "feature/x", sha: await git(laptop, ["rev-parse", "HEAD"]) },
+      { branch: "main", sha: main },
+    ])
+    await git(github, ["update-ref", "-d", "refs/heads/feature/x"])
+    await refresh()
+    expect((await store.branches("p1")).map((b) => b.branch)).toEqual(["main"])
+  })
+
   it("does not call a squash-merged branch unpushed again", async () => {
     await git(laptop, ["switch", "-qc", "feature-x"])
     await writeFile(join(laptop, "b.txt"), "b\n")

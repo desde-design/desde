@@ -173,6 +173,8 @@ export type DeploymentServe = "static" | "server"
 export interface Deployment {
   id: string
   projectId: string
+  /** The branch that was built, or `null` for an uploaded one. */
+  branch: string | null
   status: DeploymentStatus
   commitSha: string | null
   /**
@@ -251,8 +253,25 @@ export interface Deployment {
   createdAt: string
 }
 
+/** One branch of a project's repo: its current build, and what was last pushed to it. */
+export interface ProjectBranch {
+  /** Names the branch in addresses. Kept from one build to the next. */
+  id: string
+  projectId: string
+  branch: string
+  /** The build people see. `null` until one succeeds. */
+  activeDeploymentId: string | null
+  /**
+   * The newest push the server has dealt with: the last one it built or tried
+   * to build, or where the branch was when the repo was connected. A branch
+   * that is somewhere else on GitHub has been pushed to since.
+   */
+  lastPushSha: string | null
+}
+
 export interface DeploymentCreateInput {
   projectId: string
+  branch?: string | null
   status?: DeploymentStatus
   commitSha?: string | null
   startedByUserId?: string | null
@@ -648,8 +667,11 @@ export interface StorageAdapter {
   listProjects(): Promise<Project[]>
   updateProject(id: string, patch: ProjectUpdatePatch): Promise<Project>
   /**
-   * Makes a deployment its project's active one and stamps the deployment's
-   * `activatedAt`, as ONE change (codex round 49): the two used to be
+   * Makes a deployment the current one of its branch, and stamps its
+   * `activatedAt`. It also becomes what the project opens when its branch is
+   * the one chosen in the settings, or when it was uploaded.
+   *
+   * All of it is ONE change (codex round 49): the two used to be
    * separate writes, and a failure or a kill between them left a project
    * pointing at a row boot would later treat as never activated. Throws
    * `NotFoundError` for an unknown project or deployment, and refuses a
@@ -663,7 +685,7 @@ export interface StorageAdapter {
    * `participants`, `notification_outbox`, `notification_optouts`,
    * `project_members` (the access list), `project_repo_configs` (the
    * GitHub App connection), and `project_embedded_ids` (the Editor join
-   * key), before the `projects` row itself.
+   * key) and `project_branches`, before the `projects` row itself.
    */
   deleteProject(id: string): Promise<void>
 
@@ -719,6 +741,20 @@ export interface StorageAdapter {
    */
   clearProjectRepoConfig(projectId: string): Promise<Project>
 
+  /** A project's branches, by name. */
+  listProjectBranches(projectId: string): Promise<ProjectBranch[]>
+  getProjectBranch(id: string): Promise<ProjectBranch | null>
+  /** Sets `ProjectBranch.lastPushSha`, adding the branch when it is new. */
+  setBranchPush(projectId: string, branch: string, sha: string): Promise<void>
+  /** Forgets a branch. Its deployments stay in the history. No error when it isn't there. */
+  removeProjectBranch(projectId: string, branch: string): Promise<void>
+  /**
+   * The branches a repo already had when it was connected, so that only a
+   * later push builds them. Asked again when another repo is connected.
+   */
+  hasStartingBranches(projectId: string): Promise<boolean>
+  recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void>
+
   createDeployment(input: DeploymentCreateInput): Promise<Deployment>
   getDeployment(id: string): Promise<Deployment | null>
   /**
@@ -731,9 +767,10 @@ export interface StorageAdapter {
   listDeployments(projectId: string): Promise<Deployment[]>
   /**
    * The newest deployment that is not still building, or `null`. Same
-   * ordering and tie-break as `listDeployments`.
+   * ordering and tie-break as `listDeployments`. Without `branch` it looks at
+   * what the project itself opens: uploads, and the branch chosen in the settings.
    */
-  getLatestFinishedDeployment(projectId: string): Promise<Deployment | null>
+  getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null>
   updateDeployment(id: string, patch: DeploymentUpdatePatch): Promise<Deployment>
   /**
    * Marks a deployment failed, stores the reason and, when `notify` is true,

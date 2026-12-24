@@ -17,6 +17,7 @@ function input(over: Partial<DeploymentFailedEmailInput> = {}): DeploymentFailed
     failureReason: "Install failed",
     commitMessage: "Add payment step",
     commitSha: "0123456789abcdef",
+    branch: null,
     hasLiveVersion: true,
     baseUrl: "https://viewer.example.com",
     ...over,
@@ -61,6 +62,11 @@ describe("deploymentFailedEmail", () => {
     expect(text(deploymentFailedEmail(input()).html)).toContain('Version: &quot;Add payment step&quot;')
     expect(text(deploymentFailedEmail(input({ commitMessage: null })).html)).toContain("Version: 0123456 ")
     expect(text(deploymentFailedEmail(input({ commitMessage: null, commitSha: null })).html)).not.toContain("Version:")
+  })
+
+  it("names the branch, and leaves the line out for an upload", () => {
+    expect(text(deploymentFailedEmail(input({ branch: "a<b" })).html)).toContain("Branch: a&lt;b")
+    expect(text(deploymentFailedEmail(input()).html)).not.toContain("Branch:")
   })
 
   it("says what is live", () => {

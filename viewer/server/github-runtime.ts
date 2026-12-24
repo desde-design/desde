@@ -16,7 +16,7 @@
 
 import { join } from "node:path"
 import { createGitHubAuthProvider } from "./auth/github-auth-provider"
-import { createBuildQueue, type BuildQueue } from "./build/build-queue"
+import { createBuildQueue, maxBuildsAtOnce, type BuildQueue } from "./build/build-queue"
 import { createInProcessBuildRunner } from "./build/in-process-build-runner"
 import { createGitHubAppClient } from "./github/github-app-client"
 import type { AuthProvider } from "./auth/types"
@@ -205,6 +205,7 @@ export function createGithubRuntime(args: CreateGithubRuntimeArgs): GithubRuntim
                 onChange: args.onBuildChange,
                 onSettled: args.onBuildSettled,
                 emailConfigured: args.emailConfigured,
+                maxBuilds: maxBuildsAtOnce(),
                 ...(args.beforeCheckoutRemove
                   ? { beforeCheckoutRemove: args.beforeCheckoutRemove }
                   : {}),

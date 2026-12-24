@@ -84,25 +84,32 @@ function pushPayload(over: Record<string, unknown> = {}): string {
 
 describe("GitHub push webhook (Phase 3c-3)", () => {
   let storage: InMemoryStorage
-  let started: Array<{ projectId: string; commitSha: string | null; startedByUserId: string | null }>
+  let started: Array<{ projectId: string; branch: string; commitSha: string | null; startedByUserId: string | null }>
   let queue: BuildQueue
+  let removed: Array<[string, string]>
   const stillWantedBy = new Map<string, (p: Project) => boolean>()
   const refresh = vi.fn(async () => undefined)
 
   beforeEach(() => {
     storage = new InMemoryStorage()
     started = []
+    removed = []
     stillWantedBy.clear()
     queue = {
       start: async () => {
         throw new Error("a push must never use start(): it can be refused")
       },
-      async startFromPush(projectId, { commitSha, startedByUserId, stillWanted }) {
+      async startFromPush(projectId, { branch, commitSha, startedByUserId, stillWanted }) {
         stillWantedBy.set(projectId, stillWanted)
-        started.push({ projectId, commitSha, startedByUserId })
+        started.push({ projectId, branch, commitSha, startedByUserId })
         return "started"
       },
       activeDeploymentFor: () => undefined,
+      pendingCommits: () => new Map(),
+      async removeBranch(projectId, branch) {
+        removed.push([projectId, branch])
+        return true
+      },
       async shutdown() {},
     }
   })
@@ -164,17 +171,20 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const project = await seedProject()
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
+    expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
-  it("tells working versions about a push to any branch, with automatic deploys off", async () => {
-    const project = await seedProject({ autoDeploy: false })
+  it("tells working versions about a push to any branch, once its build is in line", async () => {
+    const project = await seedProject()
     await seedProject({ name: "another-repo" })
     refresh.mockClear()
+    const startedByThen: number[] = []
+    refresh.mockImplementationOnce(async () => void startedByThen.push(started.length))
     const body = pushPayload({ ref: "refs/heads/feature-x" })
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
     expect(refresh.mock.calls).toEqual([[expect.objectContaining({ id: project.id }), true]])
-    expect(started).toEqual([])
+    // Fetching first would find the same push, without knowing who made it.
+    expect(startedByThen).toEqual([1])
   })
 
   it("rejects a bad signature", async () => {
@@ -230,29 +240,31 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started).toEqual([])
   })
 
-  it("ignores a tag push and a branch deletion", async () => {
+  it("ignores a tag push", async () => {
     await seedProject()
     const tag = pushPayload({ ref: "refs/tags/v1" })
     await post(app(), tag, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(tag) }).expect(200)
-    // A branch delete arrives as a push whose `after` is all zeroes; building
-    // it would clone a ref that no longer exists.
-    const del = pushPayload({ after: "0".repeat(40) })
+    expect(started).toEqual([])
+  })
+
+  it("removes the build of a deleted branch, in every project of that repo, and builds nothing", async () => {
+    const project = await seedProject()
+    await seedProject({ name: "another-repo" })
+    // It arrives as a push whose `after` is all zeroes.
+    const del = pushPayload({ ref: "refs/heads/feature-x", after: "0".repeat(40) })
     await post(app(), del, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(del) }).expect(200)
     expect(started).toEqual([])
+    expect(removed).toEqual([[project.id, "feature-x"]])
   })
 
-  it("does not build a project whose configured branch differs", async () => {
-    await seedProject({ branch: "develop" })
+  it.each([
+    ["another branch than the main one", { branch: "develop" }],
+    ["a project whose old deploy setting is off", { autoDeploy: false }],
+  ])("builds a push to %s", async (_name, over) => {
+    const project = await seedProject(over)
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
-    expect(started).toEqual([])
-  })
-
-  it("does not build a project with autoDeploy off", async () => {
-    await seedProject({ autoDeploy: false })
-    const body = pushPayload()
-    await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
-    expect(started).toEqual([])
+    expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
   it("matches the repository case-insensitively", async () => {
@@ -262,7 +274,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started.map((s) => s.projectId)).toEqual([project.id])
   })
 
-  it("builds every project wired to the same repo and branch", async () => {
+  it("builds every project wired to the same repo", async () => {
     const a = await seedProject()
     const b = await seedProject()
     const body = pushPayload()
@@ -288,10 +300,10 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
     const now = (await storage.getProject(p.id))!
     const stillWanted = stillWantedBy.get(p.id)!
+    const withRepo = (change: object) => stillWanted({ ...now, repoConfig: { ...now.repoConfig!, ...change } })
     expect(stillWanted(now)).toBe(true)
-    for (const change of [{ autoDeploy: false }, { branch: "next" }, { name: "other" }]) {
-      expect(stillWanted({ ...now, repoConfig: { ...now.repoConfig!, ...change } })).toBe(false)
-    }
+    expect(withRepo({ autoDeploy: false, branch: "next" })).toBe(true)
+    expect(withRepo({ name: "other" })).toBe(false)
     expect(stillWanted({ ...now, repoConfig: null })).toBe(false)
   })
 
@@ -324,7 +336,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const first = await post(built, body, headers)
     expect(first.status).toBe(200)
     expect(first.body).toMatchObject({ matched: 1, started: 1 })
-    expect(started).toEqual([{ projectId: project.id, commitSha: "a".repeat(40), startedByUserId: null }])
+    expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
 
     const replay = await post(built, body, headers)
     expect(replay.status).toBe(200)

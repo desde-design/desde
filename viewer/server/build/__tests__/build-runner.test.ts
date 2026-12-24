@@ -163,6 +163,25 @@ describe("in-process build runner", () => {
     expect(result.commitMessage).toBe("init")
   })
 
+  it("builds the deployment's branch, not the one the project opens", async () => {
+    const src = await makeRepo({ "dist/index.html": "main" })
+    await run("git", ["checkout", "-q", "-b", "feature/x"], { cwd: src })
+    await fs.writeFile(join(src, "dist/index.html"), "feature")
+    await run("git", ["commit", "-q", "-am", "feature work"], { cwd: src })
+    await run("git", ["checkout", "-q", "-"], { cwd: src })
+    const assets = collectingAssets()
+    let log = ""
+    const result = await runnerFor(src, assets).run({
+      project: PROJECT,
+      repo: repoConfig(),
+      deployment: { ...DEPLOYMENT, branch: "feature/x" },
+      onLog: (c) => (log += c.text),
+    })
+    expect(result.commitMessage).toBe("feature work")
+    expect(assets.written.get("index.html")?.toString()).toBe("feature")
+    expect(log).toContain("@ feature/x")
+  })
+
   /**
    * A `server`-shaped build (Task 3) skips the asset store entirely and
    * keeps the checkout on disk instead, under `checkoutsRoot`, so the process

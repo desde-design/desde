@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
 import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_DEPLOYMENT_REASON } from "./log-append"
+import { newVersionId } from "../working-versions/version-id"
 import type {
   BuildStep,
   CreateUserInput,
@@ -25,6 +26,7 @@ import type {
   NotificationOutbox,
   Participant,
   Project,
+  ProjectBranch,
   ProjectAccess,
   ProjectCreateInput,
   ProjectMember,
@@ -83,6 +85,7 @@ interface ProjectRow {
 interface DeploymentRow {
   id: string
   project_id: string
+  branch: string | null
   status: string
   commit_sha: string | null
   commit_message: string | null
@@ -96,6 +99,14 @@ interface DeploymentRow {
   started_by_user_id: string | null
   failure_reason: string | null
   created_at: string
+}
+
+interface ProjectBranchRow {
+  id: string
+  project_id: string
+  branch: string
+  active_deployment_id: string | null
+  last_push_sha: string | null
 }
 
 interface ParticipantRow {
@@ -608,6 +619,7 @@ export class SqliteStorage implements StorageAdapter {
     return {
       id: row.id,
       projectId: row.project_id,
+      branch: row.branch,
       status: row.status as DeploymentStatus,
       commitSha: row.commit_sha,
       commitMessage: row.commit_message,
@@ -621,6 +633,16 @@ export class SqliteStorage implements StorageAdapter {
       startedByUserId: row.started_by_user_id,
       failureReason: row.failure_reason,
       createdAt: row.created_at,
+    }
+  }
+
+  private toProjectBranch(row: ProjectBranchRow): ProjectBranch {
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      branch: row.branch,
+      activeDeploymentId: row.active_deployment_id,
+      lastPushSha: row.last_push_sha,
     }
   }
 
@@ -832,7 +854,17 @@ export class SqliteStorage implements StorageAdapter {
     // the pointer and the stamp land together or not at all.
     this.db.exec("BEGIN IMMEDIATE")
     try {
-      this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(deploymentId, projectId)
+      if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
+        this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(deploymentId, projectId)
+      }
+      if (deployment.branch !== null) {
+        this.db
+          .prepare(
+            `INSERT INTO project_branches (id, project_id, branch, active_deployment_id) VALUES (?, ?, ?, ?)
+             ON CONFLICT (project_id, branch) DO UPDATE SET active_deployment_id = excluded.active_deployment_id`,
+          )
+          .run(newVersionId(), projectId, deployment.branch, deploymentId)
+      }
       this.db.prepare(`UPDATE deployments SET activated_at = ? WHERE id = ?`).run(activatedAt, deploymentId)
       this.db.exec("COMMIT")
     } catch (error) {
@@ -863,6 +895,7 @@ export class SqliteStorage implements StorageAdapter {
       this.db.prepare(`DELETE FROM project_members WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_repo_configs WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_embedded_ids WHERE project_id = ?`).run(id)
+      this.db.prepare(`DELETE FROM project_branches WHERE project_id = ?`).run(id)
       this.db
         .prepare(`DELETE FROM working_version_entries WHERE version_id IN (SELECT id FROM working_versions WHERE project_id = ?)`)
         .run(id)
@@ -885,6 +918,9 @@ export class SqliteStorage implements StorageAdapter {
            (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir, auto_deploy)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id) DO UPDATE SET
+           starting_branches = CASE
+             WHEN lower(owner) = lower(excluded.owner) AND lower(name) = lower(excluded.name)
+             THEN starting_branches ELSE 0 END,
            installation_id = excluded.installation_id,
            owner = excluded.owner,
            name = excluded.name,
@@ -988,10 +1024,49 @@ export class SqliteStorage implements StorageAdapter {
     return found
   }
 
+  async listProjectBranches(projectId: string): Promise<ProjectBranch[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM project_branches WHERE project_id = ? ORDER BY branch`)
+      .all(projectId) as unknown as ProjectBranchRow[]
+    return rows.map((row) => this.toProjectBranch(row))
+  }
+
+  async getProjectBranch(id: string): Promise<ProjectBranch | null> {
+    const row = this.db.prepare(`SELECT * FROM project_branches WHERE id = ?`).get(id) as ProjectBranchRow | undefined
+    return row ? this.toProjectBranch(row) : null
+  }
+
+  async setBranchPush(projectId: string, branch: string, sha: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO project_branches (id, project_id, branch, last_push_sha) VALUES (?, ?, ?, ?)
+         ON CONFLICT (project_id, branch) DO UPDATE SET last_push_sha = excluded.last_push_sha`,
+      )
+      .run(newVersionId(), projectId, branch, sha)
+  }
+
+  async removeProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.db.prepare(`DELETE FROM project_branches WHERE project_id = ? AND branch = ?`).run(projectId, branch)
+  }
+
+  async hasStartingBranches(projectId: string): Promise<boolean> {
+    const row = this.db
+      .prepare(`SELECT starting_branches FROM project_repo_configs WHERE project_id = ?`)
+      .get(projectId) as { starting_branches: number } | undefined
+    return row?.starting_branches === 1
+  }
+
+  async recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void> {
+    for (const { branch, sha } of branches) await this.setBranchPush(projectId, branch, sha)
+    // Last, so a stop in the middle records them again.
+    this.db.prepare(`UPDATE project_repo_configs SET starting_branches = 1 WHERE project_id = ?`).run(projectId)
+  }
+
   async createDeployment(input: DeploymentCreateInput): Promise<Deployment> {
     const deployment: Deployment = {
       id: randomUUID(),
       projectId: input.projectId,
+      branch: input.branch ?? null,
       status: input.status ?? "building",
       commitSha: input.commitSha ?? null,
       commitMessage: null,
@@ -1011,12 +1086,13 @@ export class SqliteStorage implements StorageAdapter {
     this.db
       .prepare(
         `INSERT INTO deployments
-           (id, project_id, status, commit_sha, commit_message, build_log, warnings, started_by_user_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, project_id, branch, status, commit_sha, commit_message, build_log, warnings, started_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         deployment.id,
         deployment.projectId,
+        deployment.branch,
         deployment.status,
         deployment.commitSha,
         deployment.commitMessage,
@@ -1046,15 +1122,18 @@ export class SqliteStorage implements StorageAdapter {
     return rows.map((row) => this.toDeployment(row))
   }
 
-  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
+  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
     const row = this.db
       .prepare(
         `SELECT * FROM deployments
-          WHERE project_id = ? AND status != 'building'
+          WHERE project_id = :projectId AND status != 'building'
+            AND CASE WHEN :branch IS NOT NULL THEN branch = :branch
+                ELSE branch IS NULL
+                  OR branch = (SELECT branch FROM project_repo_configs WHERE project_id = :projectId) END
           ORDER BY created_at DESC, rowid DESC
           LIMIT 1`,
       )
-      .get(projectId) as DeploymentRow | undefined
+      .get({ projectId, branch: branch ?? null }) as DeploymentRow | undefined
     return row ? this.toDeployment(row) : null
   }
 

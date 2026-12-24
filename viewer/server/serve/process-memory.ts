@@ -7,11 +7,16 @@ const MB = 1024 * 1024
 /** Counted for a prototype that has not been measured yet. Set from M6. */
 export const EXPECTED_BYTES = 700 * MB
 
-/** Half of the machine's memory, or of the container's limit when there is one. */
-export function defaultMemoryBudget(): number {
+/** The machine's memory, or the container's limit when there is one. */
+export function serverMemory(): number {
   const limit = process.constrainedMemory?.() ?? 0
   const machine = totalmem()
-  return Math.floor((limit > 0 && limit < machine ? limit : machine) / 2)
+  return limit > 0 && limit < machine ? limit : machine
+}
+
+/** Running prototypes share half of the server's memory. */
+export function defaultMemoryBudget(): number {
+  return Math.floor(serverMemory() / 2)
 }
 
 export function parseMemoryBudget(raw: string | undefined): number {

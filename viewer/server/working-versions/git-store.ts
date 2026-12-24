@@ -26,6 +26,8 @@ export interface GitStore {
   ensure(projectId: string): Promise<string>
   /** Fetches the project's branches from GitHub. */
   refresh(projectId: string, remote: { url: string; authHeader: string }): Promise<void>
+  /** GitHub's branches as of the last fetch. */
+  branches(projectId: string): Promise<{ branch: string; sha: string }[]>
   facts(projectId: string, ref: string, branch: string): Promise<VersionFacts | null>
   /** How many commits GitHub's branch has that this version does not. */
   behind(projectId: string, ref: string, branch: string): Promise<number>
@@ -75,6 +77,13 @@ export function createGitStore(root: string): GitStore {
         const still = await git(dir, ["for-each-ref", "--count=1", "--contains", tip, "--format=x", "refs/heads"])
         if (still === "") await git(dir, ["update-ref", `refs/desde/seen/${tip}`, tip])
       }
+    },
+    async branches(projectId) {
+      const list = await git(dirFor(projectId), ["for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads"])
+      return list
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => ({ sha: line.slice(0, line.indexOf(" ")), branch: line.slice(line.indexOf(" ") + 1) }))
     },
     async facts(projectId, ref, branch) {
       const dir = dirFor(projectId)

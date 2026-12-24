@@ -10,6 +10,7 @@
  * up by one tick is invisible to the next.
  */
 
+import { projectAtBranch } from "../serve/branch-address"
 import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../config"
@@ -134,6 +135,7 @@ async function processDeploymentFailure(
     await storage.setNotificationStatus(notification.id, "error")
     return
   }
+  const shown = deployment.branch === null ? project : await projectAtBranch(storage, project, deployment.branch)
   const { subject, html } = deploymentFailedEmail({
     deploymentId: deployment.id,
     projectName: resolveProjectName(project, project.id),
@@ -142,7 +144,8 @@ async function processDeploymentFailure(
     failureReason: deployment.failureReason,
     commitMessage: deployment.commitMessage,
     commitSha: deployment.commitSha,
-    hasLiveVersion: project.activeDeploymentId !== null,
+    branch: deployment.branch,
+    hasLiveVersion: Boolean(shown?.activeDeploymentId),
     baseUrl: config.publicUrl,
   })
   const user = await deploymentFailureRecipient(storage, deployment, project)

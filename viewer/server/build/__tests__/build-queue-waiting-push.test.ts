@@ -42,7 +42,7 @@ async function setup() {
     return p.id
   }
   const push = (projectId: string, commitSha: string | null, stillWanted: (p: Project) => boolean = always, startedByUserId: string | null = null) =>
-    queue.startFromPush(projectId, { commitSha, startedByUserId, stillWanted })
+    queue.startFromPush(projectId, { branch: "main", commitSha, startedByUserId, stillWanted })
   const idle = (projectId: string) => vi.waitFor(() => expect(queue.activeDeploymentFor(projectId)).toBeUndefined())
   const running = (n: number) => vi.waitFor(() => expect(runs).toHaveLength(n))
   return { storage, queue, runs, project, push, idle, running }

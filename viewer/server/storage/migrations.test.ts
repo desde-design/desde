@@ -794,6 +794,8 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
     expect(deployment).toEqual({
       id: "deploy-1",
       projectId: "proj-locked",
+      // Migration 15: the branch chosen in the project's settings.
+      branch: "main",
       status: "success",
       commitSha: "abc123",
       buildLog: "build ok",
@@ -901,6 +903,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
     expect(await store.getDeployment("deploy-old")).toEqual({
       id: "deploy-old",
       projectId: "proj-1",
+      branch: null,
       status: "deployed",
       commitSha: "abc123",
       buildLog: "ok",
@@ -1108,5 +1111,80 @@ describe("migration 12: deployments record who started them and why they failed;
     ).map((r) => r.name)
     expect(indexes).toContain("outbox_pending")
     db.close()
+  })
+})
+
+describe("migration 15: a deployment records its branch, and each branch has its own current build", () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+    dirs.length = 0
+  })
+
+  /** Every table the server makes at boot, taken back to version 14, then rows. */
+  async function version14DbPath(): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-15-"))
+    dirs.push(dir)
+    const dbPath = join(dir, "viewer.db")
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY, provider TEXT NOT NULL, provider_user_id TEXT NOT NULL,
+        email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, repo_url TEXT,
+        visibility TEXT NOT NULL, active_deployment_id TEXT, created_at TEXT NOT NULL
+      );
+      CREATE TABLE project_members (
+        project_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+      );
+      CREATE TABLE deployments (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL, commit_sha TEXT,
+        build_log TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE notification_outbox (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, comment_id TEXT NOT NULL, reply_id TEXT,
+        recipient_ids TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+      );
+      CREATE TABLE project_repo_configs (
+        project_id TEXT PRIMARY KEY, installation_id INTEGER NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL,
+        default_branch TEXT NOT NULL, branch TEXT NOT NULL, install_command TEXT NOT NULL,
+        build_command TEXT NOT NULL, output_dir TEXT NOT NULL, auto_deploy INTEGER NOT NULL
+      );
+    `)
+    runMigrations(db, MIGRATIONS.filter((m) => m.version <= 14))
+    db.exec(`
+      INSERT INTO projects (id, slug, name, access, active_deployment_id, created_at) VALUES
+        ('repo', 'repo', 'Repo', 'invited', 'd1', '2026-02-01T00:00:00.000Z'),
+        ('upload', 'upload', 'Upload', 'invited', 'd3', '2026-02-01T00:00:00.000Z');
+      INSERT INTO project_repo_configs VALUES ('repo', 1, 'acme', 'proto', 'main', 'develop', 'npm ci', 'npm run build', '', 0);
+      INSERT INTO deployments (id, project_id, status, commit_sha, build_log, created_at) VALUES
+        ('d1', 'repo', 'deployed', 'sha-1', '', '2026-02-01T00:00:00.000Z'),
+        ('d2', 'repo', 'failed', 'sha-2', '', '2026-02-02T00:00:00.000Z'),
+        ('d3', 'upload', 'deployed', NULL, '', '2026-02-01T00:00:00.000Z');
+    `)
+    db.close()
+    return dbPath
+  }
+
+  it("gives existing deployments the branch chosen in the project's settings, and none where no repo is connected", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect((await store.getDeployment("d1"))?.branch).toBe("develop")
+    expect((await store.getDeployment("d2"))?.branch).toBe("develop")
+    expect((await store.getDeployment("d3"))?.branch).toBeNull()
+    await store.close()
+  })
+
+  it("the chosen branch keeps the build the project opens, and the last commit that was tried", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect(await store.listProjectBranches("repo")).toEqual([
+      { id: expect.stringMatching(/^[a-z0-9]{16}$/), projectId: "repo", branch: "develop", activeDeploymentId: "d1", lastPushSha: "sha-2" },
+    ])
+    expect(await store.listProjectBranches("upload")).toEqual([])
+    expect(await store.hasStartingBranches("repo")).toBe(false)
+    expect((await store.getProject("repo"))?.activeDeploymentId).toBe("d1")
+    await store.close()
   })
 })

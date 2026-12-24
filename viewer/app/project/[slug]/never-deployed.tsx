@@ -116,7 +116,7 @@ function LinkedDeployment({ projectId, deploymentId }: { projectId: string; depl
   const [deployment, setDeployment] = useState<DeploymentView | null>(null)
   useEffect(() => {
     let cancelled = false
-    loadDeployments(projectId)
+    loadDeployments(projectId, deploymentId)
       .then((list) => {
         if (!cancelled) setDeployment(list.find((d) => d.id === deploymentId) ?? null)
       })
