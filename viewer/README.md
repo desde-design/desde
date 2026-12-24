@@ -808,9 +808,9 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
 | POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
-| GET | `/api/v1/projects/:id/comments` | — | List comments |
-| POST | `/api/v1/projects/:id/comments` | — | Create a comment: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
-| GET | `/api/v1/projects/:id/comments/stream` | — | SSE stream of comment change events (+ heartbeat) |
+| GET | `/api/v1/projects/:id/comments` | — | List the comments that show on a branch: `?branch=`, or none for the main branch. A branch also shows the main branch's comments. Only what the caller may read |
+| POST | `/api/v1/projects/:id/comments` | — | Create a comment on `?branch=`, or on the main branch: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
+| GET | `/api/v1/projects/:id/comments/stream` | — | SSE stream of changes to that list, also with `?branch=` (+ heartbeat) |
 | PATCH | `/api/v1/projects/:id/comments/:commentId` | — | Edit / resolve a comment (same public-write rule as create) |
 | POST | `/api/v1/projects/:id/comments/:commentId/replies` | — | Reply to a comment (same public-write rule) |
 | DELETE | `/api/v1/projects/:id/comments/:commentId` | — | Delete a comment (same public-write rule) |
