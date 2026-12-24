@@ -370,6 +370,10 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         method: req.method,
         path: opts.path,
         headers: outgoing,
+        // A connection of its own for each request. Node keeps used ones for
+        // later, and the child closes them after a few seconds. A request sent
+        // just then fails, and a healthy child would be stopped for it.
+        agent: false,
         timeout: upstreamTimeoutMs,
       },
       (up) => {

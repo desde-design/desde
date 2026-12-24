@@ -767,6 +767,30 @@ describe("proxyToProcess", () => {
   })
 
   /**
+   * A prototype's server closes a connection nobody used for a few seconds
+   * (Next after 5). If the proxy keeps connections for later, it can send a
+   * request just as that happens. A healthy child then looked unreachable and
+   * was stopped.
+   */
+  it("does not take a child for unreachable when it closes a connection it was done with", async () => {
+    let reported = false
+    const port = await child((_req, res) => void res.end("ok"))
+    servers.at(-1)!.on("connection", (socket) => {
+      let requests = 0
+      // Prepended, so it runs before the server reads the request.
+      socket.prependListener("data", () => {
+        requests += 1
+        if (requests > 1) socket.destroy()
+      })
+    })
+    const app = appFor(port, { onUnreachable: () => void (reported = true) })
+    const statuses: number[] = []
+    for (let i = 0; i < 3; i++) statuses.push((await request(app).get("/p/acme/a.txt")).status)
+    expect(statuses).toEqual([200, 200, 200])
+    expect(reported).toBe(false)
+  })
+
+  /**
    * Live run, 2026-09-11. The review page remounts its frame while the
    * previous frame's request may still be waiting on a cold start. That
    * abort destroyed the upstream request before any headers came back, and
