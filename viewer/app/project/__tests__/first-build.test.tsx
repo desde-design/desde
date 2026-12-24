@@ -167,11 +167,16 @@ describe("for editors and admins", () => {
 
 describe("where unpushed work can't be shown", () => {
   it("opens the build after the push by itself", () => {
-    render(<NoLiveAddress projectId="p1" slug="checkout" branch="feature-x" rendered="no-address" />)
+    const { rerender } = render(<NoLiveAddress projectId="p1" slug="checkout" />)
     expect(screen.getByRole("link", { name: "Open the project" }).getAttribute("href")).toBe("/project/checkout")
-    hear("shown", "no-address")
     expect(router.refresh).not.toHaveBeenCalled()
-    hear("shown", "build")
+    // The branch has no stream before its first build. The reader's own list has one.
+    const news = openEventSources("/api/v1/projects/p1/working-versions/stream")
+    expect(news).toHaveLength(1)
+    act(() => news[0]!.dispatch("builds", null))
     expect(router.refresh).toHaveBeenCalledTimes(1)
+    // The refresh renders the page again. A new stream would refresh it again, without end.
+    rerender(<NoLiveAddress projectId="p1" slug="checkout" />)
+    expect(openEventSources("/api/v1/projects/p1/working-versions/stream")).toEqual(news)
   })
 })

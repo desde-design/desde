@@ -1,23 +1,26 @@
 "use client"
 
+import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/blocks/empty-state"
-import { useFollowLink, useShown } from "../use-follow-link"
+import { useRouterRefresh } from "../use-router-refresh"
 
 /** Shown when every prototype here is served from one shared address, so unpushed work can't run. */
-export function NoLiveAddress({
-  projectId,
-  slug,
-  branch,
-  rendered,
-}: {
-  projectId: string
-  slug: string
-  branch: string | undefined
-  /** What the server said this link shows. */
-  rendered: string
-}) {
-  useFollowLink(rendered, useShown(projectId, branch))
+export function NoLiveAddress({ projectId, slug }: { projectId: string; slug: string }) {
+  const refresh = useRouterRefresh()
+  const latest = useRef(refresh)
+  useEffect(() => {
+    latest.current = refresh
+  })
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return
+    // The branch has no stream of its own before its first build, so this asks again after any news of the project.
+    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/working-versions/stream`)
+    const ask = () => latest.current()
+    source.addEventListener("versions", ask)
+    source.addEventListener("builds", ask)
+    return () => source.close()
+  }, [projectId])
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <EmptyState

@@ -81,7 +81,7 @@ export async function OpenLink({
   const { project, shown, origins, config, ask, query, publicLinksEnabled } = link
   const initialDeploymentId = typeof deployment === "string" ? deployment : null
 
-  const noAddress = <NoLiveAddress projectId={project.id} slug={slug} branch={branch} rendered={shownKey(shown)} />
+  const noAddress = <NoLiveAddress projectId={project.id} slug={slug} />
   if (shown.kind === "no-address") return noAddress
   if (shown.kind === "first-build") {
     return <FirstBuild project={project} state={shown.state} branch={branch} initialDeploymentId={initialDeploymentId} />
