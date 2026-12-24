@@ -164,19 +164,10 @@ describe("a working version on the project page", () => {
     expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/workspaces?~c=the-key&tab=all`)
   })
 
-  it("offers the log only to people who may read it", async () => {
-    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    send(CRASHED)
-    expect(screen.getByTestId("version-notice").textContent).toBe("This version isn't running.")
-    await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
-    expect(screen.queryByRole("button", { name: "View log" })).toBeNull()
-  })
-
   it("does not say that anyone with the link can view it", async () => {
     render(<Page user={{ id: "u-mo", role: "admin" }} />)
-    send(CRASHED)
-    // The log button shows once the page knows who is reading, which is also when the notice would.
-    await screen.findByRole("button", { name: "View log" })
+    // The account menu shows once the page knows who is reading, which is also when the notice would.
+    await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
     expect(screen.queryByTestId("public-notice")).toBeNull()
   })
 

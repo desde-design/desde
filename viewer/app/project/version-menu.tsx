@@ -23,7 +23,7 @@ export interface VersionMenuProps {
   onOpenChange?: (open: boolean) => void
 }
 
-/** Switches between the deployed prototype and each person's working version. Every entry is a normal link. */
+/** Switches between the deployed prototype and the reader's own working versions. Every entry is a normal link. */
 export function VersionMenu({ slug, list, current, label = "Deployed", onOpenChange }: VersionMenuProps) {
   return (
     <DropdownMenu onOpenChange={onOpenChange}>
@@ -44,7 +44,7 @@ export function VersionMenu({ slug, list, current, label = "Deployed", onOpenCha
         {list.versions.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
             {list.unavailable ??
-              "Work that is not on GitHub yet shows here when someone uses Claude Code in this repo. They run /desde:connect once on their laptop first."}
+              "Your work that is not on GitHub yet shows here when you use Claude Code in this repo. Run /desde:connect once on your laptop first."}
           </p>
         ) : (
           list.versions.map((version) => (

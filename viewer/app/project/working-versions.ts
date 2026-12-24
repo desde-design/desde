@@ -66,8 +66,8 @@ export interface WorkingVersionList {
 }
 
 /**
- * The project's versions. Null until the first answer, and for people who
- * can't see them.
+ * The reader's own versions in this project. Null until the first answer, and
+ * for people who can't open the project.
  *
  * With `follow` off it asks once and hangs up. Over plain HTTP a browser
  * allows about six open connections to one address, all tabs together, and the

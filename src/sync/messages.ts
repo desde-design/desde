@@ -19,7 +19,7 @@ export function crashMessage(detail: string): string {
   return `Desde: sync failed on this computer. ${detail.trim()}`
 }
 
-/** Not a problem: everybody's changes still show in Desde. */
+/** Not a problem: nobody is stopped. It names the person and the branch, and shows none of their work. */
 export function alsoWorkingMessage(others: AlsoWorking[], branch: string): string {
   const names = new Intl.ListFormat("en-US").format(others.map((other) => other.name))
   const newest = Math.max(...others.map((other) => Date.parse(other.changedAt)))
