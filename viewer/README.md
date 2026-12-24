@@ -5,8 +5,9 @@ a Next.js dashboard, a JSON API, and a prototype serve layer that injects
 the Desde bridge at request time.
 
 **Status:** projects + bundle upload + serving, comments + mentions (with
-email delivery once SMTP is configured), a GitHub build pipeline (manual
-and push-triggered), and real GitHub sign-in are all live today. The viewer
+email delivery once SMTP is configured), a build of every push to a connected
+GitHub repository, unpushed work from Claude Code, and real GitHub sign-in are
+all live today. The viewer
 also boots with zero configuration: it seeds a demo project on first run and
 prints a sign-in link, so there is something to click before you set
 anything up. See the sections below for each.
@@ -135,8 +136,8 @@ See "Who can sign in, and who gets an account" below.
 Open **Settings › GitHub** (or start connecting a repo from any project:
 the same setup card appears right in the dialog), pick whether the App lives
 on your personal account or an organization, and click **Create GitHub App**.
-Confirm the App on GitHub's own page, then install it on the repositories you
-want to deploy. Sign-in and repo connection are both live the moment you
+Confirm the App on GitHub's own page, then install it on the repositories
+your prototypes are in. Sign-in and repo connection are both live the moment you
 finish, no restart needed, because it's the same GitHub App that does both
 jobs.
 
@@ -172,7 +173,7 @@ below).
 
 Then generate a **private key** (bottom of the App's settings page) and note the **App ID**, the **App slug** (the last path segment of the App's public URL, `github.com/apps/<slug>`), and the App's own **Client ID** / **Client secret**. Those last two are on the same settings page, and they are what sign-in uses.
 
-Finally, **Install** the App (from its settings page → Install App) on the account or organization whose repositories you want to deploy, choosing either all repositories or a specific set.
+Finally, **Install** the App (from its settings page → Install App) on the account or organization whose repositories your prototypes are in, choosing either all repositories or a specific set.
 
 #### 2. Configure the viewer
 
@@ -669,7 +670,7 @@ Mention-comment notifications are enqueued to an outbox when reviewers are menti
 
 ## GitHub (sign-in and repositories)
 
-**One GitHub App does both jobs.** It signs people in, and (once installed on the repositories you want to deploy) it is what the viewer connects a project to and (from Phase 3c-2) clones with. There is no separate OAuth App; earlier versions of this document told you to create one, and that instruction is obsolete. See "Upgrading from a separate OAuth App" below if you followed it. To create the App itself, see "Connect a repository" near the top of this file.
+**One GitHub App does both jobs.** It signs people in, and (once installed on the repositories your prototypes are in) it is what the viewer connects a project to and (from Phase 3c-2) clones with. There is no separate OAuth App; earlier versions of this document told you to create one, and that instruction is obsolete. See "Upgrading from a separate OAuth App" below if you followed it. To create the App itself, see "Connect a repository" near the top of this file.
 
 All of this is **optional**, but not in the way earlier versions of this
 file meant. With none of it set, the viewer still has a sign-in affordance:
@@ -802,7 +803,8 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | GET | `/api/v1/projects/:id` | — | One project |
 | PATCH | `/api/v1/projects/:id` | editor or admin, project readable | Update name / repoUrl / access |
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `project-resolve.ts`. |
-| GET | `/api/v1/projects/:id/deployments` | — | Deployment history, newest first |
+| GET | `/api/v1/projects/:id/deployments` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
+| GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one. 404 for someone who has only a public link |
 | POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
 | POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
@@ -914,7 +916,7 @@ The prototype is then served at `/p/{slug}/`.
   which a lazily-loaded chunk or preloaded stylesheet does not always
   send. The scan's result is recorded on the deployment (`warnings`,
   `GET /projects/:id/deployments`) whether or not it currently matters, and
-  the viewer shows a warning Callout in the Repo dialog's Build panel only
+  the project page shows a warning above the side panel only
   when the project's CURRENT access and serve mode make the failure real:
   path mode, and not a genuinely public-link project. The one-line fix is
   the same one named just above: build with a relative base (Vite:
@@ -927,8 +929,9 @@ The prototype is then served at `/p/{slug}/`.
   cookies. For hard isolation *with* storage, set `VIEWER_SERVE_DOMAIN`;
   both the review iframe and the dashboard's "Open" link follow it. See
   "Subdomain serving" below.
-- The build runner executes repository code. Deploy only repos you
-  trust; this is not a multi-tenant SaaS.
+- The build runner executes repository code, and it builds every push to a
+  connected repo, on any branch. Connect only repos you trust; this is not a
+  multi-tenant SaaS.
 - **Access is enforced on every read path.** The project list (filters,
   doesn't 404), project detail, deployment history, comments (including the
   SSE stream: checked at connection time only; an in-flight stream is never
@@ -950,7 +953,7 @@ The prototype is then served at `/p/{slug}/`.
   `visibility: "members"` migration rule that made a zero-member project
   world-readable was deleted along with `visibility` itself. None of this is
   rate-limited yet, and the build runner still executes repository code
-  untrusted, so keep deploying only where trusted people can reach the port
+  untrusted, so run the server only where trusted people can reach the port
   (e.g. behind a VPN or on a private network), not on the open internet.
 - **Managing a project needs Editor or Admin instance authority. There is
   no per-project ownership.** `POST /projects` needs that authority at the
@@ -1034,9 +1037,29 @@ Registering the App by hand needs one more step: set
 **same** value as the App's webhook secret and point the App's webhook URL at
 `{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`.
 
-A push that arrives while the project is already building, or while both build
-slots are taken, waits and builds afterwards. Only the newest push per branch
-waits. The waiting list is in memory, so restarting the viewer forgets it.
+Each branch builds one push at a time, and the whole server builds two at a
+time. A server with less than 8 GB of memory builds one. Any other push waits,
+and pushes to a main branch go first. Only the newest push per branch waits.
+The waiting list is in memory, so a restart forgets it. The push is found again
+when somebody opens the project.
+
+The main branch keeps its last 5 builds, or its last 2 if the prototype needs a
+server of its own. Every other branch keeps its last build, and loses it when
+the branch is deleted on GitHub. Files of older builds are removed.
+
+Each branch has one link, `/project/{slug}/{branch}`. `/project/{slug}` is the
+main branch. A public link opens the main branch only.
+
+### Unpushed work from Claude Code
+
+An Editor or Admin can connect Claude Code on their laptop with the plugin in
+[`claude-plugin/`](../claude-plugin). Their work then goes to the server after
+each turn, and runs there. Only that person can open it. The branch menu on the
+project page shows the steps. See
+[Work with Claude Code](https://desde.design/docs/viewer/working-versions).
+
+It needs prototypes to have addresses of their own (see "Subdomain serving"
+below), and a proxy that passes WebSockets and uploads of up to 200 MB.
 
 Unset ⇒ the route answers **503**. It never processes an unverified payload:
 GitHub is not a user and carries no session, so the signature is the entire
