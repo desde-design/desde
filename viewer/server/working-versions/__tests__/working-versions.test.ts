@@ -960,6 +960,29 @@ describe("working versions", () => {
       expect(await shows(people.ana)).toBe(404)
     })
 
+    it("shows the work that was synced last, when a branch got the name of an older one", async () => {
+      await counted(mo.id, mo.sync)
+      const checkout = (id: string, left: string | null) =>
+        call("PUT", `/api/v1/sync/versions/${id}/checkout`, mo.auth, { left })
+      await checkout(mo.id, null)
+      // A newer branch with work of its own, which is deleted on the laptop. Then feature-x gets its name.
+      await git(mo.repo, ["switch", "-qc", "card"])
+      const card = JSON.parse((await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "card" })).body) as { id: string; ref: string }
+      await writeFile(join(mo.repo, "a.txt"), "card")
+      minutesLater = 1
+      await counted(card.id, syncer(mo.repo, card, mo.auth))
+      await checkout(card.id, mo.id)
+      expect(await shows(people.mo, "card")).toEqual({ kind: "version", id: card.id })
+      minutesLater = 2
+      await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "card" })
+      await checkout(mo.id, card.id)
+      expect(await shows(people.mo, "card")).toEqual(version())
+      expect((await versions.list(project.id, people.mo.id)).map((v) => [v.branch, v.id])).toEqual([["card", mo.id]])
+      // A second clone of the repo joins the same work.
+      const again = await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "card" })
+      expect(JSON.parse(again.body)).toMatchObject({ id: mo.id })
+    })
+
     it("works for main too, and the project's own link always shows the last push", async () => {
       const main = await storage.createDeployment({ projectId: project.id, branch: "main" })
       expect(await shows(people.ana, null)).toEqual(firstBuild("building"))

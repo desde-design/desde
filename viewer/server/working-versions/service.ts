@@ -120,6 +120,12 @@ export function bearerOf(req: Pick<IncomingMessage, "headers">): string | null {
   return /^bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null
 }
 
+/** One version for each branch name: the one that was synced last. Keeps the order. */
+function newestPerBranch(versions: WorkingVersion[]): WorkingVersion[] {
+  const syncedAt = (v: WorkingVersion): string => v.syncedAt ?? v.updatedAt
+  return versions.filter((v) => !versions.some((other) => other.branch === v.branch && syncedAt(other) > syncedAt(v)))
+}
+
 export function createWorkingVersions(deps: {
   storage: StorageAdapter
   store: GitStore
@@ -172,6 +178,13 @@ export function createWorkingVersions(deps: {
       })
     }
   }
+
+  /**
+   * This person's version of a branch. A branch can get the name of an older one,
+   * which keeps its work, so there may be two. The one synced last is on the laptop.
+   */
+  const ofBranch = async (user: User, projectId: string, branch: string): Promise<WorkingVersion | undefined> =>
+    newestPerBranch((await storage.listWorkingVersions(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
 
   const refresh = async (project: Project, force = false): Promise<void> => {
     const repo = project.repoConfig
@@ -246,7 +259,7 @@ export function createWorkingVersions(deps: {
     view,
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
-        const known = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
+        const known = await ofBranch(user, project.id, branch)
         // GitHub's branches first, so the laptop only sends what GitHub doesn't have.
         await store.ensure(project.id)
         await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
@@ -260,7 +273,7 @@ export function createWorkingVersions(deps: {
     },
     readable,
     async toShow(user, project, branch, { built, state }) {
-      const version = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
+      const version = await ofBranch(user, project.id, branch)
       if (!version) return null
       if (isUnfinished(version)) return version
       if (built === null) return state === "failed" ? null : version
@@ -344,9 +357,9 @@ export function createWorkingVersions(deps: {
       changed(version.projectId)
     },
     async list(projectId, userId) {
-      const versions = await storage.listWorkingVersions(projectId)
+      const versions = newestPerBranch((await storage.listWorkingVersions(projectId)).filter((v) => v.userId === userId))
       return Promise.all(
-        versions.filter((version) => version.userId === userId && (version.checkedOut || isUnfinished(version))).map(view),
+        versions.filter((version) => version.checkedOut || isUnfinished(version)).map(view),
       )
     },
     pageOpened(version, project) {
