@@ -184,7 +184,7 @@ async function main(): Promise<void> {
     // makes the SSE stream live rather than polled.
     onBuildChange: (deploymentId) => buildChangeBus.emit(deploymentId),
     // Tells open review pages that the latest deployment failed, or no longer has.
-    onBuildSettled: (projectId) => buildChangeBus.emitSettled(projectId),
+    onBuilds: (projectId) => buildChangeBus.emitBuilds(projectId),
     emailConfigured: () => email.isConfigured(),
     // A superseded deployment's checkout is deleted after a successful build.
     // `retire`, not `stop`: stop alone would leave the entry `stopped`,

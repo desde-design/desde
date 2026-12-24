@@ -1045,6 +1045,12 @@ export class SqliteStorage implements StorageAdapter {
       .run(newVersionId(), projectId, branch, sha)
   }
 
+  async addProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.db
+      .prepare(`INSERT INTO project_branches (id, project_id, branch) VALUES (?, ?, ?) ON CONFLICT (project_id, branch) DO NOTHING`)
+      .run(newVersionId(), projectId, branch)
+  }
+
   async removeProjectBranch(projectId: string, branch: string): Promise<void> {
     this.db.prepare(`DELETE FROM project_branches WHERE project_id = ? AND branch = ?`).run(projectId, branch)
   }

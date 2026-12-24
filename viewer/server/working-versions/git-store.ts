@@ -29,6 +29,8 @@ export interface GitStore {
   /** GitHub's branches as of the last fetch. */
   branches(projectId: string): Promise<{ branch: string; sha: string }[]>
   facts(projectId: string, ref: string, branch: string): Promise<VersionFacts | null>
+  /** Whether everything a version has is in `commit` too. True for a commit the server doesn't have. */
+  isIn(projectId: string, ref: string, commit: string): Promise<boolean>
   /** How many commits GitHub's branch has that this version does not. */
   behind(projectId: string, ref: string, branch: string): Promise<number>
   /** The entries after `since`, oldest first. */
@@ -37,6 +39,8 @@ export interface GitStore {
 }
 
 const MAX_ENTRIES_PER_PUSH = 200
+const changedBetween = async (dir: string, from: string, to: string): Promise<string[]> =>
+  splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to]))
 const KINDS: readonly string[] = ["claude", "hand", "combined"]
 
 export function createGitStore(root: string): GitStore {
@@ -90,8 +94,7 @@ export function createGitStore(root: string): GitStore {
       const commit = await readRef(dir, ref)
       if (commit === null) return null
       const head = await headOf(dir, commit)
-      const changedSince = async (from: string): Promise<string[]> =>
-        splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, commit]))
+      const changedSince = (from: string): Promise<string[]> => changedBetween(dir, from, commit)
       let changed = await changedSince(head)
       // Committed and pushed after the last sync: the version still has it as a change, but it is on GitHub.
       const theirs = changed.length > 0 ? await readRef(dir, `refs/heads/${branch}`) : null
@@ -101,6 +104,17 @@ export function createGitStore(root: string): GitStore {
       }
       const count = await git(dir, ["rev-list", "--count", head, "--not", "--glob=refs/heads/*", "--glob=refs/desde/seen/*"])
       return { commit, head, uncommittedFiles: changed.length, unpushedCommits: Number(count) }
+    },
+    async isIn(projectId, ref, commit) {
+      const dir = dirFor(projectId)
+      const tip = await readRef(dir, ref)
+      if (tip === null || (await tryGit(dir, ["cat-file", "-e", `${commit}^{commit}`])).code !== 0) return true
+      const head = await headOf(dir, tip)
+      if ((await tryGit(dir, ["merge-base", "--is-ancestor", head, commit])).code !== 0) return false
+      const changed = await changedBetween(dir, head, tip)
+      if (changed.length === 0) return true
+      const missing = new Set(await changedBetween(dir, commit, tip))
+      return !changed.some((file) => missing.has(file))
     },
     async behind(projectId, ref, branch) {
       const dir = dirFor(projectId)

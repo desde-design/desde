@@ -371,7 +371,7 @@ export function createDeploymentsRoutes(
         reason: message,
         notify: deps.email?.isConfigured() ?? false,
       })
-      deps.buildChangeBus?.emitSettled(project.id)
+      deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
@@ -510,7 +510,7 @@ export function createDeploymentsRoutes(
       // The pointer and the durable "went live" stamp, as one change (codex
       // rounds 48 and 49); the stamped row is what the response carries.
       const activated = await deps.storage.activateDeployment(project.id, deployment.id)
-      deps.buildChangeBus?.emitSettled(project.id)
+      deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
 
       // S5: this project just got a new active deployment — reclaim

@@ -64,7 +64,7 @@ export interface CreateGithubRuntimeArgs {
   assets: AssetStore
   onBuildChange: (deploymentId: string) => void
   /** One of this project's builds has succeeded or failed, and is stored. */
-  onBuildSettled: (projectId: string) => void
+  onBuilds: (projectId: string) => void
   /**
    * Awaited before a superseded deployment's checkout directory is deleted
    * (`build/build-queue.ts`), so a server prototype still running out of that
@@ -203,7 +203,7 @@ export function createGithubRuntime(args: CreateGithubRuntimeArgs): GithubRuntim
                 assets: args.assets,
                 checkoutsRoot: join(config.dataDir, "checkouts"),
                 onChange: args.onBuildChange,
-                onSettled: args.onBuildSettled,
+                onBuilds: args.onBuilds,
                 emailConfigured: args.emailConfigured,
                 maxBuilds: maxBuildsAtOnce(),
                 ...(args.beforeCheckoutRemove

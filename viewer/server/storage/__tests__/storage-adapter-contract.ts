@@ -1898,6 +1898,16 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
+      it("adds a branch nothing is known about yet, and changes nothing for one that is there", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.setBranchPush(p.id, "known", "sha-1")
+        for (const branch of ["known", "new", "new"]) await store.addProjectBranch(p.id, branch)
+        expect((await store.listProjectBranches(p.id)).map((b) => [b.branch, b.lastPushSha])).toEqual([["known", "sha-1"], ["new", null]])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
       it("a removed branch is gone, and its deployments stay in the history", async () => {
         const store = await fresh()
         const p = await connected(store)

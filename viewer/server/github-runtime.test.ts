@@ -53,7 +53,7 @@ function baseArgs(config: ViewerConfig): CreateGithubRuntimeArgs {
     storage: new InMemoryStorage(),
     assets: nullAssets,
     onBuildChange: () => {},
-    onBuildSettled: () => {},
+    onBuilds: () => {},
     emailConfigured: () => false,
   }
 }
@@ -74,6 +74,7 @@ function recordingQueue(events: string[], label: string): BuildQueue {
     },
     startFromPush: async () => "dropped",
     activeDeploymentFor: () => undefined,
+    isWaiting: () => false,
     pendingCommits: () => new Map(),
     removeBranch: async () => true,
     async shutdown() {
@@ -184,6 +185,7 @@ describe("createGithubRuntime", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
       async shutdown() {
@@ -211,6 +213,7 @@ describe("createGithubRuntime", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
       async shutdown() {

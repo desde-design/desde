@@ -1,4 +1,5 @@
-import type { Project, ProjectBranch, StorageAdapter } from "../storage/types"
+import type { BuildQueue } from "../build/build-queue"
+import type { Deployment, Project, ProjectBranch, StorageAdapter } from "../storage/types"
 
 const LABEL = /^br-([a-z0-9]{16})$/
 
@@ -24,6 +25,40 @@ export async function projectAtBranch(storage: StorageAdapter, project: Project,
   if (branch === project.repoConfig?.branch) return project
   const found = (await storage.listProjectBranches(project.id)).find((b) => b.branch === branch)
   return found ? branchAsProject(project, found) : null
+}
+
+export interface PushedBranch {
+  branch: string
+  slug: string
+  activeDeploymentId: string | null
+  /** Its newest build. Null while the first one waits for its turn. */
+  latest: Pick<Deployment, "id" | "status" | "createdAt" | "commitSha" | "commitMessage"> | null
+}
+
+/**
+ * The branches that were pushed to since the project was connected, without the
+ * main one, which is the project itself. The caller checks who may see them.
+ */
+export async function pushedBranches(
+  storage: StorageAdapter,
+  queue: Pick<BuildQueue, "isWaiting"> | undefined,
+  project: Project,
+): Promise<PushedBranch[]> {
+  const rows = (await storage.listProjectBranches(project.id)).filter(({ branch }) => branch !== project.repoConfig?.branch)
+  const builds = rows.length > 0 ? await storage.listDeployments(project.id) : []
+  return rows.flatMap((row) => {
+    const { slug, activeDeploymentId } = branchAsProject(project, row)
+    const found = builds.find((d) => d.branch === row.branch)
+    if (!found && !queue?.isWaiting(project.id, row.branch)) return []
+    const latest = found && {
+      id: found.id,
+      status: found.status,
+      createdAt: found.createdAt,
+      commitSha: found.commitSha,
+      commitMessage: found.commitMessage,
+    }
+    return [{ branch: row.branch, slug, activeDeploymentId, latest: latest ?? null }]
+  })
 }
 
 /** What an address names: a project by its slug, or a branch by `br-<id>`. */

@@ -100,8 +100,8 @@ export interface BuildQueueDeps {
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
   onChange?: (deploymentId: string) => void
-  /** Called once per build, after its success or failure is stored. */
-  onSettled?: (projectId: string) => void
+  /** Called when a push starts to wait, when a build starts, and once its success or failure is stored. */
+  onBuilds?: (projectId: string) => void
   /**
    * Whether email can be sent right now. Asked when a build fails, because
    * SMTP can be turned on while the Viewer runs. While it is off, a failure
@@ -140,6 +140,8 @@ export interface BuildQueue {
   startFromPush(projectId: string, opts: PushStartOptions): Promise<PushOutcome>
   /** The build running for one branch, or for any branch of the project. */
   activeDeploymentFor(projectId: string, branch?: string): string | undefined
+  /** Whether a push to this branch waits for its build to start. */
+  isWaiting(projectId: string, branch: string): boolean
   /**
    * The commit each waiting push of a project asks for, by branch. `null` is
    * the newest one, also while a build that asked for it runs: which commit
@@ -236,7 +238,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
       })
     deps.onChange?.(deploymentId)
-    deps.onSettled?.(projectId)
+    deps.onBuilds?.(projectId)
   }
 
   /** The RESOLVED commit, not the requested one: a branch build creates its deployment before the clone knows what it is. */
@@ -348,6 +350,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       if (stillWanted && commitSha) await deps.storage.setBranchPush(projectId, branch, commitSha)
       const entry = { projectId, branch, commitSha, deploymentId: deployment.id, controller: new AbortController(), done: Promise.resolve() }
       inFlight.set(key, entry)
+      deps.onBuilds?.(projectId)
       return { project, repo, deployment, entry }
     }).finally(() => starting.delete(key))
     if (!begun) return null
@@ -431,7 +434,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // Here, not after the cleanup below: that can wait on a running
           // prototype to stop, with open pages still showing the failure
           // this deployment just fixed.
-          deps.onSettled?.(projectId)
+          deps.onBuilds?.(projectId)
           await prune(projectId)
           deps.onChange?.(deployment.id)
         } else {
@@ -498,6 +501,13 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       const push = { ...opts, projectId, main, outcome: "waiting" as PushOutcome }
       waiting.set(branchKey(projectId, opts.branch), push)
       await startWaiting()
+      if (push.outcome === "waiting") {
+        // It has been pushed, so it can be opened. Its page says that it waits.
+        await deps.storage
+          .addProjectBranch(projectId, opts.branch)
+          .catch((err) => console.error(`[viewer] could not note a waiting branch, project ${projectId}:`, err))
+        deps.onBuilds?.(projectId)
+      }
       return push.outcome
     },
 
@@ -505,6 +515,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       if (branch !== undefined) return inFlight.get(branchKey(projectId, branch))?.deploymentId
       return [...inFlight.values()].find((e) => e.projectId === projectId)?.deploymentId
     },
+
+    isWaiting: (projectId, branch) => waiting.has(branchKey(projectId, branch)),
 
     pendingCommits(projectId) {
       const running = [...inFlight.values()].filter((build) => build.commitSha === null)
@@ -524,6 +536,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       running?.controller.abort(BRANCH_DELETED_REASON)
       await running?.done
       await deps.storage.removeProjectBranch(projectId, branch)
+      deps.onBuilds?.(projectId)
       await prune(projectId)
       return true
     },

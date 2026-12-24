@@ -1,7 +1,7 @@
 import { Router } from "express"
 import { canReadProject, makeProjectMembership, PROJECT_NOT_FOUND, requireProjectReadWithPolicy } from "../auth/authorize"
 import type { AppDeps } from "../create-app"
-import { branchAsProject, withBranchAccess } from "../serve/branch-address"
+import { pushedBranches, withBranchAccess } from "../serve/branch-address"
 
 export function createBranchesRoutes(deps: AppDeps): Router {
   const router = Router()
@@ -18,20 +18,7 @@ export function createBranchesRoutes(deps: AppDeps): Router {
       res.status(404).json({ ...PROJECT_NOT_FOUND })
       return
     }
-    const branches = (await deps.storage.listProjectBranches(project.id)).filter(
-      ({ branch }) => branch !== project.repoConfig?.branch,
-    )
-    const listed = await deps.storage.listDeployments(project.id)
-    res.json({
-      branches: branches.flatMap((row) => {
-        const latest = listed.find((d) => d.branch === row.branch)
-        // A branch that was there before the project was connected, and not pushed to since.
-        if (!latest) return []
-        const { slug, activeDeploymentId } = branchAsProject(project, row)
-        const { id, status, createdAt, commitSha, commitMessage } = latest
-        return [{ branch: row.branch, slug, activeDeploymentId, latest: { id, status, createdAt, commitSha, commitMessage } }]
-      }),
-    })
+    res.json({ branches: await pushedBranches(deps.storage, deps.github.buildQueue, project) })
   })
 
   return router

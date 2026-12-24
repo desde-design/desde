@@ -17,6 +17,7 @@ import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { AssetStore } from "../../assets/types"
+import { createBuildChangeBus } from "../../build/build-change-bus"
 import type { BuildQueue } from "../../build/build-queue"
 import { generateMachineToken } from "../../auth/machine-token"
 import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
@@ -56,6 +57,8 @@ describe("working versions", () => {
   /** A folder that plays the project's repo on GitHub, or null for a server without GitHub. */
   let onGithub: string | null
   let buildQueue: BuildQueue | undefined
+  const bus = createBuildChangeBus()
+  let minutesLater: number
   const closers: (() => void)[] = []
 
   beforeEach(async () => {
@@ -65,6 +68,7 @@ describe("working versions", () => {
     refusal = new Error("no runner in this test")
     onGithub = null
     buildQueue = undefined
+    minutesLater = 0
     launcher = {
       open: async (spec) => {
         opened.push(spec.versionId)
@@ -116,9 +120,10 @@ describe("working versions", () => {
       },
       launcher,
       github,
+      now: () => Date.now() + minutesLater * 60_000,
     })
     versions = workingVersions
-    const deps = { storage, assets: {} as AssetStore, config, bridgeScript: "/* bridge */", github, workingVersions, runnerLauncher: launcher }
+    const deps = { storage, assets: {} as AssetStore, config, bridgeScript: "/* bridge */", github, workingVersions, runnerLauncher: launcher, buildChangeBus: bus, prototypeOriginStreamPingMs: 100 }
     shell = new EventEmitter()
     // desde-allow-own-server: live reload is an upgrade on a real server, which supertest cannot make.
     const app: Express = createApp(deps)
@@ -739,6 +744,259 @@ describe("working versions", () => {
       await versions.refresh(project, true)
       await versions.refresh(project, true)
       expect(built()).toEqual([["main", main], ["old", old]])
+    })
+  })
+
+  describe("a branch's link", () => {
+    /** Pushes that wait for a build, by branch. */
+    let waits: Set<string>
+    let mo: Awaited<ReturnType<typeof syncedVersion>>
+    beforeEach(async () => {
+      waits = new Set()
+      onGithub = await mkdtemp(join(tmpdir(), "desde-github-"))
+      await git(onGithub, ["init", "-q", "--bare"])
+      buildQueue = {
+        isWaiting: (_id: string, branch: string) => waits.has(branch),
+        pendingCommits: () => new Map(),
+        removeBranch: async (id: string, branch: string) => {
+          await storage.removeProjectBranch(id, branch)
+          bus.emitBuilds(id)
+          return true
+        },
+        // What the tests call "building": nobody finishes it for them.
+        startFromPush: async (id: string, push: { branch: string; commitSha: string }) => {
+          await storage.createDeployment({ projectId: id, branch: push.branch, commitSha: push.commitSha })
+          await storage.setBranchPush(id, push.branch, push.commitSha)
+          bus.emitBuilds(id)
+          return "started"
+        },
+      } as unknown as BuildQueue
+      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+      mo = await syncedVersion(people.mo)
+      // The branches of a repo are noted when it is connected. Only later pushes are built.
+      await versions.refresh(project, true)
+    })
+    const push = async (repo = mo.repo, branch = "feature-x") => {
+      await git(repo, ["push", "-q", String(onGithub), `HEAD:refs/heads/${branch}`])
+      await versions.refresh(project, true)
+    }
+    const commit = (repo = mo.repo) => git(repo, ["commit", "-qam", "more"])
+    const finish = async (status: "deployed" | "failed" = "deployed", branch = "feature-x") => {
+      const made = (await storage.listDeployments(project.id)).find((d) => d.branch === branch && d.status === "building")
+      if (!made) throw new Error(`Nothing is building on ${branch}`)
+      await storage.updateDeployment(made.id, { status })
+      if (status === "deployed") await storage.activateDeployment(project.id, made.id)
+      bus.emitBuilds(project.id)
+      return made.id
+    }
+    const ask = async (user: User | null, branch: string | null = "feature-x") => {
+      const query = branch === null ? "" : `?branch=${encodeURIComponent(branch)}`
+      return call("GET", `/api/v1/projects/${project.id}/shown${query}`, user ? await session(user) : {})
+    }
+    const shows = async (user: User | null, branch?: string | null) => {
+      const { status, body } = await ask(user, branch)
+      return status === 200 ? JSON.parse(body) : status
+    }
+    const version = () => ({ kind: "version", id: mo.id })
+    const build = (deploymentId: string) => ({ kind: "build", slug: expect.stringMatching(/^br-[a-z0-9]{16}$/), deploymentId })
+    const firstBuild = (state: string) => ({ kind: "first-build", state })
+
+    it("shows its owner their work from the first sync on, and nobody else that the branch exists", async () => {
+      await counted(mo.id, mo.sync)
+      expect(await shows(people.mo)).toEqual(version())
+      const name = `admin-${project.slug}`
+      const admin = await upsertTestUser(storage, { provider: "github", providerUserId: name, email: `${name}@example.com`, displayName: "admin", avatarUrl: "", role: "admin" })
+      for (const user of [people.ana, people.vic, admin]) {
+        expect((await ask(user)).status).toBe(404)
+        expect((await ask(user)).body).toBe((await ask(user, "never-there")).body)
+      }
+    })
+
+    it("goes from the owner's work to the build of it, without the change going missing in between", async () => {
+      await counted(mo.id, mo.sync)
+      await commit()
+      await push()
+      await counted(mo.id, mo.sync)
+      expect((await storage.getWorkingVersion(mo.id))).toMatchObject({ uncommittedFiles: 0, unpushedCommits: 0 })
+      expect(await shows(people.mo)).toEqual(version())
+      expect(await shows(people.ana)).toEqual(firstBuild("building"))
+      const first = await finish()
+      for (const user of [people.mo, people.ana]) expect(await shows(user)).toEqual(build(first))
+
+      await writeFile(join(mo.repo, "a.txt"), "three")
+      await counted(mo.id, mo.sync)
+      expect(await shows(people.mo)).toEqual(version())
+      expect(await shows(people.ana)).toEqual(build(first))
+      // Committed and pushed in one go: the laptop has not synced since.
+      await commit()
+      await push()
+      expect(await shows(people.mo)).toEqual(version())
+      expect(await shows(people.ana)).toEqual(build(first))
+      const second = await finish()
+      for (const user of [people.mo, people.ana]) expect(await shows(user)).toEqual(build(second))
+    })
+
+    it("stays on the last build while somebody else's push is built", async () => {
+      await counted(mo.id, mo.sync)
+      await commit()
+      await push()
+      await counted(mo.id, mo.sync)
+      const first = await finish()
+      const ana = await mkdtemp(join(tmpdir(), "desde-laptop-"))
+      await git(ana, ["clone", "-q", "-b", "feature-x", String(onGithub), "."])
+      await writeFile(join(ana, "a.txt"), "ana")
+      await commit(ana)
+      await push(ana)
+      expect(await shows(people.mo)).toEqual(build(first))
+    })
+
+    it("shows the last build again when the build of the owner's push failed", async () => {
+      await counted(mo.id, mo.sync)
+      await commit()
+      await push()
+      await counted(mo.id, mo.sync)
+      await finish("failed")
+      for (const user of [people.mo, people.ana]) expect(await shows(user)).toEqual(firstBuild("failed"))
+    })
+
+    it("says that a pushed branch waits for its build, or gets one at its next push", async () => {
+      await storage.addProjectBranch(project.id, "old")
+      expect(await shows(people.ana, "old")).toEqual(firstBuild("none"))
+      waits.add("old")
+      expect(await shows(people.ana, "old")).toEqual(firstBuild("waiting"))
+    })
+
+    it("still opens for its owner after they took their changes back", async () => {
+      await counted(mo.id, mo.sync)
+      await git(mo.repo, ["push", "-q", String(onGithub), "HEAD:refs/heads/main"])
+      await writeFile(join(mo.repo, "a.txt"), "one")
+      await versions.refresh(project, true)
+      await counted(mo.id, mo.sync)
+      expect(await storage.getWorkingVersion(mo.id)).toMatchObject({ uncommittedFiles: 0, unpushedCommits: 0 })
+      expect(await shows(people.mo)).toEqual(version())
+      expect(await shows(people.ana)).toBe(404)
+    })
+
+    it("works for main too, and the project's own link always shows the last push", async () => {
+      const main = await storage.createDeployment({ projectId: project.id, branch: "main" })
+      expect(await shows(people.ana, null)).toEqual(firstBuild("building"))
+      expect(await shows(people.ana, "main")).toEqual(firstBuild("building"))
+      await finish("deployed", "main")
+      await storage.updateWorkingVersion(mo.id, { branch: "main", uncommittedFiles: 1 })
+      expect(await shows(people.mo, "main")).toEqual(version())
+      const live = { kind: "build", slug: project.slug, deploymentId: main.id }
+      expect(await shows(people.mo, null)).toEqual(live)
+      expect(await shows(people.ana, "main")).toEqual(live)
+    })
+
+    it("opens main, and no other branch, for a person with only the public link", async () => {
+      await storage.updateProject(project.id, { access: "public-link" })
+      await storage.createDeployment({ projectId: project.id, branch: "main" })
+      await storage.addProjectBranch(project.id, "pushed")
+      expect(await shows(null, null)).toEqual(firstBuild("building"))
+      expect(await shows(null, "main")).toEqual(firstBuild("building"))
+      expect(await shows(people.ana, "pushed")).toEqual(firstBuild("none"))
+      expect((await ask(null, "pushed")).body).toBe((await ask(null, "never-there")).body)
+      expect(await shows(null, "pushed")).toBe(404)
+    })
+
+    it("has no branches in an uploaded project", async () => {
+      const uploaded = await storage.createProject({ slug: `up-${project.slug}`, name: "Up", access: "all-members" })
+      const get = async (query: string) => (await call("GET", `/api/v1/projects/${uploaded.id}/shown${query}`, await session(people.mo)))
+      expect(JSON.parse((await get("")).body)).toEqual(firstBuild("none"))
+      expect((await get("?branch=main")).status).toBe(404)
+    })
+
+    it("looks at GitHub before it says that a branch isn't there", async () => {
+      await git(mo.repo, ["push", "-q", String(onGithub), "HEAD:refs/heads/just-pushed"])
+      expect(await shows(people.ana, "just-pushed")).toBe(404)
+      minutesLater = 1
+      expect(await shows(people.ana, "just-pushed")).toEqual(firstBuild("building"))
+    })
+
+    it("shows the last build where one address is shared, and says why the owner's work can't run", async () => {
+      await counted(mo.id, mo.sync)
+      onGithub = String(onGithub)
+      await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
+      expect(await shows(people.mo)).toEqual({ kind: "no-address" })
+      expect(await shows(people.ana)).toBe(404)
+      const made = await storage.createDeployment({ projectId: project.id, branch: "feature-x" })
+      await storage.updateDeployment(made.id, { status: "deployed" })
+      await storage.activateDeployment(project.id, made.id)
+      expect(await shows(people.mo)).toEqual(build(made.id))
+    })
+
+    it("lists the pushed branches beside the owner's work, and tells an open menu about a new one", async () => {
+      await counted(mo.id, mo.sync)
+      await storage.recordStartingBranches(project.id, [{ branch: "from-before", sha: "a".repeat(40) }])
+      const menu = async (user: User) => {
+        const { events } = await follow(user, `/projects/${project.id}/working-versions/stream`)
+        return () => events<{ main: string; branches: string[]; versions: { branch: string }[] }>().at(-1)
+      }
+      const [mos, anas] = [await menu(people.mo), await menu(people.ana)]
+      expect(mos()).toMatchObject({ main: "main", branches: [], versions: [{ branch: "feature-x" }] })
+      expect(anas()).toMatchObject({ main: "main", branches: [], versions: [] })
+      await commit()
+      await push()
+      for (const list of [mos, anas]) await vi.waitFor(() => expect(list()?.branches).toEqual(["feature-x"]))
+    })
+
+    describe("an open page hears", () => {
+      const lastShown = (page: { events: <T>() => T[] }) =>
+        page.events<unknown>().flatMap((e) => (typeof e === "string" ? [e] : [])).at(-1)
+      const originOf = (branch: string) => `/projects/${project.id}/prototype-origin/stream?branch=${branch}`
+
+      it("on its owner's work, that the push was built, and on the build, that there is new work", async () => {
+        await counted(mo.id, mo.sync)
+        const live = await openPage(mo.id)
+        const shown = () => live.events<{ shown: string }>().at(-1)?.shown
+        expect(shown()).toBe("version")
+        await commit()
+        await push()
+        await counted(mo.id, mo.sync)
+        expect(shown()).toBe("version")
+        await finish()
+        await vi.waitFor(() => expect(shown()).toBe("build"))
+
+        const built = await follow(people.mo, originOf("feature-x"))
+        await vi.waitFor(() => expect(lastShown(built)).toBe("build"))
+        await writeFile(join(mo.repo, "a.txt"), "three")
+        await counted(mo.id, mo.sync)
+        await vi.waitFor(() => expect(lastShown(built)).toBe("version"))
+      })
+
+      it("on a first build, every step of it", async () => {
+        await storage.addProjectBranch(project.id, "old")
+        waits.add("old")
+        const page = await follow(people.ana, originOf("old"))
+        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:waiting"))
+        waits.clear()
+        await storage.createDeployment({ projectId: project.id, branch: "old" })
+        bus.emitBuilds(project.id)
+        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:building"))
+        await finish("deployed", "old")
+        await vi.waitFor(() => expect(lastShown(page)).toBe("build"))
+      })
+
+      it("that the branch is gone from GitHub", async () => {
+        await storage.addProjectBranch(project.id, "old")
+        const page = await follow(people.ana, originOf("old"))
+        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
+        await storage.removeProjectBranch(project.id, "old")
+        bus.emitBuilds(project.id)
+        await vi.waitFor(() => expect(lastShown(page)).toBe("none"))
+        await vi.waitFor(() => expect(page.ended()).toBe(true))
+      })
+
+      it("nothing about somebody else's unpushed work", async () => {
+        await storage.addProjectBranch(project.id, "feature-x")
+        const page = await follow(people.ana, originOf("feature-x"))
+        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
+        const before = page.events().length
+        await counted(mo.id, mo.sync)
+        await new Promise((done) => setTimeout(done, 250))
+        expect(page.events().length).toBe(before)
+      })
     })
   })
 

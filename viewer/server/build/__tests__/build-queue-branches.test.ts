@@ -135,7 +135,7 @@ describe("the current build of a branch", () => {
     const { storage, id, push } = await setup({ maxBuilds: 1 })
     await push("a", sha("a"))
     await push("b", sha("b"))
-    expect((await storage.listProjectBranches(id)).map((b) => [b.branch, b.lastPushSha])).toEqual([["a", sha("a")]])
+    expect((await storage.listProjectBranches(id)).map((b) => [b.branch, b.lastPushSha])).toEqual([["a", sha("a")], ["b", null]])
   })
 
   it("remembers the commit a build of the newest one turned out to be", async () => {

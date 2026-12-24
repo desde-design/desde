@@ -233,6 +233,10 @@ export class InMemoryStorage implements StorageAdapter {
     this.patchBranch(projectId, branch, { lastPushSha: sha })
   }
 
+  async addProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.patchBranch(projectId, branch, {})
+  }
+
   async removeProjectBranch(projectId: string, branch: string): Promise<void> {
     this.branches = this.branches.filter((b) => b.projectId !== projectId || b.branch !== branch)
   }

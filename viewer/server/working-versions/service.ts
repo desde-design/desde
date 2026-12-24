@@ -7,6 +7,7 @@ import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
 import type { RunnerStatus } from "../../runner/updater"
 import type { ProcessStatus } from "../serve/prototype-processes"
+import type { FirstBuildState } from "../serve/shown"
 import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
 import type { GitStore } from "./git-store"
 import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
@@ -48,6 +49,17 @@ export interface WorkingVersions {
    * unpushed work is private, also from admins.
    */
   readable(user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  /**
+   * This person's version of a branch, when the branch's link shows that instead
+   * of the last build: while they have work that is not on GitHub, while a push
+   * of it is being built, and as long as there is no build at all.
+   */
+  toShow(
+    user: User,
+    project: Project,
+    branch: string,
+    last: { built: { commit: string | null } | null; state: FirstBuildState },
+  ): Promise<WorkingVersion | null>
   /** The version, for a page on the owner's own machine, where the address itself is the access. */
   local(versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
   authorizeGit(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
@@ -232,6 +244,15 @@ export function createWorkingVersions(deps: {
       return project && (await canRead(user, project)) ? project : null
     },
     readable,
+    async toShow(user, project, branch, { built, state }) {
+      const version = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
+      if (!version) return null
+      if (isUnfinished(version)) return version
+      if (built === null) return state === "failed" ? null : version
+      const building = state === "building" || state === "waiting"
+      if (!building || built.commit === null) return null
+      return (await store.isIn(project.id, liveRef(user.id, version.id), built.commit)) ? null : version
+    },
     local: withProject,
     async authorizeGit(req, versionId) {
       const key = bearerOf(req)

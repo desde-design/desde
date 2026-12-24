@@ -746,6 +746,8 @@ export interface StorageAdapter {
   getProjectBranch(id: string): Promise<ProjectBranch | null>
   /** Sets `ProjectBranch.lastPushSha`, adding the branch when it is new. */
   setBranchPush(projectId: string, branch: string, sha: string): Promise<void>
+  /** Adds a branch that is on GitHub before anything else is known about it. Does nothing when it is there. */
+  addProjectBranch(projectId: string, branch: string): Promise<void>
   /** Forgets a branch. Its deployments stay in the history. No error when it isn't there. */
   removeProjectBranch(projectId: string, branch: string): Promise<void>
   /**

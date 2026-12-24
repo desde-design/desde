@@ -105,6 +105,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         return "started"
       },
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
       pendingCommits: () => new Map(),
       async removeBranch(projectId, branch) {
         removed.push([projectId, branch])

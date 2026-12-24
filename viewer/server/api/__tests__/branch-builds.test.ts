@@ -37,6 +37,7 @@ describe("builds of branches", () => {
   let branch: Deployment
   let start: ReturnType<typeof vi.fn>
   let refresh: ReturnType<typeof vi.fn>
+  let waiting: string | null
   let people: Record<"editor" | "viewer", string>
 
   const built = async (name: string | null, status: "deployed" | "failed" = "deployed") => {
@@ -93,14 +94,15 @@ describe("builds of branches", () => {
       github: testGithubRuntime({
         config,
         storage,
-        overrides: { appClient: {} as never, buildQueue: { start, activeDeploymentFor: () => undefined } as unknown as BuildQueue },
+        overrides: { appClient: {} as never, buildQueue: { start, activeDeploymentFor: () => undefined, isWaiting: (_id: string, name: string) => name === waiting } as unknown as BuildQueue },
       }),
-      workingVersions: { refresh } as unknown as WorkingVersions,
+      workingVersions: { refresh, toShow: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
     }))
   }
 
   beforeEach(async () => {
     storage = new InMemoryStorage()
+    waiting = null
     start = vi.fn(async () => "started")
     refresh = vi.fn(async () => undefined)
     const person = (name: string, role: User["role"]) =>
@@ -134,6 +136,12 @@ describe("builds of branches", () => {
     it("leaves out a branch that was never built, which is every branch from before the project was connected", async () => {
       await storage.recordStartingBranches(project.id, [{ branch: "old", sha: "a".repeat(40) }])
       expect((await branches()).map((b) => b.branch)).toEqual(["feature/x"])
+    })
+
+    it("has a branch whose first build waits for its turn", async () => {
+      await storage.addProjectBranch(project.id, "new")
+      waiting = "new"
+      expect((await branches()).at(-1)).toMatchObject({ branch: "new", activeDeploymentId: null, latest: null })
     })
 
     it("answers a person with only the public link as if the project was not there", async () => {

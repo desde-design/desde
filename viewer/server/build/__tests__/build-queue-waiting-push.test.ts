@@ -18,8 +18,10 @@ async function setup() {
   const storage = new InMemoryStorage()
   /** Builds in the order they started, each finished by hand. */
   const runs: Array<{ projectId: string; commitSha: string | null; finish: (over?: Partial<BuildResult>) => void }> = []
+  const toldAbout: string[] = []
   const queue = createBuildQueue({
     storage,
+    onBuilds: (projectId) => void toldAbout.push(projectId),
     assets: { async put() {}, get: async () => null, async deleteDeployment() {} },
     checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
     emailConfigured: () => false,
@@ -45,7 +47,7 @@ async function setup() {
     queue.startFromPush(projectId, { branch: "main", commitSha, startedByUserId, stillWanted })
   const idle = (projectId: string) => vi.waitFor(() => expect(queue.activeDeploymentFor(projectId)).toBeUndefined())
   const running = (n: number) => vi.waitFor(() => expect(runs).toHaveLength(n))
-  return { storage, queue, runs, project, push, idle, running }
+  return { storage, queue, toldAbout, runs, project, push, idle, running }
 }
 
 /** Long enough for anything that was going to start to have started. */
@@ -119,6 +121,20 @@ describe("a push that cannot start straight away", () => {
     runs[1].finish()
     await running(MAX_GLOBAL_CONCURRENT_BUILDS + 2)
     expect(runs.at(-1)).toMatchObject({ projectId: q })
+  })
+
+  it("names its branch while it waits, so the branch can be opened, and keeps what is known about it", async () => {
+    const { storage, queue, project, push, toldAbout } = await setup()
+    for (let i = 0; i < MAX_GLOBAL_CONCURRENT_BUILDS; i++) await push(await project(`busy-${i}`), sha("a"))
+    const p = await project("late")
+    await storage.setBranchPush(p, "old", sha("1"))
+    for (const branch of ["new", "old"]) {
+      expect(await queue.startFromPush(p, { branch, commitSha: sha("b"), startedByUserId: null, stillWanted: always })).toBe("waiting")
+    }
+    expect((await storage.listProjectBranches(p)).map((b) => [b.branch, b.lastPushSha])).toEqual([["new", null], ["old", sha("1")]])
+    expect(toldAbout.slice(-2)).toEqual([p, p])
+    expect(queue.isWaiting(p, "new")).toBe(true)
+    expect(queue.isWaiting(p, "main")).toBe(false)
   })
 
   it("is dropped when the project stopped wanting it while it waited", async () => {

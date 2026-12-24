@@ -1,29 +1,36 @@
 import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
-import { resolveReadContext } from "../auth/authorize"
-import { effectiveServeDomain } from "../config"
-import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
-import { buildHostAllowlist, isAllowedHost } from "../serve/host-allowlist"
 import {
-  loopbackBindHostFor,
-  resolveOrigins,
-  type PrototypeOriginResponse,
-} from "../serve/prototype-origin-resolve"
+  branchOf,
+  canReadProject,
+  loadProjectReadPolicy,
+  makeProjectMembership,
+  PROJECT_NOT_FOUND,
+  resolveReadContext,
+} from "../auth/authorize"
+import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
+import { pushedBranches, withBranchAccess } from "../serve/branch-address"
+import { loopbackBindHostFor, type PrototypeOriginResponse } from "../serve/prototype-origin-resolve"
 import { bridgeAssetRelPath } from "../serve/serve-router"
+import { createRequestAddress } from "../serve/shell-origin"
+import { createShown, shownKey, versionsCanRun } from "../serve/shown"
 import { prototypeOriginFor } from "../serve/subdomain"
 import type { Project, User, WorkingVersion } from "../storage/types"
 import { versionLabel } from "../working-versions/version-id"
 import { mintVersionKey } from "../working-versions/version-key"
-import { acceptableShellOrigins, readStatedShellOrigin } from "./prototype-origin-routes"
+import { webhooksReachable } from "../webhook-reachability"
 
 const PING_MS = 25_000
 const HISTORY = 100
+/** How long a link to an unknown branch waits for GitHub. */
+const LOOK_MS = 10_000
+const notFetched = (error: unknown): void => console.error("[viewer] could not fetch from GitHub:", error)
 
 export function createWorkingVersionRoutes(deps: AppDeps): Router {
   const router = Router()
   const { workingVersions: versions, runnerLauncher: launcher, config } = deps
-  const allowlist = buildHostAllowlist(config, { allowAnyLoopbackPort: deps.allowAnyLoopbackPort })
-  const shellOrigins = acceptableShellOrigins(config)
+  const addressFor = createRequestAddress(deps)
+  const shown = createShown(deps)
   const slots = createConcurrencyLimiter({ max: MAX_CONCURRENT_STREAMS_PER_CLIENT })
 
   const person = async (req: Request, res: Response): Promise<User | null> => {
@@ -40,34 +47,26 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     return found ? { ...found, user } : null
   }
 
-  const addressFor = (req: Request) => {
-    // The project page asks from inside, as 127.0.0.1. It states the address the
-    // person opened, and only this server's own addresses are accepted.
-    const stated = readStatedShellOrigin(req, shellOrigins)
-    const host = stated.ok && stated.origin !== null ? new URL(stated.origin).host : req.headers.host
-    return resolveOrigins({
-      requestHost: host,
-      hostAllowed: isAllowedHost(allowlist, host, effectiveServeDomain(config)),
-      hostIsPrototype: false,
-      publicUrl: config.publicUrl,
-      serveDomain: config.serveDomain,
-      localServeDomain: config.localServeDomain,
-      loopbackAvailable: config.loopbackAvailable,
-      prototypeOrigin: config.prototypeOrigin,
-      loopbackBindAllInterfaces: config.loopbackBindAllInterfaces,
-    })
-  }
-
   /** Why this project can't have working versions here, or null. */
   const reasonAgainst = (req: Request, project: Project): string | null => {
     if (!project.repoConfig) return "Uploaded projects have no repo, so they have no working versions."
-    const { mode } = addressFor(req)
-    return mode === "subdomain" || mode === "loopback"
+    return versionsCanRun(addressFor(req))
       ? null
       : "Desde serves every prototype from one address here, so it can't show working versions."
   }
 
-  /** The same answer a deployed prototype gives, so the review page needs no second way to show one. */
+  /** The branches this person can open, without the main one. None with only a public link (X40). */
+  const branchNames = async (user: User | null, project: Project): Promise<string[]> => {
+    const readable = await canReadProject(
+      { user, isAdmin: false },
+      withBranchAccess(project),
+      makeProjectMembership(deps.storage),
+      await loadProjectReadPolicy(deps.storage),
+    )
+    return readable ? (await pushedBranches(deps.storage, deps.github.buildQueue, project)).map(({ branch }) => branch) : []
+  }
+
+  /** The same answer a build gives, so the review page needs no second way to show one. */
   const originOf = async (req: Request, version: WorkingVersion): Promise<PrototypeOriginResponse> => {
     const at = addressFor(req)
     const common = { deploymentId: version.id, serve: "server" as const, process: launcher.status(version.id) }
@@ -88,6 +87,12 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       range: config.loopbackPortRange,
       bridgeAssetPath: `/${bridgeAssetRelPath(deps.bridgeVersion ?? "dev")}`,
     }
+  }
+
+  /** An open page keeps looking for pushes that GitHub can't tell this server about, at most once a minute. */
+  const lookForPushes = (projectId: string): void => {
+    if (webhooksReachable(config.publicUrl)) return
+    void deps.storage.getProject(projectId).then((project) => project && versions.refresh(project)).catch(notFetched)
   }
 
   /** Sends `event` now and after every change, until the page closes or access ends. */
@@ -127,15 +132,18 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
         })
     }
     const stop = versions.subscribe(projectId, send)
+    const stopBuilds = deps.buildChangeBus?.subscribeBuilds(projectId, send)
     const closed = connected()
     // Asking again also notices when the person lost access.
     const ping = setInterval(() => {
       res.write(": ping\n\n")
+      lookForPushes(projectId)
       send()
     }, PING_MS)
     res.on("close", () => {
       clearInterval(ping)
       stop()
+      stopBuilds?.()
       closed()
       release()
     })
@@ -151,13 +159,42 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       res.status(404).json({ error: "Project not found" })
       return
     }
-    void versions.refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+    void versions.refresh(project).catch(notFetched)
     await stream(req, res, projectId, "versions", async () => {
       const now = await deps.storage.getUser(user.id)
       return (await versions.readableProject(now, projectId))
-        ? { versions: await versions.list(projectId, user.id), unavailable: reasonAgainst(req, project) }
+        ? {
+            versions: await versions.list(projectId, user.id),
+            unavailable: reasonAgainst(req, project),
+            main: project.repoConfig?.branch ?? null,
+            branches: await branchNames(now, project),
+          }
         : null
     })
+  })
+
+  /**
+   * What a project's link shows this person, and with `?branch=` a branch's link.
+   * A branch they can't know about gets the same answer as one that isn't there.
+   */
+  router.get("/projects/:id/shown", async (req, res) => {
+    const ctx = await resolveReadContext(deps, req)
+    if ("error" in ctx) {
+      res.status(401).json({ error: ctx.error })
+      return
+    }
+    const projectId = String(req.params.id)
+    const ask = () => shown({ ctx, projectId, branch: branchOf(req), canRun: versionsCanRun(addressFor(req)) })
+    let what = await ask()
+    const project = what === null ? await versions.readableProject(ctx.user, projectId) : null
+    if (project) {
+      // It may have been pushed a moment ago.
+      const waited = new Promise((done) => setTimeout(done, LOOK_MS).unref())
+      await Promise.race([versions.refresh(project).catch(notFetched), waited])
+      what = await ask()
+    }
+    if (what === null) res.status(404).json({ ...PROJECT_NOT_FOUND })
+    else res.json(what)
   })
 
   router.get("/working-versions/:versionId", async (req, res) => {
@@ -180,7 +217,11 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     if (!found) return
     const body = async () => {
       const now = await versions.readable(await deps.storage.getUser(found.user.id), found.version.id)
-      return now ? { ...(await originOf(req, now.version)), version: await versions.view(now.version) } : null
+      if (!now) return null
+      // The page goes to the last build by itself once this says so.
+      const ctx = { user: await deps.storage.getUser(found.user.id), isAdmin: false }
+      const what = await shown({ ctx, projectId: now.project.id, branch: now.version.branch, canRun: true })
+      return { ...(await originOf(req, now.version)), version: await versions.view(now.version), shown: shownKey(what) }
     }
     await stream(req, res, found.project.id, "origin", body, () => versions.pageOpened(found.version, found.project))
   })
