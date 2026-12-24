@@ -237,6 +237,14 @@ describe("when somebody else is working on the branch", () => {
       expect(await turn()).toBe(`Desde: Not sent to Desde: .env (.env files stay on this laptop).\n${at("main")}`)
     })
 
+    it("says nothing about a name that is gone, after a rename since the last sync", async () => {
+      await sync()
+      await turn()
+      await git(repo, ["branch", "-m", "main", "card"])
+      expect(await say("UserPromptSubmit")).toBeNull()
+      expect(await git(repo, ["config", "--list", "--local"])).not.toContain("branch.main.")
+    })
+
     it("shows again after a rename, because that changes it", async () => {
       await sync()
       await turn()

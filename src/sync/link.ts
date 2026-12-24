@@ -87,6 +87,8 @@ export async function readBranchLink(
 
 /** True the first time a branch has this address. It is kept with the branch, so a renamed branch gets its new one. */
 export async function isNewAddress(repo: string, branch: string, url: string): Promise<boolean> {
+  // Renamed or deleted since the last sync, so nothing opens there any more.
+  if ((await setting(repo, `branch.${branch}.desde-version`)) === null) return false
   const name = `branch.${branch}.desde-told`
   if ((await setting(repo, name)) === url) return false
   await saveSetting(repo, name, url)

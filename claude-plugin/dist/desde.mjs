@@ -102,6 +102,7 @@ async function readBranchLink(repo, branch) {
   return await setting(repo, `branch.${name}.desde-version`) === versionId ? null : { link, renamed: true };
 }
 async function isNewAddress(repo, branch, url) {
+  if (await setting(repo, `branch.${branch}.desde-version`) === null) return false;
   const name = `branch.${branch}.desde-told`;
   if (await setting(repo, name) === url) return false;
   await saveSetting(repo, name, url);
