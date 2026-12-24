@@ -49,7 +49,7 @@ export function RootAbsoluteWarningCallout({
         Its build links assets from the site root, which doesn&apos;t resolve for prototypes
         served behind sign-in.{" "}
         <a
-          href="https://desde.design/docs/viewer/serving#root-absolute-asset-urls"
+          href="https://desde.design/docs/viewer/serving#may-not-load-fully"
           target="_blank"
           rel="noreferrer"
           className="underline underline-offset-2 hover:no-underline"
