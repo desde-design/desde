@@ -73,7 +73,7 @@ describe("Connect Claude Code in the menu", () => {
     render(<Menu versions={[]} />)
     openMenu()
     expect(
-      await screen.findByText("Work that is not on GitHub yet shows here when someone uses Claude Code in this repo."),
+      await screen.findByText("Your work that is not on GitHub yet shows here when you use Claude Code in this repo."),
     ).toBeTruthy()
   })
 
