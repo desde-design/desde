@@ -1,8 +1,23 @@
+"use client"
+
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/blocks/empty-state"
+import { useFollowLink, useShown } from "../use-follow-link"
 
 /** Shown when every prototype here is served from one shared address, so unpushed work can't run. */
-export function NoLiveAddress({ slug }: { slug: string }) {
+export function NoLiveAddress({
+  projectId,
+  slug,
+  branch,
+  rendered,
+}: {
+  projectId: string
+  slug: string
+  branch: string | undefined
+  /** What the server said this link shows. */
+  rendered: string
+}) {
+  useFollowLink(rendered, useShown(projectId, branch))
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <EmptyState

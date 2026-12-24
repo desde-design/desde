@@ -1043,8 +1043,8 @@ GitHub is not a user and carries no session, so the signature is the entire
 security boundary.
 
 **Local development needs a tunnel.** GitHub cannot reach `localhost`, so
-either leave the webhook off and use the manual **Build now** button, or proxy
-deliveries with GitHub's own [smee.io](https://smee.io) (no account required):
+either leave the webhook off (pushes are found when somebody opens the
+project), or proxy deliveries with GitHub's own [smee.io](https://smee.io) (no account required):
 
 ```bash
 npx smee-client --url https://smee.io/<your-channel> \

@@ -8,6 +8,7 @@ import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import type { FirstBuildState } from "../../../server/serve/shown-key"
 import { FirstBuild } from "../[slug]/first-build"
+import { NoLiveAddress } from "../[slug]/no-live-address"
 import { installFakeEventSource, openEventSources } from "./fake-event-source"
 
 const router = { refresh: vi.fn(), replace: vi.fn() }
@@ -161,5 +162,16 @@ describe("for editors and admins", () => {
     fireEvent.change(await screen.findByLabelText("Output folder"), { target: { value: "dist" } })
     rerender(<Page role="editor" state="building" />)
     expect(((await screen.findByLabelText("Output folder")) as HTMLInputElement).value).toBe("dist")
+  })
+})
+
+describe("where unpushed work can't be shown", () => {
+  it("opens the build after the push by itself", () => {
+    render(<NoLiveAddress projectId="p1" slug="checkout" branch="feature-x" rendered="no-address" />)
+    expect(screen.getByRole("link", { name: "Open the project" }).getAttribute("href")).toBe("/project/checkout")
+    hear("shown", "no-address")
+    expect(router.refresh).not.toHaveBeenCalled()
+    hear("shown", "build")
+    expect(router.refresh).toHaveBeenCalledTimes(1)
   })
 })

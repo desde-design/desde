@@ -10,7 +10,7 @@ export const NO_LIVE_ADDRESS_SURFACE: SurfaceEntry = {
     {
       id: "no-live-address/default",
       label: "Every prototype shares one address here",
-      render: () => <NoLiveAddress slug="ai-gateway" />,
+      render: () => <NoLiveAddress projectId="p1" slug="ai-gateway" branch="feature-x" rendered="no-address" />,
     },
   ],
 }

@@ -196,8 +196,8 @@ const VERSIONS: WorkingVersionList = {
   branches: ["feature-x", "new-footer"],
 }
 
-/** A pushed branch's page. Its build is served under a name of its own. */
-const BRANCH_PROJECT: ReviewShellProject = { ...REVIEW_PROJECT, branch: "new-footer", servedAs: "br-k3x9m2q7w4t8z1b5" }
+/** A pushed branch's page. The gallery's stand-in page takes the build's place. */
+const BRANCH_PROJECT: ReviewShellProject = { ...REVIEW_PROJECT, branch: "new-footer" }
 
 /** The project page with Sam's version in the frame. The gallery's stand-in page takes the version's place. */
 const versionProject = (version: Partial<WorkingVersionSummary> = {}): ReviewShellProject => ({

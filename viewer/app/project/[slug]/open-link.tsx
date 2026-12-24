@@ -81,7 +81,8 @@ export async function OpenLink({
   const { project, shown, origins, config, ask, query, publicLinksEnabled } = link
   const initialDeploymentId = typeof deployment === "string" ? deployment : null
 
-  if (shown.kind === "no-address") return <NoLiveAddress slug={slug} />
+  const noAddress = <NoLiveAddress projectId={project.id} slug={slug} branch={branch} rendered={shownKey(shown)} />
+  if (shown.kind === "no-address") return noAddress
   if (shown.kind === "first-build") {
     return <FirstBuild project={project} state={shown.state} branch={branch} initialDeploymentId={initialDeploymentId} />
   }
@@ -117,7 +118,7 @@ export async function OpenLink({
     )
     if (!open) notFound()
     const origin = readPrototypeOrigin(open.origin)
-    if (origin.origin === null) return <NoLiveAddress slug={slug} />
+    if (origin.origin === null) return noAddress
     return (
       <ReviewShell
         key={open.version.id}
