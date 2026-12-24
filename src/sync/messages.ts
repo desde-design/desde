@@ -28,6 +28,8 @@ export function alsoWorkingMessage(others: AlsoWorking[], branch: string): strin
   return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`
 }
 
+export const addressMessage = ({ branch, url }: { branch: string; url: string }): string => `Desde: ${branch} is at ${url}`
+
 /** One line for the user, or null when everything is fine. */
 export function messageFor(last: LastSync): string | null {
   const { outcome } = last

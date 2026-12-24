@@ -85,6 +85,14 @@ export async function readBranchLink(
   return (await setting(repo, `branch.${name}.desde-version`)) === versionId ? null : { link, renamed: true }
 }
 
+/** True the first time a branch has this address. It is kept with the branch, so a renamed branch gets its new one. */
+export async function isNewAddress(repo: string, branch: string, url: string): Promise<boolean> {
+  const name = `branch.${branch}.desde-told`
+  if ((await setting(repo, name)) === url) return false
+  await saveSetting(repo, name, url)
+  return true
+}
+
 export async function writeBranchLink(repo: string, branch: string, link: BranchLink): Promise<void> {
   const values = { project: link.projectId, version: link.versionId, ref: link.ref, name: branch }
   for (const [key, value] of Object.entries(values)) {

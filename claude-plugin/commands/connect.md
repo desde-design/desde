@@ -12,4 +12,4 @@ An address is only needed the first time. If the command says that the address i
 
 If it prints `choose-project`, several projects in Desde use this repo. Ask the user which one they want. If you have the AskUserQuestion tool, use it. Then run the same command again with ` --project <id>` at the end.
 
-Then tell the user in one or two sentences what the command printed. Do not edit any file.
+Then tell the user in one or two sentences what the command printed, with the link when there is one. Do not edit any file.

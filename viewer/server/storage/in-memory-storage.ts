@@ -1160,6 +1160,7 @@ export class InMemoryStorage implements StorageAdapter {
       unpushedCommits: 0,
       problem: null,
       checkedOut: false,
+      syncedAt: null,
     }
     this.workingVersions.set(input.id, version)
     return structuredClone(version)

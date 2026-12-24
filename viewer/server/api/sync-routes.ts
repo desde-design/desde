@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
 import { resolveSyncUser } from "../auth/authorize"
+import { branchHref } from "../serve/branch-link"
 import type { Project, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
 import { liveRef } from "../working-versions/version-id"
 import { maySync } from "../working-versions/service"
@@ -80,7 +81,7 @@ export function createSyncRoutes(deps: AppDeps): Router {
     res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
   })
 
-  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it. */
+  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, and the branch's link. */
   router.put("/sync/versions/:id/checkout", async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
@@ -89,7 +90,10 @@ export function createSyncRoutes(deps: AppDeps): Router {
       res.status(400).json({ error: "left must be null or a version" })
       return
     }
-    res.json({ others: await deps.workingVersions.checkedOut(found.user, found.version, found.project, left) })
+    res.json({
+      others: await deps.workingVersions.checkedOut(found.user, found.version, found.project, left),
+      link: branchHref(found.project.slug, found.version.branch),
+    })
   })
 
   router.put("/sync/versions/:id/branch", async (req, res) => {

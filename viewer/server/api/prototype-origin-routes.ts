@@ -537,7 +537,11 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
    * `serve/shown.ts`). A page that was opened with another word asks for its new
    * content: its first build is there, or its owner has unpushed work again.
    *
-   * A third event, `deployment-failure`, carries the project's standing
+   * `laptop` says where the reader's own laptop is (see `LaptopState`), so the
+   * page can follow it to another branch. Only somebody who has synced this
+   * project gets it, and only where unpushed work can be shown.
+   *
+   * Another event, `deployment-failure`, carries the project's standing
    * failure or `null`, on connect and whenever one of the project's
    * deployments succeeds or fails (MOD-122). It rides this stream rather than
    * one of its own because a browser allows about six connections per site
@@ -1053,6 +1057,17 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       res.write(`event: shown\ndata: ${JSON.stringify(key)}\n\n`)
     }
 
+    let sentLaptop = "null"
+    const sendLaptop = async (): Promise<void> => {
+      if (closed || !versionsCanRun(addressFor(req))) return
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
+      if (!outcome.ok) return
+      const laptop = JSON.stringify(await deps.workingVersions.laptop(outcome.access.ctx.user, project.id, branch))
+      if (closed || laptop === sentLaptop) return
+      sentLaptop = laptop
+      res.write(`event: laptop\ndata: ${laptop}\n\n`)
+    }
+
     /**
      * An open review is use. The listener registry reaps a loopback port
      * that saw no prototype request for 30 minutes, and this stream checked
@@ -1108,8 +1123,13 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     // is queued behind it rather than missed.
     unsubscribeBuilds =
       deps.buildChangeBus?.subscribeBuilds(project.id, sendNews) ?? null
-    // Only a branch's link can show somebody's unpushed work.
-    if (branch !== undefined) unsubscribeVersions = deps.workingVersions.subscribe(project.id, () => enqueue(sendShown))
+    unsubscribeVersions = deps.workingVersions.subscribe(project.id, () => {
+      // Before `shown`: a page that follows the laptop has no use for new content.
+      enqueue(sendLaptop)
+      // Only a branch's link can show somebody's unpushed work.
+      if (branch !== undefined) enqueue(sendShown)
+    })
+    enqueue(sendLaptop)
     enqueue(sendShown)
     enqueue(sendDeploymentFailure)
 

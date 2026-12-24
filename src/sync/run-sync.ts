@@ -86,8 +86,11 @@ async function attempt(opts: RunOptions, dir: string): Promise<Attempt> {
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => undefined)
       const before = (await readLast(dir))?.here?.version ?? null
       const left = before === version.versionId ? null : before
-      const others = await tellCheckout(link.server, token, version.versionId, left).catch(() => null)
-      if (others) return { branch, outcome, here: { version: version.versionId, others } }
+      const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null)
+      if (answer) {
+        const address = answer.link ? { address: { branch, url: `${link.server}${answer.link}` } } : {}
+        return { branch, outcome, here: { version: version.versionId, others: answer.others, ...address } }
+      }
     }
     return { branch, outcome }
   } catch (error) {

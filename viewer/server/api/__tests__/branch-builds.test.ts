@@ -95,7 +95,7 @@ describe("builds of branches", () => {
         storage,
         overrides: { appClient: {} as never, buildQueue: { start, activeDeploymentFor: () => undefined, isWaiting: (_id: string, name: string) => name === waiting } as unknown as BuildQueue },
       }),
-      workingVersions: { refresh, toShow: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
+      workingVersions: { refresh, toShow: async () => null, laptop: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
     }))
   }
 

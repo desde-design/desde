@@ -2,10 +2,10 @@ import { spawn } from "node:child_process"
 import { readCheckoutState } from "./checkout-state"
 import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
-import { readBranchLink, readRepoLink } from "./link"
-import { alsoWorkingMessage, messageFor } from "./messages"
+import { isNewAddress, readBranchLink, readRepoLink } from "./link"
+import { addressMessage, alsoWorkingMessage, messageFor } from "./messages"
 import { takeSnapshot } from "./snapshot"
-import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast } from "./state"
+import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast, type LastSync } from "./state"
 import {
   forgetTurnFolders,
   hasAgents,
@@ -145,7 +145,13 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
     next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } }
   }
   if (next !== last) await writeLast(dir, next)
-  return [message, warning].filter((line) => line !== null).join("\n") || null
+  return [message, warning, await newAddressLine(repo, last)].filter((line) => line !== null).join("\n") || null
+}
+
+/** Where the branch opens in Desde, the first time it went up. Null after that, and while it did not go up. */
+export async function newAddressLine(repo: string, last: LastSync): Promise<string | null> {
+  const address = last.outcome.state === "synced" ? last.here?.address : undefined
+  return address && (await isNewAddress(repo, address.branch, address.url)) ? addressMessage(address) : null
 }
 
 export function startDetachedSync(script: string): HookDeps["startSync"] {

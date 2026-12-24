@@ -73,6 +73,7 @@ import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
 import { VersionHistory } from "../version-history"
 import { VersionMenu } from "../version-menu"
 import { VersionNotice } from "../version-notice"
+import { LaptopNotice, useFollowLaptop } from "../follow-laptop"
 import { useWorkingVersions, type WorkingVersionSummary } from "../working-versions"
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
@@ -291,6 +292,7 @@ export function ReviewShell({
     failure: deploymentFailure,
     version: liveVersion,
     shown,
+    laptop,
     buildNews,
   } = useLivePrototypeOrigin(project.id, initialOrigin, { versionId: project.version?.id, branch: project.branch })
   useFollowLink(project.shown, shown)
@@ -308,6 +310,7 @@ export function ReviewShell({
     wentTo.current = branchNow
     replaceLink(branchHref(project.slug, branchNow))
   }, [project.slug, project.branch, branchNow, replaceLink])
+  const laptopLine = useFollowLaptop(project.slug, project.branch, laptop)
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const versions = useWorkingVersions(project.id, versionMenuOpen)
 
@@ -1946,6 +1949,8 @@ export function ReviewShell({
             </a>
           </Callout>
         ) : null}
+
+        <LaptopNotice line={laptopLine} className="flex-none shadow-xs" />
 
         {openVersion ? (
           <VersionNotice

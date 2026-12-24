@@ -1970,7 +1970,7 @@ export function storageAdapterContract(
       it("creates one, updates it, and lists the most recently changed first", async () => {
         const store = await fresh()
         const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main" })
-        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null, checkedOut: false })
+        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null, checkedOut: false, syncedAt: null })
         await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main" })
         await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main" })
         await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
@@ -1985,6 +1985,8 @@ export function storageAdapterContract(
         expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(true)
         await store.updateWorkingVersion("a".repeat(16), { checkedOut: false })
         expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(false)
+        await store.updateWorkingVersion("a".repeat(16), { syncedAt: at(3) })
+        expect(await store.getWorkingVersion("a".repeat(16))).toMatchObject({ syncedAt: at(3), updatedAt: at(2) })
         await expect(store.updateWorkingVersion("nope", {})).rejects.toBeInstanceOf(NotFoundError)
         await store.close()
         await opts.cleanup?.()

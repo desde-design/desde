@@ -1,6 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { formatRelativeTime } from "@/lib/relative-time"
+import type { PushedLine } from "../../server/serve/branch-address"
 
 /** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
 export interface WorkingVersionSummary {
@@ -24,7 +26,7 @@ export function describeChanges(version: Pick<WorkingVersionSummary, "uncommitte
   if (version.uncommittedFiles > 0) parts.push(count(version.uncommittedFiles, "uncommitted file"))
   if (version.unpushedCommits > 0) parts.push(count(version.unpushedCommits, "unpushed commit"))
   if (version.commitsToPull > 0) parts.push(`${count(version.commitsToPull, "commit")} to pull`)
-  return parts.length > 0 ? parts.join(", ") : "Everything is on GitHub"
+  return parts.join(", ")
 }
 
 const PROBLEMS: Record<string, string> = {
@@ -38,11 +40,26 @@ const PROBLEMS: Record<string, string> = {
 
 const problemText = (state: string): string => PROBLEMS[state] ?? "The last sync did not finish"
 
-/** The menu's second line: what is wrong with the sync, or what is not on GitHub yet. */
-export function versionSummary(version: WorkingVersionSummary, isPushed: boolean): string {
+/** What the menu says about the reader's own work: what is wrong with the sync, or what is not on GitHub yet. */
+export function versionSummary(version: WorkingVersionSummary): string {
   if (version.problem) return problemText(version.problem.state).replace(/:.*/, "")
-  const isEmpty = version.uncommittedFiles + version.unpushedCommits + version.commitsToPull === 0
-  return isEmpty && !isPushed ? "No changes yet" : describeChanges(version)
+  return describeChanges(version) || "No changes yet"
+}
+
+/** What the menu says about the last push of a branch, or about the last upload. */
+export function pushedText({ branch, state, pushedAt }: PushedLine): string {
+  switch (state) {
+    case "building":
+      return "Building now"
+    case "waiting":
+      return "Waiting for its turn to build"
+    case "failed":
+      return "The build failed"
+    case "none":
+      return "Not built yet"
+    case "built":
+      return `${branch === null ? "Uploaded" : "Pushed"} ${formatRelativeTime(pushedAt ?? "")}`.trimEnd()
+  }
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
@@ -65,10 +82,10 @@ export interface WorkingVersionList {
   versions: WorkingVersionSummary[]
   /** Why this project can't have any here, in the server's words. */
   unavailable: string | null
-  /** The branch the project's own link shows, or null for an uploaded project. */
-  main: string | null
+  /** What the project's own link shows. */
+  main: PushedLine
   /** The other pushed branches this person can open. */
-  branches: string[]
+  branches: (PushedLine & { branch: string })[]
 }
 
 /**

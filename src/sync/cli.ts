@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url"
 import { connect, connectByItself, disconnect } from "./connect"
 import { git, tryGit } from "./git"
-import { handleHook, startDetachedSync, type HookInput } from "./hook"
+import { handleHook, newAddressLine, startDetachedSync, type HookInput } from "./hook"
 import { crashMessage, messageFor } from "./messages"
 import { runSync } from "./run-sync"
 
@@ -53,6 +53,8 @@ async function main(): Promise<void> {
           console.log(`Connected to ${result.name}.`)
           const last = await runSync({ repo: cwd, kind: "hand", inTurn: true })
           console.log(last ? (messageFor(last) ?? "Synced.") : "Another sync is running.")
+          const address = last ? await newAddressLine(cwd, last) : null
+          if (address) console.log(address)
           return
         }
       }

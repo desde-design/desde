@@ -32,6 +32,10 @@
  * `shown` is one word for it (`server/serve/shown.ts`). When it isn't the word
  * the page was rendered with, the page asks for its new content.
  *
+ * ## Where the reader's laptop is
+ *
+ * `laptop` says which branch it is on, for `follow-laptop.tsx`.
+ *
  * ## What it does not do
  *
  * No retry logic of its own. `EventSource` reconnects on its own schedule, and
@@ -47,6 +51,7 @@
  */
 
 import { useEffect, useState } from "react"
+import type { LaptopState } from "../../server/working-versions/service"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
 import type { WorkingVersionSummary } from "./working-versions"
 
@@ -80,6 +85,7 @@ export function useLivePrototypeOrigin(
   failure: DeploymentFailure | null
   version: WorkingVersionSummary | null
   shown: string | null
+  laptop: LaptopState | null
   /** Goes up each time the builds of this project changed. */
   buildNews: number
 } {
@@ -96,6 +102,7 @@ export function useLivePrototypeOrigin(
   /** The working version as its stream last sent it, or `null` before that. */
   const [buildNews, setBuildNews] = useState(0)
   const [shown, setShown] = useState<string | null>(null)
+  const [laptop, setLaptop] = useState<LaptopState | null>(null)
   const [version, setVersion] = useState<WorkingVersionSummary | null>(null)
 
   /**
@@ -119,6 +126,7 @@ export function useLivePrototypeOrigin(
     setFollowedFrom(initial)
     setLive(null)
     setShown(null)
+    setLaptop(null)
   }
 
   useEffect(() => {
@@ -148,13 +156,17 @@ export function useLivePrototypeOrigin(
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return
       setLive(readPrototypeOrigin(parsed))
       if (!versionId) return
-      const own = parsed as { version?: WorkingVersionSummary; shown?: string }
+      const own = parsed as { version?: WorkingVersionSummary; shown?: string; laptop?: LaptopState | null }
       setVersion(own.version ?? null)
       setShown(own.shown ?? null)
+      setLaptop(own.laptop ?? null)
     }
 
     const onBuilds = (): void => setBuildNews((n) => n + 1)
     const onShown = (event: Event): void => setShown(JSON.parse((event as MessageEvent<string>).data) as string)
+
+    const onLaptop = (event: Event): void =>
+      setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null)
 
     function onFailure(event: Event): void {
       let parsed: unknown
@@ -168,16 +180,18 @@ export function useLivePrototypeOrigin(
 
     source.addEventListener("origin", onOrigin)
     source.addEventListener("shown", onShown)
+    source.addEventListener("laptop", onLaptop)
     source.addEventListener("builds", onBuilds)
     source.addEventListener("deployment-failure", onFailure)
     return () => {
       source.removeEventListener("origin", onOrigin)
       source.removeEventListener("shown", onShown)
+      source.removeEventListener("laptop", onLaptop)
       source.removeEventListener("builds", onBuilds)
       source.removeEventListener("deployment-failure", onFailure)
       source.close()
     }
   }, [projectId, initial, versionId, branch])
 
-  return { origin: live ?? initial, failure, version, shown, buildNews }
+  return { origin: live ?? initial, failure, version, shown, laptop, buildNews }
 }

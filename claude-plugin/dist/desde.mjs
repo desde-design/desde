@@ -101,6 +101,12 @@ async function readBranchLink(repo, branch) {
   if (!name || name === branch) return { link, renamed: false };
   return await setting(repo, `branch.${name}.desde-version`) === versionId ? null : { link, renamed: true };
 }
+async function isNewAddress(repo, branch, url) {
+  const name = `branch.${branch}.desde-told`;
+  if (await setting(repo, name) === url) return false;
+  await saveSetting(repo, name, url);
+  return true;
+}
 async function writeBranchLink(repo, branch, link) {
   const values = { project: link.projectId, version: link.versionId, ref: link.ref, name: branch };
   for (const [key, value] of Object.entries(values)) {
@@ -279,8 +285,8 @@ async function openVersion(server, token, projectId, branch) {
 function renameVersion(server, token, id, branch) {
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token);
 }
-async function tellCheckout(server, token, id, left) {
-  return (await callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)).others;
+function tellCheckout(server, token, id, left) {
+  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token);
 }
 function problemOf(outcome) {
   switch (outcome.state) {
@@ -480,6 +486,7 @@ function alsoWorkingMessage(others, branch) {
   const working = `${names} ${others.length === 1 ? "is" : "are"} also working on ${branch} (last change ${day}).`;
   return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`;
 }
+var addressMessage = ({ branch, url }) => `Desde: ${branch} is at ${url}`;
 function messageFor(last) {
   const { outcome } = last;
   switch (outcome.state) {
@@ -753,7 +760,11 @@ async function startTurn({ repo, dir }, session, claudePid) {
     next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } };
   }
   if (next !== last) await writeLast(dir, next);
-  return [message, warning].filter((line) => line !== null).join("\n") || null;
+  return [message, warning, await newAddressLine(repo, last)].filter((line) => line !== null).join("\n") || null;
+}
+async function newAddressLine(repo, last) {
+  const address = last.outcome.state === "synced" ? last.here?.address : void 0;
+  return address && await isNewAddress(repo, address.branch, address.url) ? addressMessage(address) : null;
 }
 function startDetachedSync(script) {
   return (repo, kind) => {
@@ -949,8 +960,11 @@ async function attempt(opts, dir) {
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => void 0);
       const before = (await readLast(dir))?.here?.version ?? null;
       const left = before === version.versionId ? null : before;
-      const others = await tellCheckout(link.server, token, version.versionId, left).catch(() => null);
-      if (others) return { branch, outcome, here: { version: version.versionId, others } };
+      const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null);
+      if (answer) {
+        const address = answer.link ? { address: { branch, url: `${link.server}${answer.link}` } } : {};
+        return { branch, outcome, here: { version: version.versionId, others: answer.others, ...address } };
+      }
     }
     return { branch, outcome };
   } catch (error) {
@@ -1036,6 +1050,8 @@ async function main() {
           console.log(`Connected to ${result.name}.`);
           const last = await runSync({ repo: cwd, kind: "hand", inTurn: true });
           console.log(last ? messageFor(last) ?? "Synced." : "Another sync is running.");
+          const address = last ? await newAddressLine(cwd, last) : null;
+          if (address) console.log(address);
           return;
         }
       }

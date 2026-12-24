@@ -72,6 +72,8 @@ export function createLocalRunnerLauncher(deps: {
   const { processes } = deps
   const secrets = new Map<string, { key: string; secret: string }>()
   const watched = new Set<string>()
+  /** When a runner replaced its dev server, as after new packages. */
+  const restarted = new Map<string, string>()
   const folder = (versionId: string): string => {
     if (!isVersionId(versionId)) throw new Error(`Refusing a folder for version id "${versionId}"`)
     return join(deps.root, versionId)
@@ -81,7 +83,9 @@ export function createLocalRunnerLauncher(deps: {
     watched.add(versionId)
     // A key lasts as long as its runner.
     processes.subscribe(versionId, (status) => {
-      if (status.state === "stopped" || status.state === "crashed") secrets.delete(versionId)
+      if (status.state !== "stopped" && status.state !== "crashed") return
+      secrets.delete(versionId)
+      restarted.delete(versionId)
     })
   }
   const address = (versionId: string): RunnerAddress | null => {
@@ -132,11 +136,19 @@ export function createLocalRunnerLauncher(deps: {
     },
     async update(versionId) {
       const at = address(versionId)
-      return at === null ? null : control(at, "POST", "/__desde-runner/update")
+      if (at === null) return null
+      const answer = await control(at, "POST", "/__desde-runner/update")
+      if (answer.restartedAt !== null && address(versionId)?.port === at.port) restarted.set(versionId, answer.restartedAt)
+      return answer
     },
     filesChanged: (versionId) => processes.filesChanged(versionId),
     stop: (versionId) => processes.stop(versionId),
-    status: (versionId) => processes.status(versionId),
+    status(versionId) {
+      const status = processes.status(versionId)
+      const since = restarted.get(versionId)
+      // The runner goes on, but the pages come from a new dev server.
+      return status.state === "running" && since !== undefined ? { ...status, since } : status
+    },
     log: (versionId) => processes.serverLog(versionId),
     waitingForMemory: (versionId) => processes.waitingForMemory(versionId),
     touch(versionId) {

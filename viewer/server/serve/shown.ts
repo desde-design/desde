@@ -1,6 +1,6 @@
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import type { AppDeps } from "../create-app"
-import { projectAtBranch, withBranchAccess } from "./branch-address"
+import { newestBuildState, projectAtBranch, withBranchAccess } from "./branch-address"
 import type { resolveOrigins } from "./prototype-origin-resolve"
 import type { FirstBuildState, Shown } from "./shown-key"
 
@@ -41,12 +41,11 @@ export function createShown(
 
     const pushed = own ? project : await projectAtBranch(storage, project, branch)
     const builds = await storage.listDeployments(project.id)
-    const state = ((): FirstBuildState => {
-      const latest = builds.find((d) => (own ? d.branch === null || d.branch === main : d.branch === branch))
-      if (latest?.status === "building") return "building"
-      if (main !== undefined && deps.github.buildQueue?.isWaiting(project.id, branch ?? main)) return "waiting"
-      return latest?.status === "failed" ? "failed" : "none"
-    })()
+    const newest = newestBuildState(
+      builds.find((d) => (own ? d.branch === null || d.branch === main : d.branch === branch)),
+      main !== undefined && deps.github.buildQueue?.isWaiting(project.id, branch ?? main) === true,
+    )
+    const state: FirstBuildState = newest === "built" ? "none" : newest
     const last = pushed?.activeDeploymentId ?? null
 
     if (branch !== undefined && ctx.user) {

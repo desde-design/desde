@@ -1,4 +1,5 @@
 import type { BuildQueue } from "../build/build-queue"
+import type { FirstBuildState } from "./shown-key"
 import type { Deployment, Project, ProjectBranch, StorageAdapter } from "../storage/types"
 
 const LABEL = /^br-([a-z0-9]{16})$/
@@ -59,6 +60,45 @@ export async function pushedBranches(
     }
     return [{ branch: row.branch, slug, activeDeploymentId, latest: latest ?? null }]
   })
+}
+
+/** What the newest push of a branch is doing. `none`: nothing was pushed since the project was connected. */
+export type PushedState = FirstBuildState | "built"
+
+export function newestBuildState(newest: Pick<Deployment, "status"> | undefined, isWaiting: boolean): PushedState {
+  if (newest?.status === "building") return "building"
+  if (isWaiting) return "waiting"
+  if (newest?.status === "failed") return "failed"
+  return newest ? "built" : "none"
+}
+
+/** The last push of a branch, as one line in the menu. */
+export interface PushedLine {
+  /** Null for an uploaded project, which has no branches. */
+  branch: string | null
+  state: PushedState
+  /** When Desde got the push. "Try again" builds the same push once more, so its first build counts. */
+  pushedAt: string | null
+}
+
+/** The main branch, and the other pushed branches when this person may open them. */
+export async function pushedLines(
+  storage: StorageAdapter,
+  queue: Pick<BuildQueue, "isWaiting"> | undefined,
+  project: Project,
+  mayOpenBranches: boolean,
+): Promise<{ main: PushedLine; branches: (PushedLine & { branch: string })[] }> {
+  const builds = await storage.listDeployments(project.id)
+  const main = project.repoConfig?.branch ?? null
+  const line = <T extends string | null>(branch: T) => {
+    const own = builds.filter((d) => d.branch === branch || (branch === main && d.branch === null))
+    const [newest] = own
+    const samePush = newest?.commitSha ? own.filter((d) => d.commitSha === newest.commitSha) : own.slice(0, 1)
+    const isWaiting = branch !== null && queue?.isWaiting(project.id, branch) === true
+    return { branch, state: newestBuildState(newest, isWaiting), pushedAt: samePush.at(-1)?.createdAt ?? null }
+  }
+  const others = mayOpenBranches ? await pushedBranches(storage, queue, project) : []
+  return { main: line(main), branches: others.map(({ branch }) => line(branch)) }
 }
 
 /** What an address names: a project by its slug, or a branch by `br-<id>`. */

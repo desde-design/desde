@@ -29,6 +29,7 @@ import type { Project, User } from "../../storage/types"
 import { createGitStore } from "../git-store"
 import type { RunnerLauncher } from "../runner-launcher"
 import { attachWorkingVersionUpgrades } from "../serve"
+import type { WorkingVersionList } from "../../../app/project/working-versions"
 import { createWorkingVersions, type WorkingVersions, type WorkingVersionView } from "../service"
 import { versionLabel } from "../version-id"
 import { mintVersionKey, VERSION_KEY_TTL_MS } from "../version-key"
@@ -433,7 +434,7 @@ describe("working versions", () => {
     const { id, sync } = await syncedVersion(people.mo)
     await counted(id, sync)
     launcher.open = async () => (at = { host: "127.0.0.1", port: 1, secret: "x" })
-    launcher.update = async () => ({ shown: "a", shownAt: "2026-12-22T10:00:00Z", installing: false, failed: { commit: "b", log: "" } })
+    launcher.update = async () => ({ shown: "a", shownAt: "2026-12-22T10:00:00Z", installing: false, restartedAt: null, failed: { commit: "b", log: "" } })
     const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.mo.id })
     await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
     const headers = await session(people.mo)
@@ -641,7 +642,7 @@ describe("working versions", () => {
       await synced(mo)
       const { updatedAt } = (await storage.getWorkingVersion(mo.id))!
       const got = await call("PUT", `/api/v1/sync/versions/${ana.id}/checkout`, ana.auth, { left: null })
-      expect(JSON.parse(got.body)).toEqual({ others: [{ version: mo.id, name: "mo", changedAt: updatedAt }] })
+      expect(JSON.parse(got.body)).toMatchObject({ others: [{ version: mo.id, name: "mo", changedAt: updatedAt }] })
     })
 
     it("stops when that person moves to another branch, also with unpushed commits left behind", async () => {
@@ -659,6 +660,87 @@ describe("working versions", () => {
       await writeFile(join(mo.repo, "a.txt"), "again")
       await synced(mo, moved)
       expect(await says(ana)).toEqual(["mo"])
+    })
+
+    it("gives the laptop the branch's one link", async () => {
+      const mo = await syncedVersion(people.mo)
+      await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "feat/new card" })
+      const got = await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: null })
+      expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card` })
+    })
+
+    describe("an open page hears where the laptop is", () => {
+      type Laptop = { page: string; isCheckedOut: boolean; on: string }
+      const page = async (user: User, branch?: string) => {
+        const query = branch === undefined ? "" : `?branch=${branch}`
+        const { events, named } = await follow(user, `/projects/${project.id}/prototype-origin/stream${query}`)
+        return {
+          laptop: () => events<{ isCheckedOut?: boolean } & Laptop>().filter((e) => typeof e.isCheckedOut === "boolean").at(-1),
+          times: () => named("laptop"),
+        }
+      }
+      const settled = () => new Promise((done) => setTimeout(done, 250))
+
+      it("on the version's own page, on the project's page, and nobody else's", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const own = await openPage(mo.id)
+        const onOwn = () => own.events<{ laptop?: Laptop }>().at(-1)?.laptop
+        const main = await page(people.mo)
+        const anas = await page(people.ana)
+        expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-x" })
+        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-x" }))
+        const moved = await onNewBranch(people.mo, mo, "feature-y")
+        await synced(moved, mo)
+        await vi.waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: false, on: "feature-y" }))
+        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+        await settled()
+        expect(anas.times()).toBe(0)
+      })
+
+      it("also on the pushed main, when the laptop leaves main", async () => {
+        const mo = await syncedVersion(people.mo)
+        await git(mo.repo, ["branch", "-m", "main"])
+        await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "main" })
+        await synced(mo)
+        const main = await page(people.mo)
+        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: true, on: "main" }))
+        await synced(await onNewBranch(people.mo, mo, "feature-y"), mo)
+        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+      })
+
+      it("that both branches are checked out, with two worktrees", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const own = await openPage(mo.id)
+        // A second worktree left nothing.
+        await synced(await onNewBranch(people.mo, mo, "feature-y"))
+        const onOwn = () => own.events<{ laptop?: Laptop }>().at(-1)?.laptop
+        await vi.waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-y" }))
+      })
+
+      it("the branch that was synced last, also when nothing changed there", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const second = await onNewBranch(people.mo, mo, "feature-y")
+        await synced(second)
+        const main = await page(people.mo)
+        await vi.waitFor(() => expect(main.laptop()?.on).toBe("feature-y"))
+        await says(mo)
+        await vi.waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
+      })
+
+      it("nothing for a person who never synced this project, or where unpushed work can't be shown", async () => {
+        const mo = await syncedVersion(people.mo)
+        const never = await page(people.ana)
+        await synced(mo)
+        await settled()
+        expect(never.times()).toBe(0)
+        await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
+        const shared = await page(people.mo)
+        await settled()
+        expect(shared.times()).toBe(0)
+      })
     })
 
     it("lets nobody say that somebody else has moved", async () => {
@@ -932,14 +1014,56 @@ describe("working versions", () => {
       await storage.recordStartingBranches(project.id, [{ branch: "from-before", sha: "a".repeat(40) }])
       const menu = async (user: User) => {
         const { events } = await follow(user, `/projects/${project.id}/working-versions/stream`)
-        return () => events<{ main: string; branches: string[]; versions: { branch: string }[] }>().at(-1)
+        return () => events<WorkingVersionList>().at(-1)
       }
       const [mos, anas] = [await menu(people.mo), await menu(people.ana)]
-      expect(mos()).toMatchObject({ main: "main", branches: [], versions: [{ branch: "feature-x" }] })
-      expect(anas()).toMatchObject({ main: "main", branches: [], versions: [] })
+      const main = { branch: "main", state: "none", pushedAt: null }
+      expect(mos()).toMatchObject({ main, branches: [], versions: [{ branch: "feature-x" }] })
+      expect(anas()).toMatchObject({ main, branches: [], versions: [] })
       await commit()
       await push()
-      for (const list of [mos, anas]) await vi.waitFor(() => expect(list()?.branches).toEqual(["feature-x"]))
+      const building = { branch: "feature-x", state: "building", pushedAt: expect.any(String) }
+      for (const list of [mos, anas]) await vi.waitFor(() => expect(list()?.branches).toEqual([building]))
+    })
+
+    it("says in the menu when a branch was pushed, and what its newest build is doing", async () => {
+      const last = async () => {
+        const { events, close } = await follow(people.ana, `/projects/${project.id}/working-versions/stream`)
+        const list = events<WorkingVersionList>().at(-1)
+        close()
+        return list
+      }
+      const build = async (branch: string, commitSha: string, status: "deployed" | "failed") => {
+        const made = await storage.createDeployment({ projectId: project.id, branch, commitSha })
+        await storage.updateDeployment(made.id, { status, commitSha })
+        return made.createdAt
+      }
+      const first = await build("main", "a".repeat(40), "failed")
+      expect((await last())?.main).toEqual({ branch: "main", state: "failed", pushedAt: first })
+      // "Try again" builds the same push.
+      await build("main", "a".repeat(40), "deployed")
+      expect((await last())?.main).toEqual({ branch: "main", state: "built", pushedAt: first })
+      waits.add("main")
+      expect((await last())?.main).toMatchObject({ state: "waiting" })
+      waits.clear()
+      await storage.setProjectRepoConfig(project.id, { ...project.repoConfig!, branch: "develop" })
+      expect((await last())?.main).toMatchObject({ branch: "develop", state: "none" })
+    })
+
+    it("lists a branch without changes while it is checked out, because it has a page", async () => {
+      await counted(mo.id, mo.sync)
+      await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: null })
+      await git(mo.repo, ["commit", "-qam", "x"])
+      await git(mo.repo, ["push", "-q", String(onGithub), "HEAD:refs/heads/main"])
+      await versions.refresh(project, true)
+      const made = await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "empty" })
+      const { id } = JSON.parse(made.body) as { id: string }
+      const listed = async () => (await versions.list(project.id, people.mo.id)).map((v) => v.branch)
+      expect(await listed()).not.toContain("empty")
+      await call("PUT", `/api/v1/sync/versions/${id}/checkout`, mo.auth, { left: null })
+      expect(await listed()).toContain("empty")
+      await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: id })
+      expect(await listed()).not.toContain("empty")
     })
 
     describe("an open page hears", () => {

@@ -1,9 +1,11 @@
 import { useEffect } from "react"
-import { emitNamedEvent, hasOpenStream } from "../harness/fake-event-source"
+import { emitNamedEvent } from "../harness/fake-event-source"
 import type { WorkingVersionList } from "../../app/project/working-versions"
 import { FirstBuild } from "../../app/project/[slug]/first-build"
 import type { ProjectSummary } from "../../app/project/[slug]/project-request"
+import type { PushedState } from "../../server/serve/branch-address"
 import type { FirstBuildState } from "../../server/serve/shown-key"
+import type { LaptopState } from "../../server/working-versions/service"
 import { Scenario } from "../harness/scenario"
 import {
   ME_SIGNED_IN,
@@ -84,23 +86,49 @@ function page(state: FirstBuildState, routes: Record<string, FetchOverrideResult
 }
 
 const VERSIONS_STREAM = `${PROJECT_PATH}/working-versions/stream`
+const PAGE_STREAM = `${PROJECT_PATH}/prototype-origin/stream`
+const HOUR = 60 * 60 * 1000
+const pushed = (branch: string, state: PushedState, hours: number) => ({
+  branch,
+  state,
+  pushedAt: new Date(Date.now() - hours * HOUR).toISOString(),
+})
 
-function BranchFromBefore() {
+/** The page with its branch menu, which opens when `isMenuOpen` is set. */
+function WithMenu({
+  state,
+  branch,
+  isMenuOpen = false,
+  laptop,
+}: {
+  state: FirstBuildState
+  branch?: string
+  isMenuOpen?: boolean
+  laptop?: LaptopState
+}) {
   useEffect(() => {
+    let opened = false
+    // The open menu asks for the list again, so it is sent for as long as somebody listens.
     const timer = setInterval(() => {
-      if (!hasOpenStream(VERSIONS_STREAM)) return
-      clearInterval(timer)
+      if (laptop) emitNamedEvent(PAGE_STREAM, "laptop", laptop)
       emitNamedEvent(VERSIONS_STREAM, "versions", {
         versions: [],
         unavailable: null,
-        main: "main",
-        branches: ["feature-x", "checkout-redesign"],
+        main: pushed("main", branch === undefined ? state : "built", 1),
+        branches: branch === undefined ? [] : [pushed("checkout-redesign", "built", 3), pushed(branch, state, 30)],
       } satisfies WorkingVersionList)
+      const button = document.querySelector<HTMLElement>('[aria-label="Choose a branch"]')
+      if (!isMenuOpen || opened || !button) return
+      opened = true
+      button.focus()
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     }, 50)
     return () => clearInterval(timer)
-  }, [])
-  return page("none", managerRoutes(), "feature-x")
+  }, [state, branch, isMenuOpen, laptop])
+  return page(state, managerRoutes({ deployments: { building: RUNNING, failed: FAILED, waiting: [], none: [] }[state] }), branch)
 }
+
+const ELSEWHERE: LaptopState = { page: "feature-x", isCheckedOut: false, on: "checkout-redesign" }
 
 const RUNNING = [
   sampleDeployment({
@@ -152,7 +180,19 @@ export const FIRST_BUILD_SURFACE: SurfaceEntry = {
       id: "first-build/branch",
       label: "A branch that was on GitHub before the repo was connected",
       readyWhen: '[aria-label="Choose a branch"]',
-      render: () => <BranchFromBefore />,
+      render: () => <WithMenu state="none" branch="feature-x" />,
+    },
+    ...(["waiting", "building", "failed"] as const).map((state) => ({
+      id: `first-build/menu-${state}`,
+      label: `Branch menu open: the first build of main ${{ waiting: "waits", building: "runs", failed: "failed" }[state]}`,
+      readyWhen: '[role="menu"]',
+      render: () => <WithMenu state={state} isMenuOpen />,
+    })),
+    {
+      id: "first-build/laptop-note",
+      label: "The laptop is on another branch than the page",
+      readyWhen: '[data-testid="laptop-notice"]',
+      render: () => <WithMenu state="building" branch="feature-x" laptop={ELSEWHERE} />,
     },
     {
       id: "first-build/load-failed",

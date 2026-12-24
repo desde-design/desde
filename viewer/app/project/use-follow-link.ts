@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import type { LaptopState } from "../../server/working-versions/service"
 import { useRouterRefresh } from "./use-router-refresh"
 
 /**
@@ -21,15 +22,17 @@ export function useFollowLink(rendered: string | undefined, now: string | null):
   }, [rendered, now, refresh])
 }
 
-/** What a link shows now, for a page without a prototype in it. */
-export function useShown(projectId: string, branch?: string): string | null {
+/** What a link shows now, and where the reader's laptop is, for a page without a prototype in it. */
+export function useShown(projectId: string, branch?: string): { shown: string | null; laptop: LaptopState | null } {
   const [shown, setShown] = useState<string | null>(null)
+  const [laptop, setLaptop] = useState<LaptopState | null>(null)
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     const query = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
     const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream${query}`)
     source.addEventListener("shown", (event) => setShown(JSON.parse((event as MessageEvent<string>).data) as string))
+    source.addEventListener("laptop", (event) => setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null))
     return () => source.close()
   }, [projectId, branch])
-  return shown
+  return { shown, laptop }
 }

@@ -37,6 +37,16 @@ export interface AlsoWorking {
   changedAt: string
 }
 
+/** Where a person's laptop is, seen from a page of theirs that shows one branch. */
+export interface LaptopState {
+  /** The branch the page shows. */
+  page: string
+  /** Whether that branch is checked out in a copy of the repo that syncs. */
+  isCheckedOut: boolean
+  /** The checked-out branch that was synced last. */
+  on: string
+}
+
 export interface WorkingVersions {
   /** The person's version for a branch. An older one with the same branch name is used again. */
   findOrCreate(user: User, project: Project, branch: string): Promise<WorkingVersion>
@@ -71,8 +81,13 @@ export interface WorkingVersions {
    * branch: people who have unfinished work there and have it checked out.
    */
   checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
+  /** Null for somebody who has not synced this project. Without `branch`, the page shows the main one. */
+  laptop(user: User | null, projectId: string, branch?: string): Promise<LaptopState | null>
   report(versionId: string, problem: WorkingVersionProblem | null): Promise<void>
-  /** This person's versions with changes that are not on GitHub yet, most recently changed first. */
+  /**
+   * This person's versions with changes that are not on GitHub yet, and the
+   * ones they have checked out, most recently changed first.
+   */
   list(projectId: string, userId: string): Promise<WorkingVersionView[]>
   view(version: WorkingVersion): Promise<WorkingVersionView>
   /** Starts it when it isn't running, and brings it up to date. */
@@ -301,8 +316,10 @@ export function createWorkingVersions(deps: {
     },
     async checkedOut(user, version, project, left) {
       const before = left !== null && left !== version.id ? await own(user, left) : null
+      // The new one first: an open page that looks in between must not see a laptop that is nowhere.
+      await storage.updateWorkingVersion(version.id, { checkedOut: true, syncedAt: new Date(now()).toISOString() })
       if (before) await storage.updateWorkingVersion(before.version.id, { checkedOut: false })
-      await storage.updateWorkingVersion(version.id, { checkedOut: true })
+      changed(project.id)
       // Somebody's work may have reached GitHub by now.
       await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
       const others = new Map<string, AlsoWorking>()
@@ -315,13 +332,22 @@ export function createWorkingVersions(deps: {
       }
       return [...others.values()]
     },
+    async laptop(user, projectId, branch) {
+      const page = branch ?? (await storage.getProject(projectId))?.repoConfig?.branch
+      if (user === null || page === undefined) return null
+      const checkedOut = (await storage.listWorkingVersions(projectId)).filter((v) => v.userId === user.id && v.checkedOut)
+      const [last] = checkedOut.sort((a, b) => (b.syncedAt ?? "").localeCompare(a.syncedAt ?? ""))
+      return last ? { page, isCheckedOut: checkedOut.some((v) => v.branch === page), on: last.branch } : null
+    },
     async report(versionId, problem) {
       const version = await storage.updateWorkingVersion(versionId, { problem })
       changed(version.projectId)
     },
     async list(projectId, userId) {
       const versions = await storage.listWorkingVersions(projectId)
-      return Promise.all(versions.filter((version) => version.userId === userId && isUnfinished(version)).map(view))
+      return Promise.all(
+        versions.filter((version) => version.userId === userId && (version.checkedOut || isUnfinished(version))).map(view),
+      )
     },
     pageOpened(version, project) {
       openPages.set(version.id, (openPages.get(version.id) ?? 0) + 1)

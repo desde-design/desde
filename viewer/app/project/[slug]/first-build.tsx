@@ -43,6 +43,7 @@ import { useCurrentUser } from "../../use-current-user"
 import { DeploymentDetailDialog } from "../deployment-detail-dialog"
 import { loadDeployments } from "../deployments-panel"
 import { RepoSettingsDialog } from "../repo-settings-dialog"
+import { LaptopNotice, useFollowLaptop } from "../follow-laptop"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useFollowLink, useShown } from "../use-follow-link"
@@ -68,7 +69,9 @@ export function FirstBuild({
   const canManage = canManageProjects(user?.role)
   const [menuOpen, setMenuOpen] = useState(false)
   const list = useWorkingVersions(project.id, menuOpen)
-  useFollowLink(`first-build:${state}`, useShown(project.id, branch))
+  const { shown, laptop } = useShown(project.id, branch)
+  useFollowLink(`first-build:${state}`, shown)
+  const laptopLine = useFollowLaptop(project.slug, branch, laptop)
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
@@ -79,6 +82,9 @@ export function FirstBuild({
         ) : null}
         <AccountMenu size="icon" />
       </AppHeader>
+      <div className="mx-auto w-full max-w-lg px-4">
+        <LaptopNotice line={laptopLine} className="mt-4" />
+      </div>
 
       {canManage ? (
         <ManagedFirstBuild project={project} state={state} branch={branch} />

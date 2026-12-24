@@ -93,7 +93,7 @@ function goTo(iframe: HTMLIFrameElement | null, url: string): void {
 const sendList = (versions: WorkingVersionSummary[]): void =>
   act(() => {
     for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
-      source.dispatch("versions", { versions, unavailable: null, main: "main", branches: [] })
+      source.dispatch("versions", { versions, unavailable: null, main: { branch: "main", state: "built", pushedAt: null }, branches: [] })
     }
   })
 

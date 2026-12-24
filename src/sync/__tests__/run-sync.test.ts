@@ -91,6 +91,9 @@ describe("when somebody else is working on the branch", () => {
   let others: Record<string, (typeof mo)[]> | null
   /** Each checkout the laptop told the server about: the version it is on, and the one it left. */
   let told: [string, string | null][]
+  /** The link the server gives for each version. */
+  let links: Record<string, string>
+  let url: string
 
   const say = (event: string) =>
     handleHook({ hook_event_name: event, session_id: "s1", cwd: repo }, { claudePid: process.pid, startSync: () => undefined })
@@ -108,6 +111,7 @@ describe("when somebody else is working on the branch", () => {
     repo = world.a
     store = world.store
     told = []
+    links = {}
     others = { [VERSION.versionId]: [mo] }
     server = createServer((req, res) => {
       let text = ""
@@ -119,11 +123,11 @@ describe("when somebody else is working on the branch", () => {
         if (!id) return void res.writeHead(204).end()
         if (others === null) return void res.writeHead(500).end()
         told.push([id, (JSON.parse(text) as { left: string | null }).left])
-        res.end(JSON.stringify({ others: others[id] ?? [] }))
+        res.end(JSON.stringify({ others: others[id] ?? [], link: links[id] }))
       })
     })
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     await writeRepoLink(repo, { server: url, projectId: "p1" })
     await writeBranchLink(repo, "main", VERSION)
     await saveToken(url, "secret-token")
@@ -192,6 +196,55 @@ describe("when somebody else is working on the branch", () => {
     await sync()
     await sync()
     expect(told).toEqual([[VERSION.versionId, null], [OWN, VERSION.versionId], [OWN, null]])
+  })
+
+  describe("the branch's link", () => {
+    const at = (branch: string) => `Desde: ${branch} is at ${url}/project/demo/${branch}`
+    beforeEach(() => {
+      links = { [VERSION.versionId]: "/project/demo/main", [OWN]: "/project/demo/mine" }
+      others = {}
+    })
+
+    it("shows the first time the branch goes up, and not on later turns", async () => {
+      await sync()
+      expect([await turn(), await turn(), await turn()]).toEqual([at("main"), null, null])
+      await git(repo, ["switch", "-qc", "mine"])
+      expect([await turn(), await turn(), await turn()]).toEqual([null, at("mine"), null])
+      // Back on the first one, whose link never changed.
+      await git(repo, ["switch", "-q", "main"])
+      expect([await turn(), await turn()]).toEqual([null, null])
+    })
+
+    it("comes under the warning about somebody else", async () => {
+      others = { [VERSION.versionId]: [mo] }
+      await sync()
+      expect([await turn(), await turn()]).toEqual([`${MO}\n${at("main")}`, null])
+    })
+
+    it("waits while there is a real problem, because the branch did not go up", async () => {
+      await sync()
+      const dir = await stateDir(repo)
+      const last = (await readLast(dir))!
+      await writeLast(dir, { ...last, outcome: { state: "refused", detail: "Too large." } })
+      expect(await say("UserPromptSubmit")).toBe("Desde: the changes were not accepted. Too large.")
+      await writeLast(dir, last)
+      expect(await say("UserPromptSubmit")).toBe(at("main"))
+    })
+
+    it("comes under the list of files that were left out", async () => {
+      await writeFile(join(repo, ".env"), "KEY=1")
+      await sync()
+      expect(await turn()).toBe(`Desde: Not sent to Desde: .env (.env files stay on this laptop).\n${at("main")}`)
+    })
+
+    it("shows again after a rename, because that changes it", async () => {
+      await sync()
+      await turn()
+      await git(repo, ["branch", "-m", "main", "card"])
+      links = { [VERSION.versionId]: "/project/demo/card" }
+      await sync()
+      expect([await turn(), await turn()]).toEqual([at("card"), null])
+    })
   })
 
   it("doesn't take a renamed branch for another one", async () => {

@@ -74,6 +74,22 @@ describe("the runner's updater", () => {
     expect(calls).toEqual(["stop", 'install {"a":1}', "start"])
   })
 
+  it("says when the dev server was replaced, so an open page can load again", async () => {
+    expect((await updater.update()).restartedAt).toBeNull()
+    await save("App.tsx", "one")
+    expect((await updater.update()).restartedAt).toBeNull()
+    await save("package.json", '{"a":1}')
+    const { restartedAt } = await updater.update()
+    expect(Date.parse(restartedAt ?? "")).toBeGreaterThan(0)
+    await save("App.tsx", "two")
+    expect((await updater.update()).restartedAt).toBe(restartedAt)
+    // Also when it came back with the packages from before.
+    installWorks = false
+    await save("package.json", '{"broken":1}')
+    await new Promise((done) => setTimeout(done, 5))
+    expect((await updater.update()).restartedAt).not.toBe(restartedAt)
+  })
+
   it("goes back to the last version that worked when the install fails, and recovers", async () => {
     const good = (await updater.update()).shown
     installWorks = false

@@ -129,6 +129,8 @@ export interface Here {
   others: AlsoWorking[]
   /** The versions in `others` that Claude Code has already named. */
   shown: string[]
+  /** Where that branch opens in Desde. */
+  address?: { branch: string; url: string }
 }
 
 export interface LastSync {

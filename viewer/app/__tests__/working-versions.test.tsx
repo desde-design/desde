@@ -1,11 +1,20 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { FirstBuild } from "../project/[slug]/first-build"
 import { installFakeEventSource, openEventSources } from "../project/__tests__/fake-event-source"
+import type { PushedLine } from "../../server/serve/branch-address"
 import { VersionMenu } from "../project/version-menu"
 import { describeChanges, versionNotice, type WorkingVersionList, type WorkingVersionSummary } from "../project/working-versions"
+
+// A plain link loads the whole page. This marks the ones that go through Next's router.
+vi.mock("next/link", () => ({
+  default: ({ prefetch, ...rest }: ComponentProps<"a"> & { prefetch?: boolean }) => (
+    <a data-soft="true" data-prefetch={String(prefetch)} {...rest} />
+  ),
+}))
 
 const version: WorkingVersionSummary = {
   id: "abcdefghijklmnop",
@@ -23,55 +32,109 @@ const version: WorkingVersionSummary = {
 
 afterEach(cleanup)
 
-const LIST: WorkingVersionList = { versions: [], unavailable: null, main: "main", branches: [] }
+const HOUR = 3_600_000
+const ago = (hours: number): string => new Date(Date.now() - hours * HOUR).toISOString()
+const main: PushedLine = { branch: "main", state: "built", pushedAt: ago(2) }
+const LIST: WorkingVersionList = { versions: [], unavailable: null, main, branches: [] }
 const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Choose a branch" }), { key: "Enter" })
-const links = async () =>
+/** Every line that opens something: its name, what it says, where it goes, and a star when it is open now. */
+const lines = async () =>
   (await screen.findAllByRole("menuitem")).flatMap((item) => {
     const href = item.getAttribute("href")
-    return href ? [`${item.textContent} ${href}${item.getAttribute("aria-current") ? " *" : ""}`] : []
+    if (!href) return []
+    const texts = Array.from(item.querySelectorAll("span > span")).map((part) => part.textContent)
+    return [`${texts.join(" | ")} ${href}${item.getAttribute("aria-current") ? " *" : ""}`]
   })
 
 describe("the branch menu", () => {
-  it("has the main branch, the reader's unpushed work, and every other pushed branch once", async () => {
-    const pushed = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "done", uncommittedFiles: 0 }
+  it("is one list: the main branch, the reader's own work on it, and every other branch once", async () => {
+    const own = { ...version, updatedAt: ago(1) }
+    const onMain = { ...version, id: "cccccccccccccccc", branch: "main", uncommittedFiles: 1, updatedAt: ago(30) }
+    const clean = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "done", uncommittedFiles: 0, updatedAt: ago(0) }
+    const branches = [
+      { branch: "done", state: "built" as const, pushedAt: ago(48) },
+      { branch: "feature-x", state: "built" as const, pushedAt: ago(3) },
+      { branch: "feat/a b", state: "built" as const, pushedAt: ago(5) },
+    ]
+    render(<VersionMenu slug="demo" current="feature-x" list={{ ...LIST, versions: [clean, own, onMain], branches }} />)
+    openMenu()
+    expect(await lines()).toEqual([
+      "main | Pushed 2 hours ago /project/demo",
+      "main | Your work · 1 uncommitted file /project/demo/main",
+      "feature-x | Your work · 3 uncommitted files /project/demo/feature-x *",
+      "feat/a b | Pushed 5 hours ago /project/demo/feat/a%20b",
+      "done | Pushed 2 days ago /project/demo/done",
+    ])
+    expect(screen.queryByText("Not pushed")).toBeNull()
+    expect(screen.queryByText("Pushed")).toBeNull()
+    expect(screen.queryByText("Mo", { exact: false })).toBeNull()
+  })
+
+  it.each([
+    ["building", "Building now"],
+    ["waiting", "Waiting for its turn to build"],
+    ["failed", "The build failed"],
+    ["none", "Not built yet"],
+  ] as const)("says what the newest push is doing: %s", async (state, text) => {
     render(
-      <VersionMenu slug="demo" current="feature-x" list={{ ...LIST, versions: [version, pushed], branches: ["done", "feat/a b", "feature-x"] }} />,
+      <VersionMenu
+        slug="demo"
+        current={null}
+        list={{ ...LIST, main: { ...main, state }, branches: [{ branch: "new", state, pushedAt: null }] }}
+      />,
     )
     openMenu()
-    expect(await links()).toEqual([
-      "main /project/demo",
-      "feature-x3 uncommitted files /project/demo/feature-x *",
-      "done /project/demo/done",
-      "feat/a b /project/demo/feat/a%20b",
-    ])
+    expect(await lines()).toEqual([`main | ${text} /project/demo *`, `new | ${text} /project/demo/new`])
   })
 
   it("keeps work without changes in it while its branch isn't on GitHub", async () => {
     render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [{ ...version, uncommittedFiles: 0 }] }} />)
     openMenu()
-    expect(await links()).toEqual(["main /project/demo *", "feature-xNo changes yet /project/demo/feature-x"])
+    expect(await lines()).toEqual([
+      "main | Pushed 2 hours ago /project/demo *",
+      "feature-x | Your work · No changes yet /project/demo/feature-x",
+    ])
   })
 
-  it("has the reader's own work on main beside what was pushed", async () => {
+  it("says when the sync of the reader's work has a problem", async () => {
+    const stuck = { ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }
+    render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [stuck] }} />)
+    openMenu()
+    expect((await lines())[1]).toBe("feature-x | Your work · Sync is paused /project/demo/feature-x")
+  })
+
+  it("marks the reader's own work on main when that is open", async () => {
     render(<VersionMenu slug="demo" current="main" list={{ ...LIST, versions: [{ ...version, branch: "main" }] }} />)
     openMenu()
-    expect(await links()).toEqual(["main /project/demo", "main3 uncommitted files /project/demo/main *"])
+    expect(await lines()).toEqual([
+      "main | Pushed 2 hours ago /project/demo",
+      "main | Your work · 3 uncommitted files /project/demo/main *",
+    ])
   })
 
   it("names the branch on screen", () => {
     const name = () => screen.getByRole("button", { name: "Choose a branch" }).textContent
     const { rerender } = render(<VersionMenu slug="demo" list={LIST} current="feature-x" />)
     expect(name()).toBe("feature-x")
-    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: "trunk" }} current={null} />)
+    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: { ...main, branch: "trunk" } }} current={null} />)
     expect(name()).toBe("trunk")
-    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: null }} current={null} />)
+    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: { ...main, branch: null } }} current={null} />)
     expect(name()).toBe("Latest upload")
   })
 
-  it("says why there can't be any unpushed work", async () => {
-    render(<VersionMenu slug="demo" list={{ ...LIST, main: null, unavailable: "Uploaded projects have no repo." }} current={null} />)
+  it("has one line for an uploaded project, and says why there can't be any other", async () => {
+    const uploaded = { ...LIST, main: { ...main, branch: null }, unavailable: "Uploaded projects have no repo." }
+    render(<VersionMenu slug="demo" list={uploaded} current={null} />)
     openMenu()
+    expect(await lines()).toEqual(["Latest upload | Uploaded 2 hours ago /project/demo *"])
     expect(await screen.findByText("Uploaded projects have no repo.")).toBeTruthy()
+  })
+
+  it("opens a branch without loading the whole page, so the reader keeps their screen", async () => {
+    render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [version] }} />)
+    openMenu()
+    const links = (await screen.findAllByRole("menuitem")).filter((item) => item.hasAttribute("href"))
+    expect(links.map((item) => item.getAttribute("data-soft"))).toEqual(["true", "true"])
   })
 })
 
@@ -97,14 +160,6 @@ describe("Connect Claude Code in the menu", () => {
     expect(await within(dialog).findByText("/desde:connect http://localhost:3000")).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
     expect(screen.getByRole("dialog", { name: "Connect Claude Code" })).toBeTruthy()
-  })
-
-  it("says what will show here, without the command", async () => {
-    render(<Menu versions={[]} />)
-    openMenu()
-    expect(
-      await screen.findByText("Your work that is not on GitHub yet shows here when you use Claude Code in this repo."),
-    ).toBeTruthy()
   })
 
   it.each([

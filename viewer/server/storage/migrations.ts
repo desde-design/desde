@@ -585,6 +585,15 @@ const dropAutoDeploy: Migration = {
   },
 }
 
+/** Names the branch a person synced last, also when nothing had changed there. */
+const workingVersionSyncedAt: Migration = {
+  version: 17,
+  description: "working_versions.synced_at",
+  up(db) {
+    db.exec("ALTER TABLE working_versions ADD COLUMN synced_at TEXT")
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -612,6 +621,7 @@ export const MIGRATIONS: Migration[] = [
   workingVersionCheckedOut,
   deploymentBranches,
   dropAutoDeploy,
+  workingVersionSyncedAt,
 ]
 
 /**

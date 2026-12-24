@@ -1,8 +1,10 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
+import { FollowLaptopProvider } from "../../app/project/follow-laptop"
 import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
 import type { WorkingVersionList, WorkingVersionSummary } from "../../app/project/working-versions"
+import type { LaptopState } from "../../server/working-versions/service"
 import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
 import {
   ME_SIGNED_OUT,
@@ -189,11 +191,18 @@ const OTHER_VERSIONS: WorkingVersionSummary[] = [
   { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", commitsToPull: 2 },
 ]
 
+const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
+
 const VERSIONS: WorkingVersionList = {
   versions: [SAMPLE_VERSION, ...OTHER_VERSIONS],
   unavailable: null,
-  main: "main",
-  branches: ["feature-x", "new-footer"],
+  main: { branch: "main", state: "built", pushedAt: hoursAgo(2) },
+  branches: [
+    { branch: "feature-x", state: "built", pushedAt: hoursAgo(5) },
+    { branch: "new-footer", state: "built", pushedAt: hoursAgo(26) },
+    { branch: "pricing-table", state: "building", pushedAt: hoursAgo(27) },
+    { branch: "dark-header", state: "failed", pushedAt: hoursAgo(50) },
+  ],
 }
 
 /** A pushed branch's page. The gallery's stand-in page takes the build's place. */
@@ -227,6 +236,34 @@ async function showVersions(list: WorkingVersionList, open: boolean, cancelled: 
   button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   // The open menu asks again, to stay current.
   await send()
+}
+
+/** Sends where the reader's laptop is, the way the project's stream does. */
+async function sendLaptop(laptop: LaptopState, cancelled: () => boolean): Promise<void> {
+  const streaming = await waitForElement(() => (hasOpenStream(PROTOTYPE_ORIGIN_STREAM) ? document.body : null), {
+    isCancelled: cancelled,
+  })
+  if (streaming && !cancelled()) emitNamedEvent(PROTOTYPE_ORIGIN_STREAM, "laptop", laptop)
+}
+
+/** The gallery has no router, so this opens the other branch when the page asks for it. */
+function FollowedLaptop() {
+  const [branch, setBranch] = useState("feature-x")
+  return (
+    <FollowLaptopProvider>
+      <ReviewShellFixture
+        project={{ ...REVIEW_PROJECT, branch }}
+        routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+        run={async (cancelled) => {
+          await showVersions(VERSIONS, false, cancelled)
+          await sendLaptop({ page: "feature-x", isCheckedOut: true, on: "feature-x" }, cancelled)
+          await new Promise((done) => setTimeout(done, 50))
+          await sendLaptop({ page: "feature-x", isCheckedOut: false, on: "new-footer" }, cancelled)
+          setBranch("new-footer")
+        }}
+      />
+    </FollowLaptopProvider>
+  )
 }
 
 /** Clicks a button by its text once it is there. */
@@ -1279,13 +1316,24 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/versions-menu",
-      label: "Branch menu open: unpushed work and pushed branches",
+      label: "Branch menu open: several branches, and main twice",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
             showVersions(VERSIONS, true, cancelled)
           }
+        />
+      ),
+      readyWhen: '[role="menu"]',
+    },
+    {
+      id: "review/versions-one",
+      label: "Branch menu open: one branch",
+      render: () => (
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [SAMPLE_VERSION], branches: [] }, true, cancelled)}
         />
       ),
       readyWhen: '[role="menu"]',
@@ -1309,7 +1357,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
             showVersions(
-              { versions: [], unavailable: "This project was uploaded, so it has no branches.", main: null, branches: [] },
+              { versions: [], unavailable: "This project was uploaded, so it has no branches.", main: { branch: null, state: "built", pushedAt: hoursAgo(2) }, branches: [] },
               true,
               cancelled,
             )
@@ -1329,6 +1377,30 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         />
       ),
       readyWhen: '[aria-label="Choose a branch"]',
+    },
+    {
+      id: "review/laptop-followed",
+      label: "The page went along with the laptop to another branch",
+      render: () => <FollowedLaptop />,
+      readyWhen: '[data-testid="laptop-notice"]',
+    },
+    {
+      id: "review/laptop-note",
+      label: "The laptop is on another branch than the page",
+      render: () => (
+        <ReviewShellFixture
+          project={BRANCH_PROJECT}
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={async (cancelled) => {
+            await showVersions(VERSIONS, false, cancelled)
+            await sendLaptop(
+              { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name" },
+              cancelled,
+            )
+          }}
+        />
+      ),
+      readyWhen: '[data-testid="laptop-notice"]',
     },
     {
       id: "review/version-open",

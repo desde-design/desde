@@ -95,9 +95,17 @@ export function renameVersion(server: string, token: string, id: string, branch:
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token)
 }
 
-/** Says which version this checkout is on now, and which one it left. Returns who else is working on the branch. */
-export async function tellCheckout(server: string, token: string, id: string, left: string | null): Promise<AlsoWorking[]> {
-  return (await callServer<{ others: AlsoWorking[] }>(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)).others
+/**
+ * Says which version this checkout is on now, and which one it left. Returns
+ * who else is working on the branch, and the path of the branch's page.
+ */
+export function tellCheckout(
+  server: string,
+  token: string,
+  id: string,
+  left: string | null,
+): Promise<{ others: AlsoWorking[]; link?: string }> {
+  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)
 }
 
 /** What the server should show about a sync that did not finish. Null clears it. */

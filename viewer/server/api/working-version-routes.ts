@@ -9,7 +9,7 @@ import {
   resolveReadContext,
 } from "../auth/authorize"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
-import { pushedBranches, withBranchAccess } from "../serve/branch-address"
+import { pushedLines, withBranchAccess } from "../serve/branch-address"
 import { loopbackBindHostFor, type PrototypeOriginResponse } from "../serve/prototype-origin-resolve"
 import { bridgeAssetRelPath } from "../serve/serve-router"
 import { createRequestAddress } from "../serve/shell-origin"
@@ -56,15 +56,15 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       : "Unpushed work needs an address of its own, and every prototype on this server shares one."
   }
 
-  /** The branches this person can open, without the main one. None with only a public link (X40). */
-  const branchNames = async (user: User | null, project: Project): Promise<string[]> => {
-    const readable = await canReadProject(
+  /** The main branch, and the others this person can open. None with only a public link (X40). */
+  const pushed = async (user: User | null, project: Project) => {
+    const mayOpenBranches = await canReadProject(
       { user, isAdmin: false },
       withBranchAccess(project),
       makeProjectMembership(deps.storage),
       await loadProjectReadPolicy(deps.storage),
     )
-    return readable ? (await pushedBranches(deps.storage, deps.github.buildQueue, project)).map(({ branch }) => branch) : []
+    return pushedLines(deps.storage, deps.github.buildQueue, project, mayOpenBranches)
   }
 
   /** The same answer a build gives, so the review page needs no second way to show one. */
@@ -164,12 +164,12 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     void versions.refresh(project).catch(notFetched)
     await stream(req, res, projectId, "versions", async () => {
       const now = await deps.storage.getUser(user.id)
-      return (await versions.readableProject(now, projectId))
+      const current = await versions.readableProject(now, projectId)
+      return current
         ? {
             versions: await versions.list(projectId, user.id),
-            unavailable: reasonAgainst(req, project),
-            main: project.repoConfig?.branch ?? null,
-            branches: await branchNames(now, project),
+            unavailable: reasonAgainst(req, current),
+            ...(await pushed(now, current)),
           }
         : null
     })
@@ -223,7 +223,12 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       // The page goes to the last build by itself once this says so.
       const ctx = { user: await deps.storage.getUser(found.user.id), isAdmin: false }
       const what = await shown({ ctx, projectId: now.project.id, branch: now.version.branch, canRun: true })
-      return { ...(await originOf(req, now.version)), version: await versions.view(now.version), shown: shownKey(what) }
+      return {
+        ...(await originOf(req, now.version)),
+        version: await versions.view(now.version),
+        shown: shownKey(what),
+        laptop: await versions.laptop(ctx.user, now.project.id, now.version.branch),
+      }
     }
     await stream(req, res, found.project.id, "origin", body, () => versions.pageOpened(found.version, found.project))
   })

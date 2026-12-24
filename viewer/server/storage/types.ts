@@ -632,6 +632,8 @@ export interface WorkingVersion {
   problem: WorkingVersionProblem | null
   /** False once the checkout it was synced from has moved to another branch. */
   checkedOut: boolean
+  /** When a checkout on this branch last synced, also if nothing had changed. */
+  syncedAt: string | null
 }
 
 export interface WorkingVersionPatch {
@@ -642,6 +644,7 @@ export interface WorkingVersionPatch {
   unpushedCommits?: number
   problem?: WorkingVersionProblem | null
   checkedOut?: boolean
+  syncedAt?: string
 }
 
 /** One saved step in a working version's history. */
