@@ -43,6 +43,9 @@ for (const who of ["AUTHOR", "COMMITTER"]) {
 }
 const SECRET = "s".repeat(40)
 
+/** Real git commands run behind most of these, and a busy computer needs more than the usual second for them. */
+const waitFor = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, 10_000)
+
 describe("working versions", () => {
   const storage = new InMemoryStorage()
   let server: Server
@@ -210,7 +213,7 @@ describe("working versions", () => {
     const events = <T,>(): T[] =>
       [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1] ?? "") as T).filter((sent) => sent !== null)
     const named = (name: string): number => text.split(`event: ${name}\n`).length - 1
-    await vi.waitFor(() => expect(events().length).toBeGreaterThan(0))
+    await waitFor(() => expect(events().length).toBeGreaterThan(0))
     return { events, named, ended: () => ended, close: () => req.destroy() }
   }
   /** The owner's page in Desde, which holds the version's stream. */
@@ -220,8 +223,8 @@ describe("working versions", () => {
     const before = vi.mocked(launcher.filesChanged).mock.calls.length
     const outcome = await sync()
     if (outcome.state !== "synced") throw new Error(`Expected a sync, got ${outcome.state}`)
-    await vi.waitFor(() => expect(vi.mocked(launcher.filesChanged).mock.calls.length).toBe(before + 1))
-    await vi.waitFor(async () => expect((await storage.getWorkingVersion(id))?.commitSha).toBe(outcome.commit))
+    await waitFor(() => expect(vi.mocked(launcher.filesChanged).mock.calls.length).toBe(before + 1))
+    await waitFor(async () => expect((await storage.getWorkingVersion(id))?.commitSha).toBe(outcome.commit))
     await new Promise((done) => setTimeout(done, 50))
   }
 
@@ -247,10 +250,10 @@ describe("working versions", () => {
     await sync()
     await writeFile(join(repo, "a.txt"), "three")
     await sync()
-    await vi.waitFor(() => expect(opened).toEqual([id, id]))
+    await waitFor(() => expect(opened).toEqual([id, id]))
     expect(launcher.update).not.toHaveBeenCalled()
     ready()
-    await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+    await waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
   })
 
   it("gives a version that kept failing a fresh start when new work arrives", async () => {
@@ -263,7 +266,7 @@ describe("working versions", () => {
     const { id, sync } = await syncedVersion(people.mo)
     await openPage(id)
     await sync()
-    await vi.waitFor(() => expect(calls).toEqual(["files changed", "open"]))
+    await waitFor(() => expect(calls).toEqual(["files changed", "open"]))
   })
 
   it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {
@@ -317,6 +320,36 @@ describe("working versions", () => {
     const other = await token(people.ana)
     expect((await call("PUT", `/api/v1/sync/versions/${id}/branch`, other, { branch: "y" })).status).toBe(404)
     expect((await call("GET", `/git/${id}.git/info/refs?service=git-receive-pack`, other)).status).toBe(404)
+  })
+
+  describe("a branch that gets another name", () => {
+    const comment = (author: User, body: string) =>
+      storage.createComment(project.id, {
+        position: { anchorSelector: "h1", page: "/" },
+        body,
+        author: { uid: `user:${author.id}`, displayName: "", email: "", photoURL: "" },
+        branch: "feature-x",
+      })
+    const branches = async () =>
+      Object.fromEntries((await storage.listComments(project.id)).map((c) => [c.body, c.branch]))
+    const rename = async (branch: string) => {
+      const { id, auth } = await syncedVersion(people.mo)
+      expect((await call("PUT", `/api/v1/sync/versions/${id}/branch`, auth, { branch })).status).toBe(204)
+    }
+
+    it("takes its owner's comments along, and nobody else's, when it was never pushed", async () => {
+      await comment(people.mo, "mo's")
+      await comment(people.ana, "ana's")
+      await rename("feature-y")
+      expect(await branches()).toEqual({ "mo's": "feature-y", "ana's": "feature-x" })
+    })
+
+    it("leaves the comments on the pushed branch, which everyone still has", async () => {
+      await storage.addProjectBranch(project.id, "feature-x")
+      await comment(people.mo, "mo's")
+      await rename("feature-y")
+      expect(await branches()).toEqual({ "mo's": "feature-x" })
+    })
   })
 
   it("stops a push as soon as the person loses the editor role", async () => {
@@ -446,7 +479,7 @@ describe("working versions", () => {
     const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.mo.id })
     await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
     const headers = await session(people.mo)
-    await vi.waitFor(async () => {
+    await waitFor(async () => {
       const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body) as { version: WorkingVersionView }
       expect(version.installFailed).toEqual({ showing: "2026-12-22T10:00:00Z" })
     })
@@ -506,7 +539,7 @@ describe("working versions", () => {
       expect(asAdmin.ids()).toEqual([[]])
       await writeFile(join(repo, "b.txt"), "new")
       await counted(id, sync)
-      await vi.waitFor(() => expect(mo.ids().length).toBeGreaterThan(1))
+      await waitFor(() => expect(mo.ids().length).toBeGreaterThan(1))
       expect(ana.ids()).toEqual([[anas.id]])
       expect(asAdmin.ids()).toEqual([[]])
     })
@@ -586,7 +619,7 @@ describe("working versions", () => {
       const req = request({ host: "127.0.0.1", port, path: `/api/v1/working-versions/${id}/stream`, headers })
       req.on("error", () => undefined)
       req.end()
-      await vi.waitFor(() => expect(slow).toHaveBeenCalled())
+      await waitFor(() => expect(slow).toHaveBeenCalled())
       req.destroy()
       await new Promise((done) => setTimeout(done, 100))
       answer()
@@ -612,13 +645,13 @@ describe("working versions", () => {
       launcher.status = () => status as ReturnType<RunnerLauncher["status"]>
       launcher.open = async () => ({ host: "127.0.0.1", port: 1, secret: "x" })
       await turn()
-      await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+      await waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
     })
 
     it("starts one when a page comes back after a sync that it missed, and only then", async () => {
       await turn()
       const page = await openPage(id)
-      await vi.waitFor(() => expect(opened).toEqual([id]))
+      await waitFor(() => expect(opened).toEqual([id]))
       // A page that was only disconnected starts nothing: nothing new arrived.
       page.close()
       await openPage(id)
@@ -639,8 +672,7 @@ describe("working versions", () => {
     const synced = async (one: Checkout, left?: Checkout): Promise<string[]> => {
       const outcome = await one.sync()
       if (outcome.state !== "synced") throw new Error(`Expected a sync, got ${outcome.state}`)
-      // Several git commands run first, and a busy computer needs more than the usual second for them.
-      await vi.waitFor(async () => expect((await storage.getWorkingVersion(one.id))?.commitSha).toBe(outcome.commit), 10_000)
+      await waitFor(async () => expect((await storage.getWorkingVersion(one.id))?.commitSha).toBe(outcome.commit))
       return says(one, left)
     }
     /** The same checkout after `git switch -c`. */
@@ -715,11 +747,11 @@ describe("working versions", () => {
         const main = await page(people.mo)
         const anas = await page(people.ana)
         expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-x" })
-        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-x" }))
+        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-x" }))
         const moved = await onNewBranch(people.mo, mo, "feature-y")
         await synced(moved, mo)
-        await vi.waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: false, on: "feature-y" }))
-        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
         await settled()
         expect(anas.times()).toBe(0)
       })
@@ -730,9 +762,9 @@ describe("working versions", () => {
         await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "main" })
         await synced(mo)
         const main = await page(people.mo)
-        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: true, on: "main" }))
+        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: true, on: "main" }))
         await synced(await onNewBranch(people.mo, mo, "feature-y"), mo)
-        await vi.waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
       })
 
       it("that both branches are checked out, with two worktrees", async () => {
@@ -742,7 +774,7 @@ describe("working versions", () => {
         // A second worktree left nothing.
         await synced(await onNewBranch(people.mo, mo, "feature-y"))
         const onOwn = () => own.events<{ laptop?: Laptop }>().at(-1)?.laptop
-        await vi.waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-y" }))
+        await waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-y" }))
       })
 
       it("the branch that was synced last, also when nothing changed there", async () => {
@@ -751,9 +783,9 @@ describe("working versions", () => {
         const second = await onNewBranch(people.mo, mo, "feature-y")
         await synced(second)
         const main = await page(people.mo)
-        await vi.waitFor(() => expect(main.laptop()?.on).toBe("feature-y"))
+        await waitFor(() => expect(main.laptop()?.on).toBe("feature-y"))
         await says(mo)
-        await vi.waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
+        await waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
       })
 
       it("nothing for a person who never synced this project, or where unpushed work can't be shown", async () => {
@@ -1072,7 +1104,7 @@ describe("working versions", () => {
       await commit()
       await push()
       const building = { branch: "feature-x", state: "building", pushedAt: expect.any(String) }
-      for (const list of [mos, anas]) await vi.waitFor(() => expect(list()?.branches).toEqual([building]))
+      for (const list of [mos, anas]) await waitFor(() => expect(list()?.branches).toEqual([building]))
     })
 
     it("says in the menu when a branch was pushed, and what its newest build is doing", async () => {
@@ -1130,26 +1162,26 @@ describe("working versions", () => {
         await counted(mo.id, mo.sync)
         expect(shown()).toBe("version")
         await finish()
-        await vi.waitFor(() => expect(shown()).toBe("build"))
+        await waitFor(() => expect(shown()).toBe("build"))
 
         const built = await follow(people.mo, originOf("feature-x"))
-        await vi.waitFor(() => expect(lastShown(built)).toBe("build"))
+        await waitFor(() => expect(lastShown(built)).toBe("build"))
         await writeFile(join(mo.repo, "a.txt"), "three")
         await counted(mo.id, mo.sync)
-        await vi.waitFor(() => expect(lastShown(built)).toBe("version"))
+        await waitFor(() => expect(lastShown(built)).toBe("version"))
       })
 
       it("on a first build, every step of it", async () => {
         await storage.addProjectBranch(project.id, "old")
         waits.add("old")
         const page = await follow(people.ana, originOf("old"))
-        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:waiting"))
+        await waitFor(() => expect(lastShown(page)).toBe("first-build:waiting"))
         waits.clear()
         await storage.createDeployment({ projectId: project.id, branch: "old" })
         bus.emitBuilds(project.id)
-        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:building"))
+        await waitFor(() => expect(lastShown(page)).toBe("first-build:building"))
         await finish("deployed", "old")
-        await vi.waitFor(() => expect(lastShown(page)).toBe("build"))
+        await waitFor(() => expect(lastShown(page)).toBe("build"))
       })
 
       it("that the builds changed, so its list of builds stays right", async () => {
@@ -1157,23 +1189,23 @@ describe("working versions", () => {
         const pages = [await openPage(mo.id), await follow(people.ana, `/projects/${project.id}/prototype-origin/stream`)]
         expect(pages.map((page) => page.named("builds"))).toEqual([0, 0])
         bus.emitBuilds(project.id)
-        await vi.waitFor(() => expect(pages.map((page) => page.named("builds"))).toEqual([1, 1]))
+        await waitFor(() => expect(pages.map((page) => page.named("builds"))).toEqual([1, 1]))
       })
 
       it("that the branch is gone from GitHub", async () => {
         await storage.addProjectBranch(project.id, "old")
         const page = await follow(people.ana, originOf("old"))
-        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
+        await waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
         await storage.removeProjectBranch(project.id, "old")
         bus.emitBuilds(project.id)
-        await vi.waitFor(() => expect(lastShown(page)).toBe("none"))
-        await vi.waitFor(() => expect(page.ended()).toBe(true))
+        await waitFor(() => expect(lastShown(page)).toBe("none"))
+        await waitFor(() => expect(page.ended()).toBe(true))
       })
 
       it("nothing about somebody else's unpushed work", async () => {
         await storage.addProjectBranch(project.id, "feature-x")
         const page = await follow(people.ana, originOf("feature-x"))
-        await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
+        await waitFor(() => expect(lastShown(page)).toBe("first-build:none"))
         const before = page.events().length
         await counted(mo.id, mo.sync)
         await new Promise((done) => setTimeout(done, 250))
@@ -1293,7 +1325,7 @@ describe("working versions", () => {
     answer()
     expect((await deleted).status).toBe(204)
     await Promise.all(asking)
-    await vi.waitFor(() => expect(existsSync(gitFolder)).toBe(false))
+    await waitFor(() => expect(existsSync(gitFolder)).toBe(false))
   })
 
   it("keeps the git folder when the project could not be deleted", async () => {
