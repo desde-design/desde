@@ -55,8 +55,6 @@ export interface ProjectRepoConfig {
   installCommand: string
   buildCommand: string
   outputDir: string
-  /** Whether a push to `branch` should trigger a rebuild. Consumed starting Phase 3c-3; stored now. */
-  autoDeploy: boolean
 }
 
 export interface Project {

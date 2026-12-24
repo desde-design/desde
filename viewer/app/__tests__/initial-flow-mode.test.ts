@@ -36,7 +36,6 @@ const CONFIG: ProjectRepoConfigView = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 /** Every field settled and manageable, with a connection. Rows override one thing. */

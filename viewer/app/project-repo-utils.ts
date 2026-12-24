@@ -47,7 +47,6 @@ export interface ProjectRepoConfigView {
   installCommand: string
   buildCommand: string
   outputDir: string
-  autoDeploy: boolean
 }
 
 export function isGithubInstallationView(v: unknown): v is GithubInstallationView {
@@ -80,8 +79,7 @@ export function isProjectRepoConfigView(v: unknown): v is ProjectRepoConfigView 
     typeof c.branch === "string" &&
     typeof c.installCommand === "string" &&
     typeof c.buildCommand === "string" &&
-    typeof c.outputDir === "string" &&
-    typeof c.autoDeploy === "boolean"
+    typeof c.outputDir === "string"
   )
 }
 
@@ -382,7 +380,6 @@ export interface BuildFieldsDraft {
   installCommand: string
   buildCommand: string
   outputDir: string
-  autoDeploy: boolean
 }
 
 /** Defaults for a freshly picked repo — `branch` follows the repo's default branch. */
@@ -392,11 +389,6 @@ export function defaultBuildFields(repo: { defaultBranch: string }): BuildFields
     installCommand: DEFAULT_INSTALL_COMMAND,
     buildCommand: DEFAULT_BUILD_COMMAND,
     outputDir: DEFAULT_OUTPUT_DIR,
-    // On by default (Mo, 2026-08-29): rebuilding on push is the point of
-    // connecting a repository, and the switch is right there for the
-    // exception. Editing an existing connection keeps its stored value
-    // (`buildFieldsFromConfig`), so this only decides fresh connects.
-    autoDeploy: true,
   }
 }
 
@@ -407,7 +399,6 @@ export function buildFieldsFromConfig(config: ProjectRepoConfigView): BuildField
     installCommand: config.installCommand,
     buildCommand: config.buildCommand,
     outputDir: config.outputDir,
-    autoDeploy: config.autoDeploy,
   }
 }
 
@@ -431,8 +422,7 @@ export function buildFieldsEqual(a: BuildFieldsDraft, b: BuildFieldsDraft): bool
     a.branch === b.branch &&
     a.installCommand === b.installCommand &&
     a.buildCommand === b.buildCommand &&
-    a.outputDir === b.outputDir &&
-    a.autoDeploy === b.autoDeploy
+    a.outputDir === b.outputDir
   )
 }
 
@@ -527,6 +517,5 @@ export function buildRepoConnectRequestBody(repo: RepoRef, fields: BuildFieldsDr
     installCommand: fields.installCommand.trim(),
     buildCommand: fields.buildCommand.trim(),
     outputDir: fields.outputDir,
-    autoDeploy: fields.autoDeploy,
   }
 }

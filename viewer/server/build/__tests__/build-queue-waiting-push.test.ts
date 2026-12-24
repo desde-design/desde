@@ -39,7 +39,7 @@ async function setup() {
     const p = await storage.createProject({ slug, name: slug })
     await storage.setProjectRepoConfig(p.id, {
       installationId: 1, owner: "acme", name: "widget", defaultBranch: "main", branch: "main",
-      installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist", autoDeploy: true,
+      installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist",
     })
     return p.id
   }

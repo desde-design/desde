@@ -41,7 +41,7 @@ async function setup({ maxBuilds, emailOn = false }: { maxBuilds?: number; email
   const project = await storage.createProject({ slug: "p", name: "p" })
   await storage.setProjectRepoConfig(project.id, {
     installationId: 1, owner: "acme", name: "widget", defaultBranch: "main", branch: "main",
-    installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist", autoDeploy: true,
+    installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist",
   })
   const push = (branch: string, commitSha: string | null, startedByUserId: string | null = null) =>
     queue.startFromPush(project.id, { branch, commitSha, startedByUserId, stillWanted: () => true })

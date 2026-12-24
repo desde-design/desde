@@ -842,7 +842,6 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
     })
     expect(project?.embeddedId).toBe("embedded-xyz")
 
@@ -1186,5 +1185,16 @@ describe("migration 15: a deployment records its branch, and each branch has its
     expect(await store.hasStartingBranches("repo")).toBe(false)
     expect((await store.getProject("repo"))?.activeDeploymentId).toBe("d1")
     await store.close()
+  })
+
+  it("keeps the repository and its settings when the old deploy setting goes", async () => {
+    const dbPath = await version14DbPath()
+    const store = new SqliteStorage(dbPath)
+    expect((await store.getProject("repo"))?.repoConfig).toMatchObject({ owner: "acme", branch: "develop", buildCommand: "npm run build" })
+    await store.close()
+    const db = new DatabaseSync(dbPath)
+    const columns = db.prepare("SELECT name FROM pragma_table_info('project_repo_configs')").all() as { name: string }[]
+    db.close()
+    expect(columns.map((c) => c.name)).not.toContain("auto_deploy")
   })
 })

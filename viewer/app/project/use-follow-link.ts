@@ -1,0 +1,35 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { useRouterRefresh } from "./use-router-refresh"
+
+/**
+ * Asks for the page again when its link shows something else than what the page
+ * was rendered with. Both are the one word from `server/serve/shown.ts`.
+ */
+export function useFollowLink(rendered: string | undefined, now: string | null): void {
+  const refresh = useRouterRefresh()
+  const asked = useRef<string | null>(null)
+  useEffect(() => {
+    if (now === null || rendered === undefined || now === rendered) {
+      asked.current = null
+      return
+    }
+    if (asked.current === now) return
+    asked.current = now
+    refresh()
+  }, [rendered, now, refresh])
+}
+
+/** What a link shows now, for a page without a prototype in it. */
+export function useShown(projectId: string, branch?: string): string | null {
+  const [shown, setShown] = useState<string | null>(null)
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return
+    const query = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
+    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream${query}`)
+    source.addEventListener("shown", (event) => setShown(JSON.parse((event as MessageEvent<string>).data) as string))
+    return () => source.close()
+  }, [projectId, branch])
+  return shown
+}

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button"
  * "No active deployment" USED to be a third case here and no longer is
  * (2026-09-01). It never belonged: that project is one the caller has already
  * been proven entitled to see, so hiding it behind the 404 protected nothing
- * and cost an honest answer. It now renders `never-deployed.tsx` instead.
+ * and cost an honest answer. It now renders `first-build.tsx` instead.
  * See `resolveReviewProject` for why splitting the two leaks nothing.
  *
  * Phase 3b-1 Task 4: since a `members`-visibility project is exactly the

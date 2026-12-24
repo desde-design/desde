@@ -16,7 +16,7 @@ import {
   useFetchOverride,
   type FetchOverrideResult,
 } from "@/components/gallery/fetch-override"
-import { NeverDeployed } from "../[slug]/never-deployed"
+import { FirstBuild } from "../[slug]/first-build"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
 import { PROTOTYPE_ORIGIN } from "./fake-bridge-frame"
 import { installFakeEventSource, openEventSources } from "./fake-event-source"
@@ -143,7 +143,7 @@ describe("the failed-deployment banner", () => {
     sendFailure(failed("d1"))
     await waitFor(() =>
       expect(banner()?.textContent).toBe(
-        "The latest deployment failed. This is still the version from 3 days ago. See the deployment",
+        "The latest build failed. This is still the version from 3 days ago. See the build",
       ),
     )
   })
@@ -157,7 +157,7 @@ describe("the failed-deployment banner", () => {
     sendFailure(failed("d1"))
     await waitFor(() =>
       expect(banner()?.textContent).toBe(
-        "The latest deployment failed. This is still the version from 3 days ago. See what went wrong",
+        "The latest build failed. This is still the version from 3 days ago. See what went wrong",
       ),
     )
   })
@@ -261,7 +261,7 @@ describe("a link from the email, ?deployment={id}", () => {
       rows = []
       render(
         <Routes>
-          <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d-branch" />
+          <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d-branch" />
         </Routes>,
       )
     }
@@ -286,16 +286,16 @@ describe("a link from the email, ?deployment={id}", () => {
   })
 })
 
-describe("a project whose first deployment failed", () => {
-  it("is titled 'The first deployment failed'", async () => {
+describe("a project whose first build failed", () => {
+  it("is titled 'The build failed'", async () => {
     rows = [deployment("d1", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
     render(
       <Routes>
-        <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} />
+        <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} />
       </Routes>,
     )
-    expect(await screen.findByText("The first deployment failed")).not.toBeNull()
+    expect(await screen.findByText("The build failed")).not.toBeNull()
   })
 
   it("opens the deployment the email linked to, not the newest one, over that page", async () => {
@@ -304,7 +304,7 @@ describe("a project whose first deployment failed", () => {
     window.history.replaceState(null, "", "/project/checkout?deployment=d1")
     render(
       <Routes>
-        <NeverDeployed project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d1" />
+        <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d1" />
       </Routes>,
     )
     expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
-import { NeverDeployed } from "../project/[slug]/never-deployed"
-import { versionHref, versionIdFromLink } from "../project/version-link"
+import { FirstBuild } from "../project/[slug]/first-build"
+import { installFakeEventSource, openEventSources } from "../project/__tests__/fake-event-source"
 import { VersionMenu } from "../project/version-menu"
-import { describeChanges, versionNotice, type WorkingVersionSummary } from "../project/working-versions"
+import { describeChanges, versionNotice, type WorkingVersionList, type WorkingVersionSummary } from "../project/working-versions"
 
 const version: WorkingVersionSummary = {
   id: "abcdefghijklmnop",
@@ -23,32 +23,62 @@ const version: WorkingVersionSummary = {
 
 afterEach(cleanup)
 
-const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
-
-describe("the version menu", () => {
-  it("lists each version as a link that can be shared", async () => {
-    render(<VersionMenu slug="demo" list={{ versions: [version], unavailable: null }} current={null} />)
-    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
-    const link = await screen.findByRole("menuitem", { name: /Mo · feature-x\s*3 uncommitted files/ })
-    expect(link.getAttribute("href")).toBe("/project/demo/mo-feature-x-abcdefghijklmnop")
+const LIST: WorkingVersionList = { versions: [], unavailable: null, main: "main", branches: [] }
+const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Choose a branch" }), { key: "Enter" })
+const links = async () =>
+  (await screen.findAllByRole("menuitem")).flatMap((item) => {
+    const href = item.getAttribute("href")
+    return href ? [`${item.textContent} ${href}${item.getAttribute("aria-current") ? " *" : ""}`] : []
   })
 
-  it("says why there can't be any", async () => {
-    render(<VersionMenu slug="demo" list={{ versions: [], unavailable: "Uploaded projects have no repo." }} current={null} />)
-    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
+describe("the branch menu", () => {
+  it("has the main branch, the reader's unpushed work, and every other pushed branch once", async () => {
+    const pushed = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "done", uncommittedFiles: 0 }
+    render(
+      <VersionMenu slug="demo" current="feature-x" list={{ ...LIST, versions: [version, pushed], branches: ["done", "feat/a b", "feature-x"] }} />,
+    )
+    openMenu()
+    expect(await links()).toEqual([
+      "main /project/demo",
+      "feature-x3 uncommitted files /project/demo/feature-x *",
+      "done /project/demo/done",
+      "feat/a b /project/demo/feat/a%20b",
+    ])
+  })
+
+  it("keeps work without changes in it while its branch isn't on GitHub", async () => {
+    render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [{ ...version, uncommittedFiles: 0 }] }} />)
+    openMenu()
+    expect(await links()).toEqual(["main /project/demo *", "feature-xNo changes yet /project/demo/feature-x"])
+  })
+
+  it("has the reader's own work on main beside what was pushed", async () => {
+    render(<VersionMenu slug="demo" current="main" list={{ ...LIST, versions: [{ ...version, branch: "main" }] }} />)
+    openMenu()
+    expect(await links()).toEqual(["main /project/demo", "main3 uncommitted files /project/demo/main *"])
+  })
+
+  it("names the branch on screen", () => {
+    const name = () => screen.getByRole("button", { name: "Choose a branch" }).textContent
+    const { rerender } = render(<VersionMenu slug="demo" list={LIST} current="feature-x" />)
+    expect(name()).toBe("feature-x")
+    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: "trunk" }} current={null} />)
+    expect(name()).toBe("trunk")
+    rerender(<VersionMenu slug="demo" list={{ ...LIST, main: null }} current={null} />)
+    expect(name()).toBe("Latest upload")
+  })
+
+  it("says why there can't be any unpushed work", async () => {
+    render(<VersionMenu slug="demo" list={{ ...LIST, main: null, unavailable: "Uploaded projects have no repo." }} current={null} />)
+    openMenu()
     expect(await screen.findByText("Uploaded projects have no repo.")).toBeTruthy()
-  })
-
-  it("names the version on screen", () => {
-    render(<VersionMenu slug="demo" list={{ versions: [], unavailable: null }} current={version} />)
-    expect(screen.getByRole("button", { name: "Choose a version" }).textContent).toBe("Mo · feature-x")
   })
 })
 
 describe("Connect Claude Code in the menu", () => {
   function Menu({ versions, unavailable = null }: { versions: WorkingVersionSummary[]; unavailable?: string | null }) {
     useFetchOverride(routeTable({ "GET /api/v1/connect/account": ok({ name: "Sam", canSync: true }) }))
-    return <VersionMenu slug="demo" list={{ versions, unavailable }} current={null} />
+    return <VersionMenu slug="demo" list={{ ...LIST, versions, unavailable }} current={null} />
   }
   const second = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "new-menu" }
 
@@ -88,41 +118,34 @@ describe("Connect Claude Code in the menu", () => {
   })
 })
 
-describe("the page of a project that was never deployed", () => {
+describe("the page of a project without a build", () => {
   function Page({ role }: { role: string | null }) {
     const user = role && { id: "u1", provider: "email", email: "sam@example.com", displayName: "Sam", avatarUrl: "", role, createdAt: "" }
     useFetchOverride(routeTable({ "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: "/signin", emailSignInEnabled: true }) }))
-    return <NeverDeployed project={{ id: "p1", slug: "demo", name: "Demo", activeDeploymentId: null, access: "public-link" }} />
+    return <FirstBuild project={{ id: "p1", slug: "demo", name: "Demo", activeDeploymentId: null, access: "public-link" }} state="building" />
   }
+  const sendList = () =>
+    act(() => {
+      for (const source of openEventSources("/working-versions/stream")) source.dispatch("versions", LIST)
+    })
+  beforeEach(() => installFakeEventSource())
+  afterEach(() => vi.unstubAllGlobals())
 
-  it.each(["admin", "editor", "viewer"])("has the menu before anyone has a version, for the %s role", async (role) => {
+  it.each(["admin", "editor", "viewer"])("has the menu before anyone has unpushed work, for the %s role", async (role) => {
     render(<Page role={role} />)
-    expect(await screen.findByRole("button", { name: "Choose a version" })).toBeTruthy()
+    sendList()
+    expect(await screen.findByRole("button", { name: "Choose a branch" })).toBeTruthy()
+    // The list needs a connection only while the menu is open.
+    expect(openEventSources("/working-versions/stream")).toHaveLength(0)
     openMenu()
     expect(await screen.findByRole("menuitem", { name: "Connect Claude Code" })).toBeTruthy()
   })
 
-  it("has no menu for someone who is signed out, because they can't see unfinished work", async () => {
+  it("has no menu for someone who is signed out, because they see no branches", async () => {
     render(<Page role={null} />)
-    expect(await screen.findByText("Never deployed")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Choose a version" })).toBeNull()
-  })
-})
-
-describe("a version's link", () => {
-  const link = (name: string, branch: string) => versionHref("demo", { id: version.id, branch, owner: { name } })
-
-  it("can be read, whatever the names hold", () => {
-    expect(link("Zoë Q. Lee", "feat/New_Card")).toBe("/project/demo/zoe-q-lee-feat-new-card-abcdefghijklmnop")
-    expect(link("莫", "功能")).toBe("/project/demo/abcdefghijklmnop")
-    expect(link("Mo", "x".repeat(200)).length).toBeLessThan(100)
-  })
-
-  it("opens by the id at the end, so an old name still works", () => {
-    for (const text of ["mo-feature-x-abcdefghijklmnop", "old-name-abcdefghijklmnop", "abcdefghijklmnop"]) {
-      expect(versionIdFromLink(text)).toBe("abcdefghijklmnop")
-    }
-    for (const text of ["", "mo-feature-x", "mo-ABCDEFGHIJKLMNOP", "xabcdefghijklmnop"]) expect(versionIdFromLink(text)).toBeNull()
+    sendList()
+    expect(await screen.findByRole("link", { name: /sign in/i })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Choose a branch" })).toBeNull()
   })
 })
 

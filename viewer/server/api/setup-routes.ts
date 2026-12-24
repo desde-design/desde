@@ -229,7 +229,7 @@ function buildAppManifest(publicUrl: string): Record<string, unknown> {
   // See `webhook-reachability.ts`: GitHub refuses a manifest whose hook URL is
   // a loopback address, so the hook is omitted rather than marked inactive.
   // The predicate lives there because the dashboard has to reach the same
-  // conclusion when it reports whether auto-deploy can fire.
+  // conclusion when it reports whether GitHub can tell it about a push.
   const loopback = !webhooksReachable(publicUrl)
   return {
     name: buildAppName(publicUrl),

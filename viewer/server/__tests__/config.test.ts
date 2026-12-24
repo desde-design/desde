@@ -642,7 +642,7 @@ describe("loadConfig", () => {
     // VIEWER_GITHUB_APP_WEBHOOK_SECRET entirely — an operator provisioning
     // the App via the manifest flow (runtime record, no webhookSecret), then
     // later setting VIEWER_GITHUB_APP_WEBHOOK_SECRET to turn on push
-    // auto-deploy, would have had that env var silently ignored. These three
+    // push webhooks, would have had that env var silently ignored. These three
     // pin the fix.
 
     it("(a) applies env VIEWER_GITHUB_API_BASE_URL to BOTH githubApp and githubAuth when clientId/appId come from the runtime record", () => {

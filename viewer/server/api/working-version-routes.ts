@@ -13,7 +13,8 @@ import { pushedBranches, withBranchAccess } from "../serve/branch-address"
 import { loopbackBindHostFor, type PrototypeOriginResponse } from "../serve/prototype-origin-resolve"
 import { bridgeAssetRelPath } from "../serve/serve-router"
 import { createRequestAddress } from "../serve/shell-origin"
-import { createShown, shownKey, versionsCanRun } from "../serve/shown"
+import { createShown, versionsCanRun } from "../serve/shown"
+import { shownKey } from "../serve/shown-key"
 import { prototypeOriginFor } from "../serve/subdomain"
 import type { Project, User, WorkingVersion } from "../storage/types"
 import { versionLabel } from "../working-versions/version-id"
@@ -49,10 +50,10 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
 
   /** Why this project can't have working versions here, or null. */
   const reasonAgainst = (req: Request, project: Project): string | null => {
-    if (!project.repoConfig) return "Uploaded projects have no repo, so they have no working versions."
+    if (!project.repoConfig) return "This project was uploaded, so it has no branches."
     return versionsCanRun(addressFor(req))
       ? null
-      : "Desde serves every prototype from one address here, so it can't show working versions."
+      : "Unpushed work needs an address of its own, and every prototype on this server shares one."
   }
 
   /** The branches this person can open, without the main one. None with only a public link (X40). */
@@ -117,11 +118,12 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     res.flushHeaders()
     let last = ""
     let queue = Promise.resolve()
-    const send = (): void => {
+    const send = (buildsChanged = false): void => {
       queue = queue
         .then(async () => {
           const value = await body()
           if (value === null) return void res.end()
+          if (buildsChanged && !res.writableEnded) res.write("event: builds\ndata: null\n\n")
           const next = JSON.stringify(value)
           if (next !== last && !res.writableEnded) res.write(`event: ${event}\ndata: ${next}\n\n`)
           last = next
@@ -131,8 +133,8 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
           res.end()
         })
     }
-    const stop = versions.subscribe(projectId, send)
-    const stopBuilds = deps.buildChangeBus?.subscribeBuilds(projectId, send)
+    const stop = versions.subscribe(projectId, () => send())
+    const stopBuilds = deps.buildChangeBus?.subscribeBuilds(projectId, () => send(true))
     const closed = connected()
     // Asking again also notices when the person lost access.
     const ping = setInterval(() => {

@@ -30,6 +30,8 @@ export interface PrototypeUnavailableProps {
   /** Never `{ kind: "embed" }` — the caller only renders this panel otherwise. */
   embed: Exclude<PrototypeEmbed, { kind: "embed" }>
   projectId: string
+  /** The branch whose page is open. Absent for the main one. */
+  branch?: string
   /** The active deployment's id, so a crash panel can fetch its server log. Null before it loads. */
   deploymentId: string | null
   /** Whether this caller may manage the project — gates the server log and Rebuild. */
@@ -41,6 +43,7 @@ export interface PrototypeUnavailableProps {
 export function PrototypeUnavailable({
   embed,
   projectId,
+  branch,
   deploymentId,
   canManage,
   hasRepo,
@@ -112,7 +115,7 @@ export function PrototypeUnavailable({
           {/* Only a manager sees the log and Rebuild — same gate the server log
               route itself enforces, so this is a courtesy, not the real fence. */}
           {canManage ? (
-            <CrashedControls projectId={projectId} deploymentId={deploymentId} hasRepo={hasRepo} />
+            <CrashedControls projectId={projectId} branch={branch} deploymentId={deploymentId} hasRepo={hasRepo} />
           ) : null}
         </EmptyState>
       )
@@ -122,15 +125,17 @@ export function PrototypeUnavailable({
 /**
  * The manager's actions on a crashed server prototype: Rebuild, and the
  * server log underneath it. Its own component so the log fetch and the
- * build hooks mount only for a manager, same split `never-deployed.tsx` uses
+ * build hooks mount only for a manager, same split `first-build.tsx` uses
  * for its own manager-only `FirstBuild`.
  */
 function CrashedControls({
   projectId,
+  branch,
   deploymentId,
   hasRepo,
 }: {
   projectId: string
+  branch?: string
   deploymentId: string | null
   hasRepo: boolean
 }) {
@@ -166,6 +171,7 @@ function CrashedControls({
   const access = useBuildAccess()
   const build = useBuildControls({
     projectId,
+    branch,
     hasRepo,
     canManage: true,
     buildsEnabled: access.buildsEnabled,
@@ -246,7 +252,7 @@ function CrashedControls({
 
 /**
  * The crashed process's stdout/stderr, open by default — copied from
- * `never-deployed.tsx`'s `BuildLog`. Open rather than closed, unlike that
+ * `first-build.tsx`'s `BuildLog`. Open rather than closed, unlike that
  * one: a build failure has a step list above the log that already says
  * where it died, but a crashed process has nothing else on this panel, so
  * the log is the only place the reason lives beyond the one sentence above.

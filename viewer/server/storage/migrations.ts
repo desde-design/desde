@@ -576,6 +576,15 @@ const deploymentBranches: Migration = {
   },
 }
 
+/** Every push is built since phase 1, so nothing reads this setting any more. */
+const dropAutoDeploy: Migration = {
+  version: 16,
+  description: "project_repo_configs: no auto_deploy",
+  up(db) {
+    db.exec("ALTER TABLE project_repo_configs DROP COLUMN auto_deploy")
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -602,6 +611,7 @@ export const MIGRATIONS: Migration[] = [
   workingVersions,
   workingVersionCheckedOut,
   deploymentBranches,
+  dropAutoDeploy,
 ]
 
 /**

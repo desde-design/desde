@@ -93,7 +93,7 @@ function goTo(iframe: HTMLIFrameElement | null, url: string): void {
 const sendList = (versions: WorkingVersionSummary[]): void =>
   act(() => {
     for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
-      source.dispatch("versions", { versions, unavailable: null })
+      source.dispatch("versions", { versions, unavailable: null, main: "main", branches: [] })
     }
   })
 
@@ -177,8 +177,8 @@ describe("a working version on the project page", () => {
     expect(lists()).toBe(1)
     sendList([VERSION])
     expect(lists()).toBe(0)
-    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
-    await screen.findByRole("menuitem", { name: /Mo · feature-x/ })
+    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a branch" }), { key: "Enter" })
+    await screen.findByRole("menuitem", { name: /feature-x/ })
     expect(lists()).toBe(1)
   })
 })

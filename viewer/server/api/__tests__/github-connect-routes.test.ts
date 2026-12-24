@@ -84,7 +84,6 @@ const VALID_REPO_BODY = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
@@ -805,7 +804,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           .send(VALID_REPO_BODY)
           .expect(200)
         expect(res.body.repoConfig).not.toBeNull()
-        expect(res.body.build).toEqual({ error: "Builds are not enabled on this deployment" })
+        expect(res.body.build).toEqual({ error: "Builds are not set up on this server" })
         expect(await storage.listDeployments(project.id)).toHaveLength(0)
       })
 
@@ -921,7 +920,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
 
       const stored = await storage.getProject(project.id)
@@ -1218,11 +1216,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         expect((await storage.getProject(project.id))?.repoConfig).toMatchObject({ installCommand: "", buildCommand: "" })
       })
 
-      it("rejects a non-boolean autoDeploy", async () => {
-        await expectRejected({ autoDeploy: "true" })
-        await expectRejected({ autoDeploy: undefined })
-      })
-
       describe("outputDir — repo-relative path, no traversal", () => {
         it("stores empty, which means the build finds it", async () => {
           const built = appWithGithub()
@@ -1351,7 +1344,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
       return { project, owner, ownerCookie }
     }

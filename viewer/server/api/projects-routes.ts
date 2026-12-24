@@ -466,17 +466,13 @@ export function createProjectsRoutes(
       // DEPLOYMENT, not a field of the project entity, so it does not belong
       // inside `toProjectView`'s per-project projection.
       //
-      // It exists because `repoConfig.autoDeploy` answers a narrower question
-      // than it appears to. That is the stored setting, and on a deployment
-      // GitHub cannot reach, the setting reads "On" while no webhook exists,
-      // so both the repo summary and the Deployments tab promised a rebuild
-      // that a push silently never produced. Same defect class as
-      // `canComment` above: the client cannot compute it (it never sees
-      // `publicUrl`), so the answer is computed where the fact is.
+      // The Builds tab says when pushes are found, where GitHub can't reach
+      // this server (X36). The client can't compute it: it never sees
+      // `publicUrl`.
       //
       // **Behind `includePrivate`**, the same gate as `repoConfig` itself.
-      // Two reasons, and the second is the binding one. It is only useful
-      // beside `autoDeploy`, which no other caller receives. And the field
+      // Two reasons, and the second is the binding one. It is only useful to
+      // somebody who can push. And the field
       // scoping on this route is a security property with its own audit
       // (S2) and exact key-set assertions: an anonymous caller's key set is
       // fixed on purpose, and a deployment-shaped fact is not something to

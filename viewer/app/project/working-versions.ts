@@ -39,8 +39,10 @@ const PROBLEMS: Record<string, string> = {
 const problemText = (state: string): string => PROBLEMS[state] ?? "The last sync did not finish"
 
 /** The menu's second line: what is wrong with the sync, or what is not on GitHub yet. */
-export function versionSummary(version: WorkingVersionSummary): string {
-  return version.problem ? problemText(version.problem.state).replace(/:.*/, "") : describeChanges(version)
+export function versionSummary(version: WorkingVersionSummary, isPushed: boolean): string {
+  if (version.problem) return problemText(version.problem.state).replace(/:.*/, "")
+  const isEmpty = version.uncommittedFiles + version.unpushedCommits + version.commitsToPull === 0
+  return isEmpty && !isPushed ? "No changes yet" : describeChanges(version)
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
@@ -63,6 +65,10 @@ export interface WorkingVersionList {
   versions: WorkingVersionSummary[]
   /** Why this project can't have any here, in the server's words. */
   unavailable: string | null
+  /** The branch the project's own link shows, or null for an uploaded project. */
+  main: string | null
+  /** The other pushed branches this person can open. */
+  branches: string[]
 }
 
 /**

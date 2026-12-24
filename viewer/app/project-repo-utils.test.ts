@@ -46,7 +46,6 @@ const CONFIG: ProjectRepoConfigView = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 describe("isGithubInstallationView", () => {
@@ -80,7 +79,7 @@ describe("isProjectRepoConfigView", () => {
     expect(isProjectRepoConfigView(CONFIG)).toBe(true)
   })
   it("rejects a missing field", () => {
-    const { autoDeploy: _autoDeploy, ...rest } = CONFIG
+    const { outputDir: _outputDir, ...rest } = CONFIG
     expect(isProjectRepoConfigView(rest)).toBe(false)
   })
 })
@@ -314,13 +313,12 @@ describe("deriveConnectFlowStage", () => {
 })
 
 describe("defaultBuildFields", () => {
-  it("branch follows the repo's default branch; commands/outputDir use fixed defaults; autoDeploy on (Mo, 2026-08-29)", () => {
+  it("branch follows the repo's default branch; commands/outputDir use fixed defaults", () => {
     expect(defaultBuildFields({ defaultBranch: "develop" })).toEqual({
       branch: "develop",
       installCommand: DEFAULT_INSTALL_COMMAND,
       buildCommand: DEFAULT_BUILD_COMMAND,
       outputDir: DEFAULT_OUTPUT_DIR,
-      autoDeploy: true,
     })
   })
 })
@@ -332,7 +330,6 @@ describe("buildFieldsFromConfig", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
     })
   })
 })
@@ -422,7 +419,6 @@ describe("validateBuildFields / buildFieldsAreValid", () => {
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: false,
   }
 
   it("all-null errors and valid:true for a well-formed draft", () => {
@@ -442,14 +438,13 @@ describe("validateBuildFields / buildFieldsAreValid", () => {
 })
 
 describe("buildRepoConnectRequestBody", () => {
-  it("trims branch/commands, sends outputDir/autoDeploy verbatim, and carries the repo ref fields", () => {
+  it("trims branch/commands, sends outputDir verbatim, and carries the repo ref fields", () => {
     const repo = repoRefFromConfig(CONFIG)
     const fields: BuildFieldsDraft = {
       branch: "  main  ",
       installCommand: "  npm ci  ",
       buildCommand: "  npm run build  ",
       outputDir: "dist",
-      autoDeploy: true,
     }
     expect(buildRepoConnectRequestBody(repo, fields)).toEqual({
       installationId: 42,
@@ -459,7 +454,6 @@ describe("buildRepoConnectRequestBody", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
     })
   })
 })
@@ -470,7 +464,6 @@ describe("buildFieldsEqual", () => {
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: true,
   }
 
   it("is true for an untouched draft, which is what keeps Save disabled", () => {
@@ -485,7 +478,6 @@ describe("buildFieldsEqual", () => {
     expect(buildFieldsEqual({ ...SAVED, installCommand: "npm i" }, SAVED)).toBe(false)
     expect(buildFieldsEqual({ ...SAVED, buildCommand: "npm run bundle" }, SAVED)).toBe(false)
     expect(buildFieldsEqual({ ...SAVED, outputDir: "build" }, SAVED)).toBe(false)
-    expect(buildFieldsEqual({ ...SAVED, autoDeploy: false }, SAVED)).toBe(false)
   })
 
   it("treats whitespace as a change, because the server will store it", () => {

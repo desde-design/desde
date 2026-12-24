@@ -93,7 +93,7 @@ export function DeploymentDetailDialog({
               2026-08-30); the sha stays as the fallback identity for uploads
               and pre-field builds. */}
           <DialogTitle className="truncate">
-            {deployment.commitMessage ?? `Deployment ${shortSha(deployment.commitSha)}`}
+            {deployment.commitMessage ?? `Build ${shortSha(deployment.commitSha)}`}
           </DialogTitle>
           {/*
             One line, not two (Mo, 2026-08-28). The description used to read

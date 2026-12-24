@@ -27,6 +27,11 @@
  * hook would be a second connection, and a browser allows about six per site
  * over plain HTTP.
  *
+ * ## What the page's link shows now
+ *
+ * `shown` is one word for it (`server/serve/shown.ts`). When it isn't the word
+ * the page was rendered with, the page asks for its new content.
+ *
  * ## What it does not do
  *
  * No retry logic of its own. `EventSource` reconnects on its own schedule, and
@@ -64,9 +69,21 @@ function isDeploymentFailure(v: unknown): v is DeploymentFailure {
 export function useLivePrototypeOrigin(
   projectId: string,
   initial: ReviewEmbedOrigin,
-  /** Set when a working version is on screen: its own stream has the same shape, and carries the version too. */
-  versionId?: string,
-): { origin: ReviewEmbedOrigin; failure: DeploymentFailure | null; version: WorkingVersionSummary | null } {
+  follow: {
+    /** Set when a working version is on screen: its own stream has the same shape, and carries the version too. */
+    versionId?: string
+    /** The branch whose link is open. Left out for the project's own link. */
+    branch?: string
+  } = {},
+): {
+  origin: ReviewEmbedOrigin
+  failure: DeploymentFailure | null
+  version: WorkingVersionSummary | null
+  shown: string | null
+  /** Goes up each time the builds of this project changed. */
+  buildNews: number
+} {
+  const { versionId, branch } = follow
   /**
    * `null` until the first event, rather than seeding with `initial`. Seeding
    * would make a later change to the server-rendered prop invisible, and it
@@ -77,6 +94,8 @@ export function useLivePrototypeOrigin(
   /** The standing failure, or `null` for none. */
   const [failure, setFailure] = useState<DeploymentFailure | null>(null)
   /** The working version as its stream last sent it, or `null` before that. */
+  const [buildNews, setBuildNews] = useState(0)
+  const [shown, setShown] = useState<string | null>(null)
   const [version, setVersion] = useState<WorkingVersionSummary | null>(null)
 
   /**
@@ -99,6 +118,7 @@ export function useLivePrototypeOrigin(
   if (followedFrom !== initial) {
     setFollowedFrom(initial)
     setLive(null)
+    setShown(null)
   }
 
   useEffect(() => {
@@ -106,7 +126,7 @@ export function useLivePrototypeOrigin(
     const source = new EventSource(
       versionId
         ? `/api/v1/working-versions/${versionId}/stream`
-        : `/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream`,
+        : `/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream${branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`}`,
     )
 
     function onOrigin(event: Event): void {
@@ -127,8 +147,14 @@ export function useLivePrototypeOrigin(
       // difference is still visible.
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return
       setLive(readPrototypeOrigin(parsed))
-      if (versionId) setVersion((parsed as { version?: WorkingVersionSummary }).version ?? null)
+      if (!versionId) return
+      const own = parsed as { version?: WorkingVersionSummary; shown?: string }
+      setVersion(own.version ?? null)
+      setShown(own.shown ?? null)
     }
+
+    const onBuilds = (): void => setBuildNews((n) => n + 1)
+    const onShown = (event: Event): void => setShown(JSON.parse((event as MessageEvent<string>).data) as string)
 
     function onFailure(event: Event): void {
       let parsed: unknown
@@ -141,13 +167,17 @@ export function useLivePrototypeOrigin(
     }
 
     source.addEventListener("origin", onOrigin)
+    source.addEventListener("shown", onShown)
+    source.addEventListener("builds", onBuilds)
     source.addEventListener("deployment-failure", onFailure)
     return () => {
       source.removeEventListener("origin", onOrigin)
+      source.removeEventListener("shown", onShown)
+      source.removeEventListener("builds", onBuilds)
       source.removeEventListener("deployment-failure", onFailure)
       source.close()
     }
-  }, [projectId, initial, versionId])
+  }, [projectId, initial, versionId, branch])
 
-  return { origin: live ?? initial, failure, version }
+  return { origin: live ?? initial, failure, version, shown, buildNews }
 }

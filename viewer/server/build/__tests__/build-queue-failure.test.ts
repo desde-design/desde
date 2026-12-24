@@ -50,7 +50,6 @@ async function setup(
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: false,
   })
   const toldAbout: string[] = []
   const queue = createBuildQueue({

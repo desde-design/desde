@@ -11,62 +11,79 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { branchHref } from "../../server/serve/branch-link"
 import { ConnectDialog } from "../connect/connect-steps"
-import { versionHref } from "./version-link"
-import { versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "./working-versions"
+import { versionSummary, type WorkingVersionList } from "./working-versions"
 
 export interface VersionMenuProps {
   slug: string
   list: WorkingVersionList
-  /** The version on screen. Null for the deployed prototype. */
-  current: Pick<WorkingVersionSummary, "id" | "branch" | "owner"> | null
-  /** The button's text when no version is on screen. */
-  label?: string
+  /** The branch whose link is open, or null for the project's own link. */
+  current: string | null
   onOpenChange?: (open: boolean) => void
 }
 
 /**
- * Switches between the deployed prototype and the reader's own working versions. Every entry is a normal link.
- * The last item opens the steps to connect Claude Code.
+ * Everything of a project this person can open: what was last pushed to the
+ * main branch, their own unpushed work, and the other pushed branches. A branch
+ * with unpushed work is there once, because its link shows that work.
  */
-export function VersionMenu({ slug, list, current, label = "Deployed", onOpenChange }: VersionMenuProps) {
+export function VersionMenu({ slug, list, current, onOpenChange }: VersionMenuProps) {
   const [connecting, setConnecting] = useState(false)
+  const { main, unavailable } = list
+  const pushed = new Set([...list.branches, ...(main === null ? [] : [main])])
+  const own = list.versions.filter(
+    (version) => version.uncommittedFiles > 0 || version.unpushedCommits > 0 || !pushed.has(version.branch),
+  )
+  const others = list.branches.filter((branch) => !own.some((version) => version.branch === branch))
+  const mainName = main ?? "Latest upload"
+  const isMainOpen = current === null || (current === main && !own.some((version) => version.branch === main))
   return (
     <>
       <DropdownMenu onOpenChange={onOpenChange}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="xs" className="min-w-0" aria-label="Choose a version">
-            <span className="truncate">{current ? `${current.owner.name} · ${current.branch}` : label}</span>
+          <Button variant="ghost" size="xs" className="min-w-0" aria-label="Choose a branch">
+            <span className="truncate">{current ?? mainName}</span>
             <ChevronDown />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-72">
           <DropdownMenuItem asChild>
-            <a href={`/project/${encodeURIComponent(slug)}`} aria-current={current ? undefined : "page"}>
-              Deployed
+            <a href={`/project/${encodeURIComponent(slug)}`} aria-current={isMainOpen ? "page" : undefined}>
+              {mainName}
             </a>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuLabel>Working versions</DropdownMenuLabel>
-          {list.versions.map((version) => (
+          <DropdownMenuLabel>Not pushed</DropdownMenuLabel>
+          {own.map((version) => (
             <DropdownMenuItem key={version.id} asChild>
-              <a href={versionHref(slug, version)} aria-current={version.id === current?.id ? "page" : undefined}>
+              <a href={branchHref(slug, version.branch)} aria-current={version.branch === current ? "page" : undefined}>
                 <span className="min-w-0">
-                  <span className="block truncate">
-                    {version.owner.name} · {version.branch}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">{versionSummary(version)}</span>
+                  <span className="block truncate">{version.branch}</span>
+                  <span className="block text-xs text-muted-foreground">{versionSummary(version, pushed.has(version.branch))}</span>
                 </span>
               </a>
             </DropdownMenuItem>
           ))}
-          {list.unavailable !== null || list.versions.length === 0 ? (
+          {unavailable !== null || own.length === 0 ? (
             <p className="px-2 py-1.5 text-xs text-muted-foreground">
-              {list.unavailable ??
-                "Your work that is not on GitHub yet shows here when you use Claude Code in this repo."}
+              {unavailable ?? "Your work that is not on GitHub yet shows here when you use Claude Code in this repo."}
             </p>
           ) : null}
-          {list.unavailable === null ? (
+          {others.length > 0 ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Pushed</DropdownMenuLabel>
+              {others.map((branch) => (
+                <DropdownMenuItem key={branch} asChild>
+                  <a href={branchHref(slug, branch)} aria-current={branch === current ? "page" : undefined}>
+                    <span className="truncate">{branch}</span>
+                  </a>
+                </DropdownMenuItem>
+              ))}
+            </>
+          ) : null}
+          {unavailable === null ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setConnecting(true)}>Connect Claude Code</DropdownMenuItem>

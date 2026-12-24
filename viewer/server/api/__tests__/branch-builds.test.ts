@@ -24,7 +24,6 @@ const REPO = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 const stable = createSwappableApp()

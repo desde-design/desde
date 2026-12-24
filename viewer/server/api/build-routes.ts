@@ -28,7 +28,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
     // mark the deployment failed under a caller that was just told 202.
     const buildQueue = deps.github.buildQueue
     if (!buildQueue) {
-      res.status(503).json({ error: "Builds are not enabled on this deployment" })
+      res.status(503).json({ error: "Builds are not set up on this server" })
       return
     }
     if (!project.repoConfig) {

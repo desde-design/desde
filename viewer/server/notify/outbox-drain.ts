@@ -145,6 +145,7 @@ async function processDeploymentFailure(
     commitMessage: deployment.commitMessage,
     commitSha: deployment.commitSha,
     branch: deployment.branch,
+    mainBranch: project.repoConfig?.branch ?? null,
     hasLiveVersion: Boolean(shown?.activeDeploymentId),
     baseUrl: config.publicUrl,
   })

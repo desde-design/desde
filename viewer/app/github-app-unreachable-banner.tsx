@@ -20,7 +20,7 @@ import { Callout } from "@/components/blocks"
 export function GithubAppUnreachableBanner() {
   return (
     <Callout tone="warning">
-      This deployment can&apos;t connect to its GitHub App, so builds and edits are
+      This server can&apos;t connect to its GitHub App, so builds and edits are
       unavailable.{" "}
       <a
         href="https://desde.design/docs/viewer/github-app#the-viewer-cant-connect-to-its-github-app"

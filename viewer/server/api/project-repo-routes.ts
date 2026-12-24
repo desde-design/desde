@@ -43,7 +43,7 @@ async function buildMainBranch(
   // Read into a local before the await, for the reason `build-routes.ts`
   // gives: the queue is a mutable field on the runtime.
   const buildQueue = deps.github.buildQueue
-  if (!buildQueue) return { error: "Builds are not enabled on this deployment" }
+  if (!buildQueue) return { error: "Builds are not set up on this server" }
   const { branch } = repo
   const outcome = await buildQueue.startFromPush(projectId, {
     branch,
@@ -175,11 +175,6 @@ function validateOutputDir(v: unknown): string | null {
   return null
 }
 
-function validateAutoDeploy(v: unknown): string | null {
-  if (typeof v !== "boolean") return "autoDeploy must be a boolean"
-  return null
-}
-
 export function createProjectRepoRoutes(deps: AppDeps): Router {
   const router = Router()
 
@@ -204,7 +199,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>
-    const { installationId, owner, name, branch, installCommand, buildCommand, outputDir, autoDeploy } = body
+    const { installationId, owner, name, branch, installCommand, buildCommand, outputDir } = body
 
     const validationError =
       validateInstallationId(installationId) ??
@@ -213,8 +208,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       validateBranch(branch) ??
       validateCommand(installCommand, "installCommand") ??
       validateCommand(buildCommand, "buildCommand") ??
-      validateOutputDir(outputDir) ??
-      validateAutoDeploy(autoDeploy)
+      validateOutputDir(outputDir)
     if (validationError) {
       res.status(400).json({ error: validationError })
       return
@@ -334,7 +328,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
 
     // Reconstructed field by field — GitHub's response supplies
     // owner/name/defaultBranch, the validated request body supplies
-    // branch/commands/outputDir/autoDeploy. Never a spread of the raw
+    // branch/commands/outputDir. Never a spread of the raw
     // request body (mass-assignment protection, same discipline
     // `tokens-routes.ts`'s `createMachineToken` call and
     // `comments-routes.ts`'s sanitizers use).
@@ -347,7 +341,6 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       installCommand: (installCommand as string).trim(),
       buildCommand: (buildCommand as string).trim(),
       outputDir: (outputDir as string).trim(),
-      autoDeploy: autoDeploy as boolean,
     }
 
     try {

@@ -147,7 +147,6 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
       ...over,
     })
     return p
@@ -166,7 +165,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
    * is mounted at /api/v1 and consumes the stream before any route runs, so a
    * `raw()` parser on the route sees an already-parsed object. Verification
    * has to use the bytes captured by json's `verify` hook. Get this wrong and
-   * EVERY delivery 401s — a total, silent failure of auto-deploy.
+   * EVERY delivery 401s — no push is ever built, and nothing says so.
    */
   it("verifies against the exact bytes GitHub sent", async () => {
     const project = await seedProject()
@@ -258,11 +257,8 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(removed).toEqual([[project.id, "feature-x"]])
   })
 
-  it.each([
-    ["another branch than the main one", { branch: "develop" }],
-    ["a project whose old deploy setting is off", { autoDeploy: false }],
-  ])("builds a push to %s", async (_name, over) => {
-    const project = await seedProject(over)
+  it("builds a push to another branch than the main one", async () => {
+    const project = await seedProject({ branch: "develop" })
     const body = pushPayload()
     await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
     expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
@@ -303,7 +299,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     const stillWanted = stillWantedBy.get(p.id)!
     const withRepo = (change: object) => stillWanted({ ...now, repoConfig: { ...now.repoConfig!, ...change } })
     expect(stillWanted(now)).toBe(true)
-    expect(withRepo({ autoDeploy: false, branch: "next" })).toBe(true)
+    expect(withRepo({ branch: "next" })).toBe(true)
     expect(withRepo({ name: "other" })).toBe(false)
     expect(stillWanted({ ...now, repoConfig: null })).toBe(false)
   })

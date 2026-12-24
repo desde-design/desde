@@ -77,14 +77,26 @@ import { useWorkingVersions, type WorkingVersionSummary } from "../working-versi
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
-import { useRouterRefresh } from "../use-router-refresh"
+import { useFollowLink } from "../use-follow-link"
+import { useLastScreen } from "../last-screen"
+import { useRouterRefresh, useRouterReplace } from "../use-router-refresh"
+import { branchHref } from "../../../server/serve/branch-link"
 import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
-import { addressOfPage, pagePath } from "../page-path"
+import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
   id: string
   slug: string
+  /**
+   * The name another branch's build is served under (`br-<id>`). Absent for the
+   * project's own build and for a working version.
+   */
+  servedAs?: string
+  /** The branch whose link is open. Absent for the project's own link. */
+  branch?: string
+  /** What the link shows, as one word (`server/serve/shown.ts`). The page asks for its new content when that changes. */
+  shown?: string
   name: string
   access: ProjectAccessValue
   /**
@@ -179,7 +191,7 @@ export interface ReviewShellProject {
    * the frame belongs to the previous build.
    */
   deploymentId?: string
-  /** The working version on screen. Absent for the deployed prototype. */
+  /** The working version on screen. Absent for a build. */
   version?: WorkingVersionSummary
 }
 
@@ -278,9 +290,24 @@ export function ReviewShell({
     origin: liveOrigin,
     failure: deploymentFailure,
     version: liveVersion,
-  } = useLivePrototypeOrigin(project.id, initialOrigin, project.version?.id)
-  /** The working version on screen, or null for the deployed prototype. */
+    shown,
+    buildNews,
+  } = useLivePrototypeOrigin(project.id, initialOrigin, { versionId: project.version?.id, branch: project.branch })
+  useFollowLink(project.shown, shown)
+  /** The working version on screen, or null for a build. */
   const openVersion = liveVersion ?? project.version ?? null
+  // A public link, and everything recorded with the project itself, is about the main branch's build only.
+  const isMainBuild = openVersion === null && project.servedAs === undefined
+
+  // A branch that got another name on the laptop has another link.
+  const replaceLink = useRouterReplace()
+  const branchNow = openVersion?.branch
+  const wentTo = useRef(project.branch)
+  useEffect(() => {
+    if (project.branch === undefined || branchNow === undefined || branchNow === wentTo.current) return
+    wentTo.current = branchNow
+    replaceLink(branchHref(project.slug, branchNow))
+  }, [project.slug, project.branch, branchNow, replaceLink])
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const versions = useWorkingVersions(project.id, versionMenuOpen)
 
@@ -431,17 +458,20 @@ export function ReviewShell({
    */
   const embedTarget: PrototypeEmbedTarget = useMemo(
     () => ({
-      slug: project.slug,
+      slug: project.servedAs ?? project.slug,
       shellOrigin: project.shellOrigin,
       prototypeOrigin: liveOrigin.origin,
       mode: liveOrigin.mode,
       capability: project.capability,
-      // A public link opens the deployed prototype, never a working version.
+      // A public link opens the main branch's build and nothing else (X40).
       anonymouslyReadable:
-        project.version === undefined && prototypeAnonymouslyReadable(project.access, project.publicLinksEnabled),
+        project.version === undefined &&
+        project.servedAs === undefined &&
+        prototypeAnonymouslyReadable(project.access, project.publicLinksEnabled),
     }),
     [
       project.slug,
+      project.servedAs,
       project.shellOrigin,
       liveOrigin.origin,
       liveOrigin.mode,
@@ -485,19 +515,27 @@ export function ReviewShell({
   })
 
   /**
-   * A working version's frame loads again on the page the reader was on. The
-   * page is read once for each load: following it all the time would change
-   * the frame's address, and so load it again, on every click in the prototype.
+   * The frame opens on the screen the reader was on, also when something else
+   * was in it before: another build, or their own unpushed work. The screen is
+   * read once for each load: following it all the time would change the
+   * frame's address, and so load it again, on every click in the prototype.
    */
+  const lastScreen = useLastScreen()
+  const screenNow = page && pagePath(page.url, iframeProps.src)
+  useEffect(() => {
+    if (screenNow !== null) lastScreen.write(screenNow)
+  }, [lastScreen, screenNow])
   const frameLoad = `${frameGeneration} ${iframeProps.src}`
-  const [frameStart, setFrameStart] = useState<{ load: string; path: string | null }>({ load: frameLoad, path: null })
+  const [frameStart, setFrameStart] = useState<{ load: string; path: string | null }>(() => ({
+    load: frameLoad,
+    path: lastScreen.read(),
+  }))
   let startPath = frameStart.path
   if (frameStart.load !== frameLoad) {
-    startPath = page && pagePath(page.url)
+    startPath = screenNow ?? startPath
     setFrameStart({ load: frameLoad, path: startPath })
   }
-  const frameSrc =
-    openVersion && bridgeOrigin !== null && startPath !== null ? addressOfPage(iframeProps.src, startPath) : iframeProps.src
+  const frameSrc = startPath === null ? iframeProps.src : addressOfPage(iframeProps.src, startPath)
 
   /**
    * Reads from the server always; writes go to the server only when this caller
@@ -543,7 +581,7 @@ export function ReviewShell({
     }
   }, [store, projectDetail?.canComment])
   // A working version is not on GitHub, so a link there would show other code.
-  const projectRepo = openVersion ? null : repoSourceBase(projectDetail)
+  const projectRepo = openVersion ? null : repoSourceBase(projectDetail, project.branch)
 
   const { user: currentUser, loading: currentUserLoading } = useCurrentUser()
   // Who may change access / manage the invite list in the dialog below —
@@ -893,7 +931,7 @@ export function ReviewShell({
   // open with no sign-in configured at all: every visitor's first sight of
   // the product was a warning that its intended configuration was a mistake.
   const effectivelyPublic =
-    openVersion === null &&
+    isMainBuild &&
     liveAccess === "public-link" &&
     project.publicLinksEnabled &&
     !currentUserLoading &&
@@ -909,7 +947,7 @@ export function ReviewShell({
   const recordedRootAbsolute =
     projectDetail?.activeDeployment?.warnings?.find((w) => w.kind === "root-absolute-assets") ?? null
   const rootAbsoluteWarning =
-    openVersion === null &&
+    isMainBuild &&
     recordedRootAbsolute !== null &&
     shouldShowRootAbsoluteWarning({
       access: liveAccess,
@@ -1023,9 +1061,17 @@ export function ReviewShell({
   // this effect and resyncs the comment list into the NEW frame. The `> 0`
   // guard only skips the one state (never ready yet) where there is nothing
   // to sync.
+  const commentPrefix = framePrefix(page?.url ?? "", iframeProps.src)
+  const commentsInFrame = useMemo(
+    () =>
+      commentPrefix === ""
+        ? visibleComments
+        : visibleComments.map((c) => ({ ...c, position: { ...c.position, page: `${commentPrefix}${c.position.page}` } })),
+    [visibleComments, commentPrefix],
+  )
   useEffect(() => {
-    if (bridgeReadyEpoch > 0) syncComments(visibleComments)
-  }, [bridgeReadyEpoch, visibleComments, syncComments])
+    if (bridgeReadyEpoch > 0) syncComments(commentsInFrame)
+  }, [bridgeReadyEpoch, commentsInFrame, syncComments])
 
   // Same "resync on ready OR change" pattern as comments above, for the
   // other two pieces of bridge-side state the header exposes. Without this,
@@ -1316,7 +1362,7 @@ export function ReviewShell({
       await store.create({
         position: {
           anchorSelector: draft.anchorSelector,
-          page: draft.page,
+          page: pageKeyInProject(draft.page, iframeProps.src),
           anchorX: draft.anchorX,
           anchorY: draft.anchorY,
           // Carries the click point through to storage, so the pin renders
@@ -1334,7 +1380,7 @@ export function ReviewShell({
       setCommentMode(false)
       exitCommentMode()
     },
-    [draft, identity, store, closePopup, exitCommentMode],
+    [draft, identity, store, closePopup, exitCommentMode, iframeProps.src],
   )
 
   const handleSaveIdentity = useCallback(
@@ -1499,6 +1545,7 @@ export function ReviewShell({
           <PrototypeUnavailable
             embed={embed}
             projectId={project.id}
+            branch={branchNow ?? project.branch}
             // The LIVE deployment first, the fetched detail only as the
             // fallback. `useProjectDetail` loads once on mount and never
             // refetches, so after the stream moved this page to a new
@@ -1726,14 +1773,18 @@ export function ReviewShell({
         </div>
 
         {/* A row of its own: beside the project's name neither would fit in 320px. */}
-        {versions === null && openVersion === null ? null : (
+        {versions === null && project.branch === undefined ? null : (
           <div className="flex flex-none items-center justify-between gap-1 px-1">
-            <VersionMenu
-              slug={project.slug}
-              list={versions ?? { versions: [], unavailable: null }}
-              current={openVersion}
-              onOpenChange={setVersionMenuOpen}
-            />
+            {versions ? (
+              <VersionMenu
+                slug={project.slug}
+                list={versions}
+                current={branchNow ?? project.branch ?? null}
+                onOpenChange={setVersionMenuOpen}
+              />
+            ) : (
+              <span className="min-w-0 truncate px-2 text-xs">{project.branch}</span>
+            )}
             {openVersion ? <VersionHistory versionId={openVersion.id} /> : null}
           </div>
         )}
@@ -1806,7 +1857,7 @@ export function ReviewShell({
               className="min-w-0 truncate text-sm font-medium text-muted-foreground"
               data-testid="rail-page-path"
             >
-              {(page && pagePath(page.url, iframeProps.src)) ?? "—"}
+              {screenNow ?? "—"}
             </span>
           )}
           </div>
@@ -1994,7 +2045,7 @@ export function ReviewShell({
                 Inspect
               </TabsTrigger>
               <TabsTrigger value="deployments" data-testid="rail-tab-deployments">
-                Deployments
+                Builds
               </TabsTrigger>
             </TabsList>
           </div>
@@ -2265,6 +2316,9 @@ export function ReviewShell({
           <TabsContent value="deployments" className="min-h-0 flex-1 overflow-y-auto">
             <DeploymentsPanel
               projectId={project.id}
+              branch={branchNow ?? project.branch}
+              liveId={openVersion ? null : liveDeployment}
+              news={buildNews}
               detail={projectDetail}
               error={projectDetailError}
               openDeploymentId={openDeploymentId}

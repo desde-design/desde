@@ -101,7 +101,6 @@ describe("working versions", () => {
       installCommand: "npm ci",
       buildCommand: "",
       outputDir: "",
-      autoDeploy: false,
     })
     await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
   })
@@ -199,9 +198,11 @@ describe("working versions", () => {
     req.on("error", () => (ended = true))
     req.end()
     closers.push(() => req.destroy())
-    const events = <T,>(): T[] => [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1] ?? "") as T)
+    const events = <T,>(): T[] =>
+      [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1] ?? "") as T).filter((sent) => sent !== null)
+    const named = (name: string): number => text.split(`event: ${name}\n`).length - 1
     await vi.waitFor(() => expect(events().length).toBeGreaterThan(0))
-    return { events, ended: () => ended, close: () => req.destroy() }
+    return { events, named, ended: () => ended, close: () => req.destroy() }
   }
   /** The owner's page in Desde, which holds the version's stream. */
   const openPage = (id: string, user = people.mo) => follow(user, `/working-versions/${id}/stream`)
@@ -281,7 +282,7 @@ describe("working versions", () => {
       req.on("error", reject)
       req.end()
     })
-    expect(first).toContain("Desde serves every prototype from one address here, so it can't show working versions.")
+    expect(first).toContain("Unpushed work needs an address of its own, and every prototype on this server shares one.")
   })
 
   it("gives the same branch the same version, and each person their own", async () => {
@@ -976,6 +977,14 @@ describe("working versions", () => {
         await vi.waitFor(() => expect(lastShown(page)).toBe("first-build:building"))
         await finish("deployed", "old")
         await vi.waitFor(() => expect(lastShown(page)).toBe("build"))
+      })
+
+      it("that the builds changed, so its list of builds stays right", async () => {
+        await counted(mo.id, mo.sync)
+        const pages = [await openPage(mo.id), await follow(people.ana, `/projects/${project.id}/prototype-origin/stream`)]
+        expect(pages.map((page) => page.named("builds"))).toEqual([0, 0])
+        bus.emitBuilds(project.id)
+        await vi.waitFor(() => expect(pages.map((page) => page.named("builds"))).toEqual([1, 1]))
       })
 
       it("that the branch is gone from GitHub", async () => {

@@ -164,7 +164,7 @@ export function presentStatus(status: DeploymentStatus): StatusPresentation {
     case "building":
       return { label: "Building", tone: "muted", active: true }
     case "deployed":
-      return { label: "Deployed", tone: "success", active: false }
+      return { label: "Built", tone: "success", active: false }
     case "failed":
       return { label: "Failed", tone: "destructive", active: false }
   }

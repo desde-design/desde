@@ -229,7 +229,6 @@ export function storageAdapterContract(
             installCommand: "npm ci",
             buildCommand: "npm run build",
             outputDir: "dist",
-            autoDeploy: true,
           })
         }
 
@@ -257,7 +256,6 @@ export function storageAdapterContract(
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
       expect((await store.listProjectsByRepo("ACME", "PROTO")).map((p) => p.id)).toEqual([
         project.id,
@@ -558,7 +556,6 @@ export function storageAdapterContract(
           installCommand: "npm ci",
           buildCommand: "npm run build",
           outputDir: "dist",
-          autoDeploy: false,
           ...overrides,
         }
       }
@@ -594,7 +591,7 @@ export function storageAdapterContract(
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         await store.setProjectRepoConfig(project.id, makeConfig({ branch: "main" }))
 
-        const replacement = makeConfig({ branch: "dev", autoDeploy: true, installationId: 999 })
+        const replacement = makeConfig({ branch: "dev", installationId: 999 })
         const replaced = await store.setProjectRepoConfig(project.id, replacement)
 
         expect(replaced.repoConfig).toEqual(replacement)
@@ -1820,7 +1817,6 @@ export function storageAdapterContract(
           installCommand: "npm ci",
           buildCommand: "npm run build",
           outputDir: "",
-          autoDeploy: true,
         })
       const deployed = (store: StorageAdapter, projectId: string, branch?: string) =>
         store.createDeployment({ projectId, branch, status: "deployed" })

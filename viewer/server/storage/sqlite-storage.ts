@@ -165,7 +165,6 @@ interface ProjectRepoConfigRow {
   install_command: string
   build_command: string
   output_dir: string
-  auto_deploy: number
 }
 
 interface MachineTokenRow {
@@ -611,7 +610,6 @@ export class SqliteStorage implements StorageAdapter {
       installCommand: row.install_command,
       buildCommand: row.build_command,
       outputDir: row.output_dir,
-      autoDeploy: row.auto_deploy === 1,
     }
   }
 
@@ -915,8 +913,8 @@ export class SqliteStorage implements StorageAdapter {
     const result = this.db
       .prepare(
         `INSERT INTO project_repo_configs
-           (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir, auto_deploy)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id) DO UPDATE SET
            starting_branches = CASE
              WHEN lower(owner) = lower(excluded.owner) AND lower(name) = lower(excluded.name)
@@ -928,8 +926,7 @@ export class SqliteStorage implements StorageAdapter {
            branch = excluded.branch,
            install_command = excluded.install_command,
            build_command = excluded.build_command,
-           output_dir = excluded.output_dir,
-           auto_deploy = excluded.auto_deploy
+           output_dir = excluded.output_dir
          RETURNING *`,
       )
       .get(
@@ -942,7 +939,6 @@ export class SqliteStorage implements StorageAdapter {
         config.installCommand,
         config.buildCommand,
         config.outputDir,
-        config.autoDeploy ? 1 : 0,
       ) as ProjectRepoConfigRow | undefined
 
     // Fallback in case RETURNING isn't honored — same defensive pattern as

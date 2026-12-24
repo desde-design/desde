@@ -214,7 +214,7 @@ export interface ViewerConfig {
    */
   githubApp: {
     appId: string
-    /** Optional. Absent => push-webhook auto-deploy is off. */
+    /** Optional. Absent => GitHub cannot tell this server about a push. */
     webhookSecret?: string
     /**
      * Always a normalized literal PEM by the time it lands here — see
@@ -809,7 +809,7 @@ export function loadConfig(
   // `VIEWER_GITHUB_APP_WEBHOOK_SECRET` must beat a webhookSecret already
   // stored in the runtime record (an operator provisioning the App via the
   // manifest flow, then later setting the env var to turn on push
-  // auto-deploy, must not have that env var silently ignored). Also a
+  // webhooks, must not have that env var silently ignored). Also a
   // function for the same lazy-evaluation reason as above.
   function githubAppEnvOverrides() {
     return {
@@ -928,7 +928,7 @@ export function loadConfig(
               // VIEWER_GITHUB_APP_WEBHOOK_SECRET must beat a webhookSecret
               // already stored in the runtime record (an operator
               // provisioning the App via the manifest flow, then later
-              // setting the env var to turn on push auto-deploy, must not
+              // setting the env var to turn on push webhooks, must not
               // have that env var silently ignored). `apiBaseUrl` is
               // env-only either way — the runtime record never carries one.
               ...githubAppEnvOverrides(),

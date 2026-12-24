@@ -23,6 +23,16 @@ import { useRouter } from "next/navigation"
  * so it does not trip the hook-order rule the way a real conditional hook
  * call would.
  */
+/** `useRouter().replace`, with the same guard. */
+export function useRouterReplace(): (href: string) => void {
+  try {
+    const router = useRouter()
+    return (href) => router.replace(href)
+  } catch {
+    return () => {}
+  }
+}
+
 export function useRouterRefresh(): () => void {
   try {
     const router = useRouter()

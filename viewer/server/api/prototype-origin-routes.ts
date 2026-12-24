@@ -21,7 +21,8 @@ import {
 import type { ProcessStatus } from "../serve/prototype-processes"
 import { bridgeAssetRelPath } from "../serve/serve-router"
 import { acceptableShellOrigins, createRequestAddress, readStatedShellOrigin } from "../serve/shell-origin"
-import { createShown, shownKey, versionsCanRun } from "../serve/shown"
+import { createShown, versionsCanRun } from "../serve/shown"
+import { shownKey } from "../serve/shown-key"
 import { prototypeOriginFor } from "../serve/subdomain"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
 import type { DeploymentServe, Project } from "../storage/types"
@@ -1097,6 +1098,9 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     }
     /** Everything a push, a build or a sync can change. */
     const sendNews = (): void => {
+      enqueue(async () => {
+        if (!closed && (await readableProjectNow()) && !closed) res.write("event: builds\ndata: null\n\n")
+      })
       enqueue(pollForChanges)
       enqueue(sendShown)
       enqueue(sendDeploymentFailure)

@@ -130,7 +130,6 @@ describe("POST /projects/:id/deployments/build", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const buildQueue: BuildQueue = {
       async start() {
@@ -173,7 +172,6 @@ describe("POST /projects/:id/deployments/build", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const buildQueue: BuildQueue = {
       async start() {
@@ -219,7 +217,6 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const calls: Parameters<BuildQueue["start"]>[] = []
     const buildQueue: BuildQueue = {

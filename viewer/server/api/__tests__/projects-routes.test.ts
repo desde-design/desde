@@ -473,7 +473,6 @@ describe("projects API", () => {
       installCommand: "npm ci --registry=https://npm.internal.acme.com",
       buildCommand: "npm run build:prod",
       outputDir: "dist",
-      autoDeploy: true,
     }
 
     async function seedConnectedPublicProject(storage: InMemoryStorage) {
@@ -551,8 +550,7 @@ describe("projects API", () => {
 
       const res = await request(app).get(`/api/v1/projects/${project.id}`).set("Cookie", cookie).expect(200)
       // `webhooksReachable` rides the same manage gate as `repoConfig`: it is
-      // only meaningful beside that config's `autoDeploy`, which no other
-      // caller receives. The two anonymous/viewer key sets below are what
+      // only useful to somebody who can push. The two anonymous/viewer key sets below are what
       // pin that, and they stay unchanged.
       expect(Object.keys(res.body).sort()).toEqual(
         [...BY_ID_KEYS, "embeddedId", "repoConfig", "repoUrl", "webhooksReachable"].sort(),
@@ -1637,7 +1635,6 @@ describe("projects API", () => {
           installCommand: "npm ci",
           buildCommand: "npm run build",
           outputDir: "dist",
-          autoDeploy: false,
         }
       }
 
@@ -1909,7 +1906,6 @@ function repoConfigFor(owner: string, name: string, branch: string): ProjectRepo
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: true,
   }
 }
 

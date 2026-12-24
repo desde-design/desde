@@ -213,23 +213,23 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect(email.calls).toHaveLength(1)
     const [call] = email.calls
     expect(call.to).toBe("ed@example.com")
-    expect(call.subject).toBe("Deployment failed: Acme")
+    expect(call.subject).toBe("Build failed: Acme")
     expect(call.html).toContain("The install step failed.")
     expect(call.html).toContain("Add payment step")
-    expect(call.html).toContain("Nothing is live yet.")
+    expect(call.html).toContain("Nothing is built yet.")
     expect(call.html).toContain(`https://viewer.example.com/project/acme?deployment=${deployment.id}`)
     expect(call.html).not.toContain("MARKER_FROM_THE_LOG")
     expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })
 
   it.each([
-    ["not built yet, while main is live", false, "Nothing is live yet."],
-    ["built before", true, "The previous version is still live."],
+    ["not built yet, while main is live", false, "Nothing is built yet."],
+    ["built before", true, "The last build that worked is still shown."],
   ])("names the branch and says what is live on it: %s", async (_when, builtBefore, expected) => {
     const { storage, email, config, editor, project } = await seedFailure()
     await storage.setProjectRepoConfig(project.id, {
       owner: "acme", name: "web", installationId: 1, defaultBranch: "main", branch: "main",
-      installCommand: "", buildCommand: "", outputDir: "", autoDeploy: true,
+      installCommand: "", buildCommand: "", outputDir: "",
     })
     for (const branch of builtBefore ? ["main", "feature/x"] : ["main"]) {
       const live = await storage.createDeployment({ projectId: project.id, branch })

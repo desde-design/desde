@@ -36,7 +36,7 @@ async function setup({ maxBuilds = 2 } = {}) {
   const connect = (over: { name?: string; branch?: string } = {}) =>
     storage.setProjectRepoConfig(id, {
       installationId: 1, owner: "acme", name: "widget", defaultBranch: "main", branch: "main",
-      installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist", autoDeploy: false, ...over,
+      installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist", ...over,
     })
   await connect()
   /** What is on GitHub. */

@@ -96,7 +96,6 @@ function repoConfig(over: Partial<ProjectRepoConfig> = {}): ProjectRepoConfig {
     installCommand: "true",
     buildCommand: "true",
     outputDir: "dist",
-    autoDeploy: false,
     ...over,
   }
 }

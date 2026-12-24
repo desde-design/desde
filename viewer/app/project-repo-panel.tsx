@@ -12,7 +12,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DialogFooter } from "@/components/ui/dialog"
-import { Switch } from "@/components/ui/switch"
 import {
   Callout,
   EmptyState,
@@ -204,30 +203,14 @@ export function ProjectRepoPanel({
   const [buildFields, setBuildFields] = useState<BuildFieldsDraft | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
-  /*
-    Whether a push could ever reach this deployment, answered by the server
-    (it is the only side that knows the public URL GitHub was given).
-
-    Defaults to `true` so a viewer that predates the field, or a response that
-    omits it, keeps saying exactly what it said before. The extra sentence
-    below is a warning; adding one on a guess would be worse than the silence
-    it replaces.
-  */
-  const [webhooksReachable, setWebhooksReachable] = useState(true)
-
-
   const loadProject = useCallback(async () => {
     try {
       const projectRes = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}`)
       if (!projectRes.ok) throw new Error(`GET project ${projectRes.status}`)
       const projectBody = (await projectRes.json()) as {
         repoConfig?: unknown
-        webhooksReachable?: unknown
       }
       setRepoConfig(isProjectRepoConfigView(projectBody.repoConfig) ? projectBody.repoConfig : null)
-      // Only a literal `false` turns the warning on: anything else, including
-      // the field being absent, leaves the row as it was.
-      setWebhooksReachable(projectBody.webhooksReachable !== false)
       setProjectLoaded(true)
       setLoadError(null)
     } catch (err) {
@@ -618,7 +601,7 @@ export function ProjectRepoPanel({
     return (
       <div className={cn("flex flex-col gap-3", className)}>
         {repoConfig ? (
-          <ConnectedRepoSummary repoConfig={repoConfig} webhooksReachable={webhooksReachable} />
+          <ConnectedRepoSummary repoConfig={repoConfig} />
         ) : (
           <EmptyState size="sm" title="No repository connected" description="Connect one to build this project from source." />
         )}
@@ -652,7 +635,7 @@ export function ProjectRepoPanel({
     return (
       <div className={cn("flex flex-col gap-3", className)}>
         {repoConfig ? (
-          <ConnectedRepoSummary repoConfig={repoConfig} webhooksReachable={webhooksReachable} />
+          <ConnectedRepoSummary repoConfig={repoConfig} />
         ) : (
           <EmptyState
             size="sm"
@@ -682,7 +665,7 @@ export function ProjectRepoPanel({
   if (flowMode === null && repoConfig) {
     return (
       <div className={cn("flex flex-col gap-3", className)}>
-        <ConnectedRepoSummary repoConfig={repoConfig} webhooksReachable={webhooksReachable} />
+        <ConnectedRepoSummary repoConfig={repoConfig} />
         {githubConfigured === false ? <GithubAppUnreachableBanner /> : null}
         {githubConfigured === null && installationsError ? (
           /* The status check itself failed, so whether editing is possible is
@@ -786,29 +769,11 @@ function RefreshAccessNote({ href }: { href: string }) {
  * A plain key-value list, not a card (Mo, 2026-08-29: "this card is
  * unnecessary — just have a key value pair list in the normal font size, not
  * mono font"). The border, the icon and the badges were decoration around
- * six facts; the labels carry the structure on their own. Body size
+ * five facts; the labels carry the structure on their own. Body size
  * throughout, values in the UI font — a deliberate exception to the
  * mono-for-paths rule, by the same instruction.
  */
-function ConnectedRepoSummary({
-  repoConfig,
-  webhooksReachable,
-}: {
-  repoConfig: ProjectRepoConfigView
-  /** False on a deployment GitHub cannot reach. See `server/webhook-reachability.ts`. */
-  webhooksReachable: boolean
-}) {
-  /*
-    The stored setting and the world disagree on a local address: the flag is
-    on, the App was created with no webhook at all, and a push therefore does
-    nothing. Printing a bare "On" over that is the shape of failure this panel
-    already has a rule about, quoted in its own Deploy button: "a control that
-    does nothing with no explanation is the usual way this panel goes bad".
-
-    Only said when auto-deploy is ON. With it off, nothing was promised, so
-    there is nothing to correct.
-  */
-  const autoDeployStalled = repoConfig.autoDeploy && !webhooksReachable
+function ConnectedRepoSummary({ repoConfig }: { repoConfig: ProjectRepoConfigView }) {
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-base">
       <dt className="text-muted-foreground">Repository</dt>
@@ -823,17 +788,6 @@ function ConnectedRepoSummary({
       <dd className="truncate">{repoConfig.buildCommand || "None"}</dd>
       <dt className="text-muted-foreground">Output</dt>
       <dd className="truncate">{repoConfig.outputDir || "Found automatically"}</dd>
-      <dt className="text-muted-foreground">Auto-deploy</dt>
-      <dd>
-        {autoDeployStalled ? "On, but pushes will not rebuild" : repoConfig.autoDeploy ? "On" : "Off"}
-        {autoDeployStalled ? (
-          /* Under the value, not beside it: the reason needs the full column
-             width, and the grid's second track is already the value's. */
-          <span className="mt-0.5 block text-sm text-muted-foreground">
-            GitHub cannot reach a local address. Use Deploy on the prototype&apos;s page instead.
-          </span>
-        ) : null}
-      </dd>
     </dl>
   )
 }
@@ -1398,7 +1352,7 @@ function ConnectWizard({
 
       {/* Settings only (Mo, 2026-12-14). The build finds the folder itself in
           most projects, so a first connect does not ask. When it cannot, the
-          failed deployment says so and links here. */}
+          failed build says so and links here. */}
       {mode === "edit" ? (
         <Field
           label="Output folder"
@@ -1414,15 +1368,6 @@ function ConnectWizard({
           />
         </Field>
       ) : null}
-
-      <label className="flex items-center gap-2 text-sm">
-        <Switch
-          size="sm"
-          checked={buildFields.autoDeploy}
-          onCheckedChange={(checked) => onChangeBuildFields({ ...buildFields, autoDeploy: checked === true })}
-        />
-        Auto-deploy on push
-      </label>
 
       {submitError ? <Callout tone="destructive">{submitError}</Callout> : null}
 
