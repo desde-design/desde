@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 import { EventEmitter } from "node:events"
+import { existsSync } from "node:fs"
 import { mkdtemp, writeFile } from "node:fs/promises"
 import { createServer, request, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -57,6 +58,10 @@ describe("working versions", () => {
   let versions: WorkingVersions
   /** A folder that plays the project's repo on GitHub, or null for a server without GitHub. */
   let onGithub: string | null
+  /** GitHub answers when this does. */
+  let githubAnswers: Promise<void>
+  /** Where the server keeps the project's git data. */
+  let gitFolder: string
   let buildQueue: BuildQueue | undefined
   const bus = createBuildChangeBus()
   let minutesLater: number
@@ -68,6 +73,7 @@ describe("working versions", () => {
     log = ""
     refusal = new Error("no runner in this test")
     onGithub = null
+    githubAnswers = Promise.resolve()
     buildQueue = undefined
     minutesLater = 0
     launcher = {
@@ -110,11 +116,13 @@ describe("working versions", () => {
     const appClient = { createInstallationToken: async () => ({ token: "t" }) } as never
     const github = testGithubRuntime(onGithub === null ? {} : { overrides: { appClient, ...(buildQueue ? { buildQueue } : {}) } })
     const store = createGitStore(await mkdtemp(join(tmpdir(), "desde-store-")))
+    gitFolder = store.dirFor(project.id)
     const workingVersions = createWorkingVersions({
       storage,
       store: {
         ...store,
         refresh: async (projectId) => {
+          await githubAnswers
           await git(store.dirFor(projectId), ["fetch", "-q", onGithub ?? "", "+refs/heads/*:refs/heads/*"])
         },
       },
@@ -1164,6 +1172,42 @@ describe("working versions", () => {
     expect(launcher.stop).toHaveBeenCalledWith(id)
     expect(await storage.getWorkingVersion(id)).toBeNull()
     expect((await sync()).state).not.toBe("synced")
+  })
+
+  it("leaves nothing running when a page opens while the project is deleted", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await sync()
+    const running = new Set<string>()
+    launcher.open = async (spec) => {
+      running.add(spec.versionId)
+      return { port: 1 } as never
+    }
+    vi.mocked(launcher.stop).mockImplementationOnce(async (versionId) => {
+      running.delete(versionId)
+      // Stopping takes a moment, and the page loads again meanwhile.
+      const found = await versions.readable(people.mo, id)
+      if (found) await versions.start(found.version, found.project)
+    })
+    expect((await call("DELETE", `/api/v1/projects/${project.id}`, await session(people.mo))).status).toBe(204)
+    expect([...running]).toEqual([])
+  })
+
+  it("leaves no git folder when GitHub is still being asked while the project is deleted", async () => {
+    onGithub = await mkdtemp(join(tmpdir(), "desde-github-"))
+    await git(onGithub, ["init", "-q", "--bare"])
+    await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+    await versions.refresh(project, true)
+    expect(existsSync(gitFolder)).toBe(true)
+    let answer = () => {}
+    githubAnswers = new Promise((done) => (answer = done))
+    const asking = [versions.refresh(project, true), versions.refresh(project, true)].map((r) => r.catch(() => undefined))
+    await new Promise((done) => setTimeout(done, 50))
+    const deleted = call("DELETE", `/api/v1/projects/${project.id}`, await session(people.mo))
+    await new Promise((done) => setTimeout(done, 100))
+    answer()
+    expect((await deleted).status).toBe(204)
+    await Promise.all(asking)
+    await vi.waitFor(() => expect(existsSync(gitFolder)).toBe(false))
   })
 
   it("keeps the git folder when the project could not be deleted", async () => {

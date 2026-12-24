@@ -193,6 +193,8 @@ export function createWorkingVersions(deps: {
     if (!force && now() - (refreshedAt.get(project.id) ?? 0) < REFRESH_EVERY_MS) return
     refreshedAt.set(project.id, now())
     await lock.run(`github:${project.id}`, async () => {
+      // It may have been deleted while this waited, and nothing would remove a new folder.
+      if (!(await storage.getProject(project.id))) return
       await store.ensure(project.id)
       const { token } = await app.createInstallationToken(repo.installationId)
       const api = deps.github.config.githubApp?.apiBaseUrl ?? "https://api.github.com"
@@ -382,10 +384,17 @@ export function createWorkingVersions(deps: {
       }
     },
     async removeProject(projectId, deleteRows) {
-      for (const version of await storage.listWorkingVersions(projectId)) await launcher.stop(version.id)
+      const versions = await storage.listWorkingVersions(projectId)
       await deleteRows()
-      // The project is gone by now, so a folder left behind is not a failed delete.
-      await store.remove(projectId).catch((error: unknown) => console.error("[viewer] could not delete a git folder:", error))
+      // Only now: an open page could start a version again while its project is still there.
+      // The project is gone, so something left behind is not a failed delete.
+      for (const { id } of versions) {
+        await launcher.stop(id).catch((error: unknown) => console.error(`[viewer] could not stop ${id}:`, error))
+      }
+      // Not waited for: a fetch that is still running can take minutes, and it writes to the same folder.
+      void lock
+        .run(`github:${projectId}`, () => store.remove(projectId))
+        .catch((error: unknown) => console.error("[viewer] could not delete a git folder:", error))
     },
   }
 }
