@@ -294,7 +294,9 @@ export function createDeploymentsRoutes(
     // The project's own builds are the main branch's and uploads. Any other
     // branch is asked for by name, and `?deployment=` adds the one build that a
     // link in an email is about, for someone who can open branches.
-    const main = project.repoConfig?.branch
+    const all = await deps.storage.listDeployments(project.id)
+    // Without a repo, the main branch is the one whose build the project still opens.
+    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeDeploymentId)?.branch
     const linked = (await canReadProject(
       ctx,
       withBranchAccess(project),
@@ -303,7 +305,7 @@ export function createDeploymentsRoutes(
     ))
       ? req.query.deployment
       : undefined
-    const deployments = (await deps.storage.listDeployments(project.id)).filter((d) =>
+    const deployments = all.filter((d) =>
       branch !== undefined && branch !== main
         ? d.branch === branch
         : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === linked,

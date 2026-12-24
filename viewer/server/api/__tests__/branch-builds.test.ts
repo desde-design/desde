@@ -257,6 +257,13 @@ describe("builds of branches", () => {
       return (res.body.deployments as Deployment[]).map((d) => d.id)
     }
 
+    it("still has the main branch's builds after the repo was disconnected", async () => {
+      const failed = await built("main", "failed")
+      await storage.clearProjectRepoConfig(project.id)
+      const list = (await get(`/api/v1/projects/${project.id}/deployments`, people.viewer).expect(200)).body.deployments as Deployment[]
+      expect(list.map((d) => d.id).sort()).toEqual([main.id, failed.id].sort())
+    })
+
     it("has the project's own builds: the main branch's and uploads", async () => {
       const upload = await built(null)
       expect(await list("", people.editor)).toEqual([upload.id, main.id])
