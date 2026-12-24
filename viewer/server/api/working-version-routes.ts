@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
-import { hasProjectManageAuthority, resolveReadContext } from "../auth/authorize"
+import { resolveReadContext } from "../auth/authorize"
 import { effectiveServeDomain } from "../config"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
 import { buildHostAllowlist, isAllowedHost } from "../serve/host-allowlist"
@@ -97,7 +97,11 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     projectId: string,
     event: string,
     body: () => Promise<unknown | null>,
+    /** Called once the page is connected. What it returns is called when the page closes. */
+    connected: () => () => void = () => () => undefined,
   ): Promise<void> => {
+    // The page may have closed already, and then no "close" comes any more.
+    if (res.destroyed) return
     const release = slots.acquire(clientKeyFor(req))
     if (!release) {
       res.setHeader("Retry-After", "5")
@@ -123,6 +127,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
         })
     }
     const stop = versions.subscribe(projectId, send)
+    const closed = connected()
     // Asking again also notices when the person lost access.
     const ping = setInterval(() => {
       res.write(": ping\n\n")
@@ -131,6 +136,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     res.on("close", () => {
       clearInterval(ping)
       stop()
+      closed()
       release()
     })
     send()
@@ -149,7 +155,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     await stream(req, res, projectId, "versions", async () => {
       const now = await deps.storage.getUser(user.id)
       return (await versions.readableProject(now, projectId))
-        ? { versions: await versions.list(projectId), unavailable: reasonAgainst(req, project) }
+        ? { versions: await versions.list(projectId, user.id), unavailable: reasonAgainst(req, project) }
         : null
     })
   })
@@ -172,19 +178,16 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
   router.get("/working-versions/:versionId/stream", async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
-    await stream(req, res, found.project.id, "origin", async () => {
+    const body = async () => {
       const now = await versions.readable(await deps.storage.getUser(found.user.id), found.version.id)
       return now ? { ...(await originOf(req, now.version)), version: await versions.view(now.version) } : null
-    })
+    }
+    await stream(req, res, found.project.id, "origin", body, () => versions.pageOpened(found.version, found.project))
   })
 
   router.get("/working-versions/:versionId/log", async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
-    if (found.user.id !== found.version.userId && !hasProjectManageAuthority({ user: found.user, isAdmin: false })) {
-      res.status(403).json({ error: "Only the owner, editors and admins can see this log" })
-      return
-    }
     res.json({ log: launcher.log(found.version.id) })
   })
   return router

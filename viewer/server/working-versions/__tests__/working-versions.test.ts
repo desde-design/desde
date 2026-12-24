@@ -134,6 +134,11 @@ describe("working versions", () => {
       const req = request(
         { host: "127.0.0.1", port, method, path, headers: { host: "desde.test", ...(text ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(text)) } : {}), ...headers } },
         (res) => {
+          // A stream never ends by itself.
+          if (res.headers["content-type"] === "text/event-stream") {
+            resolve({ status: res.statusCode ?? 0, body: "a stream", headers: res.headers })
+            return void req.destroy()
+          }
           const chunks: Buffer[] = []
           res.on("data", (c: Buffer) => chunks.push(c))
           res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString(), headers: res.headers }))
@@ -174,11 +179,38 @@ describe("working versions", () => {
     return syncOnce({ repo, target, kind: "claude", turnActive: async () => false })
   }
 
-  it("lists a synced version for the team, with its counts", async () => {
+  /** Opens a stream the way a page does. `events` is what it has sent so far. */
+  const follow = async (user: User, path: string) => {
+    const headers = { host: "desde.test", ...(await session(user)) }
+    let text = ""
+    let ended = false
+    const req = request({ host: "127.0.0.1", port, path: `/api/v1${path}`, headers }, (res) => {
+      res.on("data", (chunk: Buffer) => (text += chunk))
+      res.on("close", () => (ended = true))
+    })
+    req.on("error", () => (ended = true))
+    req.end()
+    closers.push(() => req.destroy())
+    const events = <T,>(): T[] => [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1] ?? "") as T)
+    await vi.waitFor(() => expect(events().length).toBeGreaterThan(0))
+    return { events, ended: () => ended, close: () => req.destroy() }
+  }
+  /** The owner's page in Desde, which holds the version's stream. */
+  const openPage = (id: string, user = people.mo) => follow(user, `/working-versions/${id}/stream`)
+  /** One sync, and the server has done everything it does after one. */
+  const counted = async (id: string, sync: () => Promise<SyncOutcome>): Promise<void> => {
+    const before = vi.mocked(launcher.filesChanged).mock.calls.length
+    const outcome = await sync()
+    if (outcome.state !== "synced") throw new Error(`Expected a sync, got ${outcome.state}`)
+    await vi.waitFor(() => expect(vi.mocked(launcher.filesChanged).mock.calls.length).toBe(before + 1))
+    await vi.waitFor(async () => expect((await storage.getWorkingVersion(id))?.commitSha).toBe(outcome.commit))
+    await new Promise((done) => setTimeout(done, 50))
+  }
+
+  it("shows a synced version to its owner, with its counts", async () => {
     const { id, sync } = await syncedVersion(people.mo)
-    expect((await sync()).state).toBe("synced")
-    await vi.waitFor(() => expect(opened).toEqual([id]))
-    const got = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.vic))).body)
+    await counted(id, sync)
+    const got = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body)
     expect(got.version satisfies WorkingVersionView).toMatchObject({ branch: "feature-x", owner: { name: "mo" }, uncommittedFiles: 1 })
     expect(got.origin).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.test`, serve: "server" })
     expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
@@ -193,6 +225,7 @@ describe("working versions", () => {
       return (at = { host: "127.0.0.1", port: 1, secret: "x" })
     }
     const { id, repo, sync } = await syncedVersion(people.mo)
+    await openPage(id)
     await sync()
     await writeFile(join(repo, "a.txt"), "three")
     await sync()
@@ -209,7 +242,8 @@ describe("working versions", () => {
       calls.push("open")
       throw refusal
     }
-    const { sync } = await syncedVersion(people.mo)
+    const { id, sync } = await syncedVersion(people.mo)
+    await openPage(id)
     await sync()
     await vi.waitFor(() => expect(calls).toEqual(["files changed", "open"]))
   })
@@ -279,7 +313,7 @@ describe("working versions", () => {
     await sync()
     const problem = { state: "conflict", files: ["a.txt"], detail: "" }
     expect((await call("PUT", `/api/v1/sync/versions/${id}/problem`, auth, { problem })).status).toBe(204)
-    expect(JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.ana))).body).version.problem).toEqual(problem)
+    expect(JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body).version.problem).toEqual(problem)
   })
 
   describe("the page", () => {
@@ -311,18 +345,18 @@ describe("working versions", () => {
 
     it("needs a key that still works", async () => {
       expect((await call("GET", "/", { host })).status).toBe(404)
-      const page = await call("GET", `/?~c=${key(people.vic)}`, { host })
+      const page = await call("GET", `/?~c=${key(people.mo)}`, { host })
       expect(page.status).toBe(200)
       expect(page.body).toMatch(/__desde\/bridge.*hello/s)
       const cookie = String(page.headers["set-cookie"]).split(";")[0] ?? ""
       expect((await call("GET", "/", { host, cookie })).status).toBe(200)
-      await storage.setUserStatus(people.vic.id, "removed")
+      await storage.setUserStatus(people.mo.id, "removed")
       expect((await call("GET", "/", { host, cookie })).status).toBe(404)
     })
 
     it("opens live reload only with a key and from its own page", async () => {
       const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
-      const path = `/?~c=${key(people.ana)}`
+      const path = `/?~c=${key(people.mo)}`
       expect((await call("GET", path, ws)).status).toBe(101)
       expect((await call("GET", "/", ws)).status).toBe(404)
       expect((await call("GET", path, { ...ws, origin: "http://evil.test" })).status).toBe(403)
@@ -332,7 +366,7 @@ describe("working versions", () => {
 
     it("never passes the key on to the prototype", async () => {
       const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
-      expect((await call("GET", `/hmr?token=a%20b&~c=${key(people.ana)}`, ws)).status).toBe(101)
+      expect((await call("GET", `/hmr?token=a%20b&~c=${key(people.mo)}`, ws)).status).toBe(101)
       expect(liveReloadPaths).toEqual(["/hmr?token=a%20b"])
     })
 
@@ -344,13 +378,13 @@ describe("working versions", () => {
         seen.push(String(req.headers.host))
         socket.end("HTTP/1.1 418 Mine\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
       })
-      expect((await call("GET", `/?~c=${key(people.ana)}`, ws)).status).toBe(101)
+      expect((await call("GET", `/?~c=${key(people.mo)}`, ws)).status).toBe(101)
       expect((await call("GET", "/", { ...ws, host: "desde.test" })).status).toBe(418)
       expect(seen).toEqual(["desde.test"])
     })
 
     it("says to reload when the key ran out, and only for a key that was real", async () => {
-      const old = mintVersionKey({ secret: SECRET, versionId: id, userId: people.ana.id, now: Date.now() - VERSION_KEY_TTL_MS - 1000 })
+      const old = mintVersionKey({ secret: SECRET, versionId: id, userId: people.mo.id, now: Date.now() - VERSION_KEY_TTL_MS - 1000 })
       const page = await call("GET", `/?~c=${old}`, { host })
       expect(page.status).toBe(401)
       expect(page.body).toContain("open for 12 hours. Reload the project page.")
@@ -362,7 +396,7 @@ describe("working versions", () => {
     it("says why a project can't run live", async () => {
       at = null
       log = `installing\n${UNSUPPORTED} It uses <b>nothing</b> we know.\n`
-      const page = await call("GET", `/?~c=${key(people.vic)}`, { host, "sec-fetch-dest": "iframe" })
+      const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
       expect(page.body).toContain("This prototype can't run live yet. It uses &lt;b>nothing&lt;/b> we know.")
       expect(opened).toEqual([])
     })
@@ -371,14 +405,14 @@ describe("working versions", () => {
       at = null
       const GB = 1024 ** 3
       refusal = new PrototypeProcessError({ state: "stopped" }, "busy", 5, { used: 7.6 * GB, budget: 8 * GB, inUseMs: 120_000 })
-      const page = await call("GET", `/?~c=${key(people.vic)}`, { host, "sec-fetch-dest": "iframe" })
+      const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
       expect(page.status).toBe(503)
       expect(page.body).toContain("7.6 GB of the 8 GB")
     })
 
     it("starts for a page load, and not for a forgotten tab", async () => {
       at = null
-      const path = `/?~c=${key(people.ana)}`
+      const path = `/?~c=${key(people.mo)}`
       expect((await call("GET", path, { host, "sec-fetch-dest": "empty" })).body).toBe("Paused")
       expect(opened).toEqual([])
       expect((await call("GET", path, { host, "sec-fetch-dest": "iframe" })).body).toContain("Starting")
@@ -388,16 +422,173 @@ describe("working versions", () => {
 
   it("asks a version that a page started whether its packages could be installed", async () => {
     const { id, sync } = await syncedVersion(people.mo)
-    await sync()
-    await vi.waitFor(() => expect(opened).toEqual([id]))
+    await counted(id, sync)
     launcher.open = async () => (at = { host: "127.0.0.1", port: 1, secret: "x" })
     launcher.update = async () => ({ shown: "a", shownAt: "2026-12-22T10:00:00Z", installing: false, failed: { commit: "b", log: "" } })
-    const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.ana.id })
+    const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.mo.id })
     await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
-    const headers = await session(people.ana)
+    const headers = await session(people.mo)
     await vi.waitFor(async () => {
       const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body) as { version: WorkingVersionView }
       expect(version.installFailed).toEqual({ showing: "2026-12-22T10:00:00Z" })
+    })
+  })
+
+  describe("unpushed work is only for the person who made it", () => {
+    const NOBODYS = "0123456789abcdef"
+    let id: string
+    let sync: () => Promise<SyncOutcome>
+    let repo: string
+    let admin: User
+    beforeEach(async () => {
+      ;({ id, sync, repo } = await syncedVersion(people.mo))
+      await counted(id, sync)
+      const name = `admin-${project.slug}`
+      admin = await upsertTestUser(storage, { provider: "github", providerUserId: name, email: `${name}@example.com`, displayName: "admin", avatarUrl: "", role: "admin" })
+    })
+    /** Every way into a version, as one person. */
+    const waysIn = async (user: User, version: string, now?: number) => {
+      const headers = await session(user)
+      const host = `${versionLabel(version)}.apps.test`
+      const page = `/?~c=${mintVersionKey({ secret: SECRET, versionId: version, userId: user.id, now })}`
+      const answers = {
+        details: await call("GET", `/api/v1/working-versions/${version}`, headers),
+        stream: await call("GET", `/api/v1/working-versions/${version}/stream`, headers),
+        log: await call("GET", `/api/v1/working-versions/${version}/log`, headers),
+        address: await call("GET", page, { host, "sec-fetch-dest": "iframe" }),
+        "live reload": await call("GET", page, { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }),
+      }
+      return Object.fromEntries(Object.entries(answers).map(([way, { status, body }]) => [way, { status, body }]))
+    }
+
+    it("answers a teammate, a viewer and an admin as if it didn't exist, on every way in", async () => {
+      at = { host: "127.0.0.1", port: 1, secret: "x" }
+      for (const user of [people.ana, people.vic, admin]) {
+        const got = await waysIn(user, id)
+        expect(Object.values(got).map(({ status }) => status), user.displayName).toEqual([404, 404, 404, 404, 404])
+        expect(got, user.displayName).toEqual(await waysIn(user, NOBODYS))
+      }
+    })
+
+    it("answers a teammate's old page key the same way, instead of saying to reload", async () => {
+      const got = await waysIn(people.ana, id, Date.now() - VERSION_KEY_TTL_MS - 1000)
+      expect(got.address).toEqual({ status: 404, body: "Prototype not found" })
+    })
+
+    it("lists and streams to each person only their own versions", async () => {
+      const anas = await syncedVersion(people.ana)
+      await counted(anas.id, anas.sync)
+      const listed = async (user: User) => {
+        const { events, close } = await follow(user, `/projects/${project.id}/working-versions/stream`)
+        return { ids: () => events<{ versions: { id: string }[] }>().map(({ versions: all }) => all.map((v) => v.id)), close }
+      }
+      const [mo, ana, asAdmin] = [await listed(people.mo), await listed(people.ana), await listed(admin)]
+      expect(mo.ids()).toEqual([[id]])
+      expect(ana.ids()).toEqual([[anas.id]])
+      expect(asAdmin.ids()).toEqual([[]])
+      await writeFile(join(repo, "b.txt"), "new")
+      await counted(id, sync)
+      await vi.waitFor(() => expect(mo.ids().length).toBeGreaterThan(1))
+      expect(ana.ids()).toEqual([[anas.id]])
+      expect(asAdmin.ids()).toEqual([[]])
+    })
+
+    it("still opens for an owner who may only view now, who can no longer sync it", async () => {
+      await storage.updateUserRole(people.mo.id, "viewer")
+      const { status, body } = await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))
+      expect(status).toBe(200)
+      expect(JSON.parse(body).version.id).toBe(id)
+      expect((await call("GET", `/api/v1/working-versions/${id}/log`, await session(people.mo))).status).toBe(200)
+      await writeFile(join(repo, "b.txt"), "new")
+      expect((await sync()).state).not.toBe("synced")
+    })
+
+    it("opens for nobody once its owner was removed, and is kept", async () => {
+      await storage.setUserStatus(people.mo.id, "removed")
+      for (const user of [people.mo, admin]) {
+        expect(Object.values(await waysIn(user, id)).every(({ status }) => status === 404 || status === 401), user.displayName).toBe(true)
+      }
+      expect(await storage.getWorkingVersion(id)).toMatchObject({ uncommittedFiles: 1 })
+    })
+  })
+
+  describe("what a sync starts", () => {
+    let id: string
+    let repo: string
+    let sync: () => Promise<SyncOutcome>
+    let edits = 0
+    /** One more change, synced. */
+    const turn = async () => {
+      await writeFile(join(repo, "a.txt"), `turn ${edits++}`)
+      await counted(id, sync)
+    }
+    beforeEach(async () => void ({ id, repo, sync } = await syncedVersion(people.mo)))
+
+    it("starts nothing while nobody has the version open", async () => {
+      await turn()
+      expect(opened).toEqual([])
+    })
+
+    it("starts nothing for a page that was closed, or that shows another version", async () => {
+      const other = await call("POST", "/api/v1/sync/versions", await token(people.mo), { projectId: project.id, branch: "other" })
+      await openPage((JSON.parse(other.body) as { id: string }).id)
+      const page = await openPage(id)
+      page.close()
+      await new Promise((done) => setTimeout(done, 100))
+      await turn()
+      expect(opened).toEqual([])
+    })
+
+    it("doesn't count a page that closed before it was connected", async () => {
+      let answer = (): void => undefined
+      const held = new Promise<void>((done) => (answer = done))
+      const real = storage.getWorkingVersion.bind(storage)
+      const slow = vi.spyOn(storage, "getWorkingVersion").mockImplementationOnce(async (version) => {
+        await held
+        return real(version)
+      })
+      const headers = { host: "desde.test", ...(await session(people.mo)) }
+      const req = request({ host: "127.0.0.1", port, path: `/api/v1/working-versions/${id}/stream`, headers })
+      req.on("error", () => undefined)
+      req.end()
+      await vi.waitFor(() => expect(slow).toHaveBeenCalled())
+      req.destroy()
+      await new Promise((done) => setTimeout(done, 100))
+      answer()
+      slow.mockRestore()
+      await new Promise((done) => setTimeout(done, 50))
+      await turn()
+      expect(opened).toEqual([])
+    })
+
+    it("starts a paused version while its owner has it open, also when one of two pages was closed", async () => {
+      const first = await openPage(id)
+      await openPage(id)
+      first.close()
+      await new Promise((done) => setTimeout(done, 100))
+      await turn()
+      expect(opened).toEqual([id])
+    })
+
+    it.each([
+      ["running", { state: "running", port: 1, since: "", generation: 1 }],
+      ["starting", { state: "starting", generation: 1 }],
+    ] as const)("updates one that is %s with no page open", async (_state, status) => {
+      launcher.status = () => status as ReturnType<RunnerLauncher["status"]>
+      launcher.open = async () => ({ host: "127.0.0.1", port: 1, secret: "x" })
+      await turn()
+      await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+    })
+
+    it("starts one when a page comes back after a sync that it missed, and only then", async () => {
+      await turn()
+      const page = await openPage(id)
+      await vi.waitFor(() => expect(opened).toEqual([id]))
+      // A page that was only disconnected starts nothing: nothing new arrived.
+      page.close()
+      await openPage(id)
+      await new Promise((done) => setTimeout(done, 50))
+      expect(opened).toEqual([id])
     })
   })
 
@@ -495,8 +686,7 @@ describe("working versions", () => {
       expect(await synced(ana)).toEqual(["mo"])
       await change()
       expect(await says(ana)).toEqual([])
-      const shown = await call("GET", `/api/v1/working-versions/${mo.id}`, await session(people.vic))
-      expect(JSON.parse(shown.body).version).toMatchObject({ id: mo.id, uncommittedFiles: 1 })
+      expect(await storage.getWorkingVersion(mo.id)).toMatchObject({ id: mo.id, uncommittedFiles: 1 })
     })
 
     it("doesn't name the person's own second laptop", async () => {

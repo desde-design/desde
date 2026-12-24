@@ -45,9 +45,10 @@ async function openAs(deps: WorkingVersionServeDeps, req: IncomingMessage, versi
   const secret = deps.config.sessionSecret
   const { key, fromAddress } = pageKey(req, isSecurePublicUrl(deps.config.publicUrl))
   const opener = secret && key ? readVersionKey({ secret, versionId, key }) : null
-  if (opener?.expired) return "expired"
   const user = opener === null ? null : await deps.storage.getUser(opener.userId)
   const found = await deps.versions.readable(user, versionId)
+  // An old key says "reload" only to a person for whom that helps.
+  if (found && opener?.expired) return "expired"
   return found ? { ...found, setCookie: fromAddress ? key : null } : null
 }
 

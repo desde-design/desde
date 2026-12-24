@@ -31,12 +31,10 @@ const never = (): (() => void) => () => undefined
 
 export interface VersionNoticeProps {
   version: WorkingVersionSummary
-  /** The owner, Editors and Admins. The server checks it again. */
-  canSeeLog: boolean
   className?: string
 }
 
-export function VersionNotice({ version, canSeeLog, className }: VersionNoticeProps) {
+export function VersionNotice({ version, className }: VersionNoticeProps) {
   const [log, setLog] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The server doesn't know the reader's time zone, so only the browser writes a time.
@@ -60,7 +58,7 @@ export function VersionNotice({ version, canSeeLog, className }: VersionNoticePr
     <Callout className={className} tone={failed || version.problem ? "warning" : "info"} data-testid="version-notice">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 break-words">{text}</span>
-        {failed && canSeeLog ? (
+        {failed ? (
           <Dialog onOpenChange={(open) => void loadLog(open)}>
             <DialogTrigger asChild>
               <Button variant="outline" size="xs">

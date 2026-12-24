@@ -1899,7 +1899,6 @@ export function ReviewShell({
         {openVersion ? (
           <VersionNotice
             version={openVersion}
-            canSeeLog={canManageAccess || currentUser?.id === openVersion.owner.id}
             className="flex-none shadow-xs"
           />
         ) : null}

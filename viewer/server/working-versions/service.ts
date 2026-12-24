@@ -42,7 +42,10 @@ export interface WorkingVersions {
   own(user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
   /** The project, when this signed-in person may open it. */
   readableProject(user: User | null, projectId: string): Promise<Project | null>
-  /** The version, when this signed-in person may open it. */
+  /**
+   * The version, when this signed-in person may open it. Only its owner may:
+   * unpushed work is private, also from admins.
+   */
   readable(user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
   /** The version, for a page on the owner's own machine, where the address itself is the access. */
   local(versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
@@ -56,11 +59,17 @@ export interface WorkingVersions {
    */
   checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
   report(versionId: string, problem: WorkingVersionProblem | null): Promise<void>
-  /** Versions with changes that are not on GitHub yet, most recently changed first. */
-  list(projectId: string): Promise<WorkingVersionView[]>
+  /** This person's versions with changes that are not on GitHub yet, most recently changed first. */
+  list(projectId: string, userId: string): Promise<WorkingVersionView[]>
   view(version: WorkingVersion): Promise<WorkingVersionView>
   /** Starts it when it isn't running, and brings it up to date. */
   start(version: WorkingVersion, project: Project): Promise<void>
+  /**
+   * The owner has its page open, until the returned function is called. A sync
+   * starts a version only then. One that arrived while no page was open starts
+   * it now: after a server restart, a sync can be faster than the open page.
+   */
+  pageOpened(version: WorkingVersion, project: Project): () => void
   /** Fetches GitHub's branches and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
@@ -97,6 +106,10 @@ export function createWorkingVersions(deps: {
   const refreshedAt = new Map<string, number>()
   const installFailed = new Map<string, { showing: string }>()
   const watched = new Set<string>()
+  /** How many pages show each version now. */
+  const openPages = new Map<string, number>()
+  /** Versions with work that came in while they weren't running and no page was open. */
+  const notStarted = new Set<string>()
   const changed = (projectId: string): void => {
     for (const listener of listeners.get(projectId) ?? []) listener()
   }
@@ -112,11 +125,14 @@ export function createWorkingVersions(deps: {
     return version && project ? { version, project } : null
   }
 
-  const own = async (user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
+  const readable = async (user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
     const found = await withProject(versionId)
-    if (!found || found.version.userId !== user.id || !maySync(user)) return null
+    if (!found || found.version.userId !== user?.id) return null
     return (await canRead(user, found.project)) ? found : null
   }
+
+  const own = async (user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> =>
+    maySync(user) ? readable(user, versionId) : null
 
   const recount = async (version: WorkingVersion): Promise<void> => {
     const facts = await store.facts(version.projectId, liveRef(version.userId, version.id), version.branch)
@@ -168,6 +184,7 @@ export function createWorkingVersions(deps: {
 
   const start = async (version: WorkingVersion, project: Project): Promise<void> => {
     watch(version)
+    notStarted.delete(version.id)
     await launcher.open(spec(version, project))
     // It may have fetched its files before the newest push, and only it knows
     // whether an install failed, so it is asked even when it has just started.
@@ -210,10 +227,7 @@ export function createWorkingVersions(deps: {
       const project = await storage.getProject(projectId)
       return project && (await canRead(user, project)) ? project : null
     },
-    async readable(user, versionId) {
-      const found = await withProject(versionId)
-      return found && (await canRead(user, found.project)) ? found : null
-    },
+    readable,
     local: withProject,
     async authorizeGit(req, versionId) {
       const key = bearerOf(req)
@@ -250,7 +264,9 @@ export function createWorkingVersions(deps: {
       void (async () => {
         launcher.touch(versionId)
         await launcher.filesChanged(versionId)
-        await start(updated, project)
+        const { state } = launcher.status(versionId)
+        if (state === "running" || state === "starting" || openPages.has(versionId)) await start(updated, project)
+        else notStarted.add(versionId)
       })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
       void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
     },
@@ -278,9 +294,20 @@ export function createWorkingVersions(deps: {
       const version = await storage.updateWorkingVersion(versionId, { problem })
       changed(version.projectId)
     },
-    async list(projectId) {
+    async list(projectId, userId) {
       const versions = await storage.listWorkingVersions(projectId)
-      return Promise.all(versions.filter(isUnfinished).map(view))
+      return Promise.all(versions.filter((version) => version.userId === userId && isUnfinished(version)).map(view))
+    },
+    pageOpened(version, project) {
+      openPages.set(version.id, (openPages.get(version.id) ?? 0) + 1)
+      if (notStarted.has(version.id)) {
+        void start(version, project).catch((error: unknown) => console.error(`[viewer] working version ${version.id}:`, error))
+      }
+      return () => {
+        const left = (openPages.get(version.id) ?? 1) - 1
+        if (left > 0) openPages.set(version.id, left)
+        else openPages.delete(version.id)
+      }
     },
     subscribe(projectId, listener) {
       const set = listeners.get(projectId) ?? new Set()
