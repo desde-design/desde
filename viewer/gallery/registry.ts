@@ -5,7 +5,7 @@ import { findStateInRegistry } from "@/components/gallery/types"
 import { DASHBOARD_SURFACE } from "./fixtures/dashboard"
 import { CREATE_PROJECT_SURFACE } from "./fixtures/create-project"
 import { REVIEW_SHELL_SURFACE } from "./fixtures/review-shell"
-import { REVIEW_NEVER_DEPLOYED_SURFACE } from "./fixtures/review-never-deployed"
+import { FIRST_BUILD_SURFACE } from "./fixtures/first-build"
 import { REVIEW_NOT_FOUND_SURFACE } from "./fixtures/review-not-found"
 import { SETTINGS_SURFACE } from "./fixtures/settings"
 import { DENIED_SURFACE } from "./fixtures/denied"
@@ -36,7 +36,7 @@ export const SURFACE_REGISTRY: readonly SurfaceEntry[] = [
   DASHBOARD_SURFACE,
   REVIEW_SHELL_SURFACE,
   SETTINGS_SURFACE,
-  REVIEW_NEVER_DEPLOYED_SURFACE,
+  FIRST_BUILD_SURFACE,
   REVIEW_NOT_FOUND_SURFACE,
   DENIED_SURFACE,
   SIGNIN_SURFACE,

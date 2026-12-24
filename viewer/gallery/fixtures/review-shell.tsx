@@ -184,15 +184,25 @@ const OTHER_VERSIONS: WorkingVersionSummary[] = [
     ...SAMPLE_VERSION,
     id: "bcdefghijkmnpqrs",
     branch: "checkout-redesign-with-a-long-branch-name",
-    owner: { id: "u-ana", name: "Ana Castellanos" },
     problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
   },
-  { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", owner: { id: "u-lee", name: "Lee" }, commitsToPull: 2 },
+  { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", commitsToPull: 2 },
 ]
+
+const VERSIONS: WorkingVersionList = {
+  versions: [SAMPLE_VERSION, ...OTHER_VERSIONS],
+  unavailable: null,
+  main: "main",
+  branches: ["feature-x", "new-footer"],
+}
+
+/** A pushed branch's page. Its build is served under a name of its own. */
+const BRANCH_PROJECT: ReviewShellProject = { ...REVIEW_PROJECT, branch: "new-footer", servedAs: "br-k3x9m2q7w4t8z1b5" }
 
 /** The project page with Sam's version in the frame. The gallery's stand-in page takes the version's place. */
 const versionProject = (version: Partial<WorkingVersionSummary> = {}): ReviewShellProject => ({
   ...REVIEW_PROJECT,
+  branch: SAMPLE_VERSION.branch,
   version: { ...SAMPLE_VERSION, ...version },
 })
 
@@ -209,7 +219,7 @@ async function showVersions(list: WorkingVersionList, open: boolean, cancelled: 
   await send()
   if (!open) return
   const button = await waitForElement(
-    () => document.querySelector<HTMLElement>('[aria-label="Choose a version"]'),
+    () => document.querySelector<HTMLElement>('[aria-label="Choose a branch"]'),
     { isCancelled: cancelled },
   )
   if (!button || cancelled()) return
@@ -518,12 +528,12 @@ async function collapseThenExpandRail(cancelled: () => boolean): Promise<void> {
 
 export async function openDeploymentsTab(cancelled: () => boolean): Promise<void> {
   // The route arrives from `ReviewShellFixture`'s own default now.
-  await clickTab(cancelled, /^Deployments$/)
+  await clickTab(cancelled, /^Builds$/)
 }
 
-/** Open the Deployments tab, then click a row to open its detail dialog. */
+/** Open the Builds tab, then click a row to open its detail dialog. */
 async function openDeploymentDetail(cancelled: () => boolean): Promise<void> {
-  await clickTab(cancelled, /^Deployments$/)
+  await clickTab(cancelled, /^Builds$/)
   if (cancelled()) return
   const row = await waitForElement(() =>
     document.querySelector<HTMLButtonElement>('[data-testid^="deployment-dep"]'),
@@ -970,7 +980,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/deployment-failed-banner",
-      label: "Failed-deployment banner",
+      label: "Failed-build banner",
       render: () => (
         <ReviewShellFixture routes={FAILED_DEPLOYMENT_ROUTES} run={(cancelled) => sendDeploymentFailure(cancelled)} />
       ),
@@ -979,7 +989,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     {
       // The most this column can hold: every reader of both is an Admin.
       id: "review/deployment-failed-banner-stacked",
-      label: "Failed-deployment banner — under the public-link banner",
+      label: "Failed-build banner — under the public-link banner",
       render: () => (
         <ReviewShellFixture
           routes={FAILED_DEPLOYMENT_ROUTES}
@@ -1109,7 +1119,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       // now: the tab itself no longer shows one, because a log is what you
       // read when something went wrong, not the first thing on the panel.
       id: "review/deployment-detail",
-      label: "Deployment detail — opened from its row",
+      label: "Build detail — opened from its row",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
@@ -1118,13 +1128,13 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-detail"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // A build that DIED, opened from its row. The step list is what makes
       // "failed at Install" readable without opening the log.
       id: "review/deployment-detail-failed",
-      label: "Deployment detail — failed at Install",
+      label: "Build detail — failed at Install",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1145,14 +1155,14 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-steps"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // A build IN FLIGHT: two phases done, one spinning. The only state
       // where the running glyph shows, and the reason the step list is worth
       // having live rather than only after the fact.
       id: "review/deployment-detail-running",
-      label: "Deployment detail — a build still running",
+      label: "Build detail — a build still running",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1173,14 +1183,14 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-steps"] .animate-spin',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // No steps at all: an uploaded bundle ran no phases, and neither did any
       // build from before the runner recorded them. The list is absent rather
       // than empty.
       id: "review/deployment-detail-no-steps",
-      label: "Deployment detail — an upload, so no phases to show",
+      label: "Build detail — an upload, so no phases to show",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1194,11 +1204,11 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-detail"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       id: "review/deployments-tab",
-      label: "Deployments tab — the build list, newest first",
+      label: "Builds tab — the build list, newest first",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
@@ -1269,12 +1279,12 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/versions-menu",
-      label: "Version menu open",
+      label: "Branch menu open: unpushed work and pushed branches",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
-            showVersions({ versions: [SAMPLE_VERSION, ...OTHER_VERSIONS], unavailable: null }, true, cancelled)
+            showVersions(VERSIONS, true, cancelled)
           }
         />
       ),
@@ -1282,24 +1292,24 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/versions-none",
-      label: "Version menu open: nobody has one yet",
+      label: "Branch menu open: only the main branch",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
-          run={(cancelled) => showVersions({ versions: [], unavailable: null }, true, cancelled)}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [], branches: [] }, true, cancelled)}
         />
       ),
       readyWhen: '[role="menu"]',
     },
     {
       id: "review/versions-unavailable",
-      label: "Version menu open: this project can't have any",
+      label: "Branch menu open: an uploaded project",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
             showVersions(
-              { versions: [], unavailable: "Uploaded projects have no repo, so they have no working versions." },
+              { versions: [], unavailable: "This project was uploaded, so it has no branches.", main: null, branches: [] },
               true,
               cancelled,
             )
@@ -1309,13 +1319,25 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       readyWhen: '[role="menu"]',
     },
     {
+      id: "review/branch-open",
+      label: "A pushed branch's page: its last build",
+      render: () => (
+        <ReviewShellFixture
+          project={BRANCH_PROJECT}
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [] }, false, cancelled)}
+        />
+      ),
+      readyWhen: '[aria-label="Choose a branch"]',
+    },
+    {
       id: "review/version-open",
-      label: "Working version on screen",
+      label: "Unpushed work on screen",
       render: () => <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} />,
     },
     {
       id: "review/version-history",
-      label: "Working version: history open",
+      label: "Unpushed work: history open",
       render: () => (
         <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} run={(cancelled) => press(cancelled, /^History$/)} />
       ),
@@ -1323,7 +1345,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-paused",
-      label: "Working version: paused after 30 minutes",
+      label: "Unpushed work: paused after 30 minutes",
       render: () => (
         <ReviewShellFixture project={versionProject({ process: { state: "stopped" } })} routes={VERSION_ROUTES} />
       ),
@@ -1331,7 +1353,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-waiting",
-      label: "Working version: waiting for memory",
+      label: "Unpushed work: waiting for memory",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ process: { state: "stopped" }, waitingForMemory: true })}
@@ -1342,7 +1364,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-conflict",
-      label: "Working version: sync is paused by a conflict",
+      label: "Unpushed work: sync is paused by a conflict",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" } })}
@@ -1353,7 +1375,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-install-failed",
-      label: "Working version: the last install failed",
+      label: "Unpushed work: the last install failed",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ installFailed: { showing: "2026-12-21T14:32:00.000Z" } })}
@@ -1364,7 +1386,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-log",
-      label: "Working version: it isn't running, log open",
+      label: "Unpushed work: it isn't running, log open",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ process: { state: "crashed" } })}

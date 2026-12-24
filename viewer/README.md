@@ -160,9 +160,9 @@ below).
 - **Homepage URL**: `$VIEWER_PUBLIC_URL`
 - **Callback URL**: `${VIEWER_PUBLIC_URL}/api/v1/auth/github/callback`
 - **Request user authorization (OAuth) during installation**: optional, either way.
-- **Webhook**: optional, for push-triggered auto-deploy. Leave it inactive
+- **Webhook**: optional, so a push is built right away. Leave it inactive
   for now if you're not setting that up yet. You can activate it later by
-  following "Push-webhook auto-deploy" below, which needs the webhook
+  following "Building every push" below, which needs the webhook
   secret and URL configured together with the App's webhook settings. Doing
   that now instead is fine too; just make sure both sides (this step's App
   settings and that section's `VIEWER_GITHUB_APP_WEBHOOK_SECRET`) are set
@@ -190,7 +190,7 @@ Repositories: also all-or-nothing, and independent of the pair above (sign-in wo
 | `VIEWER_GITHUB_APP_ID` | unset | The App ID (a number, App settings page). |
 | `VIEWER_GITHUB_APP_PRIVATE_KEY` | unset | The generated private key: either the literal PEM or a base64 blob of it (multiline env vars are awkward in most process managers, so both are accepted and auto-detected). Validated at boot. |
 | `VIEWER_GITHUB_APP_SLUG` | unset | The App slug, used to build install links in the UI. |
-| `VIEWER_GITHUB_APP_WEBHOOK_SECRET` | unset | Optional, independent of the repositories trio above. Only needed for push-triggered auto-deploy. See "Push-webhook auto-deploy" below. Unset ⇒ `POST /api/v1/webhooks/github` answers 503. |
+| `VIEWER_GITHUB_APP_WEBHOOK_SECRET` | unset | Optional, independent of the repositories trio above. Only needed so GitHub can tell the server about a push. See "Building every push" below. Unset ⇒ `POST /api/v1/webhooks/github` answers 503. |
 
 GitHub Enterprise Server overrides: each optional and independent, defaulting to github.com. `VIEWER_GITHUB_API_BASE_URL` is shared by sign-in and the App client, since both point at the same host.
 
@@ -804,7 +804,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `project-resolve.ts`. |
 | GET | `/api/v1/projects/:id/deployments` | — | Deployment history, newest first |
 | POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
-| POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (manual lane; push-triggered is the webhook below) |
+| POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
 | GET | `/api/v1/projects/:id/comments` | — | List comments |
 | POST | `/api/v1/projects/:id/comments` | — | Create a comment: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
@@ -819,7 +819,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | DELETE | `/api/v1/projects/:id/members/:userId` | editor or admin, project readable | Remove from the access list; idempotent; 400s on `access: "invited"` if it would remove the last remaining entry, unless the caller is an admin. See "Notes and current limits" below |
 | GET | `/api/v1/github/installations` | signed in | GitHub App installations **this caller** can see; `{ configured: false }` when the App isn't set up |
 | GET | `/api/v1/github/installations/:id/repos` | signed in | Repositories in that installation; 404 if the caller can't see it (identical to a nonexistent one) |
-| PUT | `/api/v1/projects/:id/repo` | editor or admin, project readable | Connect a repo: `{ installationId, owner, name, branch, installCommand, buildCommand, outputDir, autoDeploy }` |
+| PUT | `/api/v1/projects/:id/repo` | editor or admin, project readable | Connect a repo: `{ installationId, owner, name, branch, installCommand, buildCommand, outputDir }` |
 | DELETE | `/api/v1/projects/:id/repo` | editor or admin, project readable | Disconnect; leaves deployments untouched |
 | GET | `/api/v1/me` | — | Current signed-in user (carries their instance `role`), or `null`. Also carries `authEnabled` (whether GitHub sign-in is live on this deployment right now), `signInUrl`, `emailSignInEnabled` (whether `/signin` should offer the magic-link form), and `scopes` (the caller's PAT scopes, or `null` for a browser session). |
 | GET | `/api/v1/auth/github` | — | Start the GitHub OAuth sign-in flow |
@@ -851,7 +851,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | PATCH | `/api/v1/instance/settings` | admin | Update `{ allowPublicLinks }` |
 | GET | `/api/v1/unsubscribe` | None (signed token in the query string) | Mention-email unsubscribe link target; renders a confirmation page |
 | POST | `/api/v1/unsubscribe` | None (signed token) | RFC 8058 one-click unsubscribe (`List-Unsubscribe-Post`) |
-| POST | `/api/v1/webhooks/github` | None (GitHub webhook signature) | Push-triggered auto-deploy; 503 if `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is unset |
+| POST | `/api/v1/webhooks/github` | None (GitHub webhook signature) | Builds every push; 503 if `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is unset |
 
 "Auth" above is who may WRITE (a `—` GET row is still gated on the project's
 `access` where one applies: comments, participants, members, deployments,
@@ -1010,7 +1010,11 @@ The prototype is then served at `/p/{slug}/`.
   triggers, every route under `/api/v1/instance/**`, and every other read
   still have no rate limit.
 
-### Push-webhook auto-deploy (Phase 3c-3)
+### Building every push
+
+Every push to a connected repository is built, on any branch. There is no
+setting for it. When GitHub cannot reach the server, it looks for new pushes
+when somebody opens the project, at most once a minute.
 
 **If you created the App with the one-click setup card, and your
 `VIEWER_PUBLIC_URL` is a real public address (not `localhost` or another
@@ -1023,17 +1027,15 @@ development needs a tunnel" below). For a public `VIEWER_PUBLIC_URL`, the
 manifest that flow submits to GitHub asks for the webhook active and pointed
 at `{VIEWER_PUBLIC_URL}/api/v1/webhooks/github` from the start, and GitHub
 hands back a webhook secret as part of App creation, which the viewer stores
-for you. All that's left is turning `autoDeploy` on for a project (see
-`PUT /api/v1/projects/:id/repo` in the API table above).
+for you.
 
 Registering the App by hand needs one more step: set
 `VIEWER_GITHUB_APP_WEBHOOK_SECRET` to any long random string, then set the
 **same** value as the App's webhook secret and point the App's webhook URL at
-`{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`. A push to a project's configured
-branch builds it, if that project has `autoDeploy` on.
+`{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`.
 
 A push that arrives while the project is already building, or while both build
-slots are taken, waits and builds afterwards. Only the newest push per project
+slots are taken, waits and builds afterwards. Only the newest push per branch
 waits. The waiting list is in memory, so restarting the viewer forgets it.
 
 Unset ⇒ the route answers **503**. It never processes an unverified payload:

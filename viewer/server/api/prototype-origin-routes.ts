@@ -10,7 +10,6 @@ import { effectiveServeDomain } from "../config"
 import { buildHostAllowlist, isAllowedHost, type HostAllowlist } from "../serve/host-allowlist"
 import { LoopbackPortsExhaustedError } from "../serve/loopback-listeners"
 import {
-  LOOPBACK_HOSTS,
   loopbackBindHostFor,
   pairedLoopbackHost,
   prototypeAnonymouslyReadable,

@@ -101,11 +101,6 @@ const READ_ONLY_USER = {
   createdAt: "2026-07-20T10:00:00.000Z",
 }
 
-/** Covers the Auto-deploy "Off" row without a dedicated state — the "On"
- * variant is already the default in `SAMPLE_REPO_CONFIG`, shown on the
- * manager's connected view below. (The summary is a key-value list since
- * 2026-08-29; the badges this constant used to toggle are gone.) */
-const REPO_CONFIG_NO_AUTO_DEPLOY = { ...SAMPLE_REPO_CONFIG, autoDeploy: false }
 
 const INSTALLATIONS_NOT_CONFIGURED = ok({ configured: false, installations: [] })
 /**
@@ -560,8 +555,6 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      // Also covers the Auto-deploy "Off" row — see
-      // `REPO_CONFIG_NO_AUTO_DEPLOY`'s comment above.
       id: "project-repo-panel/read-only-connected",
       label: "Read-only (viewer role) — repo connected, no controls",
       render: (ctx) => (
@@ -569,7 +562,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           routes={{
             "/api/v1/me": ok({ user: READ_ONLY_USER, authEnabled: true }),
-            ...projectRoutes(REPO_CONFIG_NO_AUTO_DEPLOY),
+            ...projectRoutes(SAMPLE_REPO_CONFIG),
           }}
         />
       ),
