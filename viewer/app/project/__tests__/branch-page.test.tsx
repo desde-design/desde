@@ -104,6 +104,9 @@ const open = (project: ReviewShellProject): ReactNode => (
   </Page>
 )
 const frame = () => document.querySelector("iframe")
+const branchIn = (url: string) => new URL(url, "http://x").searchParams.get("branch")
+/** The branches whose comments the page asked for, in order. */
+const commentsAsked = () => asked.filter((url) => /\/comments(\?|$)/.test(url)).map(branchIn)
 const say = (origin: string, type: string, payload: unknown): void => {
   const event = new MessageEvent("message", { data: { source: "desde-bridge", type, payload }, origin })
   Object.defineProperty(event, "source", { value: frame()?.contentWindow })
@@ -146,6 +149,19 @@ describe("a branch's build", () => {
   })
 })
 
+describe("the comments of a page", () => {
+  it("are those of the open branch", () => {
+    render(open(BUILD))
+    expect(commentsAsked()).toEqual([BRANCH])
+    expect(openEventSources("/comments/stream").map((s) => branchIn(s.url))).toEqual([BRANCH])
+  })
+
+  it("are those of the main branch on the project's own link", () => {
+    render(open({ ...BUILD, branch: undefined, servedAs: undefined }))
+    expect(commentsAsked()).toEqual([null])
+  })
+})
+
 describe("an open page", () => {
   it("asks for its new content once, when the link shows something else", () => {
     render(open(OWN_WORK))
@@ -182,6 +198,8 @@ describe("an open page", () => {
       version: { ...VERSION, branch: "feat/card" },
     })
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feat/card")
+    expect(commentsAsked()).toEqual([BRANCH, "feat/card"])
+    expect(openEventSources("/comments/stream").map((s) => branchIn(s.url))).toEqual(["feat/card"])
   })
 })
 

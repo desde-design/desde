@@ -67,6 +67,8 @@ describe("comments belong to a branch", () => {
     })
 
   const newApp = () =>
+    // desde-allow-own-server: `stable` gets the first one. Each stream has a server
+    // of its own, because its response never ends and supertest would wait for it.
     createApp({ storage, assets: nullAssets, config, bridgeScript: "", changeBus, buildChangeBus, github: testGithubRuntime() })
 
   async function project(access: ProjectAccess, { hasRepo = true } = {}) {
@@ -309,7 +311,6 @@ describe("comments belong to a branch", () => {
 
     /** Counts the changes one person hears of, with a server of its own: a stream never ends. */
     async function listen(as: Headers, branch: string | undefined, during: () => Promise<unknown>): Promise<number | string> {
-      // desde-allow-own-server: an SSE response never ends, so supertest would wait for it forever.
       const server = newApp().listen(0)
       const { port } = server.address() as { port: number }
       let text = ""

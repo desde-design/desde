@@ -554,12 +554,13 @@ export function ReviewShell({
    * The overlay is NOT a security control. The server's refusal is. This only
    * decides what the UI does.
    */
+  const openBranch = branchNow ?? project.branch
   const store = useMemo(
     () =>
       createLocalOverlayCommentStore({
-        base: createViewerHttpCommentStore({ baseUrl: "", projectId: project.id }),
+        base: createViewerHttpCommentStore({ baseUrl: "", projectId: project.id, branch: openBranch }),
       }),
-    [project.id],
+    [project.id, openBranch],
   )
 
   const { participants, reload: reloadParticipants } = useParticipants(project.id)
@@ -1548,7 +1549,7 @@ export function ReviewShell({
           <PrototypeUnavailable
             embed={embed}
             projectId={project.id}
-            branch={branchNow ?? project.branch}
+            branch={openBranch}
             // The LIVE deployment first, the fetched detail only as the
             // fallback. `useProjectDetail` loads once on mount and never
             // refetches, so after the stream moved this page to a new
@@ -1782,7 +1783,7 @@ export function ReviewShell({
               <VersionMenu
                 slug={project.slug}
                 list={versions}
-                current={branchNow ?? project.branch ?? null}
+                current={openBranch ?? null}
                 onOpenChange={setVersionMenuOpen}
               />
             ) : (
@@ -2321,7 +2322,7 @@ export function ReviewShell({
           <TabsContent value="deployments" className="min-h-0 flex-1 overflow-y-auto">
             <DeploymentsPanel
               projectId={project.id}
-              branch={branchNow ?? project.branch}
+              branch={openBranch}
               liveId={openVersion ? null : liveDeployment}
               news={buildNews}
               detail={projectDetail}
