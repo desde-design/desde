@@ -791,9 +791,17 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
 
       it("connecting forgets the branches of the repo before it, and keeps what the project opens", async () => {
         const { project, built, save } = await connectedWith("main", "feature")
+        const { id: commentId } = await storage.createComment(project.id, {
+          position: { anchorSelector: "h1", page: "/" },
+          body: "On feature",
+          author: { uid: "user:1", displayName: "Ada", photoURL: "", email: "ada@example.com" },
+          branch: "feature",
+        })
         await storage.clearProjectRepoConfig(project.id)
         await save({})
         expect(await storage.listProjectBranches(project.id)).toEqual([])
+        // Nobody can open the old branch any more, so its comments go to the main one.
+        expect(await storage.getComment(commentId)).toMatchObject({ branch: "feature", isBranchDeleted: true })
         expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.main)
         expect((await storage.listDeployments(project.id))[0]).toMatchObject({ branch: "main", status: "building" })
       })

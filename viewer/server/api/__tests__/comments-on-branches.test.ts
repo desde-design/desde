@@ -54,7 +54,7 @@ describe("comments belong to a branch", () => {
     return { user, headers: { Cookie: `viewer_session=${signSessionId(config.sessionSecret, session.id)}` } }
   }
 
-  const useMain = (branch: string) =>
+  const setMain = (branch: string) =>
     storage.setProjectRepoConfig(projectId, {
       installationId: 1,
       owner: "acme",
@@ -73,7 +73,7 @@ describe("comments belong to a branch", () => {
 
   async function project(access: ProjectAccess, { hasRepo = true } = {}) {
     projectId = (await storage.createProject({ slug: "acme", name: "Acme", access })).id
-    if (hasRepo) await useMain("main")
+    if (hasRepo) await setMain("main")
     await storage.addProjectBranch(projectId, "pushed")
   }
 
@@ -119,7 +119,7 @@ describe("comments belong to a branch", () => {
       await post(asAnn, "on main", "main")
       expect((await only("on main")).branch).toBeNull()
       await storage.addProjectBranch(projectId, "main")
-      await useMain("develop")
+      await setMain("develop")
       expect(await seen(asBob)).toEqual(["on main"])
       expect(await seen(asBob, "develop")).toEqual(["on main"])
     })
@@ -284,7 +284,7 @@ describe("comments belong to a branch", () => {
     it("a branch that becomes the main one keeps its comments from the public link", async () => {
       await project("public-link")
       await threeComments()
-      await useMain("pushed")
+      await setMain("pushed")
       expect(await seen(asBob)).toEqual(["on main", "on pushed"])
       expect(await seen(publicLink)).toEqual(["on main"])
     })
