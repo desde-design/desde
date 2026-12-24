@@ -22,6 +22,7 @@ import { INTERRUPTED_DEPLOYMENT_REASON, MAX_BUILD_LOG_BYTES } from "../storage/l
 import { withProjectLock } from "../project-locks"
 import { checkoutDirFor, pruneSupersededCheckouts } from "./checkouts"
 import { pruneSupersededDeploymentAssets } from "./publish-output"
+import { sameRepo } from "./pushed-work"
 import { serverMemory } from "../serve/process-memory"
 import type { BuildResult, BuildRunner } from "./types"
 
@@ -46,6 +47,9 @@ export const MAX_GLOBAL_CONCURRENT_BUILDS = 2
 
 /** `Deployment.failureReason` of a build that was stopped because its branch went away. */
 const BRANCH_DELETED_REASON = "The branch was deleted on GitHub before this build finished."
+
+/** The same, for a project that got another repo, or none, while its build ran. */
+const REPO_REPLACED_REASON = "The project stopped using this repository before this build finished."
 
 /** A branch name can't hold a space. */
 const branchKey = (projectId: string, branch: string): string => `${projectId} ${branch}`
@@ -410,11 +414,14 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         flush()
         await flushing
         await stepWrites
+        // Its files are not this project's any more, whichever way it ended.
+        const isReplaced = !sameRepo(await deps.storage.getProject(projectId), repo)
+        if (isReplaced) controller.abort(REPO_REPLACED_REASON)
         // The newest commit was asked for, and this is the one it was.
         if (!commitSha && result.commitSha && !controller.signal.aborted) {
           await deps.storage.setBranchPush(projectId, branch, result.commitSha)
         }
-        if (result.ok) {
+        if (result.ok && !isReplaced) {
           await deps.storage.updateDeployment(deployment.id, {
             status: "deployed",
             ...resolvedCommit(result),
@@ -443,6 +450,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
             interrupted: controller.signal,
             result,
           })
+          if (isReplaced) await discardCheckout(deployment.id)
         }
       } catch (err) {
         // A throw here is a runner BUG (its contract is to return a failed

@@ -51,9 +51,10 @@ async function buildMainBranch(
     startedByUserId,
     stillWanted: (p) => sameRepo(p, repo) && p.repoConfig?.branch === branch,
   })
+  // Asked first: what runs on this branch can still be a build of the repo from before.
+  if (outcome === "waiting") return { waiting: true }
   const deploymentId = buildQueue.activeDeploymentFor(projectId, branch)
-  if (deploymentId !== undefined) return { deploymentId }
-  return outcome === "waiting" ? { waiting: true } : { error: "Could not start the build" }
+  return deploymentId === undefined ? { error: "Could not start the build" } : { deploymentId }
 }
 
 /**

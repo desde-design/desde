@@ -146,6 +146,43 @@ describe("the current build of a branch", () => {
   })
 })
 
+describe("a build of a repo the project no longer uses", () => {
+  const OTHER = {
+    installationId: 1, owner: "acme", name: "other", defaultBranch: "main", branch: "main",
+    installCommand: "npm ci", buildCommand: "npm run build", outputDir: "dist",
+  }
+
+  it("never becomes what the project opens, and the new repo's build follows", async () => {
+    const { storage, queue, id, push, runs, running, idle, current, hasCheckout } = await setup({ emailOn: true })
+    await push("main", null)
+    await storage.setProjectRepoConfig(id, OTHER)
+    await push("main", null)
+    runs[0].finish({ commitSha: sha("a"), serve: "server", serverStart: ["x"] })
+    await running(2)
+    expect((await storage.getProject(id))?.activeDeploymentId).toBeNull()
+    expect(await storage.getDeployment(runs[0].id)).toMatchObject({
+      status: "failed",
+      failureReason: "The project stopped using this repository before this build finished.",
+    })
+    expect(await hasCheckout(runs[0].id)).toBe(false)
+    expect(await storage.listPendingNotifications(5)).toEqual([])
+    runs[1].finish({ commitSha: sha("b") })
+    await idle()
+    expect(await current()).toEqual({ main: runs[1].id })
+    expect((await storage.getProject(id))?.activeDeploymentId).toBe(runs[1].id)
+    expect(queue.pendingCommits(id).size).toBe(0)
+  })
+
+  it("doesn't count after a disconnect either", async () => {
+    const { storage, id, push, runs, idle } = await setup()
+    await push("main", sha("a"))
+    await storage.clearProjectRepoConfig(id)
+    runs[0].finish()
+    await idle()
+    expect((await storage.getDeployment(runs[0].id))?.status).toBe("failed")
+  })
+})
+
 describe("cleanup", () => {
   it("keeps 5 builds of the main branch and one of any other", async () => {
     const { build, deletedAssets } = await setup()
