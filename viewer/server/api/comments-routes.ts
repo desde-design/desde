@@ -2,6 +2,8 @@ import { Router } from "express"
 import type { Comment, CommentAuthor, CommentPosition, CommentReply } from "@/types/bridge"
 import type { AppDeps } from "../create-app"
 import {
+  PROJECT_NOT_FOUND,
+  branchOf,
   canReadProject,
   loadProjectReadPolicy,
   makeProjectMembership,
@@ -11,6 +13,7 @@ import {
   type ProjectReadPolicy,
   type ReadContext,
 } from "../auth/authorize"
+import { commentAccess } from "../comments/branch-comments"
 import type { CommentChangeBus } from "../comments/change-bus"
 import type { Project, StorageAdapter } from "../storage/types"
 import { NotFoundError } from "../storage/errors"
@@ -474,6 +477,13 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     max: MAX_MENTION_RECIPIENTS_PER_PROJECT_PER_HOUR,
   })
 
+  /** The comment, or null for "not found": it isn't in this project, or this person may not read it. */
+  const readableComment = async (ctx: ReadContext, project: Project, commentId: string) => {
+    const comment = await deps.storage.getComment(commentId)
+    if (!comment || comment.projectId !== project.id) return null
+    return (await (await commentAccess(deps.storage, ctx, project)).mayRead(comment)) ? comment : null
+  }
+
   router.get("/projects/:id/comments", async (req, res) => {
     const project = await requireProjectRead(deps, req, res, String(req.params.id))
     if (!project) return
@@ -483,8 +493,14 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       res.status(401).json({ error: ctx.error })
       return
     }
+    const access = await commentAccess(deps.storage, ctx, project)
+    const branch = await access.openBranch(branchOf(req))
+    if (branch === undefined) {
+      res.status(404).json({ ...PROJECT_NOT_FOUND })
+      return
+    }
     const includeEmails = await isProjectInsider(deps.storage, ctx, project.id)
-    const comments = await deps.storage.listComments(project.id)
+    const comments = await access.list(branch)
     res.json({ comments: comments.map((c) => toCommentView(c, includeEmails)) })
   })
 
@@ -492,6 +508,11 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
+    const branch = await (await commentAccess(deps.storage, ctx, project)).openBranch(branchOf(req))
+    if (branch === undefined) {
+      res.status(404).json({ ...PROJECT_NOT_FOUND })
+      return
+    }
     const { position, body, author, mentions } = req.body ?? {}
     const error =
       validatePosition(position) ?? validateBodyText(body) ?? validateAuthor(author, Boolean(ctx.user)) ?? validateMentions(mentions)
@@ -510,6 +531,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       body,
       author: resolvedAuthor.author,
       mentions: resolvedMentions,
+      branch,
     })
     deps.changeBus.emit(project.id)
     await upsertAuthorParticipant(deps.storage, project.id, comment.author, {
@@ -543,7 +565,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     // immediately). `cleanup()` is idempotent so it's safe to reach it via
     // more than one path (close-before-subscribe vs close-after-subscribe).
     let closed = false
-    let unsubscribe: (() => void) | null = null
+    const unsubscribe: (() => void)[] = []
     let heartbeat: ReturnType<typeof setInterval> | null = null
     let release: (() => void) | null = null
     const cleanup = (): void => {
@@ -551,10 +573,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
         clearInterval(heartbeat)
         heartbeat = null
       }
-      if (unsubscribe) {
-        unsubscribe()
-        unsubscribe = null
-      }
+      for (const stop of unsubscribe.splice(0)) stop()
       if (release) {
         release()
         release = null
@@ -607,6 +626,20 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       res.status(404).json({ error: "Project not found" })
       return
     }
+    const asked = branchOf(req)
+    /** What this person sees now, or `null` when they can't open the branch any more. */
+    const read = async (): Promise<string | null> => {
+      const now = await deps.storage.getProject(project.id)
+      const access = now && (await commentAccess(deps.storage, ctx, now))
+      const branch = await access?.openBranch(asked)
+      return access && branch !== undefined ? JSON.stringify(await access.list(branch)) : null
+    }
+    let last = await read()
+    if (closed) return
+    if (last === null) {
+      res.status(404).json({ ...PROJECT_NOT_FOUND })
+      return
+    }
     // Bound how many of these one client may hold open. This is a CONCURRENCY
     // cap, not the fixed-window limiting that `rate-limit.ts` deliberately
     // keeps away from streams: a window counter either counts a long-lived
@@ -638,9 +671,22 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     res.setHeader("Connection", "keep-alive")
     res.flushHeaders()
     res.write(`data: {"type":"connected"}\n\n`)
-    unsubscribe = deps.changeBus.subscribe(project.id, () => {
-      res.write(`data: {"type":"changed"}\n\n`)
-    })
+    // Only news for this person: that something changed on a branch they can't
+    // open is not theirs to know. One look at a time, so two can't cross.
+    let looking: Promise<void> = Promise.resolve()
+    const look = () => {
+      looking = looking
+        .then(async () => {
+          const seen = await read()
+          if (closed || seen === null || seen === last) return
+          last = seen
+          res.write(`data: {"type":"changed"}\n\n`)
+        })
+        .catch((error: unknown) => console.error(`[viewer] comment stream, project ${project.id}:`, error))
+    }
+    unsubscribe.push(deps.changeBus.subscribe(project.id, look))
+    // A deleted branch brings its comments to the main one.
+    if (deps.buildChangeBus) unsubscribe.push(deps.buildChangeBus.subscribeBuilds(project.id, look))
     heartbeat = setInterval(() => res.write(`: ping\n\n`), 25_000)
   })
 
@@ -649,8 +695,8 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     if (!access) return
     const { project, ctx } = access
     const commentId = String(req.params.commentId)
-    const existing = await deps.storage.getComment(commentId)
-    if (!existing || existing.projectId !== project.id) {
+    const existing = await readableComment(ctx, project, commentId)
+    if (!existing) {
       res.status(404).json({ error: "Comment not found" })
       return
     }
@@ -697,8 +743,8 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     if (!access) return
     const { project, ctx } = access
     const commentId = String(req.params.commentId)
-    const existing = await deps.storage.getComment(commentId)
-    if (!existing || existing.projectId !== project.id) {
+    const existing = await readableComment(ctx, project, commentId)
+    if (!existing) {
       res.status(404).json({ error: "Comment not found" })
       return
     }
@@ -754,8 +800,8 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     if (!access) return
     const { project, ctx } = access
     const commentId = String(req.params.commentId)
-    const existing = await deps.storage.getComment(commentId)
-    if (!existing || existing.projectId !== project.id) {
+    const existing = await readableComment(ctx, project, commentId)
+    if (!existing) {
       res.status(404).json({ error: "Comment not found" })
       return
     }

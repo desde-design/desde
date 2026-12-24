@@ -23,7 +23,7 @@ function createRecordingEmailProvider(): ReloadableEmailProvider & {
   }
 }
 
-async function seed(storage: InMemoryStorage) {
+async function seed(storage: InMemoryStorage, branch: string | null = null) {
   const project = await storage.createProject({ slug: "acme", name: "Acme", repoUrl: null })
   const participant = await storage.upsertParticipant(project.id, {
     email: "bob@example.com",
@@ -34,6 +34,7 @@ async function seed(storage: InMemoryStorage) {
     position: { anchorSelector: "#x", page: "/" },
     body: "hey @[Bob](p-bob) check this",
     author: { uid: "u1", displayName: "Ada", email: "ada@example.com", photoURL: "" },
+    branch,
   })
   const notification = await storage.enqueueNotification({
     projectId: project.id,
@@ -125,6 +126,31 @@ describe("runOutboxDrainTick", () => {
     expect(email.calls[0].html).toContain(
       `https://viewer.example.com/project/${project.slug}?commentId=${comment.id}`,
     )
+  })
+
+  it("the link of a mention opens the comment's branch, and the project itself once that branch is deleted", async () => {
+    const config = loadConfig({ VIEWER_ADMIN_TOKEN: "secret", VIEWER_PUBLIC_URL: "https://viewer.example.com", VIEWER_DATA_DIR: tmpViewerDataDir() })
+    const linkIn = async (prepare: (storage: InMemoryStorage, projectId: string) => Promise<unknown>) => {
+      const storage = new InMemoryStorage()
+      const email = createRecordingEmailProvider()
+      const { project } = await seed(storage, "feat/card")
+      await storage.setProjectRepoConfig(project.id, {
+        installationId: 1, owner: "acme", name: "proto", defaultBranch: "main", branch: "main",
+        installCommand: "", buildCommand: "", outputDir: "",
+      })
+      await prepare(storage, project.id)
+      await runOutboxDrainTick({ storage, email, config })
+      return /href="([^"?]+)\?commentId/.exec(email.calls[0].html)?.[1]
+    }
+    expect(await linkIn((s, id) => s.addProjectBranch(id, "feat/card"))).toBe("https://viewer.example.com/project/acme/feat/card")
+    // Never pushed: the email goes out at once, and the link works after the first push.
+    expect(await linkIn(async () => {})).toBe("https://viewer.example.com/project/acme/feat/card")
+    expect(
+      await linkIn(async (s, id) => {
+        await s.addProjectBranch(id, "feat/card")
+        await s.removeProjectBranch(id, "feat/card")
+      }),
+    ).toBe("https://viewer.example.com/project/acme")
   })
 
   it("a storage failure while listing/claiming pending notifications doesn't reject the tick — it logs, and the next tick (once storage recovers) still sends (Fix 1, phase-2b-2 review)", async () => {
