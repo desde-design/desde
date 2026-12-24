@@ -14,15 +14,13 @@ export interface PushedWork {
   look(project: Project, fetch: () => Promise<void>): Promise<void>
 }
 
+/** One name for a repo. GitHub's names ignore case. */
+export const repoKey = ({ owner, name }: { owner: string; name: string }): string => `${owner}/${name}`.toLowerCase()
+
 /** Whether a project is still connected to the repo a push was made to. */
 export function sameRepo(project: Project | null, repo: { owner: string; name: string } | null): boolean {
   const now = project?.repoConfig
-  return (
-    !!now &&
-    !!repo &&
-    now.owner.toLowerCase() === repo.owner.toLowerCase() &&
-    now.name.toLowerCase() === repo.name.toLowerCase()
-  )
+  return !!now && !!repo && repoKey(now) === repoKey(repo)
 }
 
 const NEWEST = "newest"

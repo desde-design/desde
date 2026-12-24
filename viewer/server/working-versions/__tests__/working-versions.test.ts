@@ -521,6 +521,23 @@ describe("working versions", () => {
       expect((await sync()).state).not.toBe("synced")
     })
 
+    it("closes the local port that Safari uses when its owner is removed", async () => {
+      await startServer({ VIEWER_PUBLIC_URL: "http://localhost:3100", PORT: "3100" })
+      const ask = async (user: User) => {
+        const { cookie } = await session(user)
+        return call("GET", `/api/v1/working-versions/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: "http://localhost:3100" })
+      }
+      const { mode, origin } = (JSON.parse((await ask(people.mo)).body) as { origin: { mode: string; origin: string } }).origin
+      expect(mode).toBe("loopback")
+      const answers = () => fetch(origin).then(() => true, () => false)
+      expect(await answers()).toBe(true)
+      const byAdmin = { ...(await session(admin)), host: "localhost:3100", origin: "http://localhost:3100" }
+      expect((await call("DELETE", `/api/v1/instance/members/${people.mo.id}`, byAdmin)).status).toBe(204)
+      expect(await answers()).toBe(false)
+      expect((await ask(people.mo)).status).toBe(404)
+      expect(await answers()).toBe(false)
+    })
+
     it("opens for nobody once its owner was removed, and is kept", async () => {
       await storage.setUserStatus(people.mo.id, "removed")
       for (const user of [people.mo, admin]) {
@@ -1161,6 +1178,74 @@ describe("working versions", () => {
         await new Promise((done) => setTimeout(done, 250))
         expect(page.events().length).toBe(before)
       })
+    })
+  })
+
+  describe("a project that gets another repo", () => {
+    const useRepo = async (name: string | null) => {
+      const now = (await storage.getProject(project.id))!
+      if (name === null) project = await storage.clearProjectRepoConfig(project.id)
+      else project = await storage.setProjectRepoConfig(project.id, { ...(now.repoConfig ?? first), name })
+      await versions.repoChanged(project.id)
+    }
+    let first: NonNullable<Project["repoConfig"]>
+    beforeEach(() => {
+      first = project.repoConfig!
+    })
+    const listed = async (user = people.mo) => (await versions.list(project.id, user.id)).map((v) => v.id)
+    const shown = async () =>
+      (await call("GET", `/api/v1/projects/${project.id}/shown?branch=feature-x`, await session(people.mo))).status
+    const checkout = async (one: Awaited<ReturnType<typeof syncedVersion>>) =>
+      call("PUT", `/api/v1/sync/versions/${one.id}/checkout`, one.auth, { left: null })
+
+    it("keeps the work from the first repo, and shows it again only when that repo is back", async () => {
+      const old = await syncedVersion(people.mo)
+      await counted(old.id, old.sync)
+      expect((await checkout(old)).status).toBe(200)
+      expect(await listed()).toEqual([old.id])
+      expect(await shown()).toBe(200)
+
+      await useRepo("another")
+      expect(await listed()).toEqual([])
+      expect(await shown()).toBe(404)
+      expect(await versions.laptop(people.mo, project.id, "feature-x")).toBeNull()
+      expect((await call("GET", `/api/v1/working-versions/${old.id}`, await session(people.mo))).status).toBe(404)
+      expect((await old.sync()).state).toBe("offline")
+      expect(await storage.getWorkingVersion(old.id)).toMatchObject({ uncommittedFiles: 1 })
+
+      await useRepo(first.name.toUpperCase())
+      expect(await listed()).toEqual([old.id])
+      expect(await shown()).toBe(200)
+      await writeFile(join(old.repo, "a.txt"), "three")
+      expect((await old.sync()).state).toBe("synced")
+    })
+
+    it("asks nothing about older work, and warns about nobody from the other repo", async () => {
+      const mos = await syncedVersion(people.mo)
+      const anas = await syncedVersion(people.ana)
+      for (const one of [mos, anas]) {
+        await counted(one.id, one.sync)
+        await checkout(one)
+      }
+      await useRepo("another")
+      const now = await syncedVersion(people.mo)
+      expect(now.id).not.toBe(mos.id)
+      expect((await now.sync()).state).toBe("synced")
+      expect(JSON.parse((await checkout(now)).body)).toMatchObject({ others: [] })
+      expect(await listed()).toEqual([now.id])
+    })
+
+    it("stops the programs of the other repo, and no others", async () => {
+      const old = await syncedVersion(people.mo)
+      await useRepo("another")
+      expect(vi.mocked(launcher.stop).mock.calls).toEqual([[old.id]])
+      const now = await syncedVersion(people.mo)
+      vi.mocked(launcher.stop).mockClear()
+      await versions.repoChanged(project.id)
+      expect(vi.mocked(launcher.stop).mock.calls).toEqual([[old.id]])
+      await useRepo(null)
+      expect(vi.mocked(launcher.stop).mock.calls.flat()).toContain(now.id)
+      expect(await listed()).toEqual([])
     })
   })
 

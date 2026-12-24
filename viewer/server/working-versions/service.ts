@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http"
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import { verifyMachineToken } from "../auth/machine-token"
-import { createPushedWork } from "../build/pushed-work"
+import { createPushedWork, repoKey } from "../build/pushed-work"
 import type { GitGrant } from "../git-store/git-http"
 import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
@@ -101,9 +101,11 @@ export interface WorkingVersions {
   /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
+  /** After the project got another repo, or none: stops the programs of the versions that are hidden now. */
+  repoChanged(projectId: string): Promise<void>
   /**
-   * Stops the project's programs, deletes its rows, then its git history. In
-   * that order, so a failed delete loses nothing.
+   * Deletes the project's rows, then stops its programs and deletes its git
+   * history. In that order, so a failed delete loses nothing.
    */
   removeProject(projectId: string, deleteRows: () => Promise<void>): Promise<void>
 }
@@ -154,10 +156,22 @@ export function createWorkingVersions(deps: {
     user.status === "active" &&
     canReadProject({ user, isAdmin: false }, project, makeProjectMembership(storage), await loadProjectReadPolicy(storage))
 
+  /**
+   * A version belongs to the repo it was made from. While its project uses
+   * another repo, or none, it is kept and is nowhere to be seen.
+   */
+  const isOfRepo = (version: WorkingVersion, project: Project | null): boolean =>
+    !!project?.repoConfig && version.repo === repoKey(project.repoConfig)
+
+  const versionsOf = async (projectId: string): Promise<WorkingVersion[]> => {
+    const project = await storage.getProject(projectId)
+    return (await storage.listWorkingVersions(projectId)).filter((version) => isOfRepo(version, project))
+  }
+
   const withProject = async (versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
     const version = await storage.getWorkingVersion(versionId)
     const project = version ? await storage.getProject(version.projectId) : null
-    return version && project ? { version, project } : null
+    return version && project && isOfRepo(version, project) ? { version, project } : null
   }
 
   const readable = async (user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
@@ -184,7 +198,7 @@ export function createWorkingVersions(deps: {
    * which keeps its work, so there may be two. The one synced last is on the laptop.
    */
   const ofBranch = async (user: User, projectId: string, branch: string): Promise<WorkingVersion | undefined> =>
-    newestPerBranch((await storage.listWorkingVersions(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
+    newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
 
   const refresh = async (project: Project, force = false): Promise<void> => {
     const repo = project.repoConfig
@@ -206,7 +220,7 @@ export function createWorkingVersions(deps: {
         }),
       )
     })
-    for (const version of await storage.listWorkingVersions(project.id)) await recount(version)
+    for (const version of await versionsOf(project.id)) await recount(version)
     changed(project.id)
   }
 
@@ -265,7 +279,8 @@ export function createWorkingVersions(deps: {
         // GitHub's branches first, so the laptop only sends what GitHub doesn't have.
         await store.ensure(project.id)
         await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
-        return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch })
+        const repo = project.repoConfig && repoKey(project.repoConfig)
+        return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch, repo })
       })
     },
     own,
@@ -338,7 +353,7 @@ export function createWorkingVersions(deps: {
       // Somebody's work may have reached GitHub by now.
       await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
       const others = new Map<string, AlsoWorking>()
-      for (const other of await storage.listWorkingVersions(project.id)) {
+      for (const other of await versionsOf(project.id)) {
         if (other.branch !== version.branch || other.userId === user.id || others.has(other.userId)) continue
         if (!other.checkedOut || !isUnfinished(other)) continue
         const owner = await storage.getUser(other.userId)
@@ -350,7 +365,7 @@ export function createWorkingVersions(deps: {
     async laptop(user, projectId, branch) {
       const page = branch ?? (await storage.getProject(projectId))?.repoConfig?.branch
       if (user === null || page === undefined) return null
-      const checkedOut = (await storage.listWorkingVersions(projectId)).filter((v) => v.userId === user.id && v.checkedOut)
+      const checkedOut = (await versionsOf(projectId)).filter((v) => v.userId === user.id && v.checkedOut)
       const [last] = checkedOut.sort((a, b) => (b.syncedAt ?? "").localeCompare(a.syncedAt ?? ""))
       return last ? { page, isCheckedOut: checkedOut.some((v) => v.branch === page), on: last.branch } : null
     },
@@ -359,7 +374,7 @@ export function createWorkingVersions(deps: {
       changed(version.projectId)
     },
     async list(projectId, userId) {
-      const versions = newestPerBranch((await storage.listWorkingVersions(projectId)).filter((v) => v.userId === userId))
+      const versions = newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === userId))
       return Promise.all(
         versions.filter((version) => version.checkedOut || isUnfinished(version)).map(view),
       )
@@ -382,6 +397,13 @@ export function createWorkingVersions(deps: {
         set.delete(listener)
         if (set.size === 0 && listeners.get(projectId) === set) listeners.delete(projectId)
       }
+    },
+    async repoChanged(projectId) {
+      const project = await storage.getProject(projectId)
+      for (const version of await storage.listWorkingVersions(projectId)) {
+        if (!isOfRepo(version, project)) await launcher.stop(version.id)
+      }
+      changed(projectId)
     },
     async removeProject(projectId, deleteRows) {
       const versions = await storage.listWorkingVersions(projectId)

@@ -745,12 +745,14 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       it("looks at the repo's branches, so later pushes to them can be told apart", async () => {
         const { project, ownerCookie } = await seedOwnedProject()
         const refresh = vi.fn(async () => undefined)
-        await request(appWithGithub(undefined, hangingQueue(), { refresh } as unknown as WorkingVersions))
+        const repoChanged = vi.fn(async () => undefined)
+        await request(appWithGithub(undefined, hangingQueue(), { refresh, repoChanged } as unknown as WorkingVersions))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
           .expect(200)
         expect(refresh.mock.calls).toEqual([[expect.objectContaining({ id: project.id, repoConfig: expect.anything() }), true]])
+        expect(repoChanged.mock.calls).toEqual([[project.id]])
       })
 
       /** A project connected to `main`, with these branches built. */
@@ -1347,6 +1349,17 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       })
       return { project, owner, ownerCookie }
     }
+
+    it("says that the project has no repo any more, so its unpushed work is hidden", async () => {
+      const { project, ownerCookie } = await seedConnectedProject()
+      const had: unknown[] = []
+      const repoChanged = async (id: string) => void had.push(id, (await storage.getProject(id))?.repoConfig)
+      await request(appWithGithub(undefined, undefined, { repoChanged } as unknown as WorkingVersions))
+        .delete(`/api/v1/projects/${project.id}/repo`)
+        .set("Cookie", ownerCookie)
+        .expect(204)
+      expect(had).toEqual([project.id, null])
+    })
 
     it("401s a caller with an unrecognized (garbage) bearer", async () => {
       const { project } = await seedConnectedProject()

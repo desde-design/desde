@@ -1163,10 +1163,21 @@ describe("migration 15: a deployment records its branch, and each branch has its
         ('d1', 'repo', 'deployed', 'sha-1', '', '2026-02-01T00:00:00.000Z'),
         ('d2', 'repo', 'failed', 'sha-2', '', '2026-02-02T00:00:00.000Z'),
         ('d3', 'upload', 'deployed', NULL, '', '2026-02-01T00:00:00.000Z');
+      UPDATE project_repo_configs SET owner = 'Acme';
+      INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at) VALUES
+        ('v1', 'repo', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'),
+        ('v2', 'upload', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
     `)
     db.close()
     return dbPath
   }
+
+  it("gives unpushed work the repo its project has, whatever its capitals", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect((await store.getWorkingVersion("v1"))?.repo).toBe("acme/proto")
+    expect((await store.getWorkingVersion("v2"))?.repo).toBeNull()
+    await store.close()
+  })
 
   it("gives existing deployments the branch chosen in the project's settings, and none where no repo is connected", async () => {
     const store = new SqliteStorage(await version14DbPath())
@@ -1190,7 +1201,7 @@ describe("migration 15: a deployment records its branch, and each branch has its
   it("keeps the repository and its settings when the old deploy setting goes", async () => {
     const dbPath = await version14DbPath()
     const store = new SqliteStorage(dbPath)
-    expect((await store.getProject("repo"))?.repoConfig).toMatchObject({ owner: "acme", branch: "develop", buildCommand: "npm run build" })
+    expect((await store.getProject("repo"))?.repoConfig).toMatchObject({ owner: "Acme", branch: "develop", buildCommand: "npm run build" })
     await store.close()
     const db = new DatabaseSync(dbPath)
     const columns = db.prepare("SELECT name FROM pragma_table_info('project_repo_configs')").all() as { name: string }[]

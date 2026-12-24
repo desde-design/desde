@@ -594,6 +594,19 @@ const workingVersionSyncedAt: Migration = {
   },
 }
 
+/** A project can get another repo. Work from before it belongs to the repo that the project has now. */
+const workingVersionRepo: Migration = {
+  version: 18,
+  description: "working_versions.repo",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_versions ADD COLUMN repo TEXT;
+      UPDATE working_versions SET repo =
+        (SELECT lower(owner || '/' || name) FROM project_repo_configs rc WHERE rc.project_id = working_versions.project_id);
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -622,6 +635,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentBranches,
   dropAutoDeploy,
   workingVersionSyncedAt,
+  workingVersionRepo,
 ]
 
 /**

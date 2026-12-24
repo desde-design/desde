@@ -1,4 +1,5 @@
 import { readCheckoutState } from "./checkout-state"
+import { matching } from "./connect"
 import { git, tryGit } from "./git"
 import { readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "./link"
 import type { EntryKind } from "./snapshot"
@@ -43,7 +44,19 @@ interface Attempt {
   here?: Omit<Here, "shown">
 }
 
-async function attempt(opts: RunOptions, dir: string): Promise<Attempt> {
+/**
+ * A version stays with the repo its project had. When GitHub gave this repo a
+ * new name and the project uses that one, the branch goes on in a new version.
+ */
+async function openAgain(repo: string, branch: string, server: string, projectId: string, token: string): Promise<void> {
+  const projects = await matching(repo, server, token)
+  if (!projects.some((project) => project.id === projectId)) {
+    throw new ServerError("The project in Desde doesn't use this repo any more, or you can't open it.", 404)
+  }
+  await writeBranchLink(repo, branch, await openVersion(server, token, projectId, branch))
+}
+
+async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Promise<Attempt> {
   const { repo } = opts
   const checkout = await readCheckoutState(repo)
   const branch = checkout.ready ? checkout.branch : await branchOf(repo)
@@ -80,7 +93,17 @@ async function attempt(opts: RunOptions, dir: string): Promise<Attempt> {
     if (outcome.state === "offline") {
       // The git address says "not found" to anyone who may not sync, whatever the
       // reason. The API says why. Saving the name it already has changes nothing.
-      await renameVersion(link.server, token, version.versionId, branch)
+      const isGone = await renameVersion(link.server, token, version.versionId, branch).then(
+        () => false,
+        (error: unknown) => {
+          if (mayOpenAgain && error instanceof ServerError && error.status === 404) return true
+          throw error
+        },
+      )
+      if (isGone) {
+        await openAgain(repo, branch, link.server, link.projectId, token)
+        return attempt(opts, dir, false)
+      }
     } else if (outcome.state !== "waiting") {
       // The sync itself is done, so what it found counts even if this message is lost.
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => undefined)

@@ -78,7 +78,8 @@ async function signIn(server: string, open: (url: string) => void): Promise<stri
   }
 }
 
-async function matching(repo: string, server: string, token: string): Promise<SyncProject[]> {
+/** The projects that use this repo. */
+export async function matching(repo: string, server: string, token: string): Promise<SyncProject[]> {
   const projects = await listProjects(server, token)
   const address = await repoAddress(repo)
   const same = (a: string, b: string | undefined): boolean => a.toLowerCase() === b?.toLowerCase()

@@ -348,7 +348,10 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       const connecting = !sameRepo(project, config)
       const newMain = connecting || project.repoConfig?.branch !== config.branch
       let updated = await deps.storage.setProjectRepoConfig(project.id, config)
-      if (connecting) await forgetBranches(deps, project.id)
+      if (connecting) {
+        await deps.workingVersions.repoChanged(project.id)
+        await forgetBranches(deps, project.id)
+      }
       // Another branch of the same repo may have been built already.
       const known = newMain
         ? (await deps.storage.listProjectBranches(project.id)).find((b) => b.branch === config.branch)?.activeDeploymentId
@@ -439,6 +442,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       // `activeDeploymentId`") — so nothing else needs to be done here to
       // uphold that.
       await deps.storage.clearProjectRepoConfig(project.id)
+      await deps.workingVersions.repoChanged(project.id)
     } catch (error) {
       if (error instanceof NotFoundError) {
         res.status(404).json({ error: error.message })

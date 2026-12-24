@@ -63,6 +63,7 @@ interface WorkingVersionRow {
   problem: string | null
   checked_out: number
   synced_at: string | null
+  repo: string | null
 }
 
 interface WorkingVersionEntryRow {
@@ -2286,16 +2287,17 @@ export class SqliteStorage implements StorageAdapter {
       problem: row.problem === null ? null : (JSON.parse(row.problem) as WorkingVersionProblem),
       checkedOut: row.checked_out === 1,
       syncedAt: row.synced_at,
+      repo: row.repo,
     }
   }
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
     const now = new Date().toISOString()
     this.db
       .prepare(
-        `INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO working_versions (id, project_id, user_id, branch, repo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.id, input.projectId, input.userId, input.branch, now, now)
+      .run(input.id, input.projectId, input.userId, input.branch, input.repo, now, now)
     return (await this.getWorkingVersion(input.id))!
   }
 

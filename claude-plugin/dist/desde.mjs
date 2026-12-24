@@ -921,7 +921,14 @@ async function linkFor(repo, branch, server, projectId, token) {
   await writeBranchLink(repo, branch, link);
   return link;
 }
-async function attempt(opts, dir) {
+async function openAgain(repo, branch, server, projectId, token) {
+  const projects = await matching(repo, server, token);
+  if (!projects.some((project) => project.id === projectId)) {
+    throw new ServerError("The project in Desde doesn't use this repo any more, or you can't open it.", 404);
+  }
+  await writeBranchLink(repo, branch, await openVersion(server, token, projectId, branch));
+}
+async function attempt(opts, dir, mayOpenAgain = true) {
   const { repo } = opts;
   const checkout = await readCheckoutState(repo);
   const branch = checkout.ready ? checkout.branch : await branchOf(repo);
@@ -956,7 +963,17 @@ async function attempt(opts, dir) {
       }
     });
     if (outcome.state === "offline") {
-      await renameVersion(link.server, token, version.versionId, branch);
+      const isGone = await renameVersion(link.server, token, version.versionId, branch).then(
+        () => false,
+        (error) => {
+          if (mayOpenAgain && error instanceof ServerError && error.status === 404) return true;
+          throw error;
+        }
+      );
+      if (isGone) {
+        await openAgain(repo, branch, link.server, link.projectId, token);
+        return attempt(opts, dir, false);
+      }
     } else if (outcome.state !== "waiting") {
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => void 0);
       const before = (await readLast(dir))?.here?.version ?? null;

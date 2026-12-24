@@ -634,6 +634,8 @@ export interface WorkingVersion {
   checkedOut: boolean
   /** When a checkout on this branch last synced, also if nothing had changed. */
   syncedAt: string | null
+  /** The repo it was made from, as `repoKey` writes it. It never moves to another one. */
+  repo: string | null
 }
 
 export interface WorkingVersionPatch {
@@ -1320,7 +1322,7 @@ export interface StorageAdapter {
   /** Set (create or replace) an instance setting's value. */
   setInstanceSetting(key: string, value: string): Promise<void>
 
-  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion>
+  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion>
   getWorkingVersion(id: string): Promise<WorkingVersion | null>
   /** Most recently changed first. */
   listWorkingVersions(projectId: string): Promise<WorkingVersion[]>

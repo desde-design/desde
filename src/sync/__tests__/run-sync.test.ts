@@ -77,6 +77,60 @@ describe("when git can't reach this version", () => {
   })
 })
 
+describe("when the project got another repo", () => {
+  const NEW = "b".repeat(16)
+  let repo: string
+  let store: string
+  let server: Server
+  let uses: { owner: string; repo: string }
+  let opened: number
+
+  beforeEach(async () => {
+    const world = await makeWorld()
+    repo = world.a
+    store = world.store
+    opened = 0
+    server = createServer((req, res) => {
+      req.resume()
+      res.setHeader("content-type", "application/json")
+      const asked = `${req.method} ${req.url}`
+      if (asked === "GET /api/v1/sync/projects") return void res.end(JSON.stringify({ projects: [{ id: "p1", name: "Shop", ...uses }] }))
+      if (asked === "POST /api/v1/sync/versions") {
+        opened++
+        return void res.end(JSON.stringify({ id: NEW, ref: `refs/desde/live/u1/${NEW}` }))
+      }
+      if (!asked.includes(NEW)) return void res.writeHead(404).end(JSON.stringify({ error: "Working version not found" }))
+      res.end(JSON.stringify({ others: [] }))
+    })
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    await writeRepoLink(repo, { server: url, projectId: "p1" })
+    await writeBranchLink(repo, "main", VERSION)
+    await saveToken(url, "secret-token")
+    await git(repo, ["config", "--add", `url.${store}.insteadOf`, `${url}/git/${NEW}.git`])
+    await git(repo, ["config", "remote.origin.url", "https://github.com/acme/shop.git"])
+  })
+  afterEach(() => new Promise((done) => server.close(done)))
+
+  it("goes on in a new version when that is this repo, under the name it has now", async () => {
+    uses = { owner: "acme", repo: "shop" }
+    await writeFile(join(repo, "page.txt"), "mine")
+    expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("synced")
+    expect(await git(store, ["show", `refs/desde/live/u1/${NEW}:page.txt`])).toBe("mine")
+    expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("synced")
+    expect(opened).toBe(1)
+  })
+
+  it("sends nothing to a project of another repo, and says why", async () => {
+    uses = { owner: "acme", repo: "another" }
+    const last = await runSync({ repo, kind: "claude" })
+    expect(messageFor(last!)).toBe(
+      "Desde: the changes were not accepted. The project in Desde doesn't use this repo any more, or you can't open it.",
+    )
+    expect(opened).toBe(0)
+  })
+})
+
 describe("when somebody else is working on the branch", () => {
   const OWN = "b".repeat(16)
   // Noon, so that it is the same day in most places a test runs.

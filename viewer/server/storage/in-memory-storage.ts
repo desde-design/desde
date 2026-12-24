@@ -1149,7 +1149,7 @@ export class InMemoryStorage implements StorageAdapter {
   private workingVersions = new Map<string, WorkingVersion>()
   private workingVersionEntries: WorkingVersionEntry[] = []
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
     const now = this.nextTimestamp()
     const version: WorkingVersion = {
       ...input,

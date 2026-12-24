@@ -1969,10 +1969,10 @@ export function storageAdapterContract(
 
       it("creates one, updates it, and lists the most recently changed first", async () => {
         const store = await fresh()
-        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main" })
-        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null, checkedOut: false, syncedAt: null })
-        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main" })
-        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main" })
+        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main", repo: "acme/web" })
+        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null, checkedOut: false, syncedAt: null, repo: "acme/web" })
+        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
+        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
         await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
         const problem = { state: "conflict" as const, files: ["src/App.tsx"], detail: "" }
         const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problem })
@@ -1996,7 +1996,7 @@ export function storageAdapterContract(
         const store = await fresh()
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         const id = "a".repeat(16)
-        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main" })
+        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
         const entry = (commitSha: string) => ({ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] })
         await store.addWorkingVersionEntries([entry("1"), entry("2")])
         await store.addWorkingVersionEntries([entry("2"), entry("3")])
