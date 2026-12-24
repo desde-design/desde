@@ -1209,3 +1209,27 @@ describe("migration 15: a deployment records its branch, and each branch has its
     expect(columns.map((c) => c.name)).not.toContain("auto_deploy")
   })
 })
+
+describe("migration 19: a comment records its branch", () => {
+  it("leaves the comments that exist on the main branch", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-19-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE comments DROP COLUMN branch;
+        ALTER TABLE comments DROP COLUMN is_branch_deleted;
+        PRAGMA user_version = 18;
+        INSERT INTO comments (id, project_id, number, position, body, author, created_at) VALUES
+          ('c1', 'p1', 1, '{"anchorSelector":"h1","page":"/"}', 'old', '{"uid":"viewer:mo","displayName":"Mo","email":"","photoURL":""}', '2026-02-01T00:00:00.000Z');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.getComment("c1")).toMatchObject({ body: "old", branch: null, isBranchDeleted: false })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

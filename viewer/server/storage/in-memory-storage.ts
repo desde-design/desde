@@ -31,6 +31,7 @@ import type {
   Session,
   SignInToken,
   StorageAdapter,
+  StoredComment,
   StoredCommentInput,
   StoredCommentPatch,
   StoredCommentReplyInput,
@@ -43,7 +44,6 @@ import type {
   WorkingVersionEntry,
   WorkingVersionPatch,
 } from "./types"
-import type { Comment } from "@/types/bridge"
 
 /**
  * Reference StorageAdapter impl. Used by API tests (fast, no files) and
@@ -55,7 +55,7 @@ export class InMemoryStorage implements StorageAdapter {
   private branches: ProjectBranch[] = []
   /** Projects whose repo's branches were noted when it was connected. */
   private startingBranches = new Set<string>()
-  private comments: Comment[] = []
+  private comments: StoredComment[] = []
   private participants: Participant[] = []
   private outbox: NotificationOutbox[] = []
   private optouts: { participantId: string; projectId: string | null }[] = []
@@ -79,7 +79,7 @@ export class InMemoryStorage implements StorageAdapter {
   }
 
   /** Deep-clone a Comment so returned values are detached from internal state. */
-  private cloneComment(c: Comment): Comment {
+  private cloneComment(c: StoredComment): StoredComment {
     return {
       ...c,
       position: { ...c.position },
@@ -238,7 +238,12 @@ export class InMemoryStorage implements StorageAdapter {
   }
 
   async removeProjectBranch(projectId: string, branch: string): Promise<void> {
-    this.branches = this.branches.filter((b) => b.projectId !== projectId || b.branch !== branch)
+    const kept = this.branches.filter((b) => b.projectId !== projectId || b.branch !== branch)
+    if (kept.length === this.branches.length) return
+    this.branches = kept
+    for (const comment of this.comments) {
+      if (comment.projectId === projectId && comment.branch === branch) comment.isBranchDeleted = true
+    }
   }
 
   async hasStartingBranches(projectId: string): Promise<boolean> {
@@ -437,22 +442,22 @@ export class InMemoryStorage implements StorageAdapter {
     return { ...failed }
   }
 
-  async listComments(projectId: string): Promise<Comment[]> {
+  async listComments(projectId: string): Promise<StoredComment[]> {
     return this.comments
       .filter((c) => c.projectId === projectId)
       .sort((a, b) => a.number - b.number)
       .map((c) => this.cloneComment(c))
   }
 
-  async getComment(commentId: string): Promise<Comment | null> {
+  async getComment(commentId: string): Promise<StoredComment | null> {
     const found = this.comments.find((c) => c.id === commentId)
     return found ? this.cloneComment(found) : null
   }
 
-  async createComment(projectId: string, input: StoredCommentInput): Promise<Comment> {
+  async createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment> {
     const number =
       this.comments.filter((c) => c.projectId === projectId).reduce((m, c) => Math.max(m, c.number), 0) + 1
-    const comment: Comment = {
+    const comment: StoredComment = {
       id: randomUUID(),
       number,
       position: { ...input.position },
@@ -464,12 +469,14 @@ export class InMemoryStorage implements StorageAdapter {
       mentions: [...(input.mentions ?? [])],
       participantEmails: input.author.email ? [input.author.email] : [],
       projectId,
+      branch: input.branch ?? null,
+      isBranchDeleted: false,
     }
     this.comments.push(comment)
     return this.cloneComment(comment)
   }
 
-  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment> {
+  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment> {
     const found = this.comments.find((c) => c.id === commentId)
     if (!found) throw new NotFoundError("Comment", commentId)
     const safePatch = omitUndefined({
@@ -481,7 +488,7 @@ export class InMemoryStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
-  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment> {
+  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment> {
     const found = this.comments.find((c) => c.id === commentId)
     if (!found) throw new NotFoundError("Comment", commentId)
     found.replies.push({

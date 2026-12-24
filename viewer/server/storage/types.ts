@@ -306,8 +306,20 @@ export interface DeploymentUpdatePatch {
   failureReason?: string | null
 }
 
+/** A comment, and the branch it was made on. `comments/branch-comments.ts` decides who reads it, and where it shows. */
+export interface StoredComment extends Comment {
+  /** `null` is the project's main branch, whatever its name is. */
+  branch: string | null
+  /**
+   * The branch was there and is gone. Without this it would look like a branch
+   * that was never pushed, whose comments only their author reads.
+   */
+  isBranchDeleted: boolean
+}
+
 /** Input for creating a comment. The author snapshot is denormalized — no user table exists until Phase 3. */
 export interface StoredCommentInput {
+  branch?: string | null
   position: CommentPosition
   body: string
   author: CommentAuthor
@@ -751,7 +763,10 @@ export interface StorageAdapter {
   setBranchPush(projectId: string, branch: string, sha: string): Promise<void>
   /** Adds a branch that is on GitHub before anything else is known about it. Does nothing when it is there. */
   addProjectBranch(projectId: string, branch: string): Promise<void>
-  /** Forgets a branch. Its deployments stay in the history. No error when it isn't there. */
+  /**
+   * Forgets a branch, and notes that on its comments. Its deployments stay in
+   * the history. Changes nothing when the branch isn't there.
+   */
   removeProjectBranch(projectId: string, branch: string): Promise<void>
   /**
    * The branches a repo already had when it was connected, so that only a
@@ -826,13 +841,13 @@ export interface StorageAdapter {
   markInterruptedBuildsFailed(): Promise<number>
 
   /** Oldest-first by per-project sequential `number`. */
-  listComments(projectId: string): Promise<Comment[]>
-  getComment(commentId: string): Promise<Comment | null>
+  listComments(projectId: string): Promise<StoredComment[]>
+  getComment(commentId: string): Promise<StoredComment | null>
   /** Assigns the next per-project `number` (starting at 1). */
-  createComment(projectId: string, input: StoredCommentInput): Promise<Comment>
+  createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment>
   /** Throws NotFoundError on a missing id. `undefined` patch fields never overwrite. */
-  updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment>
-  addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment>
+  updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment>
+  addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment>
   deleteComment(commentId: string): Promise<void>
 
   /** List participants for a project, oldest-first by `createdAt` (creation-order tie-break). */

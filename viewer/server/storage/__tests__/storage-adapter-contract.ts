@@ -765,6 +765,62 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
+      it("keeps the branch a comment was made on, through an edit, a reply and a resolve", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c8", name: "c8", repoUrl: null })
+        const onMain = await store.createComment(p.id, { position, body: "main", author })
+        const onBranch = await store.createComment(p.id, { position, body: "branch", author, branch: "feature/x" })
+        expect([onMain, onBranch].map((c) => [c.branch, c.isBranchDeleted])).toEqual([
+          [null, false],
+          ["feature/x", false],
+        ])
+        await store.updateComment(onBranch.id, { body: "edited", resolved: true })
+        await store.addCommentReply(onBranch.id, { body: "a reply", author })
+        expect((await store.listComments(p.id)).map((c) => c.branch)).toEqual([null, "feature/x"])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("removing a branch marks its comments and keeps their branch", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c9", name: "c9", repoUrl: null })
+        const other = await store.createProject({ slug: "c10", name: "c10", repoUrl: null })
+        await store.addProjectBranch(p.id, "gone")
+        await store.addProjectBranch(other.id, "gone")
+        const comment = (projectId: string, branch?: string) =>
+          store.createComment(projectId, { position, body: "x", author, branch })
+        const [onMain, gone, kept, elsewhere] = [
+          await comment(p.id),
+          await comment(p.id, "gone"),
+          await comment(p.id, "kept"),
+          await comment(other.id, "gone"),
+        ]
+        await store.removeProjectBranch(p.id, "gone")
+        const after = async (id: string) => {
+          const c = await store.getComment(id)
+          return [c?.branch, c?.isBranchDeleted]
+        }
+        expect(await after(gone.id)).toEqual(["gone", true])
+        expect(await after(onMain.id)).toEqual([null, false])
+        expect(await after(kept.id)).toEqual(["kept", false])
+        expect(await after(elsewhere.id)).toEqual(["gone", false])
+
+        // The same name again is a new branch.
+        expect((await comment(p.id, "gone")).isBranchDeleted).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch that was never pushed can't be deleted, so its comments stay with their author", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c11", name: "c11", repoUrl: null })
+        const c = await store.createComment(p.id, { position, body: "x", author, branch: "local" })
+        await store.removeProjectBranch(p.id, "local")
+        expect((await store.getComment(c.id))?.isBranchDeleted).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
       it("returned comments are detached copies — external mutation never corrupts stored state", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "c7", name: "c7", repoUrl: null })

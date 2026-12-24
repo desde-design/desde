@@ -607,6 +607,18 @@ const workingVersionRepo: Migration = {
   },
 }
 
+/** Empty is the main branch, so the comments that exist stay where they were seen last. */
+const commentBranch: Migration = {
+  version: 19,
+  description: "comments.branch, comments.is_branch_deleted",
+  up(db) {
+    db.exec(`
+      ALTER TABLE comments ADD COLUMN branch TEXT;
+      ALTER TABLE comments ADD COLUMN is_branch_deleted INTEGER NOT NULL DEFAULT 0;
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -636,6 +648,7 @@ export const MIGRATIONS: Migration[] = [
   dropAutoDeploy,
   workingVersionSyncedAt,
   workingVersionRepo,
+  commentBranch,
 ]
 
 /**

@@ -35,6 +35,7 @@ import type {
   Session,
   SignInToken,
   StorageAdapter,
+  StoredComment,
   StoredCommentInput,
   StoredCommentPatch,
   StoredCommentReplyInput,
@@ -48,7 +49,7 @@ import type {
   WorkingVersionPatch,
   WorkingVersionProblem,
 } from "./types"
-import type { Comment, CommentAuthor, CommentReply } from "@/types/bridge"
+import type { CommentAuthor, CommentReply } from "@/types/bridge"
 
 interface WorkingVersionRow {
   id: string
@@ -1050,7 +1051,19 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   async removeProjectBranch(projectId: string, branch: string): Promise<void> {
-    this.db.prepare(`DELETE FROM project_branches WHERE project_id = ? AND branch = ?`).run(projectId, branch)
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      const { changes } = this.db
+        .prepare(`DELETE FROM project_branches WHERE project_id = ? AND branch = ?`)
+        .run(projectId, branch)
+      if (changes > 0) {
+        this.db.prepare(`UPDATE comments SET is_branch_deleted = 1 WHERE project_id = ? AND branch = ?`).run(projectId, branch)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
   }
 
   async hasStartingBranches(projectId: string): Promise<boolean> {
@@ -1236,7 +1249,7 @@ export class SqliteStorage implements StorageAdapter {
     return deployment
   }
 
-  private toComment(row: Record<string, unknown>): Comment {
+  private toComment(row: Record<string, unknown>): StoredComment {
     const author = JSON.parse(row.author as string) as CommentAuthor
     const replies = JSON.parse(row.replies as string) as CommentReply[]
     const participantEmails: string[] = []
@@ -1255,24 +1268,26 @@ export class SqliteStorage implements StorageAdapter {
       mentions: JSON.parse(row.mentions as string),
       participantEmails,
       projectId: row.project_id as string,
+      branch: row.branch as string | null,
+      isBranchDeleted: row.is_branch_deleted === 1,
     }
   }
 
-  async listComments(projectId: string): Promise<Comment[]> {
+  async listComments(projectId: string): Promise<StoredComment[]> {
     const rows = this.db
       .prepare("SELECT * FROM comments WHERE project_id = ? ORDER BY number ASC")
       .all(projectId) as unknown as Record<string, unknown>[]
     return rows.map((r) => this.toComment(r))
   }
 
-  async getComment(commentId: string): Promise<Comment | null> {
+  async getComment(commentId: string): Promise<StoredComment | null> {
     const row = this.db.prepare("SELECT * FROM comments WHERE id = ?").get(commentId) as
       | Record<string, unknown>
       | undefined
     return row ? this.toComment(row) : null
   }
 
-  async createComment(projectId: string, input: StoredCommentInput): Promise<Comment> {
+  async createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment> {
     const id = randomUUID()
     const createdAt = new Date().toISOString()
     const next = this.db
@@ -1280,7 +1295,7 @@ export class SqliteStorage implements StorageAdapter {
       .get(projectId) as unknown as { n: number }
     this.db
       .prepare(
-        "INSERT INTO comments (id, project_id, number, position, body, author, created_at, resolved, replies, mentions) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?)",
+        "INSERT INTO comments (id, project_id, number, position, body, author, created_at, resolved, replies, mentions, branch) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?, ?)",
       )
       .run(
         id,
@@ -1291,11 +1306,12 @@ export class SqliteStorage implements StorageAdapter {
         JSON.stringify(input.author),
         createdAt,
         JSON.stringify(input.mentions ?? []),
+        input.branch ?? null,
       )
     return (await this.getComment(id))!
   }
 
-  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment> {
+  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment> {
     const existing = await this.getComment(commentId)
     if (!existing) throw new NotFoundError("Comment", commentId)
     const merged = { ...existing, ...omitUndefined({ body: patch.body, resolved: patch.resolved, mentions: patch.mentions }) }
@@ -1305,7 +1321,7 @@ export class SqliteStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
-  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment> {
+  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment> {
     const existing = await this.getComment(commentId)
     if (!existing) throw new NotFoundError("Comment", commentId)
     const replies: CommentReply[] = [
