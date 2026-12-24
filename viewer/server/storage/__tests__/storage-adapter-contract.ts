@@ -821,6 +821,45 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
+      it("moves one person's comments from a branch to its new name, and nobody else's", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c12", name: "c12", repoUrl: null })
+        const other = await store.createProject({ slug: "c13", name: "c13", repoUrl: null })
+        const comment = (projectId: string, branch: string | null, uid = "user:a") =>
+          store.createComment(projectId, { position, body: "x", author: { ...author, uid }, branch })
+        const [mine, theirs, onMain, onOther, elsewhere] = [
+          await comment(p.id, "old"),
+          await comment(p.id, "old", "user:b"),
+          await comment(p.id, null),
+          await comment(p.id, "another"),
+          await comment(other.id, "old"),
+        ]
+        await store.moveComments(p.id, { authorUid: "user:a", from: "old", to: "new" })
+        const branchOf = async (id: string) => (await store.getComment(id))?.branch
+        expect(await branchOf(mine.id)).toBe("new")
+        expect(await branchOf(theirs.id)).toBe("old")
+        expect(await branchOf(onMain.id)).toBeNull()
+        expect(await branchOf(onOther.id)).toBe("another")
+        expect(await branchOf(elsewhere.id)).toBe("old")
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("leaves the comments of an older, deleted branch with the same name where they are", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c14", name: "c14", repoUrl: null })
+        const comment = () => store.createComment(p.id, { position, body: "x", author: { ...author, uid: "user:a" }, branch: "old" })
+        const before = await comment()
+        await store.addProjectBranch(p.id, "old")
+        await store.removeProjectBranch(p.id, "old")
+        const after = await comment()
+        await store.moveComments(p.id, { authorUid: "user:a", from: "old", to: "new" })
+        expect(await store.getComment(before.id)).toMatchObject({ branch: "old", isBranchDeleted: true })
+        expect(await store.getComment(after.id)).toMatchObject({ branch: "new", isBranchDeleted: false })
+        await store.close()
+        await opts.cleanup?.()
+      })
+
       it("returned comments are detached copies — external mutation never corrupts stored state", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "c7", name: "c7", repoUrl: null })

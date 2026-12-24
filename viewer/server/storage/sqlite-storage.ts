@@ -1338,6 +1338,15 @@ export class SqliteStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
+  async moveComments(projectId: string, { authorUid, from, to }: { authorUid: string; from: string; to: string }): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE comments SET branch = ?
+         WHERE project_id = ? AND branch = ? AND is_branch_deleted = 0 AND json_extract(author, '$.uid') = ?`,
+      )
+      .run(to, projectId, from, authorUid)
+  }
+
   async deleteComment(commentId: string): Promise<void> {
     const result = this.db.prepare("DELETE FROM comments WHERE id = ?").run(commentId)
     if (result.changes === 0) throw new NotFoundError("Comment", commentId)

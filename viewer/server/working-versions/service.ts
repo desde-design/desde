@@ -7,6 +7,7 @@ import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
 import type { RunnerStatus } from "../../runner/updater"
 import type { ProcessStatus } from "../serve/prototype-processes"
+import { projectAtBranch } from "../serve/branch-address"
 import type { FirstBuildState } from "../serve/shown-key"
 import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
 import type { GitStore } from "./git-store"
@@ -341,6 +342,13 @@ export function createWorkingVersions(deps: {
       void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
     },
     async rename(versionId, branch) {
+      const before = await withProject(versionId)
+      // Their comments first, so that an open page that goes to the new name finds
+      // them there. A pushed branch keeps its comments: everyone else still has it.
+      if (before && !(await projectAtBranch(storage, before.project, before.version.branch))) {
+        const { userId, branch: from } = before.version
+        await storage.moveComments(before.project.id, { authorUid: `user:${userId}`, from, to: branch })
+      }
       const version = await storage.updateWorkingVersion(versionId, { branch })
       changed(version.projectId)
     },

@@ -504,6 +504,13 @@ export class InMemoryStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
+  async moveComments(projectId: string, { authorUid, from, to }: { authorUid: string; from: string; to: string }): Promise<void> {
+    for (const comment of this.comments) {
+      if (comment.projectId !== projectId || comment.branch !== from || comment.isBranchDeleted) continue
+      if (comment.author.uid === authorUid) comment.branch = to
+    }
+  }
+
   async deleteComment(commentId: string): Promise<void> {
     const idx = this.comments.findIndex((c) => c.id === commentId)
     if (idx === -1) throw new NotFoundError("Comment", commentId)

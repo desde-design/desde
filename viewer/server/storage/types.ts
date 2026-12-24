@@ -849,6 +849,11 @@ export interface StorageAdapter {
   updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment>
   addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment>
   deleteComment(commentId: string): Promise<void>
+  /**
+   * Moves one person's comments to another branch. Those of a deleted branch
+   * that had the same name stay.
+   */
+  moveComments(projectId: string, move: { authorUid: string; from: string; to: string }): Promise<void>
 
   /** List participants for a project, oldest-first by `createdAt` (creation-order tie-break). */
   listParticipants(projectId: string): Promise<Participant[]>
