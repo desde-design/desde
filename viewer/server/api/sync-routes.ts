@@ -1,9 +1,9 @@
 import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
 import { resolveSyncUser } from "../auth/authorize"
-import type { User, WorkingVersionProblem } from "../storage/types"
+import type { Project, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
 import { liveRef } from "../working-versions/version-id"
-import { maySync } from "../working-versions/service"
+import { BranchTakenError, maySync } from "../working-versions/service"
 
 const PROBLEMS: readonly string[] = ["conflict", "paused", "needs-choice", "refused", "busy", "crashed"]
 const MAX_FILES = 200
@@ -39,12 +39,21 @@ export function createSyncRoutes(deps: AppDeps): Router {
     }
     return user
   }
-  const owned = async (req: Request, res: Response): Promise<string | null> => {
+  const owned = async (req: Request, res: Response): Promise<{ user: User; version: WorkingVersion; project: Project } | null> => {
     const user = await syncer(req, res)
     if (!user) return null
     const found = await deps.workingVersions.own(user, String(req.params.id))
     if (!found) res.status(404).json({ error: "Working version not found" })
-    return found?.version.id ?? null
+    return found && { user, ...found }
+  }
+  /** Runs `work`. When somebody else has the branch, answers who, and since when. */
+  const unlessTaken = async (res: Response, work: () => Promise<void>): Promise<void> => {
+    try {
+      await work()
+    } catch (error) {
+      if (!(error instanceof BranchTakenError)) throw error
+      res.status(409).json({ error: error.message, takenBy: error.takenBy })
+    }
   }
 
   /**
@@ -76,31 +85,45 @@ export function createSyncRoutes(deps: AppDeps): Router {
       res.status(404).json({ error: "Project not found" })
       return
     }
-    const version = await deps.workingVersions.findOrCreate(user, project, branch)
-    res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
+    await unlessTaken(res, async () => {
+      const version = await deps.workingVersions.findOrCreate(user, project, branch)
+      res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
+    })
+  })
+
+  /** May the caller sync this version now? The laptop asks before each sync, and does nothing when the answer is no. */
+  router.get("/sync/versions/:id", async (req, res) => {
+    const found = await owned(req, res)
+    if (!found) return
+    await unlessTaken(res, async () => {
+      await deps.workingVersions.assertFree(found.user, found.version, found.project)
+      res.status(204).end()
+    })
   })
 
   router.put("/sync/versions/:id/branch", async (req, res) => {
-    const id = await owned(req, res)
-    if (id === null) return
+    const found = await owned(req, res)
+    if (!found) return
     const branch = readBranch((req.body as { branch?: unknown } | undefined)?.branch)
     if (branch === null) {
       res.status(400).json({ error: "branch is required" })
       return
     }
-    await deps.workingVersions.rename(id, branch)
-    res.status(204).end()
+    await unlessTaken(res, async () => {
+      await deps.workingVersions.rename(found.user, found.version, found.project, branch)
+      res.status(204).end()
+    })
   })
 
   router.put("/sync/versions/:id/problem", async (req, res) => {
-    const id = await owned(req, res)
-    if (id === null) return
+    const found = await owned(req, res)
+    if (!found) return
     const problem = readProblem((req.body as { problem?: unknown } | undefined)?.problem)
     if (problem === undefined) {
       res.status(400).json({ error: "problem must be null or describe one" })
       return
     }
-    await deps.workingVersions.report(id, problem)
+    await deps.workingVersions.report(found.version.id, problem)
     res.status(204).end()
   })
   return router

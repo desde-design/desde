@@ -114,9 +114,21 @@ export async function withSyncLock<T>(dir: string, work: () => Promise<T>): Prom
   return null
 }
 
+/** The person who has unfinished work on a branch, and since when. */
+export interface TakenBy {
+  name: string
+  branch: string
+  since: string
+}
+
 export interface LastSync {
   branch: string
-  outcome: SyncOutcome | { state: "not-connected" } | { state: "signed-out" } | { state: "crashed"; detail: string }
+  outcome:
+    | SyncOutcome
+    | { state: "taken"; by: TakenBy }
+    | { state: "not-connected" }
+    | { state: "signed-out" }
+    | { state: "crashed"; detail: string }
   /** Package files the last sync wrote to the laptop. */
   packages: string[]
   at: string

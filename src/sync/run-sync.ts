@@ -4,7 +4,7 @@ import { readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "
 import type { EntryKind } from "./snapshot"
 import { anyTurnActive, readLast, stateDir, withSyncLock, writeLast, type LastSync } from "./state"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "./sync"
-import { openVersion, readToken, renameVersion, reportProblem, ServerError } from "./server-api"
+import { askToSync, openVersion, readToken, renameVersion, reportProblem, ServerError } from "./server-api"
 
 const PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/
 
@@ -22,12 +22,21 @@ async function branchOf(repo: string): Promise<string> {
   return (await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim()
 }
 
+const unanswered = (error: unknown): boolean =>
+  error instanceof ServerError && (error.status === null || GATEWAY.has(error.status))
+
+/** The branch's working version, once the server says that nobody else has the branch. */
 async function linkFor(repo: string, branch: string, server: string, projectId: string, token: string): Promise<BranchLink> {
   const known = await readBranchLink(repo, branch)
   if (known && known.link.projectId === projectId) {
     if (known.renamed) {
       await renameVersion(server, token, known.link.versionId, branch)
       await writeBranchLink(repo, branch, known.link)
+    } else {
+      await askToSync(server, token, known.link.versionId).catch((error: unknown) => {
+        // The sync goes on without an answer: it saves this turn as an entry, and finds out itself that it can't connect.
+        if (!unanswered(error)) throw error
+      })
     }
     return known.link
   }
@@ -70,11 +79,12 @@ async function attempt(opts: RunOptions, dir: string): Promise<{ branch: string;
         authHeader: `Bearer ${token}`,
       },
     })
-    if (outcome.state === "offline") {
+    if (outcome.state === "offline" || outcome.state === "refused") {
       // The git address says "not found" to anyone who may not sync, whatever the
-      // reason. The API says why. Saving the name it already has changes nothing.
-      await renameVersion(link.server, token, version.versionId, branch)
-    } else if (outcome.state !== "waiting") {
+      // reason. The API says why, also when somebody took the branch a moment ago.
+      await askToSync(link.server, token, version.versionId)
+    }
+    if (outcome.state !== "waiting" && outcome.state !== "offline") {
       // The sync itself is done, so what it found counts even if this message is lost.
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => undefined)
     }
@@ -87,8 +97,8 @@ async function attempt(opts: RunOptions, dir: string): Promise<{ branch: string;
       return { branch, outcome }
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } }
-    const unanswered = error.status === null || GATEWAY.has(error.status)
-    return { branch, outcome: { state: unanswered ? "offline" : "refused", detail: error.message } }
+    if (error.takenBy) return { branch, outcome: { state: "taken", by: error.takenBy } }
+    return { branch, outcome: { state: unanswered(error) ? "offline" : "refused", detail: error.message } }
   }
 }
 

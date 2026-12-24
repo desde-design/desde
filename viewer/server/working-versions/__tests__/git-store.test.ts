@@ -48,7 +48,7 @@ describe("the git store", () => {
     await writeFile(join(laptop, "c.txt"), "c\n")
     await writeFile(join(laptop, "d.txt"), "d\n")
     await push()
-    expect(await store.facts("p1", ref)).toMatchObject({ uncommittedFiles: 2, unpushedCommits: 1 })
+    expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 2, unpushedCommits: 1 })
   })
 
   it("counts commits a teammate pushed", async () => {
@@ -69,10 +69,23 @@ describe("the git store", () => {
     await push()
     await git(laptop, ["push", "-q", github, "feature-x"])
     await refresh()
-    expect(await store.facts("p1", ref)).toMatchObject({ uncommittedFiles: 0, unpushedCommits: 0 })
+    expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 0, unpushedCommits: 0 })
     await git(github, ["update-ref", "-d", "refs/heads/feature-x"])
     await refresh()
-    expect(await store.facts("p1", ref)).toMatchObject({ unpushedCommits: 0 })
+    expect(await store.facts("p1", ref, "main")).toMatchObject({ unpushedCommits: 0 })
+  })
+
+  it("no longer counts a file once GitHub's branch has the same one, before the next sync", async () => {
+    await writeFile(join(laptop, "b.txt"), "b\n")
+    await writeFile(join(laptop, "c.txt"), "c\n")
+    await push()
+    expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 2 })
+    await git(laptop, ["add", "b.txt"])
+    await git(laptop, ["commit", "-qm", "second"])
+    await git(laptop, ["push", "-q", github, "main"])
+    await refresh()
+    expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 1, unpushedCommits: 0 })
+    expect(await store.facts("p1", ref, "feature-x")).toMatchObject({ uncommittedFiles: 2 })
   })
 
   it("lists new entries with their files, oldest first", async () => {
@@ -91,7 +104,7 @@ describe("the git store", () => {
   })
 
   it("has no facts before the first sync", async () => {
-    expect(await store.facts("p1", ref)).toBeNull()
+    expect(await store.facts("p1", ref, "main")).toBeNull()
   })
 })
 

@@ -200,7 +200,7 @@ describe("hooks", () => {
         let body = ""
         req.on("data", (chunk) => (body += chunk))
         req.on("end", () => {
-          seen.push([req.method, req.url, JSON.parse(body)])
+          if (req.method === "PUT") seen.push([req.method, req.url, JSON.parse(body)])
           res.writeHead(204).end()
         })
       })

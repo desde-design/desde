@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { BranchLink } from "./link"
-import { userDir, type LastSync } from "./state"
+import { userDir, type LastSync, type TakenBy } from "./state"
 
 const connectionsFile = (): string => join(userDir(), "connections.json")
 
@@ -38,6 +38,8 @@ export class ServerError extends Error {
     message: string,
     /** Null when nobody answered. */
     readonly status: number | null,
+    /** Set when somebody else has the branch. */
+    readonly takenBy: TakenBy | null = null,
   ) {
     super(message)
   }
@@ -66,13 +68,13 @@ export async function callServer<T>(
   }
   const text = await answer.text()
   if (answer.ok) return (text ? JSON.parse(text) : undefined) as T
-  let message = `Desde answered ${answer.status}`
+  let said: { error?: string; takenBy?: TakenBy } = {}
   try {
-    message = (JSON.parse(text) as { error?: string }).error ?? message
+    said = JSON.parse(text) as typeof said
   } catch {
-    // Not JSON: keep the status.
+    // Not JSON: the status has to do.
   }
-  throw new ServerError(message, answer.status)
+  throw new ServerError(said.error ?? `Desde answered ${answer.status}`, answer.status, said.takenBy)
 }
 
 export interface SyncProject {
@@ -89,6 +91,11 @@ export async function listProjects(server: string, token: string): Promise<SyncP
 export async function openVersion(server: string, token: string, projectId: string, branch: string): Promise<BranchLink> {
   const { id, ref } = await callServer<{ id: string; ref: string }>(server, "POST", "/sync/versions", { projectId, branch }, token)
   return { projectId, versionId: id, ref }
+}
+
+/** Throws when this version may not sync now, and the error says why. */
+export function askToSync(server: string, token: string, id: string): Promise<void> {
+  return callServer(server, "GET", `/sync/versions/${id}`, undefined, token)
 }
 
 export function renameVersion(server: string, token: string, id: string, branch: string): Promise<void> {

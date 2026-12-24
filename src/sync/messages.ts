@@ -43,6 +43,11 @@ export function messageFor(last: LastSync): string | null {
       return "Desde: couldn't connect. Your changes will sync later."
     case "refused":
       return `Desde: the changes were not accepted. ${outcome.detail}`
+    case "taken": {
+      const { name, branch, since } = outcome.by
+      const day = new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      return `Desde: ${name} has unfinished work on ${branch} since ${day}. Your changes here don't show in Desde. Make a branch to show them.`
+    }
     case "busy":
       return "Desde: this version kept changing. The next sync tries again."
     case "crashed":

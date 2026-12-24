@@ -241,9 +241,10 @@ async function saveToken(server, token) {
   await rename2(next, file);
 }
 var ServerError = class extends Error {
-  constructor(message, status) {
+  constructor(message, status, takenBy = null) {
     super(message);
     this.status = status;
+    this.takenBy = takenBy;
   }
 };
 async function callServer(server, method, path, body, token) {
@@ -262,12 +263,12 @@ async function callServer(server, method, path, body, token) {
   }
   const text = await answer.text();
   if (answer.ok) return text ? JSON.parse(text) : void 0;
-  let message = `Desde answered ${answer.status}`;
+  let said = {};
   try {
-    message = JSON.parse(text).error ?? message;
+    said = JSON.parse(text);
   } catch {
   }
-  throw new ServerError(message, answer.status);
+  throw new ServerError(said.error ?? `Desde answered ${answer.status}`, answer.status, said.takenBy);
 }
 async function listProjects(server, token) {
   return (await callServer(server, "GET", "/sync/projects", void 0, token)).projects;
@@ -275,6 +276,9 @@ async function listProjects(server, token) {
 async function openVersion(server, token, projectId, branch) {
   const { id, ref } = await callServer(server, "POST", "/sync/versions", { projectId, branch }, token);
   return { projectId, versionId: id, ref };
+}
+function askToSync(server, token, id) {
+  return callServer(server, "GET", `/sync/versions/${id}`, void 0, token);
 }
 function renameVersion(server, token, id, branch) {
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token);
@@ -493,6 +497,11 @@ function messageFor(last) {
       return "Desde: couldn't connect. Your changes will sync later.";
     case "refused":
       return `Desde: the changes were not accepted. ${outcome.detail}`;
+    case "taken": {
+      const { name, branch, since } = outcome.by;
+      const day = new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      return `Desde: ${name} has unfinished work on ${branch} since ${day}. Your changes here don't show in Desde. Make a branch to show them.`;
+    }
     case "busy":
       return "Desde: this version kept changing. The next sync tries again.";
     case "crashed":
@@ -726,9 +735,11 @@ async function startTurn({ repo, dir }, session, claudePid) {
   const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null;
   await setTurn(dir, session, claudePid, true);
   const last = await readLast(dir);
-  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
+  const taken = last?.outcome.state === "taken";
+  if (link && !link.renamed && !others && last?.outcome.state !== "refused" && !taken) {
     await takeSnapshot(repo, link.link.versionId, "hand").catch(() => void 0);
   }
+  if (taken && checkout.ready && checkout.branch !== last.branch) return null;
   const message = last ? messageFor(last) : null;
   if (!last || last.outcome.state !== "synced") return message;
   if (message === (last.shown ?? null)) return null;
@@ -876,12 +887,17 @@ var GATEWAY = /* @__PURE__ */ new Set([502, 503, 504]);
 async function branchOf(repo) {
   return (await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
 }
+var unanswered = (error) => error instanceof ServerError && (error.status === null || GATEWAY.has(error.status));
 async function linkFor(repo, branch, server, projectId, token) {
   const known = await readBranchLink(repo, branch);
   if (known && known.link.projectId === projectId) {
     if (known.renamed) {
       await renameVersion(server, token, known.link.versionId, branch);
       await writeBranchLink(repo, branch, known.link);
+    } else {
+      await askToSync(server, token, known.link.versionId).catch((error) => {
+        if (!unanswered(error)) throw error;
+      });
     }
     return known.link;
   }
@@ -923,9 +939,10 @@ async function attempt(opts, dir) {
         authHeader: `Bearer ${token}`
       }
     });
-    if (outcome.state === "offline") {
-      await renameVersion(link.server, token, version.versionId, branch);
-    } else if (outcome.state !== "waiting") {
+    if (outcome.state === "offline" || outcome.state === "refused") {
+      await askToSync(link.server, token, version.versionId);
+    }
+    if (outcome.state !== "waiting" && outcome.state !== "offline") {
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => void 0);
     }
     return { branch, outcome };
@@ -936,8 +953,8 @@ async function attempt(opts, dir) {
       return { branch, outcome };
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } };
-    const unanswered = error.status === null || GATEWAY.has(error.status);
-    return { branch, outcome: { state: unanswered ? "offline" : "refused", detail: error.message } };
+    if (error.takenBy) return { branch, outcome: { state: "taken", by: error.takenBy } };
+    return { branch, outcome: { state: unanswered(error) ? "offline" : "refused", detail: error.message } };
   }
 }
 async function runSync(opts) {

@@ -532,6 +532,15 @@ const workingVersions: Migration = {
   },
 }
 
+/** One person at a time has unfinished work on a branch. This is since when. */
+const workingVersionHeldSince: Migration = {
+  version: 14,
+  description: "working_versions.held_since",
+  up(db) {
+    db.exec(`ALTER TABLE working_versions ADD COLUMN held_since TEXT`)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -556,6 +565,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentActivationBackfill,
   deploymentFailures,
   workingVersions,
+  workingVersionHeldSince,
 ]
 
 /**

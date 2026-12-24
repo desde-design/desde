@@ -15,6 +15,7 @@ export interface StoredEntry {
 export interface VersionFacts {
   commit: string
   head: string
+  /** Changed files that are not in a commit, and not on GitHub's branch either. */
   uncommittedFiles: number
   unpushedCommits: number
 }
@@ -25,7 +26,7 @@ export interface GitStore {
   ensure(projectId: string): Promise<string>
   /** Fetches the project's branches from GitHub. */
   refresh(projectId: string, remote: { url: string; authHeader: string }): Promise<void>
-  facts(projectId: string, ref: string): Promise<VersionFacts | null>
+  facts(projectId: string, ref: string, branch: string): Promise<VersionFacts | null>
   /** How many commits GitHub's branch has that this version does not. */
   behind(projectId: string, ref: string, branch: string): Promise<number>
   /** The entries after `since`, oldest first. */
@@ -75,14 +76,22 @@ export function createGitStore(root: string): GitStore {
         if (still === "") await git(dir, ["update-ref", `refs/desde/seen/${tip}`, tip])
       }
     },
-    async facts(projectId, ref) {
+    async facts(projectId, ref, branch) {
       const dir = dirFor(projectId)
       const commit = await readRef(dir, ref)
       if (commit === null) return null
       const head = await headOf(dir, commit)
-      const changed = await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", head, commit])
+      const changedSince = async (from: string): Promise<string[]> =>
+        splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, commit]))
+      let changed = await changedSince(head)
+      // Committed and pushed after the last sync: the version still has it as a change, but it is on GitHub.
+      const theirs = changed.length > 0 ? await readRef(dir, `refs/heads/${branch}`) : null
+      if (theirs !== null) {
+        const missing = new Set(await changedSince(theirs))
+        changed = changed.filter((file) => missing.has(file))
+      }
       const count = await git(dir, ["rev-list", "--count", head, "--not", "--glob=refs/heads/*", "--glob=refs/desde/seen/*"])
-      return { commit, head, uncommittedFiles: splitNul(changed).length, unpushedCommits: Number(count) }
+      return { commit, head, uncommittedFiles: changed.length, unpushedCommits: Number(count) }
     },
     async behind(projectId, ref, branch) {
       const dir = dirFor(projectId)

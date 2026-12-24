@@ -59,6 +59,7 @@ interface WorkingVersionRow {
   uncommitted_files: number
   unpushed_commits: number
   problem: string | null
+  held_since: string | null
 }
 
 interface WorkingVersionEntryRow {
@@ -2201,6 +2202,7 @@ export class SqliteStorage implements StorageAdapter {
       uncommittedFiles: row.uncommitted_files,
       unpushedCommits: row.unpushed_commits,
       problem: row.problem === null ? null : (JSON.parse(row.problem) as WorkingVersionProblem),
+      heldSince: row.held_since,
     }
   }
 
@@ -2233,7 +2235,7 @@ export class SqliteStorage implements StorageAdapter {
     this.db
       .prepare(
         `UPDATE working_versions SET branch = ?, updated_at = ?, commit_sha = ?, uncommitted_files = ?,
-           unpushed_commits = ?, problem = ? WHERE id = ?`,
+           unpushed_commits = ?, problem = ?, held_since = ? WHERE id = ?`,
       )
       .run(
         next.branch,
@@ -2242,6 +2244,7 @@ export class SqliteStorage implements StorageAdapter {
         next.uncommittedFiles,
         next.unpushedCommits,
         next.problem === null ? null : JSON.stringify(next.problem),
+        next.heldSince,
         id,
       )
     return next

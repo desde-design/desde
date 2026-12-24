@@ -9,9 +9,16 @@ export interface GitGrant {
   canWrite: boolean
 }
 
+/** Git asks before it pushes. Only `push` brings the files. */
+export type GitStep = "read" | "ask-to-push" | "push"
+
 export interface GitHttpDeps {
-  /** Null means "no such repo, or not yours". The answer is the same 404 for both. */
-  authorize(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
+  /**
+   * Null means "no such repo, not yours, or somebody else has the branch". The
+   * answer is the same 404 for all of them. After a grant to `push`, `onPushed`
+   * is always called.
+   */
+  authorize(req: IncomingMessage, versionId: string, step: GitStep): Promise<GitGrant | null>
   /** Called after a push has finished, whether or not it changed the ref. */
   onPushed(versionId: string): Promise<void>
   maxPushBytes?: number
@@ -60,7 +67,8 @@ export function createGitHttp(deps: GitHttpDeps) {
       refuse(res, 401, "Sign in required")
       return true
     }
-    const grant = await deps.authorize(req, versionId)
+    const step = service === "git-upload-pack" ? "read" : action === "/info/refs" ? "ask-to-push" : "push"
+    const grant = await deps.authorize(req, versionId, step)
     if (!grant) {
       refuse(res, 404, "Not found")
       return true
@@ -69,8 +77,11 @@ export function createGitHttp(deps: GitHttpDeps) {
       refuse(res, 403, "This key can only read")
       return true
     }
-    await runBackend(req, res, { grant, action, query: url.search.slice(1), maxPushBytes: deps.maxPushBytes })
-    if (action === "/git-receive-pack") await deps.onPushed(versionId)
+    try {
+      await runBackend(req, res, { grant, action, query: url.search.slice(1), maxPushBytes: deps.maxPushBytes })
+    } finally {
+      if (step === "push") await deps.onPushed(versionId)
+    }
     return true
   }
 }
