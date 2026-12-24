@@ -114,26 +114,32 @@ export async function withSyncLock<T>(dir: string, work: () => Promise<T>): Prom
   return null
 }
 
-/** The person who has unfinished work on a branch, and since when. */
-export interface TakenBy {
+/** Somebody else who is working on the same branch. */
+export interface AlsoWorking {
+  /** Their version of the branch. */
+  version: string
   name: string
-  branch: string
-  since: string
+  changedAt: string
+}
+
+/** What the server last heard about this checkout, and what it answered. */
+export interface Here {
+  /** The working version this checkout is on. */
+  version: string
+  others: AlsoWorking[]
+  /** The versions in `others` that Claude Code has already named. */
+  shown: string[]
 }
 
 export interface LastSync {
   branch: string
-  outcome:
-    | SyncOutcome
-    | { state: "taken"; by: TakenBy }
-    | { state: "not-connected" }
-    | { state: "signed-out" }
-    | { state: "crashed"; detail: string }
+  outcome: SyncOutcome | { state: "not-connected" } | { state: "signed-out" } | { state: "crashed"; detail: string }
   /** Package files the last sync wrote to the laptop. */
   packages: string[]
   at: string
   /** The list of left-out files that was already shown. */
   shown?: string
+  here?: Here
 }
 
 const NOTICE = "notice.json"

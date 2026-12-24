@@ -532,12 +532,12 @@ const workingVersions: Migration = {
   },
 }
 
-/** One person at a time has unfinished work on a branch. This is since when. */
-const workingVersionHeldSince: Migration = {
+/** Whether a person still has the branch of a working version checked out. */
+const workingVersionCheckedOut: Migration = {
   version: 14,
-  description: "working_versions.held_since",
+  description: "working_versions.checked_out",
   up(db) {
-    db.exec(`ALTER TABLE working_versions ADD COLUMN held_since TEXT`)
+    db.exec(`ALTER TABLE working_versions ADD COLUMN checked_out INTEGER NOT NULL DEFAULT 0`)
   },
 }
 
@@ -565,7 +565,7 @@ export const MIGRATIONS: Migration[] = [
   deploymentActivationBackfill,
   deploymentFailures,
   workingVersions,
-  workingVersionHeldSince,
+  workingVersionCheckedOut,
 ]
 
 /**

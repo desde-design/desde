@@ -1,4 +1,4 @@
-import type { LastSync } from "./state"
+import type { AlsoWorking, LastSync } from "./state"
 
 const list = (files: string[]): string =>
   files.length <= 5 ? files.join(", ") : `${files.slice(0, 5).join(", ")} and ${files.length - 5} more`
@@ -17,6 +17,15 @@ const SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 M
 /** Also used by a hook that failed before it could start a sync. */
 export function crashMessage(detail: string): string {
   return `Desde: sync failed on this computer. ${detail.trim()}`
+}
+
+/** Not a problem: everybody's changes still show in Desde. */
+export function alsoWorkingMessage(others: AlsoWorking[], branch: string): string {
+  const names = new Intl.ListFormat("en-US").format(others.map((other) => other.name))
+  const newest = Math.max(...others.map((other) => Date.parse(other.changedAt)))
+  const day = new Date(newest).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+  const working = `${names} ${others.length === 1 ? "is" : "are"} also working on ${branch} (last change ${day}).`
+  return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`
 }
 
 /** One line for the user, or null when everything is fine. */
@@ -43,11 +52,6 @@ export function messageFor(last: LastSync): string | null {
       return "Desde: couldn't connect. Your changes will sync later."
     case "refused":
       return `Desde: the changes were not accepted. ${outcome.detail}`
-    case "taken": {
-      const { name, branch, since } = outcome.by
-      const day = new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-      return `Desde: ${name} has unfinished work on ${branch} since ${day}. Your changes here don't show in Desde. Make a branch to show them.`
-    }
     case "busy":
       return "Desde: this version kept changing. The next sync tries again."
     case "crashed":

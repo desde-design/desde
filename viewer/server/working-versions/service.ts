@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http"
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import { verifyMachineToken } from "../auth/machine-token"
-import type { GitGrant, GitStep } from "../git-store/git-http"
+import type { GitGrant } from "../git-store/git-http"
 import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
 import type { RunnerStatus } from "../../runner/updater"
@@ -27,25 +27,16 @@ export interface WorkingVersionView {
   installFailed: { showing: string } | null
 }
 
-export interface TakenBy {
-  /** Who has the branch. */
+/** Somebody else who is working on the same branch. */
+export interface AlsoWorking {
+  /** Their version of the branch. */
+  version: string
   name: string
-  branch: string
-  since: string
-}
-
-/** Somebody else has unfinished work on the branch. One person at a time does (D8). */
-export class BranchTakenError extends Error {
-  constructor(readonly takenBy: TakenBy) {
-    super(`${takenBy.name} has unfinished work on ${takenBy.branch}`)
-  }
+  changedAt: string
 }
 
 export interface WorkingVersions {
-  /**
-   * The person's version for a branch. An older one with the same branch name is
-   * used again. Throws `BranchTakenError` when somebody else has the branch.
-   */
+  /** The person's version for a branch. An older one with the same branch name is used again. */
   findOrCreate(user: User, project: Project, branch: string): Promise<WorkingVersion>
   /** The version, when this person owns it and may still sync it. */
   own(user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
@@ -55,13 +46,15 @@ export interface WorkingVersions {
   readable(user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
   /** The version, for a page on the owner's own machine, where the address itself is the access. */
   local(versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
-  /** Throws `BranchTakenError` when somebody else has the version's branch. */
-  assertFree(user: User, version: WorkingVersion, project: Project): Promise<void>
-  /** A grant to `push` gives the person the branch. `onPushed` has to follow it. */
-  authorizeGit(req: IncomingMessage, versionId: string, step: GitStep): Promise<GitGrant | null>
+  authorizeGit(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
   onPushed(versionId: string): Promise<void>
-  /** Throws `BranchTakenError` when somebody else has the branch with that name. */
-  rename(user: User, version: WorkingVersion, project: Project, branch: string): Promise<void>
+  rename(versionId: string, branch: string): Promise<void>
+  /**
+   * Notes that the owner has this version's branch checked out, and no longer
+   * `left`, their version of another branch. Returns who else is working on the
+   * branch: people who have unfinished work there and have it checked out.
+   */
+  checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
   report(versionId: string, problem: WorkingVersionProblem | null): Promise<void>
   /** Versions with changes that are not on GitHub yet, most recently changed first. */
   list(projectId: string): Promise<WorkingVersionView[]>
@@ -79,12 +72,12 @@ export interface WorkingVersions {
 }
 
 const REFRESH_EVERY_MS = 60_000
-/** A push that takes longer counts as unfinished work. */
-const WAIT_FOR_PUSH_MS = 10_000
 
 export function maySync(user: User): boolean {
   return user.status === "active" && (user.role === "admin" || user.role === "editor")
 }
+
+const isUnfinished = (version: WorkingVersion): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
 
 export function bearerOf(req: Pick<IncomingMessage, "headers">): string | null {
   return /^bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null
@@ -119,109 +112,20 @@ export function createWorkingVersions(deps: {
     return version && project ? { version, project } : null
   }
 
-  const maySyncProject = async (user: User | null, project: Project): Promise<boolean> =>
-    user !== null && maySync(user) && (await canRead(user, project))
-
-  /** Everything that counts work or decides who has a branch runs in here, one at a time for each project. */
-  const holding = <T>(projectId: string, work: () => Promise<T>): Promise<T> => lock.run(`holder:${projectId}`, work)
-
-  /** Versions that a push is arriving for. What it brings is not counted yet. */
-  const pushes = new Map<string, { open: number; ended: Promise<void>; end: () => void }>()
-  const beginPush = (versionId: string): void => {
-    const known = pushes.get(versionId)
-    if (known) {
-      known.open += 1
-      return
-    }
-    let end = (): void => undefined
-    const ended = new Promise<void>((done) => (end = done))
-    pushes.set(versionId, { open: 1, ended, end })
-  }
-  const endPush = (versionId: string): void => {
-    const push = pushes.get(versionId)
-    if (!push || --push.open > 0) return
-    pushes.delete(versionId)
-    push.end()
+  const own = async (user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
+    const found = await withProject(versionId)
+    if (!found || found.version.userId !== user.id || !maySync(user)) return null
+    return (await canRead(user, found.project)) ? found : null
   }
 
-  const recount = async (version: WorkingVersion): Promise<WorkingVersion> => {
+  const recount = async (version: WorkingVersion): Promise<void> => {
     const facts = await store.facts(version.projectId, liveRef(version.userId, version.id), version.branch)
-    if (!facts) return version
-    const { uncommittedFiles, unpushedCommits } = facts
-    return storage.updateWorkingVersion(version.id, { uncommittedFiles, unpushedCommits })
-  }
-  const isUnfinished = (version: WorkingVersion): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
-
-  /** Works out who has the branch, and saves it. Call it inside `holding`. */
-  const settle = async (project: Project, branch: string): Promise<WorkingVersion | null> => {
-    const versions: WorkingVersion[] = []
-    for (const version of await storage.listWorkingVersions(project.id)) {
-      if (version.branch !== branch) continue
-      // Taken for a push that nobody counted: the server may have stopped in between.
-      const uncounted = version.heldSince !== null && !isUnfinished(version) && !pushes.has(version.id)
-      versions.push(uncounted ? await recount(version) : version)
-    }
-    const unfinished: WorkingVersion[] = []
-    for (const version of versions) {
-      if (!isUnfinished(version) && !pushes.has(version.id)) continue
-      // A person who may no longer sync could never free the branch, so they don't have it.
-      if (await maySyncProject(await storage.getUser(version.userId), project)) unfinished.push(version)
-    }
-    const first = unfinished.find((version) => version.heldSince !== null) ?? unfinished[0]
-    let holder: WorkingVersion | null = null
-    for (const version of versions) {
-      const heldSince = version === first ? (version.heldSince ?? version.updatedAt) : null
-      const saved = heldSince === version.heldSince ? version : await storage.updateWorkingVersion(version.id, { heldSince })
-      if (version === first) holder = saved
-    }
-    return holder
-  }
-
-  /** Runs `work` while nobody else has the branch, or throws `BranchTakenError`. */
-  const withBranch = async <T>(
-    user: User,
-    project: Project,
-    branch: string,
-    work: (holder: WorkingVersion | null) => Promise<T>,
-  ): Promise<T> => {
-    for (let waited = false; ; waited = true) {
-      const got = await holding(project.id, async () => {
-        const holder = await settle(project, branch)
-        return holder && holder.userId !== user.id ? { taken: true as const, holder } : { taken: false as const, result: await work(holder) }
+    if (facts) {
+      await storage.updateWorkingVersion(version.id, {
+        uncommittedFiles: facts.uncommittedFiles,
+        unpushedCommits: facts.unpushedCommits,
       })
-      if (!got.taken) return got.result
-      const push = waited ? undefined : pushes.get(got.holder.id)
-      if (!push) {
-        const owner = await storage.getUser(got.holder.userId)
-        throw new BranchTakenError({
-          name: owner?.displayName ?? "Somebody else",
-          branch,
-          since: got.holder.heldSince ?? got.holder.updatedAt,
-        })
-      }
-      // That push may turn out to hold nothing unfinished.
-      let timer: NodeJS.Timeout | undefined
-      await Promise.race([push.ended, new Promise((done) => (timer = setTimeout(done, WAIT_FOR_PUSH_MS)))])
-      clearTimeout(timer)
     }
-  }
-
-  /** Saves what a push brought. Null when it brought nothing. */
-  const countPush = async ({ version, project }: { version: WorkingVersion; project: Project }): Promise<WorkingVersion | null> => {
-    const ref = liveRef(version.userId, version.id)
-    const facts = await store.facts(project.id, ref, version.branch)
-    if (!facts || facts.commit === version.commitSha) return null
-    const entries = await store.entries(project.id, ref, version.commitSha)
-    await storage.addWorkingVersionEntries(
-      entries.map((e) => ({ versionId: version.id, commitSha: e.commit, kind: e.kind, createdAt: e.at, files: e.files })),
-    )
-    return storage.updateWorkingVersion(version.id, {
-      commitSha: facts.commit,
-      uncommittedFiles: facts.uncommittedFiles,
-      unpushedCommits: facts.unpushedCommits,
-      updatedAt: new Date(now()).toISOString(),
-      problem: null,
-    })
   }
 
   const refresh = async (project: Project, force = false): Promise<void> => {
@@ -240,15 +144,9 @@ export function createWorkingVersions(deps: {
         authHeader: `Authorization: basic ${basic}`,
       })
     })
-    await holding(project.id, async () => {
-      const versions = await storage.listWorkingVersions(project.id)
-      for (const version of versions) await recount(version)
-      for (const branch of new Set(versions.map((version) => version.branch))) await settle(project, branch)
-    })
+    for (const version of await storage.listWorkingVersions(project.id)) await recount(version)
     changed(project.id)
   }
-  const refreshOrLog = (project: Project): Promise<void> =>
-    refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
 
   const noteRunner = (projectId: string, versionId: string, status: RunnerStatus | null): void => {
     if (status?.failed && status.shownAt) installFailed.set(versionId, { showing: status.shownAt })
@@ -300,25 +198,14 @@ export function createWorkingVersions(deps: {
     view,
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
+        const known = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
         // GitHub's branches first, so the laptop only sends what GitHub doesn't have.
         await store.ensure(project.id)
-        await refreshOrLog(project)
-        return withBranch(user, project, branch, async () => {
-          const known = (await storage.listWorkingVersions(project.id)).find((v) => v.userId === user.id && v.branch === branch)
-          return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch })
-        })
+        await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+        return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch })
       })
     },
-    async assertFree(user, version, project) {
-      // The other person's work may have reached GitHub by now.
-      await refreshOrLog(project)
-      await withBranch(user, project, version.branch, async () => undefined)
-    },
-    async own(user, versionId) {
-      const found = await withProject(versionId)
-      if (!found || found.version.userId !== user.id || !maySync(user)) return null
-      return (await canRead(user, found.project)) ? found : null
-    },
+    own,
     async readableProject(user, projectId) {
       const project = await storage.getProject(projectId)
       return project && (await canRead(user, project)) ? project : null
@@ -328,7 +215,7 @@ export function createWorkingVersions(deps: {
       return found && (await canRead(user, found.project)) ? found : null
     },
     local: withProject,
-    async authorizeGit(req, versionId, step) {
+    async authorizeGit(req, versionId) {
       const key = bearerOf(req)
       if (key === null) return null
       const found = await withProject(versionId)
@@ -337,36 +224,27 @@ export function createWorkingVersions(deps: {
       if (launcher.versionForKey(key) === versionId) return { ...grant, canWrite: false }
       const verified = await verifyMachineToken({ storage }, key)
       if (!verified?.token.scopes.includes("sync")) return null
-      const { version, project } = found
-      if (version.userId !== verified.user.id || !(await maySyncProject(verified.user, project))) return null
-      if (step === "read") return { ...grant, canWrite: true }
-      try {
-        await withBranch(verified.user, project, version.branch, async (holder) => {
-          if (step !== "push") return
-          // Before the files arrive, so that nobody else gets the branch meanwhile.
-          if (!holder) await storage.updateWorkingVersion(versionId, { heldSince: new Date(now()).toISOString() })
-          beginPush(versionId)
-        })
-      } catch (error) {
-        if (error instanceof BranchTakenError) return null
-        throw error
-      }
-      return { ...grant, canWrite: true }
+      if (found.version.userId !== verified.user.id || !maySync(verified.user)) return null
+      return (await canRead(verified.user, found.project)) ? { ...grant, canWrite: true } : null
     },
     async onPushed(versionId) {
-      const project = (await withProject(versionId))?.project
-      if (!project) return endPush(versionId)
-      const updated = await holding(project.id, async () => {
-        try {
-          const found = await withProject(versionId)
-          return found && (await countPush(found))
-        } finally {
-          endPush(versionId)
-          const version = await storage.getWorkingVersion(versionId)
-          if (version) await settle(project, version.branch)
-        }
+      const found = await withProject(versionId)
+      if (!found) return
+      const { version, project } = found
+      const ref = liveRef(version.userId, versionId)
+      const facts = await store.facts(project.id, ref, version.branch)
+      if (!facts || facts.commit === version.commitSha) return
+      const entries = await store.entries(project.id, ref, version.commitSha)
+      await storage.addWorkingVersionEntries(
+        entries.map((e) => ({ versionId, commitSha: e.commit, kind: e.kind, createdAt: e.at, files: e.files })),
+      )
+      const updated = await storage.updateWorkingVersion(versionId, {
+        commitSha: facts.commit,
+        uncommittedFiles: facts.uncommittedFiles,
+        unpushedCommits: facts.unpushedCommits,
+        updatedAt: new Date(now()).toISOString(),
+        problem: null,
       })
-      if (!updated) return
       changed(project.id)
       // Not waited for: the laptop's push is done, and an install can take minutes.
       void (async () => {
@@ -374,14 +252,27 @@ export function createWorkingVersions(deps: {
         await launcher.filesChanged(versionId)
         await start(updated, project)
       })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
-      void refreshOrLog(project)
+      void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
     },
-    async rename(user, version, project, branch) {
-      await withBranch(user, project, branch, async () => {
-        await storage.updateWorkingVersion(version.id, { branch })
-        for (const name of new Set([version.branch, branch])) await settle(project, name)
-      })
-      changed(project.id)
+    async rename(versionId, branch) {
+      const version = await storage.updateWorkingVersion(versionId, { branch })
+      changed(version.projectId)
+    },
+    async checkedOut(user, version, project, left) {
+      const before = left !== null && left !== version.id ? await own(user, left) : null
+      if (before) await storage.updateWorkingVersion(before.version.id, { checkedOut: false })
+      await storage.updateWorkingVersion(version.id, { checkedOut: true })
+      // Somebody's work may have reached GitHub by now.
+      await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+      const others = new Map<string, AlsoWorking>()
+      for (const other of await storage.listWorkingVersions(project.id)) {
+        if (other.branch !== version.branch || other.userId === user.id || others.has(other.userId)) continue
+        if (!other.checkedOut || !isUnfinished(other)) continue
+        const owner = await storage.getUser(other.userId)
+        if (!owner || !maySync(owner) || !(await canRead(owner, project))) continue
+        others.set(other.userId, { version: other.id, name: owner.displayName, changedAt: other.updatedAt })
+      }
+      return [...others.values()]
     },
     async report(versionId, problem) {
       const version = await storage.updateWorkingVersion(versionId, { problem })
@@ -389,7 +280,7 @@ export function createWorkingVersions(deps: {
     },
     async list(projectId) {
       const versions = await storage.listWorkingVersions(projectId)
-      return Promise.all(versions.filter((v) => v.uncommittedFiles > 0 || v.unpushedCommits > 0).map(view))
+      return Promise.all(versions.filter(isUnfinished).map(view))
     },
     subscribe(projectId, listener) {
       const set = listeners.get(projectId) ?? new Set()

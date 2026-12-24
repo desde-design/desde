@@ -241,10 +241,9 @@ async function saveToken(server, token) {
   await rename2(next, file);
 }
 var ServerError = class extends Error {
-  constructor(message, status, takenBy = null) {
+  constructor(message, status) {
     super(message);
     this.status = status;
-    this.takenBy = takenBy;
   }
 };
 async function callServer(server, method, path, body, token) {
@@ -263,12 +262,12 @@ async function callServer(server, method, path, body, token) {
   }
   const text = await answer.text();
   if (answer.ok) return text ? JSON.parse(text) : void 0;
-  let said = {};
+  let message = `Desde answered ${answer.status}`;
   try {
-    said = JSON.parse(text);
+    message = JSON.parse(text).error ?? message;
   } catch {
   }
-  throw new ServerError(said.error ?? `Desde answered ${answer.status}`, answer.status, said.takenBy);
+  throw new ServerError(message, answer.status);
 }
 async function listProjects(server, token) {
   return (await callServer(server, "GET", "/sync/projects", void 0, token)).projects;
@@ -277,11 +276,11 @@ async function openVersion(server, token, projectId, branch) {
   const { id, ref } = await callServer(server, "POST", "/sync/versions", { projectId, branch }, token);
   return { projectId, versionId: id, ref };
 }
-function askToSync(server, token, id) {
-  return callServer(server, "GET", `/sync/versions/${id}`, void 0, token);
-}
 function renameVersion(server, token, id, branch) {
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token);
+}
+async function tellCheckout(server, token, id, left) {
+  return (await callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)).others;
 }
 function problemOf(outcome) {
   switch (outcome.state) {
@@ -474,6 +473,13 @@ var SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB"
 function crashMessage(detail) {
   return `Desde: sync failed on this computer. ${detail.trim()}`;
 }
+function alsoWorkingMessage(others, branch) {
+  const names = new Intl.ListFormat("en-US").format(others.map((other) => other.name));
+  const newest = Math.max(...others.map((other) => Date.parse(other.changedAt)));
+  const day = new Date(newest).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const working = `${names} ${others.length === 1 ? "is" : "are"} also working on ${branch} (last change ${day}).`;
+  return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`;
+}
 function messageFor(last) {
   const { outcome } = last;
   switch (outcome.state) {
@@ -497,11 +503,6 @@ function messageFor(last) {
       return "Desde: couldn't connect. Your changes will sync later.";
     case "refused":
       return `Desde: the changes were not accepted. ${outcome.detail}`;
-    case "taken": {
-      const { name, branch, since } = outcome.by;
-      const day = new Date(since).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      return `Desde: ${name} has unfinished work on ${branch} since ${day}. Your changes here don't show in Desde. Make a branch to show them.`;
-    }
     case "busy":
       return "Desde: this version kept changing. The next sync tries again.";
     case "crashed":
@@ -735,16 +736,24 @@ async function startTurn({ repo, dir }, session, claudePid) {
   const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null;
   await setTurn(dir, session, claudePid, true);
   const last = await readLast(dir);
-  const taken = last?.outcome.state === "taken";
-  if (link && !link.renamed && !others && last?.outcome.state !== "refused" && !taken) {
+  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
     await takeSnapshot(repo, link.link.versionId, "hand").catch(() => void 0);
   }
-  if (taken && checkout.ready && checkout.branch !== last.branch) return null;
-  const message = last ? messageFor(last) : null;
-  if (!last || last.outcome.state !== "synced") return message;
-  if (message === (last.shown ?? null)) return null;
-  await writeLast(dir, { ...last, shown: message ?? void 0 });
-  return message;
+  if (!last) return null;
+  let next = last;
+  let message = messageFor(last);
+  if (last.outcome.state === "synced") {
+    if (message === (last.shown ?? null)) message = null;
+    else next = { ...next, shown: message ?? void 0 };
+  }
+  let warning = null;
+  const { here } = last;
+  if (here && checkout.ready && here.version === link?.link.versionId && here.others.some((other) => !here.shown.includes(other.version))) {
+    warning = alsoWorkingMessage(here.others, checkout.branch);
+    next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } };
+  }
+  if (next !== last) await writeLast(dir, next);
+  return [message, warning].filter((line) => line !== null).join("\n") || null;
 }
 function startDetachedSync(script) {
   return (repo, kind) => {
@@ -887,17 +896,12 @@ var GATEWAY = /* @__PURE__ */ new Set([502, 503, 504]);
 async function branchOf(repo) {
   return (await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
 }
-var unanswered = (error) => error instanceof ServerError && (error.status === null || GATEWAY.has(error.status));
 async function linkFor(repo, branch, server, projectId, token) {
   const known = await readBranchLink(repo, branch);
   if (known && known.link.projectId === projectId) {
     if (known.renamed) {
       await renameVersion(server, token, known.link.versionId, branch);
       await writeBranchLink(repo, branch, known.link);
-    } else {
-      await askToSync(server, token, known.link.versionId).catch((error) => {
-        if (!unanswered(error)) throw error;
-      });
     }
     return known.link;
   }
@@ -939,11 +943,14 @@ async function attempt(opts, dir) {
         authHeader: `Bearer ${token}`
       }
     });
-    if (outcome.state === "offline" || outcome.state === "refused") {
-      await askToSync(link.server, token, version.versionId);
-    }
-    if (outcome.state !== "waiting" && outcome.state !== "offline") {
+    if (outcome.state === "offline") {
+      await renameVersion(link.server, token, version.versionId, branch);
+    } else if (outcome.state !== "waiting") {
       await reportProblem(link.server, token, version.versionId, outcome).catch(() => void 0);
+      const before = (await readLast(dir))?.here?.version ?? null;
+      const left = before === version.versionId ? null : before;
+      const others = await tellCheckout(link.server, token, version.versionId, left).catch(() => null);
+      if (others) return { branch, outcome, here: { version: version.versionId, others } };
     }
     return { branch, outcome };
   } catch (error) {
@@ -953,8 +960,8 @@ async function attempt(opts, dir) {
       return { branch, outcome };
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } };
-    if (error.takenBy) return { branch, outcome: { state: "taken", by: error.takenBy } };
-    return { branch, outcome: { state: unanswered(error) ? "offline" : "refused", detail: error.message } };
+    const unanswered = error.status === null || GATEWAY.has(error.status);
+    return { branch, outcome: { state: unanswered ? "offline" : "refused", detail: error.message } };
   }
 }
 async function runSync(opts) {
@@ -964,11 +971,20 @@ async function runSync(opts) {
   }
   const dir = await stateDir(repo);
   return withSyncLock(dir, async () => {
-    const { branch, outcome } = await attempt({ ...opts, repo }, dir);
+    const { branch, outcome, here: answer } = await attempt({ ...opts, repo }, dir);
     const before = await readLast(dir);
     if (before && outcome.state === "waiting") return { ...before, branch, outcome };
     const packages = outcome.state === "synced" ? outcome.written.filter((file) => PACKAGE_FILE.test(file)) : [];
-    const last = { branch, outcome, packages, at: (/* @__PURE__ */ new Date()).toISOString(), ...before?.shown ? { shown: before.shown } : {} };
+    const shown = (before?.here?.shown ?? []).filter((version) => answer?.others.some((other) => other.version === version));
+    const here = answer ? { ...answer, shown } : before?.here;
+    const last = {
+      branch,
+      outcome,
+      packages,
+      at: (/* @__PURE__ */ new Date()).toISOString(),
+      ...before?.shown ? { shown: before.shown } : {},
+      ...here ? { here } : {}
+    };
     await writeLast(dir, last);
     return last;
   });

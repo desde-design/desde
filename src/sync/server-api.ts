@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { BranchLink } from "./link"
-import { userDir, type LastSync, type TakenBy } from "./state"
+import { userDir, type AlsoWorking, type LastSync } from "./state"
 
 const connectionsFile = (): string => join(userDir(), "connections.json")
 
@@ -38,8 +38,6 @@ export class ServerError extends Error {
     message: string,
     /** Null when nobody answered. */
     readonly status: number | null,
-    /** Set when somebody else has the branch. */
-    readonly takenBy: TakenBy | null = null,
   ) {
     super(message)
   }
@@ -68,13 +66,13 @@ export async function callServer<T>(
   }
   const text = await answer.text()
   if (answer.ok) return (text ? JSON.parse(text) : undefined) as T
-  let said: { error?: string; takenBy?: TakenBy } = {}
+  let message = `Desde answered ${answer.status}`
   try {
-    said = JSON.parse(text) as typeof said
+    message = (JSON.parse(text) as { error?: string }).error ?? message
   } catch {
-    // Not JSON: the status has to do.
+    // Not JSON: keep the status.
   }
-  throw new ServerError(said.error ?? `Desde answered ${answer.status}`, answer.status, said.takenBy)
+  throw new ServerError(message, answer.status)
 }
 
 export interface SyncProject {
@@ -93,13 +91,13 @@ export async function openVersion(server: string, token: string, projectId: stri
   return { projectId, versionId: id, ref }
 }
 
-/** Throws when this version may not sync now, and the error says why. */
-export function askToSync(server: string, token: string, id: string): Promise<void> {
-  return callServer(server, "GET", `/sync/versions/${id}`, undefined, token)
-}
-
 export function renameVersion(server: string, token: string, id: string, branch: string): Promise<void> {
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token)
+}
+
+/** Says which version this checkout is on now, and which one it left. Returns who else is working on the branch. */
+export async function tellCheckout(server: string, token: string, id: string, left: string | null): Promise<AlsoWorking[]> {
+  return (await callServer<{ others: AlsoWorking[] }>(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)).others
 }
 
 /** What the server should show about a sync that did not finish. Null clears it. */

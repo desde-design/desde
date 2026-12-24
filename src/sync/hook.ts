@@ -3,7 +3,7 @@ import { readCheckoutState } from "./checkout-state"
 import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
 import { readBranchLink, readRepoLink } from "./link"
-import { messageFor } from "./messages"
+import { alsoWorkingMessage, messageFor } from "./messages"
 import { takeSnapshot } from "./snapshot"
 import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast } from "./state"
 import {
@@ -123,21 +123,29 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
   const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null
   await setTurn(dir, session, claudePid, true)
   const last = await readLast(dir)
-  const taken = last?.outcome.state === "taken"
   // With another session at work, the changes since the last entry are not only the user's.
-  // After a refusal, or while somebody else has the branch, everything goes up as one entry, so this doesn't add one.
-  if (link && !link.renamed && !others && last?.outcome.state !== "refused" && !taken) {
+  // After a refusal, everything goes up as one entry, so this doesn't add one.
+  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
     // If this fails, the sync at the end of the turn fails the same way and says so.
     await takeSnapshot(repo, link.link.versionId, "hand").catch(() => undefined)
   }
-  // The person made a branch, as the message asked. The sync after this turn says how that one is doing.
-  if (taken && checkout.ready && checkout.branch !== last.branch) return null
-  const message = last ? messageFor(last) : null
-  if (!last || last.outcome.state !== "synced") return message
-  // Sync works, so this only names files that were left out. Once is enough, until the list changes.
-  if (message === (last.shown ?? null)) return null
-  await writeLast(dir, { ...last, shown: message ?? undefined })
-  return message
+  if (!last) return null
+  let next = last
+  let message = messageFor(last)
+  if (last.outcome.state === "synced") {
+    // Sync works, so this only names files that were left out. Once is enough, until the list changes.
+    if (message === (last.shown ?? null)) message = null
+    else next = { ...next, shown: message ?? undefined }
+  }
+  let warning: string | null = null
+  const { here } = last
+  // Only about the branch that is checked out now. Once is enough, until another person starts.
+  if (here && checkout.ready && here.version === link?.link.versionId && here.others.some((other) => !here.shown.includes(other.version))) {
+    warning = alsoWorkingMessage(here.others, checkout.branch)
+    next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } }
+  }
+  if (next !== last) await writeLast(dir, next)
+  return [message, warning].filter((line) => line !== null).join("\n") || null
 }
 
 export function startDetachedSync(script: string): HookDeps["startSync"] {

@@ -438,7 +438,7 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(createPrototypeHostApiFence())
 
   const gitHttp = createGitHttp({
-    authorize: (req, versionId, step) => deps.workingVersions.authorizeGit(req, versionId, step),
+    authorize: (req, versionId) => deps.workingVersions.authorizeGit(req, versionId),
     onPushed: (versionId) => deps.workingVersions.onPushed(versionId),
   })
   app.use((req, res, next) => {

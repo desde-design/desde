@@ -52,8 +52,6 @@ describe("working versions", () => {
   let people: Record<"mo" | "ana" | "vic", User>
   let project: Project
   let versions: WorkingVersions
-  /** The folder with the server's git repos. A restart keeps it. */
-  let gitFolder: string
   /** A folder that plays the project's repo on GitHub, or null for a server without GitHub. */
   let onGithub: string | null
   const closers: (() => void)[] = []
@@ -64,7 +62,6 @@ describe("working versions", () => {
     log = ""
     refusal = new Error("no runner in this test")
     onGithub = null
-    gitFolder = await mkdtemp(join(tmpdir(), "desde-store-"))
     launcher = {
       open: async (spec) => {
         opened.push(spec.versionId)
@@ -105,7 +102,7 @@ describe("working versions", () => {
     const config = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_SESSION_SECRET: SECRET, ...env })
     const appClient = { createInstallationToken: async () => ({ token: "t" }) } as never
     const github = testGithubRuntime(onGithub === null ? {} : { overrides: { appClient } })
-    const store = createGitStore(gitFolder)
+    const store = createGitStore(await mkdtemp(join(tmpdir(), "desde-store-")))
     const workingVersions = createWorkingVersions({
       storage,
       store: {
@@ -171,10 +168,10 @@ describe("working versions", () => {
     await writeFile(join(repo, "a.txt"), "two")
     return { id, repo, auth, sync: syncer(repo, { id, ref }, auth) }
   }
-  /** One sync of `repo`, to wherever the server is by then. */
-  const syncer = (repo: string, { id, ref }: { id: string; ref: string }, auth: { authorization: string }) => (choice?: "bring-in") => {
+  /** One sync of `repo`. */
+  const syncer = (repo: string, { id, ref }: { id: string; ref: string }, auth: { authorization: string }) => () => {
     const target: SyncTarget = { versionId: id, ref, gitUrl: `http://127.0.0.1:${port}/git/${id}.git`, authHeader: auth.authorization }
-    return syncOnce({ repo, target, kind: "claude", choice, turnActive: async () => false })
+    return syncOnce({ repo, target, kind: "claude", turnActive: async () => false })
   }
 
   it("lists a synced version for the team, with its counts", async () => {
@@ -404,188 +401,110 @@ describe("working versions", () => {
     })
   })
 
-  describe("one person at a time on a branch", () => {
-    const ask = async (user: User, id: string) => call("GET", `/api/v1/sync/versions/${id}`, await token(user))
-    const open = async (user: User, branch = "feature-x") =>
-      call("POST", "/api/v1/sync/versions", await token(user), { projectId: project.id, branch })
-    const heldByMo = { name: "mo", branch: "feature-x", since: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) }
-    const expectTaken = (answer: { status: number; body: string }) => {
-      expect(answer.status).toBe(409)
-      expect(JSON.parse(answer.body)).toEqual({ error: "mo has unfinished work on feature-x", takenBy: heldByMo })
+  describe("who else is working on a branch", () => {
+    interface Checkout { id: string; auth: { authorization: string }; sync: () => Promise<SyncOutcome> }
+    /** What the laptop says after a sync, and who else the server names. */
+    const says = async (one: Checkout, left?: Checkout): Promise<string[]> => {
+      const got = await call("PUT", `/api/v1/sync/versions/${one.id}/checkout`, one.auth, { left: left?.id ?? null })
+      expect(got.status).toBe(200)
+      return (JSON.parse(got.body) as { others: { name: string }[] }).others.map((other) => other.name)
     }
-    /** GitHub with one commit on `feature-x`, and a server that can reach it. */
-    const withGithub = async () => {
-      onGithub = await mkdtemp(join(tmpdir(), "desde-github-"))
-      await git(onGithub, ["init", "-q", "-b", "feature-x"])
-      await git(onGithub, ["config", "receive.denyCurrentBranch", "ignore"])
-      await writeFile(join(onGithub, "a.txt"), "one")
-      await git(onGithub, ["add", "."])
-      await git(onGithub, ["commit", "-qm", "one"])
-      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
-    }
-    /** A clone of GitHub on `feature-x`, with nothing changed yet. */
-    const clone = async (user: User) => {
-      const auth = await token(user)
-      const made = JSON.parse((await open(user)).body) as { id: string; ref: string }
-      const repo = await mkdtemp(join(tmpdir(), "desde-laptop-"))
-      await git(repo, ["clone", "-q", onGithub!, "."])
-      return { id: made.id, repo, sync: syncer(repo, made, auth) }
-    }
-
-    /** Syncs, and waits until the server has counted it. Git answers before that. */
-    const counted = async (one: { id: string; sync: () => Promise<SyncOutcome> }) => {
+    /** A sync that has to work, counted by the server. Git answers before that. */
+    const synced = async (one: Checkout, left?: Checkout): Promise<string[]> => {
       const outcome = await one.sync()
       if (outcome.state !== "synced") throw new Error(`Expected a sync, got ${outcome.state}`)
-      return vi.waitFor(async () => {
-        const version = await storage.getWorkingVersion(one.id)
-        expect(version?.commitSha).toBe(outcome.commit)
-        return version!
-      })
+      await vi.waitFor(async () => expect((await storage.getWorkingVersion(one.id))?.commitSha).toBe(outcome.commit))
+      return says(one, left)
+    }
+    /** The same checkout after `git switch -c`. */
+    const onNewBranch = async (user: User, one: Checkout & { repo: string }, branch: string): Promise<Checkout & { repo: string }> => {
+      await git(one.repo, ["switch", "-qc", branch])
+      const made = await call("POST", "/api/v1/sync/versions", one.auth, { projectId: project.id, branch })
+      const version = JSON.parse(made.body) as { id: string; ref: string }
+      expect(version.ref).toContain(user.id)
+      return { ...one, id: version.id, sync: syncer(one.repo, version, one.auth) }
     }
 
-    it("refuses the second person, and leaves the first person's version as it was", async () => {
+    it("takes both people's work, keeps both versions, and tells each about the other", async () => {
       const mo = await syncedVersion(people.mo)
       const ana = await syncedVersion(people.ana)
-      expect((await ask(people.ana, ana.id)).status).toBe(204)
-      const before = await counted(mo)
-      expect((await ana.sync()).state).toBe("refused")
-      expect(await storage.getWorkingVersion(mo.id)).toEqual(before)
-      expect((await storage.getWorkingVersion(ana.id))?.commitSha).toBeNull()
-      expectTaken(await ask(people.ana, ana.id))
-      expect((await ask(people.mo, mo.id)).status).toBe(204)
+      expect(await synced(mo)).toEqual([])
+      expect(await synced(ana)).toEqual(["mo"])
+      expect(await synced(mo)).toEqual(["ana"])
+      const kept = await storage.listWorkingVersions(project.id)
+      expect(kept.map((v) => [v.userId, v.uncommittedFiles]).sort()).toEqual([[people.ana.id, 1], [people.mo.id, 1]].sort())
     })
 
-    it("makes no version for the second person, until they are on a branch of their own", async () => {
+    it("says which version it is and when it last changed", async () => {
       const mo = await syncedVersion(people.mo)
-      await mo.sync()
-      expectTaken(await open(people.ana))
-      expect((await storage.listWorkingVersions(project.id)).map((v) => v.userId)).toEqual([people.mo.id])
-      expect((await open(people.ana, "anas-own")).status).toBe(200)
+      const ana = await syncedVersion(people.ana)
+      await synced(mo)
+      const { updatedAt } = (await storage.getWorkingVersion(mo.id))!
+      const got = await call("PUT", `/api/v1/sync/versions/${ana.id}/checkout`, ana.auth, { left: null })
+      expect(JSON.parse(got.body)).toEqual({ others: [{ version: mo.id, name: "mo", changedAt: updatedAt }] })
     })
 
-    it("lets exactly one in when two push at the same moment", async () => {
-      const both = [await syncedVersion(people.mo), await syncedVersion(people.ana)]
-      const states = (await Promise.all(both.map((one) => one.sync()))).map((outcome) => outcome.state)
-      expect(states.sort()).toEqual(["refused", "synced"])
-      expect((await storage.listWorkingVersions(project.id)).filter((v) => v.heldSince !== null)).toHaveLength(1)
+    it("stops when that person moves to another branch, also with unpushed commits left behind", async () => {
+      const mo = await syncedVersion(people.mo)
+      const ana = await syncedVersion(people.ana)
+      await git(mo.repo, ["commit", "-qam", "not pushed"])
+      await synced(mo)
+      expect(await synced(ana)).toEqual(["mo"])
+      const moved = await onNewBranch(people.mo, mo, "mos-own")
+      await synced(moved, mo)
+      expect((await storage.getWorkingVersion(mo.id))?.unpushedCommits).toBeGreaterThan(0)
+      expect(await says(ana)).toEqual([])
+      // Back again, with a change.
+      await git(mo.repo, ["switch", "-q", "feature-x"])
+      await writeFile(join(mo.repo, "a.txt"), "again")
+      await synced(mo, moved)
+      expect(await says(ana)).toEqual(["mo"])
     })
 
-    it("lets both in at the same moment when neither has unfinished work", async () => {
-      await withGithub()
-      const both = [await clone(people.mo), await clone(people.ana)]
-      await Promise.all(both.map(counted))
-      await vi.waitFor(async () =>
-        expect((await storage.listWorkingVersions(project.id)).map((v) => v.heldSince)).toEqual([null, null]),
-      )
+    it("lets nobody say that somebody else has moved", async () => {
+      const mo = await syncedVersion(people.mo)
+      const ana = await syncedVersion(people.ana)
+      await synced(mo)
+      expect(await says(ana, mo)).toEqual(["mo"])
+      expect((await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, ana.auth, { left: null })).status).toBe(404)
+      expect((await call("PUT", `/api/v1/sync/versions/${ana.id}/checkout`, ana.auth, { left: 7 })).status).toBe(400)
     })
 
-    it("frees the branch once the work is on GitHub, also when it was committed after the last sync", async () => {
-      await withGithub()
-      const mo = await clone(people.mo)
-      const ana = await clone(people.ana)
-      await writeFile(join(mo.repo, "a.txt"), "two")
-      await mo.sync()
-      expectTaken(await ask(people.ana, ana.id))
+    it("stops when the work is on GitHub, also when it was committed after the last sync", async () => {
+      onGithub = await mkdtemp(join(tmpdir(), "desde-github-"))
+      await git(onGithub, ["init", "-q", "--bare"])
+      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+      const mo = await syncedVersion(people.mo)
+      const ana = await syncedVersion(people.ana)
+      await synced(mo)
+      expect(await synced(ana)).toEqual(["mo"])
       await git(mo.repo, ["commit", "-qam", "two"])
+      await git(mo.repo, ["push", "-q", onGithub, "feature-x"])
+      // As when GitHub reports a push.
       await versions.refresh(project, true)
-      expectTaken(await ask(people.ana, ana.id))
-      await git(mo.repo, ["push", "-q", "origin", "feature-x"])
-      await versions.refresh(project, true)
-      expect((await ask(people.ana, ana.id)).status).toBe(204)
-      await git(ana.repo, ["pull", "-q"])
-      await writeFile(join(ana.repo, "a.txt"), "three")
-      expect((await ana.sync()).state).toBe("synced")
-      expect((await ask(people.mo, mo.id)).status).toBe(409)
-    })
-
-    it("frees the branch once the changes are thrown away", async () => {
-      await withGithub()
-      const mo = await clone(people.mo)
-      const ana = await clone(people.ana)
-      await writeFile(join(mo.repo, "a.txt"), "two")
-      await mo.sync()
-      expectTaken(await ask(people.ana, ana.id))
-      await git(mo.repo, ["checkout", "-q", "--", "."])
-      expect((await mo.sync()).state).toBe("synced")
-      expect((await ask(people.ana, ana.id)).status).toBe(204)
-    })
-
-    it("keeps the day the work began while it goes on", async () => {
-      const mo = await syncedVersion(people.mo)
-      const since = (await counted(mo)).heldSince
-      expect(since).toMatch(/^\d{4}-/)
-      await writeFile(join(mo.repo, "a.txt"), "three")
-      expect((await counted(mo)).heldSince).toBe(since)
-    })
-
-    it("lets the same person go on from a second laptop", async () => {
-      const mo = await syncedVersion(people.mo)
-      await mo.sync()
-      const second = await open(people.mo)
-      expect(second.status).toBe(200)
-      const repo = await mkdtemp(join(tmpdir(), "desde-laptop-"))
-      await git(repo, ["clone", "-q", mo.repo, "."])
-      await writeFile(join(repo, "b.txt"), "from the second")
-      const version = JSON.parse(second.body) as { id: string; ref: string }
-      expect(version.id).toBe(mo.id)
-      expect((await syncer(repo, version, await token(people.mo))("bring-in")).state).toBe("synced")
-      await vi.waitFor(async () => expect(await storage.getWorkingVersion(mo.id)).toMatchObject({ uncommittedFiles: 2 }))
+      expect(await says(ana)).toEqual([])
     })
 
     it.each([
-      ["is removed", () => storage.setUserStatus(people.mo.id, "removed")],
+      ["was removed", () => storage.setUserStatus(people.mo.id, "removed")],
       ["may only view", () => storage.updateUserRole(people.mo.id, "viewer")],
-    ])("passes the branch on when the person %s, and keeps their version", async (_what, change) => {
+    ])("doesn't name a person who %s, and keeps their version", async (_what, change) => {
       const mo = await syncedVersion(people.mo)
       const ana = await syncedVersion(people.ana)
-      await counted(mo)
-      expectTaken(await ask(people.ana, ana.id))
+      await synced(mo)
+      expect(await synced(ana)).toEqual(["mo"])
       await change()
-      expect((await ana.sync()).state).toBe("synced")
+      expect(await says(ana)).toEqual([])
       const shown = await call("GET", `/api/v1/working-versions/${mo.id}`, await session(people.vic))
       expect(JSON.parse(shown.body).version).toMatchObject({ id: mo.id, uncommittedFiles: 1 })
     })
 
-    it("does not take the branch back when that person may sync again", async () => {
+    it("doesn't name the person's own second laptop", async () => {
       const mo = await syncedVersion(people.mo)
-      const ana = await syncedVersion(people.ana)
-      await mo.sync()
-      await storage.updateUserRole(people.mo.id, "viewer")
-      await ana.sync()
-      await storage.updateUserRole(people.mo.id, "editor")
-      expect((await ask(people.ana, ana.id)).status).toBe(204)
-      expect((await ask(people.mo, mo.id)).status).toBe(409)
-    })
-
-    it("still knows who has the branch after a restart", async () => {
-      const mo = await syncedVersion(people.mo)
-      const ana = await syncedVersion(people.ana)
-      await counted(mo)
-      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
-      expectTaken(await ask(people.ana, ana.id))
-      expect((await ana.sync()).state).toBe("refused")
-      await writeFile(join(mo.repo, "a.txt"), "three")
-      expect((await mo.sync()).state).toBe("synced")
-    })
-
-    it("still knows it when the server stopped between a push and counting it", async () => {
-      const mo = await syncedVersion(people.mo)
-      const ana = await syncedVersion(people.ana)
-      await counted(mo)
-      await storage.updateWorkingVersion(mo.id, { uncommittedFiles: 0, unpushedCommits: 0 })
-      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
-      expectTaken(await ask(people.ana, ana.id))
-    })
-
-    it("gives the same answer when a branch is renamed to one that somebody has", async () => {
-      const mo = await syncedVersion(people.mo)
-      await mo.sync()
-      const { id } = JSON.parse((await open(people.ana, "anas-own")).body) as { id: string }
-      const rename = async (branch: string) =>
-        call("PUT", `/api/v1/sync/versions/${id}/branch`, await token(people.ana), { branch })
-      expectTaken(await rename("feature-x"))
-      expect((await storage.getWorkingVersion(id))?.branch).toBe("anas-own")
-      expect((await rename("something-else")).status).toBe(204)
+      await synced(mo)
+      const second = await syncedVersion(people.mo)
+      expect(second.id).toBe(mo.id)
+      expect(await says(second)).toEqual([])
     })
   })
 

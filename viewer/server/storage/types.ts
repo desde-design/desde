@@ -613,8 +613,8 @@ export interface WorkingVersion {
   uncommittedFiles: number
   unpushedCommits: number
   problem: WorkingVersionProblem | null
-  /** Since when this person has the branch to themselves. Null while they have no unfinished work on it. */
-  heldSince: string | null
+  /** False once the checkout it was synced from has moved to another branch. */
+  checkedOut: boolean
 }
 
 export interface WorkingVersionPatch {
@@ -624,7 +624,7 @@ export interface WorkingVersionPatch {
   uncommittedFiles?: number
   unpushedCommits?: number
   problem?: WorkingVersionProblem | null
-  heldSince?: string | null
+  checkedOut?: boolean
 }
 
 /** One saved step in a working version's history. */
