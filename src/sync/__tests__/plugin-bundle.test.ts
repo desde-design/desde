@@ -30,6 +30,13 @@ it("runs on every moment that can start or end a turn", async () => {
   expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"])
 })
 
+// Claude reads this in every conversation, and nothing else tells it about syncing.
+// It used to say "sync now", and Claude told people to run it after each change.
+it("tells Claude that new work syncs by itself", async () => {
+  const command = await readFile("claude-plugin/commands/sync.md", "utf8")
+  expect(/^description: (.*)$/m.exec(command)?.[1]).toBe("Settle a paused sync with Desde. New work syncs by itself after each turn")
+})
+
 describe("the built program as a hook", () => {
   const run = (cwd: string, input: string, env: Record<string, string> = {}) =>
     new Promise<{ code: number | null; out: string }>((done) => {

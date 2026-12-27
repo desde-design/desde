@@ -1067,7 +1067,7 @@ async function main() {
         case "connected": {
           console.log(`Connected to ${result.name}.`);
           const last = await runSync({ repo: cwd, kind: "hand", inTurn: true });
-          console.log(last ? messageFor(last) ?? "Synced." : "Another sync is running.");
+          console.log(last ? messageFor(last) ?? "Synced. From now on, your work syncs by itself after each turn." : "Another sync is running.");
           const address = last ? await newAddressLine(cwd, last) : null;
           if (address) console.log(address);
           return;

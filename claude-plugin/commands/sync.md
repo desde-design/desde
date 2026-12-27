@@ -1,5 +1,5 @@
 ---
-description: Sync this branch with Desde now, or settle a paused sync
+description: Settle a paused sync with Desde. New work syncs by itself after each turn
 allowed-tools: Bash(node:*), Bash(git show:*), Bash(git diff:*), Bash(git for-each-ref:*), Read, Edit
 ---
 
