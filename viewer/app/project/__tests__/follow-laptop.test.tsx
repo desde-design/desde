@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** An open page goes along when its reader moves to another branch on their laptop (X44), and says so when it doesn't show their branch (X45). */
+/** An open page goes where its reader's laptop changes something, and a note says so (decision 41). */
 
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -73,7 +73,9 @@ const hear = (event: string, data: unknown): void =>
   act(() => {
     for (const source of openEventSources("/prototype-origin/stream")) source.dispatch(event, data)
   })
-const laptop = (page: string, isCheckedOut: boolean, on = page): LaptopState => ({ page, isCheckedOut, on })
+const laptop = (page: string, isCheckedOut: boolean, on = page): LaptopState => ({ page, isCheckedOut, on, changed: null, since: "start" })
+/** The same, right after the laptop changed something on `branch`, or went there. */
+const changed = (page: string, branch: string, at: number): LaptopState => ({ page, isCheckedOut: page === branch, on: branch, changed: { branch, at }, since: "start" })
 const main = { branch: "main", state: "built" as const, pushedAt: "2026-12-23T14:32:00Z" }
 const LIST: WorkingVersionList = { versions: [], unavailable: null, main, branches: [] }
 const sendBranches = (): void =>
@@ -93,49 +95,69 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe("a page that shows the branch the laptop left", () => {
-  it("opens the new branch once, and says where it came from", () => {
+const WENT = (to: string, from: string): string => `Your laptop is working on branch ${to}, so this page opened it. Back to ${from}`
+const IS_ON = (branch: string): string => `Your laptop is on branch ${branch}. Open ${branch}`
+
+describe("a page goes where the laptop changes something", () => {
+  it("opens that branch once, and says where it came from", () => {
     const { rerender } = render(link("feature-x"))
     hear("laptop", laptop("feature-x", true))
     expect(says()).toBeUndefined()
-    hear("laptop", laptop("feature-x", false, "feat/a b"))
-    hear("laptop", laptop("feature-x", false, "feat/a b"))
+    hear("laptop", changed("feature-x", "feat/a b", 1))
+    hear("laptop", changed("feature-x", "feat/a b", 1))
     expect(router.replace.mock.calls).toEqual([["/project/demo/feat/a%20b"]])
     // Not the note: this page is on its way.
     expect(says()).toBeUndefined()
 
     rerender(link("feat/a b"))
-    expect(says()).toBe("Your laptop switched to branch feat/a b, so this page did too. Back to feature-x")
+    expect(says()).toBe(WENT("feat/a b", "feature-x"))
     expect(goesTo("Back to feature-x")).toBe("/project/demo/feature-x")
-    hear("laptop", laptop("feat/a b", true))
-    expect(says()).toBe("Your laptop switched to branch feat/a b, so this page did too. Back to feature-x")
+    hear("laptop", changed("feat/a b", "feat/a b", 2))
+    expect(says()).toBe(WENT("feat/a b", "feature-x"))
+    expect(router.replace).toHaveBeenCalledTimes(1)
   })
 
-  it("stays after the reader went back", () => {
+  it("also from a branch the reader picked, which the laptop was never on", () => {
+    const { rerender } = render(link("feature-x"))
+    hear("laptop", changed("feature-x", "feature-x", 1))
+    rerender(link())
+    hear("laptop", changed("main", "feature-x", 1))
+    expect(router.replace).not.toHaveBeenCalled()
+    hear("laptop", changed("main", "feature-x", 2))
+    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-x")
+    rerender(link("feature-x"))
+    expect(says()).toBe(WENT("feature-x", "main"))
+    expect(goesTo("Back to main")).toBe("/project/demo")
+  })
+
+  it("stays after the reader went back, until the next change", () => {
     const { rerender } = render(link("feature-x"))
     hear("laptop", laptop("feature-x", true))
-    hear("laptop", laptop("feature-x", false, "feature-y"))
+    hear("laptop", changed("feature-x", "feature-y", 1))
     rerender(link("feature-y"))
-    hear("laptop", laptop("feature-y", true))
+    hear("laptop", changed("feature-y", "feature-y", 1))
     rerender(link("feature-x"))
-    hear("laptop", laptop("feature-x", false, "feature-y"))
+    // A turn that changes nothing.
+    hear("laptop", changed("feature-x", "feature-y", 1))
     expect(router.replace).toHaveBeenCalledTimes(1)
-    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
-    // And the line about following doesn't come back when the reader opens feature-y again.
-    rerender(link("feature-y"))
-    hear("laptop", laptop("feature-y", true))
     expect(says()).toBeUndefined()
+    hear("laptop", changed("feature-x", "feature-y", 2))
+    expect(router.replace).toHaveBeenCalledTimes(2)
   })
 
-  it("works from the project's own link, which shows the main branch", () => {
-    const { rerender } = render(link())
-    hear("laptop", laptop("main", true))
-    expect(says()).toBeUndefined()
-    hear("laptop", laptop("main", false, "feature-y"))
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
-    rerender(link("feature-y"))
-    expect(says()).toBe("Your laptop switched to branch feature-y, so this page did too. Back to main")
-    expect(goesTo("Back to main")).toBe("/project/demo")
+  it("doesn't go to a change from before the page was opened", () => {
+    render(link("feature-x"))
+    hear("laptop", changed("feature-x", "feature-y", 5))
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(says()).toBe(IS_ON("feature-y"))
+  })
+
+  it("catches a change that came while another page was opening", () => {
+    const { rerender } = render(link("feature-x"))
+    hear("laptop", changed("feature-x", "feature-x", 1))
+    rerender(link())
+    hear("laptop", changed("main", "feature-x", 2))
+    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-x")
   })
 
   it("works while the reader's unpushed work is on screen", () => {
@@ -156,7 +178,7 @@ describe("a page that shows the branch the laptop left", () => {
         }
       })
     send(laptop("feature-x", true))
-    send(laptop("feature-x", false, "feature-y"))
+    send(changed("feature-x", "feature-y", 1))
     expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
   })
 
@@ -168,13 +190,13 @@ describe("a page that shows the branch the laptop left", () => {
     )
     const { rerender } = render(page("feature-x"))
     hear("laptop", laptop("feature-x", true))
-    hear("laptop", laptop("feature-x", false, "feature-y"))
+    hear("laptop", changed("feature-x", "feature-y", 1))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
     rerender(page("feature-y"))
     // It points at the branch menu, which waits for the list and for who is reading.
     await screen.findByTestId("account-menu")
     sendBranches()
-    expect(says()).toBe("Your laptop switched to branch feature-y, so this page did too. Back to feature-x")
+    expect(says()).toBe(WENT("feature-y", "feature-x"))
   })
 
   it("goes along when the page itself was made anew in between", () => {
@@ -185,20 +207,17 @@ describe("a page that shows the branch the laptop left", () => {
         <ReviewShell key="newer build" project={{ ...BUILD, branch: "feature-x", deploymentId: "d2" }} />
       </Page>,
     )
-    hear("laptop", laptop("feature-x", false, "feature-y"))
+    hear("laptop", changed("feature-x", "feature-y", 1))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
   })
 })
 
 describe("the note about the laptop's branch", () => {
-  it("shows on a page of a branch that isn't checked out, and that page stays", () => {
+  it("shows on a page that was loaded on another branch, and that page stays", () => {
     render(link("feature-x"))
     hear("laptop", laptop("feature-x", false, "feature-y"))
-    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
+    expect(says()).toBe(IS_ON("feature-y"))
     expect(goesTo("Open feature-y")).toBe("/project/demo/feature-y")
-    // The reader goes on to a third branch. This page never showed what they left.
-    hear("laptop", laptop("feature-x", false, "feature-z"))
-    expect(says()).toBe("Your laptop is on branch feature-z. Open feature-z")
     expect(router.replace).not.toHaveBeenCalled()
   })
 
@@ -211,7 +230,33 @@ describe("the note about the laptop's branch", () => {
     expect(says()).toBeUndefined()
   })
 
-  it("stays closed until the reader opens another branch, also after a reload", () => {
+  it("doesn't come after the reader picked the branch, until a reload or a restart of the server", () => {
+    const note = laptop("main", false, "feature-x")
+    const { rerender, unmount } = render(link("feature-x"))
+    hear("laptop", laptop("feature-x", true))
+    rerender(link())
+    sendBranches()
+    hear("laptop", note)
+    expect(says()).toBeUndefined()
+    // A new build of the same page is no reason either.
+    rerender(
+      <Page>
+        <ReviewShell key="newer build" project={{ ...BUILD, deploymentId: "d2" }} />
+      </Page>,
+    )
+    sendBranches()
+    hear("laptop", note)
+    expect(says()).toBeUndefined()
+    hear("laptop", { ...note, since: "restart" })
+    expect(says()).toBe(IS_ON("feature-x"))
+    unmount()
+    render(link())
+    sendBranches()
+    hear("laptop", note)
+    expect(says()).toBe(IS_ON("feature-x"))
+  })
+
+  it("stays closed on this branch, also after a reload", () => {
     const note = laptop("feature-x", false, "feature-y")
     const { unmount } = render(link("feature-x"))
     hear("laptop", note)
@@ -221,13 +266,15 @@ describe("the note about the laptop's branch", () => {
     const again = render(link("feature-x"))
     hear("laptop", note)
     expect(says()).toBeUndefined()
+    again.unmount()
 
-    again.rerender(link("feature-z"))
+    const other = render(link("feature-z"))
     hear("laptop", laptop("feature-z", false, "feature-y"))
-    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
-    again.rerender(link("feature-x"))
+    expect(says()).toBe(IS_ON("feature-y"))
+    other.unmount()
+    render(link("feature-x"))
     hear("laptop", note)
-    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
+    expect(says()).toBe(IS_ON("feature-y"))
   })
 
   it("closes in one project only", () => {
@@ -314,10 +361,10 @@ describe("the popup that points at the branch menu", () => {
     expect(announced.getAttribute("aria-live")).toBe("polite")
     expect(announced.textContent).toBe("")
     hear("laptop", laptop("feature-x", true))
-    hear("laptop", away)
+    hear("laptop", changed("feature-x", "feature-y", 1))
     rerender(link("feature-y"))
     expect(screen.getByTestId("laptop-announcement")).toBe(announced)
-    expect(announced.textContent).toBe("Your laptop switched to branch feature-y, so this page did too.")
+    expect(announced.textContent).toBe("Your laptop is working on branch feature-y, so this page opened it.")
     fireEvent.click(dismiss())
     expect(announced.textContent).toBe("")
   })

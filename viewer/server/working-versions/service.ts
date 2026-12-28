@@ -53,6 +53,10 @@ export interface LaptopState {
   isCheckedOut: boolean
   /** The checked-out branch that was synced last. */
   on: string
+  /** The branch where files changed last, or that the laptop went to, and when. Null while this server has seen neither. */
+  changed: { branch: string; at: number } | null
+  /** When this server started. */
+  since: string
 }
 
 export interface WorkingVersions {
@@ -173,6 +177,12 @@ export function createWorkingVersions(deps: {
   const openPages = new Map<string, number>()
   /** Versions with work that came in while they weren't running and no page was open. */
   const notStarted = new Set<string>()
+  const since = new Date(now()).toISOString()
+  /** Where each person changed something last, per project. An open page of theirs goes there. */
+  const lastChange = new Map<string, { versionId: string; at: number }>()
+  const changeKey = (userId: string, projectId: string): string => `${userId} ${projectId}`
+  const noteChange = ({ userId, projectId, id }: WorkingVersion): void =>
+    void lastChange.set(changeKey(userId, projectId), { versionId: id, at: now() })
   const changed = (projectId: string): void => {
     for (const listener of listeners.get(projectId) ?? []) listener()
   }
@@ -398,13 +408,16 @@ export function createWorkingVersions(deps: {
         const ref = liveRef(version.userId, versionId)
         const facts = await store.facts(project.id, ref, version.branch)
         if (!facts || facts.commit === version.commitSha) return null
-        await addToHistory(version, await store.entries(project.id, ref, version.commitSha))
+        const entries = await store.entries(project.id, ref, version.commitSha)
+        await addToHistory(version, entries)
         const updated = await storage.updateWorkingVersion(versionId, {
           commitSha: facts.commit,
           uncommittedFiles: facts.uncommittedFiles,
           unpushedCommits: facts.unpushedCommits,
           updatedAt: new Date(now()).toISOString(),
         })
+        // The end of a turn can bring only what Claude said.
+        if (entries.some((entry) => entry.files.length > 0)) noteChange(version)
         return { updated, project }
       })
       if (!pushed) return
@@ -436,6 +449,7 @@ export function createWorkingVersions(deps: {
       // The new one first: an open page that looks in between must not see a laptop that is nowhere.
       await storage.updateWorkingVersion(version.id, { checkedOut: true, syncedAt: new Date(now()).toISOString() })
       if (before) await storage.updateWorkingVersion(before.version.id, { checkedOut: false })
+      if (before) noteChange(version)
       changed(project.id)
       // Somebody's work may have reached GitHub by now.
       await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
@@ -452,9 +466,20 @@ export function createWorkingVersions(deps: {
     async laptop(user, projectId, branch) {
       const page = branch ?? (await storage.getProject(projectId))?.repoConfig?.branch
       if (user === null || page === undefined) return null
-      const checkedOut = (await versionsOf(projectId)).filter((v) => v.userId === user.id && v.checkedOut)
+      const versions = (await versionsOf(projectId)).filter((v) => v.userId === user.id)
+      const checkedOut = versions.filter((v) => v.checkedOut)
       const [last] = checkedOut.sort((a, b) => (b.syncedAt ?? "").localeCompare(a.syncedAt ?? ""))
-      return last ? { page, isCheckedOut: checkedOut.some((v) => v.branch === page), on: last.branch } : null
+      if (!last) return null
+      const change = lastChange.get(changeKey(user.id, projectId))
+      // By its id, because a branch can get another name.
+      const where = versions.find((v) => v.id === change?.versionId)
+      return {
+        page,
+        isCheckedOut: checkedOut.some((v) => v.branch === page),
+        on: last.branch,
+        changed: change && where ? { branch: where.branch, at: change.at } : null,
+        since,
+      }
     },
     async report(versionId, clone, problem) {
       await lock.run(`problems:${versionId}`, async () => {

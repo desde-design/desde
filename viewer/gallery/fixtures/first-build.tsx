@@ -128,7 +128,7 @@ function WithMenu({
   return page(state, managerRoutes({ deployments: { building: RUNNING, failed: FAILED, waiting: [], none: [] }[state] }), branch)
 }
 
-const ELSEWHERE: LaptopState = { page: "feature-x", isCheckedOut: false, on: "checkout-redesign" }
+const ELSEWHERE: LaptopState = { page: "feature-x", isCheckedOut: false, on: "checkout-redesign", changed: null, since: "" }
 
 const RUNNING = [
   sampleDeployment({

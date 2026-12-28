@@ -9,16 +9,35 @@ import { useRouterReplace } from "./use-router-refresh"
 interface Move {
   from: { branch: string; href: string }
   to: string
-  hasArrived: boolean
 }
 
-type Seen = Pick<LaptopState, "page" | "isCheckedOut">
+/** The last change that the open pages of a project know of. */
+interface Seen {
+  slug: string
+  at: number
+  /** Which start of the server said it. */
+  since: string
+}
+
+/** The page of a branch. The project's own page has none. */
+interface Place {
+  slug: string
+  branch: string | undefined
+}
+
+interface Remembered<T> {
+  read(): T | null
+  write(value: T): void
+}
 
 interface Memory {
-  /** What the server last said about the laptop, on whichever page was open. */
-  lastSeen: { read(): Seen | null; write(seen: Seen): void }
+  lastSeen: Remembered<Seen>
+  lastPlace: Remembered<Place>
   move: Move | null
   setMove(move: Move | null): void
+  /** True on a page that the reader went to by themselves, so they know that it shows another branch. */
+  isPicked: boolean
+  setIsPicked(isPicked: boolean): void
   closed: Closed
   setClosed(slug: string, branch: string | null): void
   /** The text of the note on screen, or nothing. */
@@ -56,26 +75,28 @@ function closedWith(closed: Closed, slug: string, branch: string | null): Closed
   return branch === null ? others : { ...others, [slug]: branch }
 }
 
-function createLastSeen(): Memory["lastSeen"] {
-  let last: Seen | null = null
+function remember<T>(): Remembered<T> {
+  let last: T | null = null
   return {
     read: () => last,
-    write: (seen) => {
-      last = seen
+    write: (value) => {
+      last = value
     },
   }
 }
 
 function useMemory(): Memory {
-  const [lastSeen] = useState(createLastSeen)
+  const [lastSeen] = useState(() => remember<Seen>())
+  const [lastPlace] = useState(() => remember<Place>())
   const [move, setMove] = useState<Move | null>(null)
+  const [isPicked, setIsPicked] = useState(false)
   const [closed, setClosedState] = useState(readClosed)
   const setClosed = useCallback((slug: string, branch: string | null) => {
     setClosedState((before) => closedWith(before, slug, branch))
     saveClosed(closedWith(readClosed(), slug, branch))
   }, [])
   const [announced, setAnnounced] = useState("")
-  return { lastSeen, move, setMove, closed, setClosed, announced, setAnnounced }
+  return { lastSeen, lastPlace, move, setMove, isPicked, setIsPicked, closed, setClosed, announced, setAnnounced }
 }
 
 /**
@@ -105,38 +126,43 @@ export interface LaptopLine {
 }
 
 /**
- * Takes an open page along when its reader goes to another branch on their
- * laptop (X44), and gives the line that says so, or the note that the page
- * shows another branch than the laptop is on (X45).
+ * Takes an open page to the branch where its reader's laptop changes something,
+ * whichever branch it shows, and gives the line that says so (decision 41). A
+ * page that was loaded on another branch than the laptop's gets a line too.
  *
- * The server sends where the laptop is, not that it moved. So a page follows
- * only when its own branch was checked out a moment ago, and a page the reader
- * went back to stays.
+ * The server says where the last change was, and when. So a page goes along
+ * once for each change, and a page the reader went back to stays until the next.
  */
 export function useFollowLaptop(slug: string, branch: string | undefined, laptop: LaptopState | null): LaptopLine | null {
   const alone = useMemory()
-  const { lastSeen, move, setMove, closed, setClosed, setAnnounced } = useContext(Context) ?? alone
+  const { lastSeen, lastPlace, move, setMove, isPicked, setIsPicked, closed, setClosed, setAnnounced } = useContext(Context) ?? alone
   const closedOn = closed[slug] ?? null
   const replace = useRouterReplace()
 
   useEffect(() => {
-    if (laptop === null) return
-    const before = lastSeen.read()
-    lastSeen.write(laptop)
-    if (before?.page === laptop.page && before.isCheckedOut && !laptop.isCheckedOut) {
-      const href = branch === undefined ? `/project/${encodeURIComponent(slug)}` : branchHref(slug, branch)
-      setMove({ from: { branch: laptop.page, href }, to: laptop.on, hasArrived: false })
-      // The next page belongs to the laptop too, also when the laptop is already gone again.
-      lastSeen.write({ page: laptop.on, isCheckedOut: true })
-      replace(branchHref(slug, laptop.on))
-    }
-  }, [slug, branch, laptop, lastSeen, setMove, replace])
+    const before = lastPlace.read()
+    lastPlace.write({ slug, branch })
+    if (before?.slug !== slug || before.branch === branch) return
+    const hasFollowed = move !== null && move.to === branch
+    setIsPicked(!hasFollowed)
+    if (!hasFollowed) setMove(null)
+  }, [slug, branch, lastPlace, move, setMove, setIsPicked])
 
   useEffect(() => {
-    if (move === null) return
-    if (branch === move.to && !move.hasArrived) setMove({ ...move, hasArrived: true })
-    if (branch !== move.to && move.hasArrived) setMove(null)
-  }, [branch, move, setMove])
+    if (laptop === null) return
+    const { page, changed, since } = laptop
+    const last = lastSeen.read()
+    const before = last?.slug === slug ? last : null
+    lastSeen.write({ slug, since, at: Math.max(changed?.at ?? 0, before?.at ?? 0) })
+    // A page that was just loaded shows what was asked for.
+    if (before === null) return
+    // The server has started again, which is like a page that was just loaded.
+    if (before.since !== since) setIsPicked(false)
+    if (changed === null || changed.at <= before.at || changed.branch === page) return
+    const href = branch === undefined ? `/project/${encodeURIComponent(slug)}` : branchHref(slug, branch)
+    setMove({ from: { branch: page, href }, to: changed.branch })
+    replace(branchHref(slug, changed.branch))
+  }, [slug, branch, laptop, lastSeen, setMove, setIsPicked, replace])
 
   useEffect(() => {
     if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosed(slug, null)
@@ -145,11 +171,11 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
   let line: LaptopLine | null = null
   if (move !== null && branch === move.to) {
     line = {
-      text: `Your laptop switched to branch ${move.to}, so this page did too.`,
+      text: `Your laptop is working on branch ${move.to}, so this page opened it.`,
       link: { href: move.from.href, label: `Back to ${move.from.branch}` },
       close: () => setMove(null),
     }
-  } else if (laptop !== null && !laptop.isCheckedOut && closedOn !== laptop.page && move?.to !== laptop.on) {
+  } else if (laptop !== null && !laptop.isCheckedOut && !isPicked && move === null && closedOn !== laptop.page) {
     line = {
       text: `Your laptop is on branch ${laptop.on}.`,
       link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },

@@ -291,9 +291,9 @@ function FollowedLaptop() {
         routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
         run={async (cancelled) => {
           await showVersions(VERSIONS, false, cancelled)
-          await sendLaptop({ page: "feature-x", isCheckedOut: true, on: "feature-x" }, cancelled)
+          await sendLaptop({ page: "feature-x", isCheckedOut: true, on: "feature-x", changed: null, since: "" }, cancelled)
           await new Promise((done) => setTimeout(done, 50))
-          await sendLaptop({ page: "feature-x", isCheckedOut: false, on: "new-footer" }, cancelled)
+          await sendLaptop({ page: "feature-x", isCheckedOut: false, on: "new-footer", changed: { branch: "new-footer", at: 1 }, since: "" }, cancelled)
           setBranch("new-footer")
         }}
       />
@@ -309,7 +309,7 @@ function LaptopElsewhere({ isCollapsed = false }: { isCollapsed?: boolean }) {
       run={async (cancelled) => {
         await showVersions(VERSIONS, false, cancelled)
         await sendLaptop(
-          { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name" },
+          { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name", changed: null, since: "" },
           cancelled,
         )
         if (!isCollapsed) return

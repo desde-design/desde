@@ -1022,7 +1022,7 @@ describe("working versions", () => {
     })
 
     describe("an open page hears where the laptop is", () => {
-      type Laptop = { page: string; isCheckedOut: boolean; on: string }
+      type Laptop = { page: string; isCheckedOut: boolean; on: string; changed: { branch: string; at: number } | null; since: string }
       const page = async (user: User, branch?: string) => {
         const query = branch === undefined ? "" : `?branch=${branch}`
         const { events, named } = await follow(user, `/projects/${project.id}/prototype-origin/stream${query}`)
@@ -1040,12 +1040,12 @@ describe("working versions", () => {
         const onOwn = () => own.events<{ laptop?: Laptop }>().at(-1)?.laptop
         const main = await page(people.mo)
         const anas = await page(people.ana)
-        expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-x" })
-        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-x" }))
+        expect(onOwn()).toMatchObject({ page: "feature-x", isCheckedOut: true, on: "feature-x" })
+        await waitFor(() => expect(main.laptop()).toMatchObject({ page: "main", isCheckedOut: false, on: "feature-x" }))
         const moved = await onNewBranch(people.mo, mo, "feature-y")
         await synced(moved, mo)
-        await waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: false, on: "feature-y" }))
-        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(onOwn()).toMatchObject({ page: "feature-x", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(main.laptop()).toMatchObject({ page: "main", isCheckedOut: false, on: "feature-y" }))
         await settled()
         expect(anas.times()).toBe(0)
       })
@@ -1056,9 +1056,9 @@ describe("working versions", () => {
         await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "main" })
         await synced(mo)
         const main = await page(people.mo)
-        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: true, on: "main" }))
+        await waitFor(() => expect(main.laptop()).toMatchObject({ page: "main", isCheckedOut: true, on: "main" }))
         await synced(await onNewBranch(people.mo, mo, "feature-y"), mo)
-        await waitFor(() => expect(main.laptop()).toEqual({ page: "main", isCheckedOut: false, on: "feature-y" }))
+        await waitFor(() => expect(main.laptop()).toMatchObject({ page: "main", isCheckedOut: false, on: "feature-y" }))
       })
 
       it("that both branches are checked out, with two worktrees", async () => {
@@ -1068,7 +1068,7 @@ describe("working versions", () => {
         // A second worktree left nothing.
         await synced(await onNewBranch(people.mo, mo, "feature-y"))
         const onOwn = () => own.events<{ laptop?: Laptop }>().at(-1)?.laptop
-        await waitFor(() => expect(onOwn()).toEqual({ page: "feature-x", isCheckedOut: true, on: "feature-y" }))
+        await waitFor(() => expect(onOwn()).toMatchObject({ page: "feature-x", isCheckedOut: true, on: "feature-y" }))
       })
 
       it("the branch that was synced last, also when nothing changed there", async () => {
@@ -1080,6 +1080,74 @@ describe("working versions", () => {
         await waitFor(() => expect(main.laptop()?.on).toBe("feature-y"))
         await says(mo)
         await waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
+      })
+
+      it("where the last change was, and not where a turn changed nothing", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const main = await page(people.mo)
+        await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-x"))
+        const first = main.laptop()!.changed!.at
+
+        // A second worktree. Its first sync brings the change it was made with.
+        const second = await onNewBranch(people.mo, mo, "feature-y")
+        await writeFile(join(second.repo, "a.txt"), "on feature-y")
+        await synced(second)
+        await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-y"))
+        const { at } = main.laptop()!.changed!
+        expect(at).toBeGreaterThan(first)
+
+        // A turn over there that changes nothing, and one that only says something.
+        await says(mo)
+        await waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
+        expect(main.laptop()?.changed).toEqual({ branch: "feature-y", at })
+      })
+
+      it("a change that the server counts only after the laptop has said it is done", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const main = await page(people.mo)
+        const second = await onNewBranch(people.mo, mo, "feature-y")
+        // The usual order: git answers first.
+        const counted = versions.onPushed
+        let count = (): void => undefined
+        const waiting = new Promise<void>((done) => (count = done))
+        versions.onPushed = async (id) => (await waiting, counted(id))
+        await writeFile(join(second.repo, "a.txt"), "on feature-y")
+        await second.sync()
+        await says(second)
+        await waitFor(() => expect(main.laptop()?.on).toBe("feature-y"))
+        expect(main.laptop()?.changed?.branch).toBe("feature-x")
+        count()
+        await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-y"))
+        const { at } = main.laptop()!.changed!
+        await says(second)
+        await settled()
+        expect(main.laptop()?.changed?.at).toBe(at)
+      })
+
+      it("a switch of branches as a change, also when no file is different", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const other = await onNewBranch(people.mo, mo, "feature-y")
+        await synced(other, mo)
+        const main = await page(people.mo)
+        await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-y"))
+        const { at } = main.laptop()!.changed!
+        await says(mo, other)
+        await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-x"))
+        expect(main.laptop()!.changed!.at).toBeGreaterThan(at)
+      })
+
+      it("nothing about a change from before the server started", async () => {
+        const mo = await syncedVersion(people.mo)
+        await synced(mo)
+        const before = await page(people.mo)
+        await waitFor(() => expect(before.laptop()?.changed?.branch).toBe("feature-x"))
+        await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+        const after = await page(people.mo)
+        await waitFor(() => expect(after.laptop()).toMatchObject({ on: "feature-x", changed: null }))
+        expect(after.laptop()!.since).not.toBe(before.laptop()!.since)
       })
 
       it("nothing for a person who never synced this project, or where unpushed work can't be shown", async () => {
