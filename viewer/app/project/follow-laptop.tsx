@@ -127,7 +127,7 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
 
   if (move !== null && branch === move.to) {
     return {
-      text: `Now showing ${move.to}.`,
+      text: `Your laptop switched to branch ${move.to}, so this page did too.`,
       link: { href: move.from.href, label: `Back to ${move.from.branch}` },
       close: () => setMove(null),
     }
@@ -135,7 +135,7 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
   if (laptop === null || laptop.isCheckedOut || closedOn === laptop.page) return null
   if (move !== null && move.to === laptop.on) return null
   return {
-    text: `Your laptop is on ${laptop.on}.`,
+    text: `Your laptop is on branch ${laptop.on}.`,
     link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },
     close: () => setClosed(slug, laptop.page),
   }

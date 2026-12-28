@@ -98,10 +98,10 @@ describe("a page that shows the branch the laptop left", () => {
     expect(says()).toBeUndefined()
 
     rerender(link("feat/a b"))
-    expect(says()).toBe("Now showing feat/a b. Back to feature-x")
+    expect(says()).toBe("Your laptop switched to branch feat/a b, so this page did too. Back to feature-x")
     expect(goesTo("Back to feature-x")).toBe("/project/demo/feature-x")
     hear("laptop", laptop("feat/a b", true))
-    expect(says()).toBe("Now showing feat/a b. Back to feature-x")
+    expect(says()).toBe("Your laptop switched to branch feat/a b, so this page did too. Back to feature-x")
   })
 
   it("stays after the reader went back", () => {
@@ -113,7 +113,7 @@ describe("a page that shows the branch the laptop left", () => {
     rerender(link("feature-x"))
     hear("laptop", laptop("feature-x", false, "feature-y"))
     expect(router.replace).toHaveBeenCalledTimes(1)
-    expect(says()).toBe("Your laptop is on feature-y. Open feature-y")
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
     // And the line about following doesn't come back when the reader opens feature-y again.
     rerender(link("feature-y"))
     hear("laptop", laptop("feature-y", true))
@@ -127,7 +127,7 @@ describe("a page that shows the branch the laptop left", () => {
     hear("laptop", laptop("main", false, "feature-y"))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
     rerender(link("feature-y"))
-    expect(says()).toBe("Now showing feature-y. Back to main")
+    expect(says()).toBe("Your laptop switched to branch feature-y, so this page did too. Back to main")
     expect(goesTo("Back to main")).toBe("/project/demo")
   })
 
@@ -164,7 +164,7 @@ describe("a page that shows the branch the laptop left", () => {
     hear("laptop", laptop("feature-x", false, "feature-y"))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
     rerender(page("feature-y"))
-    expect(says()).toBe("Now showing feature-y. Back to feature-x")
+    expect(says()).toBe("Your laptop switched to branch feature-y, so this page did too. Back to feature-x")
   })
 
   it("goes along when the page itself was made anew in between", () => {
@@ -184,11 +184,11 @@ describe("the note about the laptop's branch", () => {
   it("shows on a page of a branch that isn't checked out, and that page stays", () => {
     render(link("feature-x"))
     hear("laptop", laptop("feature-x", false, "feature-y"))
-    expect(says()).toBe("Your laptop is on feature-y. Open feature-y")
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
     expect(goesTo("Open feature-y")).toBe("/project/demo/feature-y")
     // The reader goes on to a third branch. This page never showed what they left.
     hear("laptop", laptop("feature-x", false, "feature-z"))
-    expect(says()).toBe("Your laptop is on feature-z. Open feature-z")
+    expect(says()).toBe("Your laptop is on branch feature-z. Open feature-z")
     expect(router.replace).not.toHaveBeenCalled()
   })
 
@@ -214,10 +214,10 @@ describe("the note about the laptop's branch", () => {
 
     again.rerender(link("feature-z"))
     hear("laptop", laptop("feature-z", false, "feature-y"))
-    expect(says()).toBe("Your laptop is on feature-y. Open feature-y")
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
     again.rerender(link("feature-x"))
     hear("laptop", note)
-    expect(says()).toBe("Your laptop is on feature-y. Open feature-y")
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
   })
 
   it("closes in one project only", () => {
