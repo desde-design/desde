@@ -32,7 +32,7 @@ export function isEnvFile(path: string): boolean {
 }
 
 /** Files that differ from HEAD and are not sent: uncommitted `.env` files, big files, repos inside the repo. */
-async function findSkipped(repo: string): Promise<SkippedFile[]> {
+export async function findSkipped(repo: string): Promise<SkippedFile[]> {
   const status = splitNul(
     await git(repo, ["status", "--porcelain=v1", "-z", "-uall", "--no-renames", "--ignored=matching"]),
   )

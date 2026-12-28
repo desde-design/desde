@@ -57,6 +57,18 @@ it("offers three ways to settle a conflict", async () => {
   ])
 })
 
+it("says whether a repo syncs, with /desde:status", async () => {
+  expect(await readFile("claude-plugin/commands/status.md", "utf8")).toContain('dist/desde.mjs" status`')
+  const repo = await makeRepo()
+  const said = await new Promise<string>((done) => {
+    const child = spawn(process.execPath, [PROGRAM, "status"], { cwd: repo, stdio: ["ignore", "pipe", "ignore"] })
+    let out = ""
+    child.stdout.on("data", (chunk) => (out += chunk))
+    child.on("close", () => done(out))
+  })
+  expect(said).toBe("This repo isn't connected to Desde. Run `/desde:connect` to start.\n")
+})
+
 describe("the built program as a hook", () => {
   const run = (cwd: string, input: string, env: Record<string, string> = {}) =>
     new Promise<{ code: number | null; out: string }>((done) => {

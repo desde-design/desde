@@ -97,14 +97,15 @@ export function renameVersion(server: string, token: string, id: string, branch:
 
 /**
  * Says which version this checkout is on now, and which one it left. Returns
- * who else is working on the branch, and the path of the branch's page.
+ * who else is working on the branch, the path of the branch's page, and the
+ * project's name.
  */
 export function tellCheckout(
   server: string,
   token: string,
   id: string,
   left: string | null,
-): Promise<{ others: AlsoWorking[]; link?: string }> {
+): Promise<{ others: AlsoWorking[]; link?: string; project?: string }> {
   return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)
 }
 

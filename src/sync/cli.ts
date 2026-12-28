@@ -4,6 +4,7 @@ import { git, tryGit } from "./git"
 import { handleHook, newAddressLine, startDetachedSync, type HookInput } from "./hook"
 import { crashMessage, messageFor } from "./messages"
 import { runSync } from "./run-sync"
+import { describeStatus } from "./status"
 import type { ConflictChoice } from "./sync"
 
 const CONFLICT_FLAGS: [flag: string, keep: ConflictChoice][] = [
@@ -70,6 +71,9 @@ async function main(): Promise<void> {
     case "disconnect":
       await disconnect(await git(cwd, ["rev-parse", "--show-toplevel"]))
       console.log("This copy of the repo no longer syncs with Desde. Work that is already there stays. Run /desde:connect to start again.")
+      return
+    case "status":
+      console.log(await describeStatus(cwd))
       return
     case "sync": {
       const keep = CONFLICT_FLAGS.filter(([flag]) => args.includes(flag)).map(([, side]) => side)

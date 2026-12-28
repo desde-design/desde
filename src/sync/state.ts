@@ -5,7 +5,8 @@ import { join, resolve } from "node:path"
 import { git } from "./git"
 import type { SyncOutcome } from "./sync"
 
-const stateFolder = async (repo: string): Promise<string> =>
+/** Where `stateDir` is, without making it. */
+export const stateFolder = async (repo: string): Promise<string> =>
   resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde")
 
 /** This checkout's own folder for sync, inside its git folder. */
@@ -79,6 +80,19 @@ export async function anyTurnActive(dir: string): Promise<boolean> {
   return false
 }
 
+/** How many open sessions on this checkout are at work. Unlike `anyTurnActive`, it removes nothing. */
+export async function countActiveTurns(dir: string): Promise<number> {
+  let count = 0
+  for (const name of await readdir(join(dir, "turns")).catch(() => [])) {
+    const turn = await readJson<Turn>(join(dir, "turns", name))
+    if (turn && (turn.running || turn.agents > 0) && (await alive(turn))) count++
+  }
+  return count
+}
+
+/** True while a process holds the lock of `withSyncLock`. */
+export const isSyncing = async (dir: string): Promise<boolean> => alive(await readJson<Owner>(join(dir, "lock.json")))
+
 /**
  * Runs `work` for one process at a time. When another one is at work it is
  * told to go round again, and this call returns null at once.
@@ -129,6 +143,8 @@ export interface Here {
   others: AlsoWorking[]
   /** The versions in `others` that Claude Code has already named. */
   shown: string[]
+  /** The project's name in Desde. */
+  project?: string
   /** Where that branch opens in Desde. */
   address?: { branch: string; url: string }
 }

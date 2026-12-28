@@ -82,7 +82,7 @@ export function createSyncRoutes(deps: AppDeps): Router {
     res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
   })
 
-  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, and the branch's link. */
+  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, the branch's link, and the project's name. */
   router.put("/sync/versions/:id/checkout", async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
@@ -94,6 +94,7 @@ export function createSyncRoutes(deps: AppDeps): Router {
     res.json({
       others: await deps.workingVersions.checkedOut(found.user, found.version, found.project, left),
       link: branchHref(found.project.slug, found.version.branch),
+      project: found.project.name,
     })
   })
 

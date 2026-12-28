@@ -114,7 +114,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null)
       if (answer) {
         const address = answer.link ? { address: { branch, url: `${link.server}${answer.link}` } } : {}
-        return { branch, outcome, here: { version: version.versionId, others: answer.others, ...address } }
+        return { branch, outcome, here: { version: version.versionId, others: answer.others, project: answer.project, ...address } }
       }
     }
     return { branch, outcome }

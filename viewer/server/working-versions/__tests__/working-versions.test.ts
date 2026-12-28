@@ -845,11 +845,11 @@ describe("working versions", () => {
       expect(await says(ana)).toEqual(["mo"])
     })
 
-    it("gives the laptop the branch's one link", async () => {
+    it("gives the laptop the branch's one link and the project's name", async () => {
       const mo = await syncedVersion(people.mo)
       await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "feat/new card" })
       const got = await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: null })
-      expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card` })
+      expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card`, project: "Demo" })
     })
 
     describe("an open page hears where the laptop is", () => {
