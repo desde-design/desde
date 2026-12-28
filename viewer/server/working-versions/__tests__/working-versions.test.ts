@@ -198,7 +198,7 @@ describe("working versions", () => {
   /** One sync of `repo`, after a turn where Claude said `said`. */
   const syncer = (repo: string, { id, ref }: { id: string; ref: string }, auth: { authorization: string }) => (said: string | null = null) => {
     const target: SyncTarget = { versionId: id, ref, gitUrl: `http://127.0.0.1:${port}/git/${id}.git`, authHeader: auth.authorization }
-    return syncOnce({ repo, target, kind: "claude", turnActive: async () => false, ended: { id: "t", session: "s", said, stopped: false } })
+    return syncOnce({ repo, target, kind: "claude", turnActive: async () => false, ended: { said, stopped: false } })
   }
 
   /** Opens a stream the way a page does. `events` is what it has sent so far. */

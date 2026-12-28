@@ -237,7 +237,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     res.json({
       versionId: found?.versionId ?? null,
       entries: (found?.entries ?? []).map(
-        ({ commitSha, kind, createdAt, files, said, isStopped }) => ({ commitSha, kind, createdAt, files, said, isStopped }),
+        ({ id, commitSha, kind, createdAt, files, said, isStopped }) => ({ id, commitSha, kind, createdAt, files, said, isStopped }),
       ),
     })
   })
@@ -255,10 +255,10 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
   })
 
   /** The lines one entry of the history changed. `opened` lets only the owner in, also not an admin. */
-  router.get("/working-versions/:versionId/history/:commitSha", async (req, res) => {
+  router.get("/working-versions/:versionId/history/:entryId", async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
-    const lines = await versions.changedLines(found.version, String(req.params.commitSha))
+    const lines = await versions.changedLines(found.version, String(req.params.entryId))
     if (lines) res.json(lines)
     else res.status(404).json({ error: "This change is not in the history" })
   })

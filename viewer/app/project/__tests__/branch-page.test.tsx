@@ -133,8 +133,8 @@ afterEach(() => {
 })
 
 describe("the History tab", () => {
-  const entry = (commitSha: string, said: string) => ({
-    ...{ commitSha, kind: "claude", createdAt: "2026-12-23T14:00:00Z", files: ["a.txt"], said, isStopped: false },
+  const entry = (id: string, said: string) => ({
+    ...{ id, commitSha: id, kind: "claude", createdAt: "2026-12-23T14:00:00Z", files: ["a.txt"], said, isStopped: false },
   })
   const streams = {
     "the person's own work": [OWN_WORK, "/working-versions/", "origin", (mark: string) => ({ ...OWN_WORK, origin: VERSION_ORIGIN, version: VERSION, history: mark })],

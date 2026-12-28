@@ -649,6 +649,22 @@ const workingVersionEntryWords: Migration = {
 }
 
 /**
+ * One Claude turn is one entry, however often it synced. Its commit moves while
+ * the turn goes on, so an entry needs a name of its own.
+ */
+const workingVersionEntryId: Migration = {
+  version: 22,
+  description: "working_version_entries.id",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_version_entries ADD COLUMN id TEXT NOT NULL DEFAULT '';
+      UPDATE working_version_entries SET id = commit_sha;
+      CREATE UNIQUE INDEX working_version_entries_by_id ON working_version_entries (version_id, id);
+    `)
+  },
+}
+
+/**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
  * `project_repo_configs` in sqlite-storage.ts for why a versioned mechanism
@@ -680,6 +696,7 @@ export const MIGRATIONS: Migration[] = [
   commentBranch,
   workingVersionProblems,
   workingVersionEntryWords,
+  workingVersionEntryId,
 ]
 
 /**

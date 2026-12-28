@@ -11,7 +11,7 @@ import { projectAtBranch } from "../serve/branch-address"
 import type { FirstBuildState } from "../serve/shown-key"
 import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionEntry, WorkingVersionProblem } from "../storage/types"
 import type { ChangedLines } from "./changed-lines"
-import type { GitStore } from "./git-store"
+import type { GitStore, StoredEntry } from "./git-store"
 import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
 import { liveRef, newVersionId } from "./version-id"
 
@@ -99,10 +99,10 @@ export interface WorkingVersions {
    * version there.
    */
   history(user: User | null, projectId: string, branch: string | undefined, limit: number): Promise<{ versionId: string; entries: WorkingVersionEntry[] } | null>
-  /** Another value as soon as that history has a new entry. */
+  /** Another value as soon as that history has changed. */
   historyMark(user: User | null, projectId: string, branch: string | undefined): Promise<string | null>
   /** The lines that one entry of this version changed, or null when there is no such entry. */
-  changedLines(version: WorkingVersion, commitSha: string): Promise<ChangedLines | null>
+  changedLines(version: WorkingVersion, entryId: string): Promise<ChangedLines | null>
   /** Starts it when it isn't running, and brings it up to date. */
   start(version: WorkingVersion, project: Project): Promise<void>
   /**
@@ -219,12 +219,39 @@ export function createWorkingVersions(deps: {
   const ofBranch = async (user: User, projectId: string, branch: string): Promise<WorkingVersion | undefined> =>
     newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
 
-  const history: WorkingVersions["history"] = async (user, projectId, branch, limit) => {
+  const historyOf = async (user: User | null, projectId: string, branch: string | undefined): Promise<WorkingVersion | null> => {
     const project = await storage.getProject(projectId)
     const page = branch ?? project?.repoConfig?.branch
     if (user === null || !project || page === undefined || !(await canRead(user, project))) return null
-    const version = await ofBranch(user, projectId, page)
-    return version ? { versionId: version.id, entries: await storage.listWorkingVersionEntries(version.id, limit) } : null
+    return (await ofBranch(user, projectId, page)) ?? null
+  }
+
+  /**
+   * Adds what a push brought to a version's history. Every sync of a Claude turn
+   * goes into the turn's one entry: it starts where the first one started, and
+   * ends at the last one. A turn that took everything back has no entry.
+   */
+  const addToHistory = async ({ id: versionId, projectId }: WorkingVersion, found: StoredEntry[]): Promise<void> => {
+    const entries = new Map<string, WorkingVersionEntry>()
+    const gone = new Set<string>()
+    for (const { turn, commit, base, at, files: own, said, ...entry } of found) {
+      const id = turn ?? commit
+      const before = entries.get(id) ?? (turn === null || gone.has(id) ? null : await storage.getWorkingVersionEntry(versionId, id))
+      let files = own
+      if (before?.baseSha) {
+        const touched = new Set([...before.files, ...own])
+        files = (await store.changedFiles(projectId, before.baseSha, commit)).filter((file) => touched.has(file))
+      }
+      // Out and in again, so that it is the newest one.
+      entries.delete(id)
+      if (files.length === 0) {
+        gone.add(id)
+        continue
+      }
+      gone.delete(id)
+      entries.set(id, { ...entry, versionId, id, commitSha: commit, baseSha: before?.baseSha ?? base, createdAt: at, files, said: said ?? before?.said ?? null })
+    }
+    await storage.saveWorkingVersionEntries(versionId, [...entries.values()], [...gone])
   }
 
   const refresh = async (project: Project, force = false): Promise<void> => {
@@ -300,14 +327,18 @@ export function createWorkingVersions(deps: {
     refresh,
     start,
     view,
-    history,
-    async historyMark(user, projectId, branch) {
-      const found = await history(user, projectId, branch, 1)
-      return found && `${found.versionId} ${found.entries[0]?.commitSha ?? ""}`
+    async history(user, projectId, branch, limit) {
+      const version = await historyOf(user, projectId, branch)
+      return version && { versionId: version.id, entries: await storage.listWorkingVersionEntries(version.id, limit) }
     },
-    async changedLines(version, commitSha) {
-      const entry = await storage.getWorkingVersionEntry(version.id, commitSha)
-      return entry && store.lines(version.projectId, { base: entry.baseSha, commit: commitSha, files: entry.files })
+    async historyMark(user, projectId, branch) {
+      const version = await historyOf(user, projectId, branch)
+      // Every push moves it, also one that takes an entry away.
+      return version && `${version.id} ${version.commitSha ?? ""}`
+    },
+    async changedLines(version, entryId) {
+      const entry = await storage.getWorkingVersionEntry(version.id, entryId)
+      return entry && store.lines(version.projectId, { base: entry.baseSha, commit: entry.commitSha, files: entry.files })
     },
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
@@ -348,22 +379,25 @@ export function createWorkingVersions(deps: {
       return (await canRead(verified.user, found.project)) ? { ...grant, canWrite: true } : null
     },
     async onPushed(versionId) {
-      const found = await withProject(versionId)
-      if (!found) return
-      const { version, project } = found
-      const ref = liveRef(version.userId, versionId)
-      const facts = await store.facts(project.id, ref, version.branch)
-      if (!facts || facts.commit === version.commitSha) return
-      const entries = await store.entries(project.id, ref, version.commitSha)
-      await storage.addWorkingVersionEntries(
-        entries.map(({ commit, base, at, ...entry }) => ({ ...entry, versionId, commitSha: commit, baseSha: base, createdAt: at })),
-      )
-      const updated = await storage.updateWorkingVersion(versionId, {
-        commitSha: facts.commit,
-        uncommittedFiles: facts.uncommittedFiles,
-        unpushedCommits: facts.unpushedCommits,
-        updatedAt: new Date(now()).toISOString(),
+      // One at a time: two syncs of a turn can arrive right after each other, and they change the same entry.
+      const pushed = await lock.run(`history:${versionId}`, async () => {
+        const found = await withProject(versionId)
+        if (!found) return null
+        const { version, project } = found
+        const ref = liveRef(version.userId, versionId)
+        const facts = await store.facts(project.id, ref, version.branch)
+        if (!facts || facts.commit === version.commitSha) return null
+        await addToHistory(version, await store.entries(project.id, ref, version.commitSha))
+        const updated = await storage.updateWorkingVersion(versionId, {
+          commitSha: facts.commit,
+          uncommittedFiles: facts.uncommittedFiles,
+          unpushedCommits: facts.unpushedCommits,
+          updatedAt: new Date(now()).toISOString(),
+        })
+        return { updated, project }
       })
+      if (!pushed) return
+      const { updated, project } = pushed
       changed(project.id)
       // Not waited for: the laptop's push is done, and an install can take minutes.
       void (async () => {

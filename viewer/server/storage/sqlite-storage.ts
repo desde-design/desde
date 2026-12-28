@@ -69,6 +69,7 @@ interface WorkingVersionRow {
 
 interface WorkingVersionEntryRow {
   version_id: string
+  id: string
   commit_sha: string
   kind: WorkingVersionEntry["kind"]
   created_at: string
@@ -80,6 +81,7 @@ interface WorkingVersionEntryRow {
 
 const toWorkingVersionEntry = (row: WorkingVersionEntryRow): WorkingVersionEntry => ({
   versionId: row.version_id,
+  id: row.id,
   commitSha: row.commit_sha,
   kind: row.kind,
   createdAt: row.created_at,
@@ -2375,21 +2377,29 @@ export class SqliteStorage implements StorageAdapter {
     return next
   }
 
-  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
+  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+    const remove = this.db.prepare(`DELETE FROM working_version_entries WHERE version_id = ? AND id = ?`)
     const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO working_version_entries (version_id, commit_sha, kind, created_at, files, base_sha, said, is_stopped)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO working_version_entries (version_id, id, commit_sha, kind, created_at, files, base_sha, said, is_stopped)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    for (const entry of entries) {
-      const { versionId, commitSha, kind, createdAt, files, baseSha, said, isStopped } = entry
-      insert.run(versionId, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
+    this.db.exec("BEGIN")
+    try {
+      for (const id of [...gone, ...entries.map((entry) => entry.id)]) remove.run(versionId, id)
+      for (const { id, commitSha, kind, createdAt, files, baseSha, said, isStopped } of entries) {
+        insert.run(versionId, id, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
     }
   }
 
-  async getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null> {
+  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
     const row = this.db
-      .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? AND commit_sha = ?`)
-      .get(versionId, commitSha) as unknown as WorkingVersionEntryRow | undefined
+      .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? AND id = ?`)
+      .get(versionId, id) as unknown as WorkingVersionEntryRow | undefined
     return row ? toWorkingVersionEntry(row) : null
   }
 

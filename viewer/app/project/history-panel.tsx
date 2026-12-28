@@ -11,7 +11,7 @@ import type { ChangedFile, ChangedLine, ChangedLines } from "../../server/workin
 import { failureMessage, fetchJson } from "../api-client"
 import { LoadFailure } from "../load-failure"
 
-type Entry = Pick<WorkingVersionEntry, "commitSha" | "kind" | "createdAt" | "files" | "said" | "isStopped">
+type Entry = Pick<WorkingVersionEntry, "id" | "commitSha" | "kind" | "createdAt" | "files" | "said" | "isStopped">
 interface History {
   /** The version these are entries of, or null when there are none. */
   versionId: string | null
@@ -40,7 +40,7 @@ export function HistoryPanel({
   projectId: string
   /** The branch whose link is open. Absent for the project's own link, which is about the main branch. */
   branch?: string
-  /** Another value when there is a new entry, so an open list reads them again. */
+  /** Another value when the history changed, so an open list reads them again. */
   mark: string | null
 }) {
   const [history, setHistory] = useState<History | null>(null)
@@ -84,7 +84,7 @@ export function HistoryPanel({
   return (
     <ul className="m-2 flex flex-col overflow-hidden rounded-md border border-border" data-testid="history-list">
       {entries.map((entry) => (
-        <li key={entry.commitSha} className="border-b border-border last:border-b-0">
+        <li key={entry.id} className="border-b border-border last:border-b-0">
           <HistoryEntry versionId={versionId} entry={entry} />
         </li>
       ))}
@@ -93,20 +93,37 @@ export function HistoryPanel({
 }
 
 function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry }) {
-  const { commitSha, createdAt, files, said, isStopped } = entry
+  const { id, commitSha, createdAt, files, said, isStopped } = entry
   const [isOpen, setIsOpen] = useState(false)
-  const [lines, setLines] = useState<ChangedLines | null>(null)
+  /** The lines, and the commit they are of. A turn that goes on moves to another commit. */
+  const [shown, setShown] = useState<{ commitSha: string; lines: ChangedLines } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const kind = isStopped ? `${KINDS[entry.kind]}, stopped` : KINDS[entry.kind]
   const more = files.length - NAMES
 
+  const lines = shown?.lines
+  const isCurrent = shown?.commitSha === commitSha
+
+  useEffect(() => {
+    if (!isOpen || isCurrent) return
+    let isCancelled = false
+    fetchJson<ChangedLines>(`/api/v1/working-versions/${versionId}/history/${encodeURIComponent(id)}`)
+      .then((found) => {
+        if (isCancelled) return
+        setShown({ commitSha, lines: found })
+        setError(null)
+      })
+      .catch((failure: unknown) => {
+        if (!isCancelled) setError(failureMessage(failure))
+      })
+    return () => {
+      isCancelled = true
+    }
+  }, [isOpen, isCurrent, versionId, id, commitSha])
+
   function toggle(): void {
     setIsOpen(!isOpen)
-    if (isOpen || lines) return
     setError(null)
-    fetchJson<ChangedLines>(`/api/v1/working-versions/${versionId}/history/${commitSha}`)
-      .then(setLines)
-      .catch((failure: unknown) => setError(failureMessage(failure)))
   }
 
   return (
@@ -144,11 +161,7 @@ function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry })
       </Button>
       {isOpen ? (
         <div className="flex flex-col gap-3 px-3 pb-3" data-testid="history-lines">
-          {error ? (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          ) : lines ? (
+          {lines ? (
             <>
               {lines.files.map((file) => (
                 <FileChange key={file.path} file={file} />
@@ -157,6 +170,10 @@ function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry })
                 <p className="text-xs text-muted-foreground">{count(lines.moreFiles, "more file")} not shown</p>
               ) : null}
             </>
+          ) : error ? (
+            <p role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
           ) : (
             <p className="text-xs text-muted-foreground">Loading</p>
           )}

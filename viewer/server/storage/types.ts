@@ -667,9 +667,12 @@ export interface WorkingVersionPatch {
   syncedAt?: string
 }
 
-/** One saved step in a working version's history. */
+/** One saved step in a working version's history. A whole Claude turn is one, however often it synced. */
 export interface WorkingVersionEntry {
   versionId: string
+  /** Stays the same while its turn goes on. For anything else it is the commit. */
+  id: string
+  /** The last commit that belongs to it. */
   commitSha: string
   /** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
   kind: "claude" | "hand" | "hand-or-claude" | "combined"
@@ -1361,11 +1364,15 @@ export interface StorageAdapter {
   listWorkingVersions(projectId: string): Promise<WorkingVersion[]>
   /** Throws `NotFoundError` on an unknown id. */
   updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion>
-  /** Adding the same commit twice keeps the first. */
-  addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void>
+  /**
+   * Adds entries, the newest one last, and removes the ones with an id in
+   * `gone`. An entry takes the place of an earlier one with its id, as the
+   * newest. All of it is one change.
+   */
+  saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void>
   /** Newest first. */
   listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
-  getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null>
+  getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>

@@ -1201,17 +1201,16 @@ export class InMemoryStorage implements StorageAdapter {
     return structuredClone(next)
   }
 
-  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
-    for (const entry of entries) {
-      const known = this.workingVersionEntries.some(
-        (e) => e.versionId === entry.versionId && e.commitSha === entry.commitSha,
-      )
-      if (!known) this.workingVersionEntries.push(structuredClone(entry))
-    }
+  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+    const replaced = new Set([...gone, ...entries.map((entry) => entry.id)])
+    this.workingVersionEntries = [
+      ...this.workingVersionEntries.filter((e) => e.versionId !== versionId || !replaced.has(e.id)),
+      ...structuredClone(entries),
+    ]
   }
 
-  async getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null> {
-    const found = this.workingVersionEntries.find((e) => e.versionId === versionId && e.commitSha === commitSha)
+  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
+    const found = this.workingVersionEntries.find((e) => e.versionId === versionId && e.id === id)
     return found ? structuredClone(found) : null
   }
 

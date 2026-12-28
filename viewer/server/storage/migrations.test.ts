@@ -1222,6 +1222,8 @@ describe("migration 19: a comment records its branch", () => {
         ALTER TABLE comments DROP COLUMN is_branch_deleted;
         ALTER TABLE working_versions DROP COLUMN problems;
         ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
@@ -1249,6 +1251,8 @@ describe("migration 20: each clone has its own sync problem", () => {
       db.exec(`
         ALTER TABLE working_versions DROP COLUMN problems;
         ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
@@ -1274,6 +1278,8 @@ describe("migration 21: an entry keeps what Claude said, and where its lines sta
       await new SqliteStorage(dbPath).close()
       const db = new DatabaseSync(dbPath)
       db.exec(`
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
@@ -1287,6 +1293,35 @@ describe("migration 21: an entry keeps what Claude said, and where its lines sta
       expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
         { commitSha: "c1", files: ["a.txt"], baseSha: null, said: null, isStopped: false },
       ])
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 22: an entry has a name of its own", () => {
+  it("names the older ones after their commit, and keeps their order", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-22-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
+        PRAGMA user_version = 21;
+        INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
+          ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]'),
+          ('v1', 'c2', 'hand', '2026-02-02T00:00:00.000Z', '["b.txt"]');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+        { id: "c2", commitSha: "c2" },
+        { id: "c1", commitSha: "c1" },
+      ])
+      expect(await store.getWorkingVersionEntry("v1", "c1")).toMatchObject({ files: ["a.txt"] })
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })

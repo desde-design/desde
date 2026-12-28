@@ -18,6 +18,8 @@ export interface StoredEntry {
   said: string | null
   /** The turn ended before Claude was done. */
   isStopped: boolean
+  /** The Claude turn it belongs to. Null for other changes, and from an older plugin. */
+  turn: string | null
 }
 
 export interface VersionFacts {
@@ -41,8 +43,13 @@ export interface GitStore {
   isIn(projectId: string, ref: string, commit: string): Promise<boolean>
   /** How many commits GitHub's branch has that this version does not. */
   behind(projectId: string, ref: string, branch: string): Promise<number>
-  /** The entries after `since` that changed a file, oldest first. */
+  /**
+   * The entries after `since`, oldest first. Those without a file are left out,
+   * except in a turn: one of them can bring what Claude said at its end.
+   */
   entries(projectId: string, ref: string, since: string | null): Promise<StoredEntry[]>
+  /** The files that differ between two commits. */
+  changedFiles(projectId: string, from: string, to: string): Promise<string[]>
   /** The lines of `files` that differ between two commits. Without `base`, since the commit before `commit`. */
   lines(projectId: string, entry: { base: string | null; commit: string; files: string[] }): Promise<ChangedLines>
   remove(projectId: string): Promise<void>
@@ -59,6 +66,8 @@ function readSaid(encoded: string): string | null {
     return null
   }
 }
+/** The only form the plugin writes. A commit's name can't pass for one. */
+const TURN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const KINDS: readonly string[] = ["claude", "hand", "hand-or-claude", "combined"] satisfies EntryKind[]
 
 export function createGitStore(root: string): GitStore {
@@ -146,23 +155,27 @@ export function createGitStore(root: string): GitStore {
       const range = since !== null && (await tryGit(dir, ["cat-file", "-e", since])).code === 0 ? [`^${since}`] : []
       const log = await git(dir, [
         "log",
+        // A turn's entries build on each other, so none may come before the one it follows.
+        "--date-order",
         `--max-count=${MAX_ENTRIES_PER_PUSH}`,
-        `--format=${["%H", "%cI", ...["Entry", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=%x2C)`)].join("%x09")}`,
+        `--format=${["%H", "%cI", ...["Entry", "Said", "Stopped", "Turn"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=%x2C)`)].join("%x09")}`,
         ref,
         ...range,
       ])
       const found: StoredEntry[] = []
       for (const line of log.split("\n").reverse()) {
-        const [commit = "", at = "", kind = "", said = "", stopped = ""] = line.split("\t")
+        const [commit = "", at = "", kind = "", said = "", stopped = "", id = ""] = line.split("\t")
         if (!KINDS.includes(kind)) continue
         const base = await readRef(dir, `${commit}^1`)
         const files = base === null ? [] : await changedBetween(dir, base, commit)
         // Connecting a repo without changes makes one of these, and so does a commit.
-        if (files.length === 0) continue
-        found.push({ commit, kind: kind as EntryKind, at, files, base, said: readSaid(said), isStopped: stopped === "yes" })
+        const turn = kind === "claude" && TURN.test(id) ? id : null
+        if (files.length === 0 && turn === null) continue
+        found.push({ commit, kind: kind as EntryKind, at, files, base, said: readSaid(said), isStopped: stopped === "yes", turn })
       }
       return found
     },
+    changedFiles: (projectId, from, to) => changedBetween(dirFor(projectId), from, to),
     async lines(projectId, { base, commit, files }) {
       const dir = dirFor(projectId)
       const from = base ?? (await readRef(dir, `${commit}^1`))

@@ -2093,14 +2093,19 @@ export function storageAdapterContract(
         const id = "a".repeat(16)
         await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
         const entry = (commitSha: string) => ({
-          ...{ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
+          ...{ versionId: id, id: `entry ${commitSha}`, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
           ...{ baseSha: `before ${commitSha}`, said: commitSha === "3" ? "The button is blue." : null, isStopped: commitSha === "2" },
         })
-        await store.addWorkingVersionEntries([entry("1"), entry("2")])
-        await store.addWorkingVersionEntries([entry("2"), entry("3")])
+        await store.saveWorkingVersionEntries(id, [entry("1"), entry("2")], [])
+        await store.saveWorkingVersionEntries(id, [entry("2"), entry("3")], [])
         expect(await store.listWorkingVersionEntries(id, 2)).toEqual([entry("3"), entry("2")])
-        expect(await store.getWorkingVersionEntry(id, "3")).toEqual(entry("3"))
-        expect(await store.getWorkingVersionEntry("b".repeat(16), "3")).toBeNull()
+        expect(await store.getWorkingVersionEntry(id, "entry 3")).toEqual(entry("3"))
+        expect(await store.getWorkingVersionEntry("b".repeat(16), "entry 3")).toBeNull()
+        // A turn that goes on: the same entry, with another commit. It is the newest one now.
+        const more = { ...entry("4"), id: "entry 1" }
+        await store.saveWorkingVersionEntries("b".repeat(16), [{ ...entry("1"), versionId: "b".repeat(16) }], ["entry 2"])
+        await store.saveWorkingVersionEntries(id, [more], ["entry 3", "never there"])
+        expect(await store.listWorkingVersionEntries(id, 9)).toEqual([more, entry("2")])
         await store.deleteProject(project.id)
         expect(await store.getWorkingVersion(id)).toBeNull()
         expect(await store.listWorkingVersionEntries(id, 10)).toEqual([])

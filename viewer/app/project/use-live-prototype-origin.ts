@@ -38,7 +38,7 @@
  *
  * ## The reader's own history
  *
- * `history` is a mark that changes with every new entry, so an open History
+ * `history` is a mark that changes with every push, so an open History
  * tab knows when to read its list again.
  *
  * ## What it does not do
@@ -93,7 +93,7 @@ export function useLivePrototypeOrigin(
   laptop: LaptopState | null
   /** Goes up each time the builds of this project changed. */
   buildNews: number
-  /** Another value when the reader's own history on this branch has a new entry. */
+  /** Another value when the reader's own history on this branch changed. */
   historyMark: string | null
 } {
   const { versionId, branch } = follow

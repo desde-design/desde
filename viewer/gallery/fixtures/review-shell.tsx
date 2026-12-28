@@ -348,13 +348,13 @@ const MANY_FILES = Array.from({ length: 62 }, (_, i) => `src/components/checkout
 const HISTORY = {
   versionId: SAMPLE_VERSION.id,
   entries: [
-    { commitSha: "c7", kind: "claude", createdAt: minutesAgo(3), files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx", "public/visa.png"], said: "The order summary now stays in view while the form scrolls.", isStopped: false },
-    { commitSha: "c6", kind: "claude", createdAt: minutesAgo(16), files: ["src/pages/Checkout.tsx"], said: null, isStopped: true },
-    { commitSha: "c5", kind: "hand", createdAt: minutesAgo(48), files: ["src/styles/theme.css"], said: null, isStopped: false },
-    { commitSha: "c4", kind: "claude", createdAt: minutesAgo(95), files: MANY_FILES, said: "I moved every address field into a component of its own, gave each one the same label, hint and error text, and changed the checkout, the account page and the address book so that all of them use the…", isStopped: false },
-    { commitSha: "c3", kind: "hand-or-claude", createdAt: minutesAgo(180), files: ["src/lib/format-money.ts", "src/lib/format-date.ts"], said: null, isStopped: false },
-    { commitSha: "c2", kind: "claude", createdAt: minutesAgo(1500), files: ["src/App.tsx"], said: null, isStopped: false },
-    { commitSha: "c1", kind: "combined", createdAt: minutesAgo(2900), files: ["package.json", "package-lock.json", "src/App.tsx", "src/main.tsx", "vite.config.ts"], said: null, isStopped: false },
+    { id: "c7", commitSha: "c7", kind: "claude", createdAt: minutesAgo(3), files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx", "public/visa.png"], said: "The order summary now stays in view while the form scrolls.", isStopped: false },
+    { id: "c6", commitSha: "c6", kind: "claude", createdAt: minutesAgo(16), files: ["src/pages/Checkout.tsx"], said: null, isStopped: true },
+    { id: "c5", commitSha: "c5", kind: "hand", createdAt: minutesAgo(48), files: ["src/styles/theme.css"], said: null, isStopped: false },
+    { id: "c4", commitSha: "c4", kind: "claude", createdAt: minutesAgo(95), files: MANY_FILES, said: "I moved every address field into a component of its own, gave each one the same label, hint and error text, and changed the checkout, the account page and the address book so that all of them use the…", isStopped: false },
+    { id: "c3", commitSha: "c3", kind: "hand-or-claude", createdAt: minutesAgo(180), files: ["src/lib/format-money.ts", "src/lib/format-date.ts"], said: null, isStopped: false },
+    { id: "c2", commitSha: "c2", kind: "claude", createdAt: minutesAgo(1500), files: ["src/App.tsx"], said: null, isStopped: false },
+    { id: "c1", commitSha: "c1", kind: "combined", createdAt: minutesAgo(2900), files: ["package.json", "package-lock.json", "src/App.tsx", "src/main.tsx", "vite.config.ts"], said: null, isStopped: false },
   ],
 }
 const line = (kind: "same" | "added" | "removed", text: string) => ({ kind, text })

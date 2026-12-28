@@ -8,8 +8,8 @@ import type { ReactNode } from "react"
 import { fail, ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { HistoryPanel } from "../history-panel"
 
-const entry = (commitSha: string, more: object = {}) => ({
-  ...{ commitSha, kind: "claude", createdAt: new Date().toISOString(), files: ["src/App.tsx"], said: null, isStopped: false },
+const entry = (id: string, more: object = {}) => ({
+  ...{ id, commitSha: `commit of ${id}`, kind: "claude", createdAt: new Date().toISOString(), files: ["src/App.tsx"], said: null, isStopped: false },
   ...more,
 })
 const LINES = {
@@ -110,6 +110,25 @@ describe("the History tab", () => {
     rerender(<Page mark="3" />)
     await waitFor(() => expect(asked.filter((url) => url.endsWith("/p1/history"))).toHaveLength(3))
     expect(screen.getByText("Second.")).toBeTruthy()
+  })
+
+  it("reads the lines of an open entry again when its turn goes on", async () => {
+    entries = [entry("c1")]
+    const { rerender } = render(<Page mark="1" />)
+    fireEvent.click((await rows())[0]!)
+    await screen.findByText("Line 12")
+    const times = () => asked.filter((url) => url.includes("working-versions")).length
+    entries = [entry("c1", { commitSha: "a later one", said: "Now it is right." })]
+    rerender(<Page mark="2" />)
+    expect(await screen.findByText("Now it is right.")).toBeTruthy()
+    // Still open, with the lines on screen while the new ones are on their way.
+    expect(screen.getByText("Line 12")).toBeTruthy()
+    await waitFor(() => expect(times()).toBe(2))
+    // Nothing new for this one.
+    entries = [entry("c2", { said: "Another." }), ...entries]
+    rerender(<Page mark="3" />)
+    await screen.findByText("Another.")
+    expect(times()).toBe(2)
   })
 
   it("says when it couldn't load, and tries the lines again at the next click", async () => {
