@@ -4,8 +4,20 @@ import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
 import { isNewAddress, readBranchLink, readRepoLink } from "./link"
 import { addressMessage, alsoWorkingMessage, messageFor } from "./messages"
-import { takeSnapshot } from "./snapshot"
-import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast, type LastSync } from "./state"
+import { takeSnapshot, type EntryKind } from "./snapshot"
+import {
+  anyTurnActive,
+  clearTurn,
+  clearUnsure,
+  markUnsure,
+  readLast,
+  setTurn,
+  stateDir,
+  takeNotice,
+  whoEdited,
+  writeLast,
+  type LastSync,
+} from "./state"
 import {
   forgetTurnFolders,
   hasAgents,
@@ -22,6 +34,7 @@ export interface HookInput {
   cwd: string
   source?: string
   reason?: string
+  /** Only `Stop` has it. After Esc or an API error, nobody says what still runs. */
   background_tasks?: { type: string; status?: string }[]
 }
 
@@ -33,7 +46,7 @@ export interface HookDeps {
   /** Claude Code's process id. */
   claudePid: number
   /** Starts a sync that goes on after this hook has ended. */
-  startSync: (repo: string, kind: "claude" | "hand") => void
+  startSync: (repo: string, kind: EntryKind) => void
 }
 
 /** The checkout around `cwd`, or null when there is none, or no longer. */
@@ -52,7 +65,9 @@ async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
 }
 
 /** Syncs every folder the turn worked in. While its agents run, those syncs wait. */
-async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[], agents: number): Promise<void> {
+async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]): Promise<void> {
+  const tasks = input.background_tasks ?? []
+  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length
   const waiting: TurnFolder[] = []
   for (const folder of folders) {
     // A folder deleted during the turn can now belong to the repo around it.
@@ -63,7 +78,10 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[], 
     } else {
       await clearTurn(folder.dir, input.session_id)
     }
-    if (connected) deps.startSync(folder.repo, "claude")
+    if (!connected) continue
+    if (input.background_tasks) await clearUnsure(folder.dir, deps.claudePid)
+    else await markUnsure(folder.dir, deps.claudePid)
+    deps.startSync(folder.repo, "claude")
   }
   if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents)
   else await forgetTurnFolders(input.session_id)
@@ -75,19 +93,22 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
   const here = await connectedFolder(input.cwd)
 
   switch (input.hook_event_name) {
-    case "SessionStart":
+    case "SessionStart": {
       // A long conversation being shortened can happen in the middle of a turn.
       if (input.source === "compact") return null
+      // Before the marks of a Claude Code that was killed are cleared away.
+      const editor = here ? await whoEdited(here.dir) : "hand"
       if (here) await clearTurn(here.dir, session)
       await takeOverAgents(session, deps.claudePid)
       if (here) {
-        deps.startSync(here.repo, "hand")
+        deps.startSync(here.repo, editor)
       } else {
         // The other program looks for the project, so that Claude Code never waits for a server.
         const repo = await checkoutAround(input.cwd)
         if (repo && (await mayConnectByItself(repo))) deps.startSync(repo, "hand")
       }
       return null
+    }
     case "UserPromptSubmit": {
       // Folders from the last turn are still here when its agents are running.
       const folders = withFolder(await readTurnFolders(session), here)
@@ -99,17 +120,15 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
     }
     case "Stop":
     case "StopFailure":
-    case "Interrupt": {
-      const agents = (input.background_tasks ?? []).filter((t) => AGENTS.has(t.type) && (t.status ?? "running") === "running")
-      await endTurn(input, deps, withFolder(await readTurnFolders(session), here), agents.length)
+    case "Interrupt":
+      await endTurn(input, deps, withFolder(await readTurnFolders(session), here))
       return null
-    }
     case "SessionEnd": {
       // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
       if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return null
       // Also runs when nothing is going on, as when the desktop app puts a session away.
       const folders = await readTurnFolders(session)
-      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0)
+      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here))
       return null
     }
     default:
@@ -118,6 +137,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
 }
 
 async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: number): Promise<string | null> {
+  const editor = await whoEdited(dir)
   const others = await anyTurnActive(dir)
   const checkout = await readCheckoutState(repo)
   const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null
@@ -127,7 +147,7 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
   // After a refusal, everything goes up as one entry, so this doesn't add one.
   if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
     // If this fails, the sync at the end of the turn fails the same way and says so.
-    await takeSnapshot(repo, link.link.versionId, "hand").catch(() => undefined)
+    await takeSnapshot(repo, link.link.versionId, editor).catch(() => undefined)
   }
   if (!last) return null
   let next = last

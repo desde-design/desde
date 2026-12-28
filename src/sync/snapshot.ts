@@ -2,7 +2,8 @@ import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { git, readRef, splitNul, treeOf, tryGit } from "./git"
 
-export type EntryKind = "claude" | "hand" | "combined"
+/** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
+export type EntryKind = "claude" | "hand" | "hand-or-claude" | "combined"
 export type SkipReason = "env" | "too-large" | "submodule"
 
 export interface SkippedFile {
@@ -149,7 +150,8 @@ export async function takeSnapshot(repo: string, versionId: string, kind: EntryK
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head])
-    const commit = await commitTree(repo, tree, parents, kind, head)
+    // Nobody was looking before the first one, so it can hold anybody's work.
+    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head)
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""])
     if (moved.code === 0) return { commit, tree, skipped }
   }

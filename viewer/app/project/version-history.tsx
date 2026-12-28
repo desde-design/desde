@@ -16,7 +16,7 @@ import { failureMessage, fetchJson } from "../api-client"
 
 interface Entry {
   commitSha: string
-  kind: "claude" | "hand" | "combined"
+  kind: "claude" | "hand" | "hand-or-claude" | "combined"
   createdAt: string
   files: string[]
 }
@@ -24,6 +24,7 @@ interface Entry {
 const KINDS: Record<Entry["kind"], string> = {
   claude: "Claude turn",
   hand: "Edited by hand",
+  "hand-or-claude": "Edited by hand or by Claude",
   combined: "Combined",
 }
 

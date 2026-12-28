@@ -109,10 +109,13 @@ describe("the git store", () => {
     await writeFile(join(laptop, "c.txt"), "c\n")
     await takeSnapshot(laptop, id, "hand")
     await writeFile(join(laptop, "d.txt"), "d\n")
+    await takeSnapshot(laptop, id, "hand-or-claude")
+    await writeFile(join(laptop, "e.txt"), "e\n")
     await push()
     expect(await store.entries("p1", ref, first[0]!.commit)).toMatchObject([
       { kind: "hand", files: ["c.txt"] },
-      { kind: "claude", files: ["d.txt"] },
+      { kind: "hand-or-claude", files: ["d.txt"] },
+      { kind: "claude", files: ["e.txt"] },
     ])
   })
 

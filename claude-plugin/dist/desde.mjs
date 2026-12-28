@@ -202,6 +202,26 @@ async function countActiveTurns(dir) {
   }
   return count;
 }
+var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
+async function markUnsure(dir, pid) {
+  await mkdir(join(dir, "unsure"), { recursive: true });
+  await writeJson(unsureFile(dir, pid), await ownerOf(pid));
+}
+var clearUnsure = (dir, pid) => rm(unsureFile(dir, pid), { force: true });
+async function whoEdited(dir) {
+  let isUnsure = false;
+  for (const folder of ["turns", "unsure"]) {
+    for (const name of await readdir(join(dir, folder)).catch(() => [])) {
+      if (!name.endsWith(".json")) continue;
+      const file = join(dir, folder, name);
+      const mark = await readJson(file);
+      const isAlive = await alive(mark);
+      if (!isAlive) await rm(file, { force: true });
+      if (folder === "unsure" || !isAlive && (mark?.running || (mark?.agents ?? 0) > 0)) isUnsure = true;
+    }
+  }
+  return isUnsure ? "hand-or-claude" : "hand";
+}
 var isSyncing = async (dir) => alive(await readJson(join(dir, "lock.json")));
 async function withSyncLock(dir, work) {
   const lock = join(dir, "lock.json");
@@ -644,7 +664,7 @@ async function takeSnapshot(repo, versionId, kind) {
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head]);
-    const commit = await commitTree(repo, tree, parents, kind, head);
+    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head);
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""]);
     if (moved.code === 0) return { commit, tree, skipped };
   }
@@ -700,7 +720,9 @@ async function connectedFolder(cwd) {
   if (repo === null) return null;
   return await readRepoLink(repo) ? { repo, dir: await stateDir(repo) } : null;
 }
-async function endTurn(input, deps, folders, agents) {
+async function endTurn(input, deps, folders) {
+  const tasks = input.background_tasks ?? [];
+  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length;
   const waiting = [];
   for (const folder of folders) {
     const connected = (await connectedFolder(folder.repo))?.repo === folder.repo;
@@ -710,7 +732,10 @@ async function endTurn(input, deps, folders, agents) {
     } else {
       await clearTurn(folder.dir, input.session_id);
     }
-    if (connected) deps.startSync(folder.repo, "claude");
+    if (!connected) continue;
+    if (input.background_tasks) await clearUnsure(folder.dir, deps.claudePid);
+    else await markUnsure(folder.dir, deps.claudePid);
+    deps.startSync(folder.repo, "claude");
   }
   if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents);
   else await forgetTurnFolders(input.session_id);
@@ -719,17 +744,19 @@ async function handleHook(input, deps) {
   const session = input.session_id;
   const here = await connectedFolder(input.cwd);
   switch (input.hook_event_name) {
-    case "SessionStart":
+    case "SessionStart": {
       if (input.source === "compact") return null;
+      const editor = here ? await whoEdited(here.dir) : "hand";
       if (here) await clearTurn(here.dir, session);
       await takeOverAgents(session, deps.claudePid);
       if (here) {
-        deps.startSync(here.repo, "hand");
+        deps.startSync(here.repo, editor);
       } else {
         const repo = await checkoutAround(input.cwd);
         if (repo && await mayConnectByItself(repo)) deps.startSync(repo, "hand");
       }
       return null;
+    }
     case "UserPromptSubmit": {
       const folders = withFolder(await readTurnFolders(session), here);
       if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders);
@@ -740,15 +767,13 @@ async function handleHook(input, deps) {
     }
     case "Stop":
     case "StopFailure":
-    case "Interrupt": {
-      const agents = (input.background_tasks ?? []).filter((t) => AGENTS.has(t.type) && (t.status ?? "running") === "running");
-      await endTurn(input, deps, withFolder(await readTurnFolders(session), here), agents.length);
+    case "Interrupt":
+      await endTurn(input, deps, withFolder(await readTurnFolders(session), here));
       return null;
-    }
     case "SessionEnd": {
       if (LEAVING.has(input.reason ?? "") && await hasAgents(session)) return null;
       const folders = await readTurnFolders(session);
-      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0);
+      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here));
       return null;
     }
     default:
@@ -756,13 +781,14 @@ async function handleHook(input, deps) {
   }
 }
 async function startTurn({ repo, dir }, session, claudePid) {
+  const editor = await whoEdited(dir);
   const others = await anyTurnActive(dir);
   const checkout = await readCheckoutState(repo);
   const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null;
   await setTurn(dir, session, claudePid, true);
   const last = await readLast(dir);
   if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
-    await takeSnapshot(repo, link.link.versionId, "hand").catch(() => void 0);
+    await takeSnapshot(repo, link.link.versionId, editor).catch(() => void 0);
   }
   if (!last) return null;
   let next = last;
@@ -1232,7 +1258,7 @@ async function main() {
     }
     case "worker":
       await connectByItself(cwd);
-      await runSync({ repo: cwd, kind: args[0] === "hand" ? "hand" : "claude" });
+      await runSync({ repo: cwd, kind: args[0] === "hand" || args[0] === "hand-or-claude" ? args[0] : "claude" });
       return;
     case "connect": {
       const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);

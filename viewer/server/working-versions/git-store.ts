@@ -41,7 +41,7 @@ export interface GitStore {
 const MAX_ENTRIES_PER_PUSH = 200
 const changedBetween = async (dir: string, from: string, to: string): Promise<string[]> =>
   splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to]))
-const KINDS: readonly string[] = ["claude", "hand", "combined"]
+const KINDS: readonly string[] = ["claude", "hand", "hand-or-claude", "combined"] satisfies EntryKind[]
 
 export function createGitStore(root: string): GitStore {
   const dirFor = (projectId: string): string => {

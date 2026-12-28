@@ -10,7 +10,7 @@ import { handleHook, type HookInput } from "../hook"
 import { cloneId, readBranchLink, readRepoLink, writeBranchLink, writeRepoLink } from "../link"
 import { messageFor } from "../messages"
 import { runSync } from "../run-sync"
-import { localRef } from "../snapshot"
+import { localRef, takeSnapshot } from "../snapshot"
 import { anyTurnActive, readLast, setTurn, stateDir, withSyncLock, writeLast, type LastSync } from "../state"
 import { readToken, saveToken } from "../server-api"
 import { disconnect, serverOrigin, tooOld } from "../connect"
@@ -153,11 +153,75 @@ describe("hooks", () => {
     expect(await anyTurnActive(dir)).toBe(true)
   })
 
+  const lastKind = async (): Promise<string> =>
+    (await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Entry,valueonly)", localRef(VERSION.versionId)])).trim()
+  /** Someone or something changes a file between two turns. */
+  const changeBetweenTurns = (text: string): Promise<void> => writeFile(join(repo, "a.txt"), text)
+  /** Claude Code always says at the end of a turn which agents still work. */
+  const NO_AGENTS = { background_tasks: [] }
+
   it("saves hand edits as their own entry when a turn starts", async () => {
-    await writeFile(join(repo, "a.txt"), "by hand")
+    await takeSnapshot(repo, VERSION.versionId, "claude")
+    await changeBetweenTurns("by hand")
     await send("UserPromptSubmit")
-    expect((await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Entry,valueonly)", localRef(VERSION.versionId)])).trim()).toBe("hand")
+    expect(await lastKind()).toBe("hand")
     expect(await git(repo, ["status", "--porcelain"])).toBe(" M a.txt")
+  })
+
+  describe("changes that Claude may have made outside a turn are not called hand edits", () => {
+    beforeEach(async () => {
+      await takeSnapshot(repo, VERSION.versionId, "claude")
+      await send("UserPromptSubmit")
+    })
+
+    it.each([["Esc", "Interrupt"], ["an API error", "StopFailure"]])("after %s, when agents may still work", async (_name, event) => {
+      await send(event)
+      await changeBetweenTurns("by an agent")
+      await send("UserPromptSubmit")
+      expect(await lastKind()).toBe("hand-or-claude")
+    })
+
+    it("until a turn ends that says which agents still work", async () => {
+      await send("Interrupt")
+      await send("UserPromptSubmit")
+      await send("Stop", NO_AGENTS)
+      await changeBetweenTurns("by hand")
+      await send("UserPromptSubmit")
+      expect(await lastKind()).toBe("hand")
+    })
+
+    it("also in another session, and after /clear", async () => {
+      await send("Interrupt")
+      await changeBetweenTurns("by an agent")
+      await send("UserPromptSubmit", { session_id: "s2" })
+      expect(await lastKind()).toBe("hand-or-claude")
+      await send("Interrupt", { session_id: "s2" })
+      started.length = 0
+      await send("SessionStart", { session_id: "s3", source: "clear" })
+      expect(started).toEqual(["hand-or-claude"])
+      await send("UserPromptSubmit", { session_id: "s3" })
+      await send("Stop", { session_id: "s3", ...NO_AGENTS })
+      await changeBetweenTurns("by hand")
+      await send("UserPromptSubmit", { session_id: "s3" })
+      expect(await lastKind()).toBe("hand")
+    })
+
+    it("once, after Claude Code was killed in the middle of a turn", async () => {
+      const child = spawn("sleep", ["30"])
+      await setTurn(dir, "s1", child.pid!, true)
+      child.kill("SIGKILL")
+      await new Promise((done) => child.once("exit", done))
+      started.length = 0
+      await send("SessionStart", { source: "resume" })
+      await send("SessionStart", { source: "startup" })
+      expect(started).toEqual(["hand-or-claude", "hand"])
+    })
+  })
+
+  it("does not say who made the changes from before the first sync", async () => {
+    await changeBetweenTurns("before connecting")
+    await takeSnapshot(repo, VERSION.versionId, "hand")
+    expect(await lastKind()).toBe("hand-or-claude")
   })
 
   it("shows a problem at every prompt until sync works again", async () => {

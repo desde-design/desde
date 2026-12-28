@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 import { git } from "./git"
+import type { EntryKind } from "./snapshot"
 import type { SyncOutcome } from "./sync"
 
 /** Where `stateDir` is, without making it. */
@@ -88,6 +89,41 @@ export async function countActiveTurns(dir: string): Promise<number> {
     if (turn && (turn.running || turn.agents > 0) && (await alive(turn))) count++
   }
   return count
+}
+
+const unsureFile = (dir: string, pid: number): string => join(dir, "unsure", `${pid}.json`)
+
+/**
+ * After Esc or an API error, Claude Code doesn't say whether its agents still
+ * work. Until it does, a change between two turns can be theirs. There is one
+ * mark per Claude Code, because `/clear` goes on with the same agents.
+ */
+export async function markUnsure(dir: string, pid: number): Promise<void> {
+  await mkdir(join(dir, "unsure"), { recursive: true })
+  await writeJson(unsureFile(dir, pid), await ownerOf(pid))
+}
+
+/** Claude Code has said which agents still work. */
+export const clearUnsure = (dir: string, pid: number): Promise<void> => rm(unsureFile(dir, pid), { force: true })
+
+/**
+ * Whose changes a sync outside a turn finds. Ask once per sync: the marks of a
+ * Claude Code that has ended count one last time, for what it left behind.
+ */
+export async function whoEdited(dir: string): Promise<Extract<EntryKind, "hand" | "hand-or-claude">> {
+  let isUnsure = false
+  for (const folder of ["turns", "unsure"]) {
+    for (const name of await readdir(join(dir, folder)).catch(() => [])) {
+      if (!name.endsWith(".json")) continue
+      const file = join(dir, folder, name)
+      const mark = await readJson<Partial<Turn> & Owner>(file)
+      const isAlive = await alive(mark)
+      if (!isAlive) await rm(file, { force: true })
+      // A turn that is still going on sends its own work when it ends.
+      if (folder === "unsure" || (!isAlive && (mark?.running || (mark?.agents ?? 0) > 0))) isUnsure = true
+    }
+  }
+  return isUnsure ? "hand-or-claude" : "hand"
 }
 
 /** True while a process holds the lock of `withSyncLock`. */

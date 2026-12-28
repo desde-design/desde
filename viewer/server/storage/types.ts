@@ -671,7 +671,8 @@ export interface WorkingVersionPatch {
 export interface WorkingVersionEntry {
   versionId: string
   commitSha: string
-  kind: "claude" | "hand" | "combined"
+  /** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
+  kind: "claude" | "hand" | "hand-or-claude" | "combined"
   createdAt: string
   files: string[]
 }

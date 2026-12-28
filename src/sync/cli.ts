@@ -32,7 +32,7 @@ async function main(): Promise<void> {
     }
     case "worker":
       await connectByItself(cwd)
-      await runSync({ repo: cwd, kind: args[0] === "hand" ? "hand" : "claude" })
+      await runSync({ repo: cwd, kind: args[0] === "hand" || args[0] === "hand-or-claude" ? args[0] : "claude" })
       return
     case "connect": {
       const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"])
