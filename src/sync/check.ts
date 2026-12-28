@@ -46,13 +46,13 @@ export async function check(cwd: string, session: string | undefined, tries = 30
   }
   if (last === null) return notChecked("Another sync is still running.")
   if (last.outcome.state === "newer") {
-    return notChecked("Desde has newer work for this branch, from another computer. A check changes no files here.")
+    return notChecked("Desde has newer work for this branch, from another session. A check changes no files here.")
   }
   if (last.outcome.state !== "synced") {
     const { outcome } = last
     const problem =
       outcome.state === "paused"
-        ? syncProblemText({ state: "paused", files: [], detail: outcome.reason }, "computer")
+        ? syncProblemText({ state: "paused", files: [], detail: outcome.reason }, "session")
         : problemOfLast(last, link.server, new Date())
     return notChecked(problem ? written(problem) : "The work didn't go up.")
   }

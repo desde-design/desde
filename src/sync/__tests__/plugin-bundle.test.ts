@@ -54,7 +54,7 @@ it("offers three ways to settle a conflict", async () => {
   const command = await readFile("claude-plugin/commands/sync.md", "utf8")
   expect([...command.matchAll(/^- \*\*(.*?)\.?\*\*/gm)].map((m) => m[1])).toEqual([
     "Combine both",
-    "Keep this computer's version",
+    "Keep this session's version",
     "Keep the version in Desde",
   ])
 })

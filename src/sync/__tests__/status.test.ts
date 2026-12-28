@@ -101,7 +101,7 @@ describe("a problem, in the words of the note in Desde", () => {
     expect(await say()).toBe(
       [
         "Connected to By hand, on main.",
-        "**Sync conflict.** The same parts of 2 files were changed on two of your computers. Desde shows the changes that arrived first. This computer has the other changes, and has stopped syncing.",
+        "**Sync conflict.** The same parts of 2 files were changed in two of your Claude Code sessions. Desde shows the changes that arrived first. This session has the other changes, and has stopped syncing.",
         "- `a.txt`\n- `b.txt`",
         "To fix it, run `/desde:sync` in Claude Code here, and choose what to keep.",
         URL,
@@ -111,7 +111,7 @@ describe("a problem, in the words of the note in Desde", () => {
 
   it("with the reason, when sync crashed", async () => {
     await last({ state: "crashed", detail: "disk full" })
-    expect(await say()).toContain("**Sync failed.** Something went wrong while this computer was syncing. Desde may not show your latest work. The reason: disk full.")
+    expect(await say()).toContain("**Sync failed.** Something went wrong while this session was syncing. Desde may not show your latest work. The reason: disk full.")
   })
 
   it("a merge that isn't finished now, whatever the last sync said", async () => {

@@ -271,8 +271,8 @@ describe("the note about a sync problem", () => {
     const note = show(["src/a.tsx"])
     expect(Array.from(note.querySelectorAll("p")).map((part) => part.textContent)).toEqual([
       "Sync conflict",
-      "The same part of src/a.tsx was changed on two of your computers. This page shows the change that arrived first. The computer with the other change has stopped syncing.",
-      "To fix it, run /desde:sync in Claude Code on that computer, and choose what to keep.",
+      "The same part of src/a.tsx was changed in two of your Claude Code sessions. This page shows the change that arrived first. The session with the other change has stopped syncing.",
+      "To fix it, run /desde:sync in that session, and choose what to keep.",
     ])
     expect(Array.from(note.querySelectorAll("code")).map((part) => part.textContent)).toEqual(["src/a.tsx", "/desde:sync"])
     expect(screen.getByRole("button", { name: "Copy /desde:sync" })).toBeTruthy()

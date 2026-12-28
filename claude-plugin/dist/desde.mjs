@@ -13,7 +13,7 @@ var TOO_LARGE = /exceeds maximum allowed size|HTTP 413/;
 function syncProblemText({ state, files, detail }, place) {
   const onPage = place === "page";
   const shows = onPage ? "This page" : "Desde";
-  const inClaude = onPage ? "in Claude Code on that computer" : "in Claude Code here";
+  const inClaude = onPage ? "in that session" : "in Claude Code here";
   const reason = detail.trim() === "" ? "" : ` The reason: ${detail.trim().replace(/\.$/, "")}.`;
   const mayMiss = `${shows} may not show your latest work.`;
   switch (state) {
@@ -22,10 +22,10 @@ function syncProblemText({ state, files, detail }, place) {
       const isOne = files.length === 1;
       const change = isOne ? "change" : "changes";
       const what = isOne ? `The same part of \`${file}\` was` : `The same parts of ${files.length} files were`;
-      const other = onPage ? `The computer with the other ${change} has stopped syncing.` : `This computer has the other ${change}, and has stopped syncing.`;
+      const other = onPage ? `The session with the other ${change} has stopped syncing.` : `This session has the other ${change}, and has stopped syncing.`;
       return {
         heading: "Sync conflict",
-        text: `${what} changed on two of your computers. ${shows} shows the ${change} that arrived first. ${other}`,
+        text: `${what} changed in two of your Claude Code sessions. ${shows} shows the ${change} that arrived first. ${other}`,
         files: isOne ? [] : files,
         fix: `To fix it, run \`/desde:sync\` ${inClaude}, and choose what to keep.`
       };
@@ -33,7 +33,7 @@ function syncProblemText({ state, files, detail }, place) {
     case "needs-choice":
       return {
         heading: "Choose what to keep",
-        text: `${onPage ? "One of your computers" : "This computer"} has other files than Desde for this branch. Nothing was changed.`,
+        text: `${onPage ? "One of your Claude Code sessions" : "This session"} has other files than Desde for this branch. Nothing was changed.`,
         files: [],
         fix: `Run \`/desde:sync\` ${inClaude} to choose.`
       };
@@ -53,13 +53,13 @@ function syncProblemText({ state, files, detail }, place) {
       };
     }
     case "refused": {
-      const text = onPage ? "Desde didn't accept the last changes from one of your computers, so this page doesn't show them." : "Desde didn't accept the last changes from this computer, so it doesn't show them.";
+      const text = onPage ? "Desde didn't accept the last changes from one of your Claude Code sessions, so this page doesn't show them." : "Desde didn't accept the last changes from this session, so it doesn't show them.";
       if (TOO_LARGE.test(detail)) {
         return {
           heading: "Changes too large to sync",
           text: `${text} One sync can send up to 200 MB, and some servers allow less.`,
           files: [],
-          fix: `Remove large new files from the repo's folder${onPage ? " on that computer" : ""}. The rest syncs after Claude's next turn.`
+          fix: `Remove large new files from ${onPage ? "that session's folder" : "the repo's folder"}. The rest syncs after Claude's next turn.`
         };
       }
       return {
@@ -72,14 +72,14 @@ function syncProblemText({ state, files, detail }, place) {
     case "busy":
       return {
         heading: "Sync didn't finish",
-        text: `Files kept changing while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}`,
+        text: `Files kept changing while ${onPage ? "one of your Claude Code sessions" : "this session"} was syncing. ${mayMiss}`,
         files: [],
         fix: `It tries again after Claude's next turn. To try now, run \`/desde:sync\` ${inClaude}.`
       };
     default:
       return {
         heading: "Sync failed",
-        text: `Something went wrong while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}${onPage ? "" : reason}`,
+        text: `Something went wrong while ${onPage ? "one of your Claude Code sessions" : "this session"} was syncing. ${mayMiss}${onPage ? "" : reason}`,
         files: [],
         fix: onPage ? `Run \`/desde:sync\` ${inClaude}. It tries again, and says why if it fails.` : `Run \`/desde:sync\` ${inClaude} to try again.`
       };
@@ -1163,12 +1163,12 @@ function problemOfLast({ outcome, at }, server, now) {
   switch (outcome.state) {
     case "conflict":
     case "needs-choice":
-      return syncProblemText({ state: outcome.state, files: outcome.files, detail: "" }, "computer");
+      return syncProblemText({ state: outcome.state, files: outcome.files, detail: "" }, "session");
     case "refused":
     case "crashed":
-      return syncProblemText({ state: outcome.state, files: [], detail: outcome.detail }, "computer");
+      return syncProblemText({ state: outcome.state, files: [], detail: outcome.detail }, "session");
     case "busy":
-      return syncProblemText({ state: "busy", files: [], detail: "" }, "computer");
+      return syncProblemText({ state: "busy", files: [], detail: "" }, "session");
     case "signed-out":
       return SIGNED_OUT;
     case "offline":
@@ -1200,7 +1200,7 @@ ${written(problem2)}${url}`;
   if (token === null) return withProblem(SIGNED_OUT);
   if (await isSyncing(dir)) return `${connected} Syncing now.`;
   if (!checkout.ready) {
-    return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "computer"));
+    return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "session"));
   }
   const whenDone = "when this turn ends";
   const problem = last?.branch === checkout.branch || last?.outcome.state === "signed-out" ? problemOfLast(last, link.server, now) : null;
@@ -1243,11 +1243,11 @@ async function check(cwd, session, tries = 30, pause = 500) {
   }
   if (last === null) return notChecked("Another sync is still running.");
   if (last.outcome.state === "newer") {
-    return notChecked("Desde has newer work for this branch, from another computer. A check changes no files here.");
+    return notChecked("Desde has newer work for this branch, from another session. A check changes no files here.");
   }
   if (last.outcome.state !== "synced") {
     const { outcome } = last;
-    const problem = outcome.state === "paused" ? syncProblemText({ state: "paused", files: [], detail: outcome.reason }, "computer") : problemOfLast(last, link.server, /* @__PURE__ */ new Date());
+    const problem = outcome.state === "paused" ? syncProblemText({ state: "paused", files: [], detail: outcome.reason }, "session") : problemOfLast(last, link.server, /* @__PURE__ */ new Date());
     return notChecked(problem ? written(problem) : "The work didn't go up.");
   }
   if (turn && session) await countCheck(dir, session);

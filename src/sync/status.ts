@@ -39,12 +39,12 @@ export function problemOfLast({ outcome, at }: LastSync, server: string, now: Da
   switch (outcome.state) {
     case "conflict":
     case "needs-choice":
-      return syncProblemText({ state: outcome.state, files: outcome.files, detail: "" }, "computer")
+      return syncProblemText({ state: outcome.state, files: outcome.files, detail: "" }, "session")
     case "refused":
     case "crashed":
-      return syncProblemText({ state: outcome.state, files: [], detail: outcome.detail }, "computer")
+      return syncProblemText({ state: outcome.state, files: [], detail: outcome.detail }, "session")
     case "busy":
-      return syncProblemText({ state: "busy", files: [], detail: "" }, "computer")
+      return syncProblemText({ state: "busy", files: [], detail: "" }, "session")
     case "signed-out":
       return SIGNED_OUT
     case "offline":
@@ -83,7 +83,7 @@ export async function describeStatus(cwd: string, now = new Date()): Promise<str
   if (token === null) return withProblem(SIGNED_OUT)
   if (await isSyncing(dir)) return `${connected} Syncing now.`
   if (!checkout.ready) {
-    return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "computer"))
+    return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "session"))
   }
 
   const whenDone = "when this turn ends"

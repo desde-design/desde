@@ -2,20 +2,20 @@ import { describe, expect, it } from "vitest"
 import { syncProblemText, type SyncProblem } from "./sync-problem"
 
 const problem = (state: string, more: Partial<SyncProblem> = {}): SyncProblem => ({ state, files: [], detail: "", ...more })
-const both = (p: SyncProblem) => [syncProblemText(p, "page"), syncProblemText(p, "computer")]
+const both = (p: SyncProblem) => [syncProblemText(p, "page"), syncProblemText(p, "session")]
 
-describe("what a sync problem says, on the page in Desde and on the computer that has it", () => {
+describe("what a sync problem says, on the page in Desde and in the session that has it", () => {
   it("a conflict in one file", () => {
     expect(both(problem("conflict", { files: ["src/pages/overview.tsx"] }))).toEqual([
       {
         heading: "Sync conflict",
-        text: "The same part of `src/pages/overview.tsx` was changed on two of your computers. This page shows the change that arrived first. The computer with the other change has stopped syncing.",
+        text: "The same part of `src/pages/overview.tsx` was changed in two of your Claude Code sessions. This page shows the change that arrived first. The session with the other change has stopped syncing.",
         files: [],
-        fix: "To fix it, run `/desde:sync` in Claude Code on that computer, and choose what to keep.",
+        fix: "To fix it, run `/desde:sync` in that session, and choose what to keep.",
       },
       {
         heading: "Sync conflict",
-        text: "The same part of `src/pages/overview.tsx` was changed on two of your computers. Desde shows the change that arrived first. This computer has the other change, and has stopped syncing.",
+        text: "The same part of `src/pages/overview.tsx` was changed in two of your Claude Code sessions. Desde shows the change that arrived first. This session has the other change, and has stopped syncing.",
         files: [],
         fix: "To fix it, run `/desde:sync` in Claude Code here, and choose what to keep.",
       },
@@ -27,24 +27,24 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
     const [page, computer] = both(problem("conflict", { files }))
     expect(page).toEqual({
       heading: "Sync conflict",
-      text: "The same parts of 3 files were changed on two of your computers. This page shows the changes that arrived first. The computer with the other changes has stopped syncing.",
+      text: "The same parts of 3 files were changed in two of your Claude Code sessions. This page shows the changes that arrived first. The session with the other changes has stopped syncing.",
       files,
-      fix: "To fix it, run `/desde:sync` in Claude Code on that computer, and choose what to keep.",
+      fix: "To fix it, run `/desde:sync` in that session, and choose what to keep.",
     })
-    expect(computer?.text).toContain("Desde shows the changes that arrived first. This computer has the other changes, and has stopped syncing.")
+    expect(computer?.text).toContain("Desde shows the changes that arrived first. This session has the other changes, and has stopped syncing.")
   })
 
   it("a choice that is waiting", () => {
     expect(both(problem("needs-choice", { files: ["a.txt"] }))).toEqual([
       {
         heading: "Choose what to keep",
-        text: "One of your computers has other files than Desde for this branch. Nothing was changed.",
+        text: "One of your Claude Code sessions has other files than Desde for this branch. Nothing was changed.",
         files: [],
-        fix: "Run `/desde:sync` in Claude Code on that computer to choose.",
+        fix: "Run `/desde:sync` in that session to choose.",
       },
       {
         heading: "Choose what to keep",
-        text: "This computer has other files than Desde for this branch. Nothing was changed.",
+        text: "This session has other files than Desde for this branch. Nothing was changed.",
         files: [],
         fix: "Run `/desde:sync` in Claude Code here to choose.",
       },
@@ -73,7 +73,7 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
     ["no-branch", "No branch is checked out.", "Switch to a branch. Your work syncs again after Claude's next turn."],
     ["no-commits", "This repo has no commits yet.", "Make the first commit. Your work syncs after Claude's next turn."],
   ])("a checkout that can't sync: %s", (detail, text, fix) => {
-    expect(syncProblemText(problem("paused", { detail }), "computer")).toMatchObject({ heading: "Sync is paused", text, fix })
+    expect(syncProblemText(problem("paused", { detail }), "session")).toMatchObject({ heading: "Sync is paused", text, fix })
   })
 
   it.each([
@@ -83,13 +83,13 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
     expect(both(problem("refused", { detail }))).toEqual([
       {
         heading: "Changes too large to sync",
-        text: "Desde didn't accept the last changes from one of your computers, so this page doesn't show them. One sync can send up to 200 MB, and some servers allow less.",
+        text: "Desde didn't accept the last changes from one of your Claude Code sessions, so this page doesn't show them. One sync can send up to 200 MB, and some servers allow less.",
         files: [],
-        fix: "Remove large new files from the repo's folder on that computer. The rest syncs after Claude's next turn.",
+        fix: "Remove large new files from that session's folder. The rest syncs after Claude's next turn.",
       },
       {
         heading: "Changes too large to sync",
-        text: "Desde didn't accept the last changes from this computer, so it doesn't show them. One sync can send up to 200 MB, and some servers allow less.",
+        text: "Desde didn't accept the last changes from this session, so it doesn't show them. One sync can send up to 200 MB, and some servers allow less.",
         files: [],
         fix: "Remove large new files from the repo's folder. The rest syncs after Claude's next turn.",
       },
@@ -100,13 +100,13 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
     expect(both(problem("refused", { detail: "Only editors and admins can sync" }))).toEqual([
       {
         heading: "Changes not accepted",
-        text: "Desde didn't accept the last changes from one of your computers, so this page doesn't show them.",
+        text: "Desde didn't accept the last changes from one of your Claude Code sessions, so this page doesn't show them.",
         files: [],
-        fix: "Run `/desde:sync` in Claude Code on that computer. It tries again, and says why if it fails.",
+        fix: "Run `/desde:sync` in that session. It tries again, and says why if it fails.",
       },
       {
         heading: "Changes not accepted",
-        text: "Desde didn't accept the last changes from this computer, so it doesn't show them. The reason: Only editors and admins can sync.",
+        text: "Desde didn't accept the last changes from this session, so it doesn't show them. The reason: Only editors and admins can sync.",
         files: [],
         fix: "Once that is solved, your work syncs after Claude's next turn.",
       },
@@ -117,13 +117,13 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
     expect(both(problem("busy"))).toEqual([
       {
         heading: "Sync didn't finish",
-        text: "Files kept changing while one of your computers was syncing. This page may not show your latest work.",
+        text: "Files kept changing while one of your Claude Code sessions was syncing. This page may not show your latest work.",
         files: [],
-        fix: "It tries again after Claude's next turn. To try now, run `/desde:sync` in Claude Code on that computer.",
+        fix: "It tries again after Claude's next turn. To try now, run `/desde:sync` in that session.",
       },
       {
         heading: "Sync didn't finish",
-        text: "Files kept changing while this computer was syncing. Desde may not show your latest work.",
+        text: "Files kept changing while this session was syncing. Desde may not show your latest work.",
         files: [],
         fix: "It tries again after Claude's next turn. To try now, run `/desde:sync` in Claude Code here.",
       },
@@ -133,15 +133,15 @@ describe("what a sync problem says, on the page in Desde and on the computer tha
   it("a sync that failed, and one this page doesn't know yet", () => {
     const failed = {
       heading: "Sync failed",
-      text: "Something went wrong while one of your computers was syncing. This page may not show your latest work.",
+      text: "Something went wrong while one of your Claude Code sessions was syncing. This page may not show your latest work.",
       files: [],
-      fix: "Run `/desde:sync` in Claude Code on that computer. It tries again, and says why if it fails.",
+      fix: "Run `/desde:sync` in that session. It tries again, and says why if it fails.",
     }
     expect(syncProblemText(problem("crashed"), "page")).toEqual(failed)
     expect(syncProblemText(problem("something new"), "page")).toEqual(failed)
-    expect(syncProblemText(problem("crashed", { detail: "disk full" }), "computer")).toEqual({
+    expect(syncProblemText(problem("crashed", { detail: "disk full" }), "session")).toEqual({
       heading: "Sync failed",
-      text: "Something went wrong while this computer was syncing. Desde may not show your latest work. The reason: disk full.",
+      text: "Something went wrong while this session was syncing. Desde may not show your latest work. The reason: disk full.",
       files: [],
       fix: "Run `/desde:sync` in Claude Code here to try again.",
     })
