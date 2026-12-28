@@ -191,6 +191,33 @@ const OTHER_VERSIONS: WorkingVersionSummary[] = [
   { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", commitsToPull: 2 },
 ]
 
+const SYNC_PROBLEMS: [id: string, label: string, problem: NonNullable<WorkingVersionSummary["problem"]>][] = [
+  ["conflict", "a sync conflict in one file", { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
+  [
+    "conflict-files",
+    "a sync conflict in many files",
+    {
+      state: "conflict",
+      files: [
+        "src/pages/Checkout.tsx",
+        "src/pages/Cart.tsx",
+        "src/components/checkout/shipping/InternationalShippingAddressForm.tsx",
+        "src/components/Price.tsx",
+        "src/lib/totals.ts",
+        "src/styles/checkout.css",
+        "package.json",
+      ],
+      detail: "",
+    },
+  ],
+  ["needs-choice", "sync waits for a choice", { state: "needs-choice", files: ["src/pages/Checkout.tsx"], detail: "" }],
+  ["git-step", "sync is paused by a merge", { state: "paused", files: [], detail: "merge" }],
+  ["too-large", "the last sync was too large", { state: "refused", files: [], detail: "remote: fatal: pack exceeds maximum allowed size" }],
+  ["refused", "the last sync was refused for another reason", { state: "refused", files: [], detail: "remote: error: object 1a2b3c: badName" }],
+  ["busy", "the last sync didn't finish", { state: "busy", files: [], detail: "" }],
+  ["crashed", "the last sync failed", { state: "crashed", files: [], detail: "" }],
+]
+
 const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
 
 const VERSIONS: WorkingVersionList = {
@@ -1451,17 +1478,12 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="version-notice"]',
     },
-    {
-      id: "review/version-conflict",
-      label: "Unpushed work: sync is paused by a conflict",
-      render: () => (
-        <ReviewShellFixture
-          project={versionProject({ problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" } })}
-          routes={VERSION_ROUTES}
-        />
-      ),
+    ...SYNC_PROBLEMS.map(([id, label, problem]) => ({
+      id: `review/version-${id}`,
+      label: `Unpushed work: ${label}`,
+      render: () => <ReviewShellFixture project={versionProject({ problem })} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
-    },
+    })),
     {
       id: "review/version-install-failed",
       label: "Unpushed work: the last install failed",

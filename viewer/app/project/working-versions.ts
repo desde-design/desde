@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { formatRelativeTime } from "@/lib/relative-time"
+import { syncProblemText, type SyncProblem, type SyncProblemText } from "@/lib/sync-problem"
 import type { PushedLine } from "../../server/serve/branch-address"
 
 /** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
@@ -13,7 +14,7 @@ export interface WorkingVersionSummary {
   unpushedCommits: number
   commitsToPull: number
   updatedAt: string
-  problem: { state: string; files: string[]; detail: string } | null
+  problem: SyncProblem | null
   process: { state: string }
   waitingForMemory: boolean
   installFailed: { showing: string } | null
@@ -29,20 +30,18 @@ export function describeChanges(version: Pick<WorkingVersionSummary, "uncommitte
   return parts.join(", ")
 }
 
-const PROBLEMS: Record<string, string> = {
-  conflict: "Sync is paused: the same place changed on both sides",
-  "needs-choice": "Sync is paused: waiting for a choice in Claude Code",
-  paused: "Sync is paused: a git step is half done on the laptop",
+/** For the menu, which has room for a few words. The note on the page has the rest. */
+const SHORT_PROBLEMS: Record<string, string> = {
+  conflict: "Sync is paused",
+  "needs-choice": "Sync is paused",
+  paused: "Sync is paused",
   refused: "The last sync was refused",
-  busy: "The last sync did not finish",
-  crashed: "The last sync failed on the owner's computer",
+  busy: "The last sync didn't finish",
 }
-
-const problemText = (state: string): string => PROBLEMS[state] ?? "The last sync did not finish"
 
 /** What the menu says about the reader's own work: what is wrong with the sync, or what is not on GitHub yet. */
 export function versionSummary(version: WorkingVersionSummary): string {
-  if (version.problem) return problemText(version.problem.state).replace(/:.*/, "")
+  if (version.problem) return SHORT_PROBLEMS[version.problem.state] ?? "The last sync failed"
   return describeChanges(version) || "No changes yet"
 }
 
@@ -63,7 +62,7 @@ export function pushedText({ branch, state, pushedAt }: PushedLine): string {
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
-export function versionNotice(version: WorkingVersionSummary, time: (iso: string) => string): string | null {
+export function versionNotice(version: WorkingVersionSummary, time: (iso: string) => string): string | SyncProblemText | null {
   // The page in the prototype's place says that it waits for memory, and counts down to the next try.
   if (!version.waitingForMemory) {
     if (version.installFailed) {
@@ -73,11 +72,7 @@ export function versionNotice(version: WorkingVersionSummary, time: (iso: string
     if (version.process.state === "starting") return "Starting"
     if (version.process.state === "crashed") return "This version isn't running."
   }
-  if (version.problem) {
-    const files = version.problem.files.slice(0, 3).join(", ")
-    return `${problemText(version.problem.state)}${files ? ` (${files})` : ""}.`
-  }
-  return null
+  return version.problem && syncProblemText(version.problem, "page")
 }
 
 export interface WorkingVersionList {

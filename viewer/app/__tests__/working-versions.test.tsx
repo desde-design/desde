@@ -7,7 +7,8 @@ import { FirstBuild } from "../project/[slug]/first-build"
 import { installFakeEventSource, openEventSources } from "../project/__tests__/fake-event-source"
 import type { PushedLine } from "../../server/serve/branch-address"
 import { VersionMenu } from "../project/version-menu"
-import { describeChanges, versionNotice, type WorkingVersionList, type WorkingVersionSummary } from "../project/working-versions"
+import { VersionNotice } from "../project/version-notice"
+import { describeChanges, versionNotice, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "../project/working-versions"
 
 // A plain link loads the whole page. This marks the ones that go through Next's router.
 vi.mock("next/link", () => ({
@@ -101,6 +102,18 @@ describe("the branch menu", () => {
     render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [stuck] }} />)
     openMenu()
     expect((await lines())[1]).toBe("feature-x | Your work · Sync is paused /project/demo/feature-x")
+  })
+
+  it.each([
+    ["conflict", "Sync is paused"],
+    ["needs-choice", "Sync is paused"],
+    ["paused", "Sync is paused"],
+    ["refused", "The last sync was refused"],
+    ["busy", "The last sync didn't finish"],
+    ["crashed", "The last sync failed"],
+    ["something new", "The last sync failed"],
+  ])("has a short text for each problem: %s", (state, text) => {
+    expect(versionSummary({ ...version, problem: { state, files: [], detail: "" } })).toBe(text)
   })
 
   it("marks the reader's own work on main when that is open", async () => {
@@ -206,15 +219,11 @@ it("says one thing at a time, the most useful first", () => {
   const time = () => "14:32"
   expect(versionNotice(version, time)).toBeNull()
   expect(versionNotice({ ...version, process: { state: "stopped" } }, time)).toBe("Paused. Reload to start.")
-  expect(versionNotice({ ...version, problem: { state: "crashed", files: [], detail: "" } }, time)).toBe(
-    "The last sync failed on the owner's computer.",
-  )
+  expect(versionNotice({ ...version, problem: { state: "crashed", files: [], detail: "" } }, time)).toMatchObject({ heading: "Sync failed" })
   expect(versionNotice({ ...version, installFailed: { showing: "" }, process: { state: "stopped" } }, time)).toBe(
     "Couldn't install the latest packages. Showing the version from 14:32.",
   )
-  expect(versionNotice({ ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }, time)).toBe(
-    "Sync is paused: the same place changed on both sides (a.tsx).",
-  )
+  expect(versionNotice({ ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }, time)).toMatchObject({ heading: "Sync conflict" })
 })
 
 it("leaves waiting for memory to the page that shows it, and still says what is wrong with the sync", () => {
@@ -224,6 +233,35 @@ it("leaves waiting for memory to the page that shows it, and still says what is 
   for (const state of ["stopped", "starting"]) {
     const waiting = { ...version, process: { state }, waitingForMemory: true, installFailed: { showing: "" } }
     expect(versionNotice(waiting, time)).toBeNull()
-    expect(versionNotice({ ...waiting, problem }, time)).toBe("Sync is paused: the same place changed on both sides (a.tsx).")
+    expect(versionNotice({ ...waiting, problem }, time)).toMatchObject({ heading: "Sync conflict" })
   }
+})
+
+describe("the note about a sync problem", () => {
+  const show = (files: string[], state = "conflict") => {
+    render(<VersionNotice version={{ ...version, problem: { state, files, detail: "" } }} />)
+    return screen.getByTestId("version-notice")
+  }
+
+  it("has a heading, what happened, and a command to copy", () => {
+    const note = show(["src/a.tsx"])
+    expect(Array.from(note.querySelectorAll("p")).map((part) => part.textContent)).toEqual([
+      "Sync conflict",
+      "The same part of src/a.tsx was changed on two of your computers. This page shows the change that arrived first. The computer with the other change has stopped syncing.",
+      "To fix it, run /desde:sync in Claude Code on that computer, and choose what to keep.",
+    ])
+    expect(Array.from(note.querySelectorAll("code")).map((part) => part.textContent)).toEqual(["src/a.tsx", "/desde:sync"])
+    expect(screen.getByRole("button", { name: "Copy /desde:sync" })).toBeTruthy()
+    expect(screen.queryByRole("list")).toBeNull()
+  })
+
+  it("lists the names of several files, up to five", () => {
+    show(["1", "2", "3", "4", "5", "6", "7"])
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1", "2", "3", "4", "5", "and 2 more"])
+  })
+
+  it("lists all of them when that takes no more room", () => {
+    show(["1", "2", "3", "4", "5", "6"])
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1", "2", "3", "4", "5", "6"])
+  })
 })
