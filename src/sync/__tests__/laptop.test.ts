@@ -11,7 +11,8 @@ import { cloneId, readBranchLink, readRepoLink, writeBranchLink, writeRepoLink }
 import { messageFor } from "../messages"
 import { runSync } from "../run-sync"
 import { localRef, takeSnapshot } from "../snapshot"
-import { anyTurnActive, readLast, setTurn, stateDir, withSyncLock, writeLast, type LastSync } from "../state"
+import { anyTurnActive, clearEnded, readEnded, readLast, setTurn, stateDir, withSyncLock, writeLast, type LastSync } from "../state"
+import { syncOnce } from "../sync"
 import { readToken, saveToken } from "../server-api"
 import { disconnect, serverOrigin, tooOld } from "../connect"
 import { makeRepo } from "./helpers"
@@ -157,6 +158,12 @@ describe("hooks", () => {
     (await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Entry,valueonly)", localRef(VERSION.versionId)])).trim()
   /** Someone or something changes a file between two turns. */
   const changeBetweenTurns = (text: string): Promise<void> => writeFile(join(repo, "a.txt"), text)
+  /** The entry that the sync after a turn makes, without a server. */
+  const save = async (): Promise<void> => {
+    const target = { versionId: VERSION.versionId, gitUrl: "", ref: VERSION.ref, authHeader: null }
+    const ended = await readEnded(dir)
+    await syncOnce({ repo, target, kind: "hand", ended, onSaved: () => clearEnded(dir, ended), turnActive: () => anyTurnActive(dir) })
+  }
   /** Claude Code always says at the end of a turn which agents still work. */
   const NO_AGENTS = { background_tasks: [] }
 
@@ -176,6 +183,7 @@ describe("hooks", () => {
 
     it.each([["Esc", "Interrupt"], ["an API error", "StopFailure"]])("after %s, when agents may still work", async (_name, event) => {
       await send(event)
+      await save()
       await changeBetweenTurns("by an agent")
       await send("UserPromptSubmit")
       expect(await lastKind()).toBe("hand-or-claude")
@@ -185,6 +193,7 @@ describe("hooks", () => {
       await send("Interrupt")
       await send("UserPromptSubmit")
       await send("Stop", NO_AGENTS)
+      await save()
       await changeBetweenTurns("by hand")
       await send("UserPromptSubmit")
       expect(await lastKind()).toBe("hand")
@@ -192,6 +201,7 @@ describe("hooks", () => {
 
     it("also in another session, and after /clear", async () => {
       await send("Interrupt")
+      await save()
       await changeBetweenTurns("by an agent")
       await send("UserPromptSubmit", { session_id: "s2" })
       expect(await lastKind()).toBe("hand-or-claude")
@@ -201,6 +211,7 @@ describe("hooks", () => {
       expect(started).toEqual(["hand-or-claude"])
       await send("UserPromptSubmit", { session_id: "s3" })
       await send("Stop", { session_id: "s3", ...NO_AGENTS })
+      await save()
       await changeBetweenTurns("by hand")
       await send("UserPromptSubmit", { session_id: "s3" })
       expect(await lastKind()).toBe("hand")
@@ -215,6 +226,100 @@ describe("hooks", () => {
       await send("SessionStart", { source: "resume" })
       await send("SessionStart", { source: "startup" })
       expect(started).toEqual(["hand-or-claude", "hand"])
+    })
+  })
+
+  describe("what a turn's entry says", () => {
+    const SAID = { ...NO_AGENTS, last_assistant_message: "The heading is blue now. I also looked at the footer, which is fine." }
+    /** The entries this laptop has made, newest first. */
+    const entries = async () =>
+      (await git(repo, ["log", "--format=%(trailers:key=Desde-Entry,valueonly,separator=)%x09%(trailers:key=Desde-Said,valueonly,separator=)%x09%(trailers:key=Desde-Stopped,valueonly,separator=)", localRef(VERSION.versionId), "--not", "main"]))
+        .split("\n")
+        .map((line) => {
+          const [kind, said = "", stopped] = line.split("\t")
+          return { kind, said: decodeURIComponent(said), stopped: stopped === "yes" }
+        })
+    beforeEach(async () => {
+      await takeSnapshot(repo, VERSION.versionId, "claude")
+      await send("UserPromptSubmit", { prompt: "A SECRET WISH" } as never)
+      await writeFile(join(repo, "a.txt"), "blue")
+    })
+
+    it("is the first sentence of the answer, and never the prompt", async () => {
+      await send("Stop", SAID)
+      const kept = await readFile(join(dir, "ended.json"), "utf8")
+      expect(kept).not.toMatch(/SECRET|footer/)
+      await save()
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "The heading is blue now.", stopped: false })
+      expect(await git(repo, ["log", "--format=%B", localRef(VERSION.versionId)])).not.toMatch(/SECRET|footer/)
+      expect(await readEnded(dir)).toBeNull()
+    })
+
+    it.each(["Interrupt", "StopFailure", "SessionEnd"])("is that it was stopped, after %s", async (event) => {
+      // After an API error, this is the error and not Claude's answer.
+      await send(event, { last_assistant_message: "API Error: 529 Overloaded" })
+      await save()
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "", stopped: true })
+    })
+
+    it("stays right when the next prompt comes before the sync", async () => {
+      await send("Stop", SAID)
+      await send("UserPromptSubmit")
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "The heading is blue now.", stopped: false })
+      await writeFile(join(repo, "a.txt"), "green")
+      await send("Stop", { ...NO_AGENTS, last_assistant_message: "Now it is green." })
+      await save()
+      expect((await entries()).slice(0, 2).map((entry) => entry.said)).toEqual(["Now it is green.", "The heading is blue now."])
+    })
+
+    it("is saved while the laptop is signed out too, so later work doesn't get it", async () => {
+      process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))
+      await send("Stop", SAID)
+      expect((await runSync({ repo, kind: "claude" }))?.outcome).toEqual({ state: "signed-out" })
+      await writeFile(join(repo, "a.txt"), "by hand")
+      await send("UserPromptSubmit")
+      expect((await entries()).slice(0, 2)).toEqual([
+        { kind: "hand", said: "", stopped: false },
+        { kind: "claude", said: "The heading is blue now.", stopped: false },
+      ])
+    })
+
+    it("is not kept for later when the turn changed nothing", async () => {
+      await writeFile(join(repo, "a.txt"), "one")
+      await send("Stop", SAID)
+      await save()
+      await writeFile(join(repo, "a.txt"), "by hand")
+      await send("UserPromptSubmit")
+      expect((await entries())[0]).toEqual({ kind: "hand", said: "", stopped: false })
+    })
+
+    it("is the last answer when the work waited for agents", async () => {
+      await send("Stop", { last_assistant_message: "The agent is at work.", ...{ background_tasks: [{ type: "subagent", status: "running" }] } })
+      await save()
+      await send("UserPromptSubmit")
+      await send("Stop", { ...NO_AGENTS, last_assistant_message: "The agent made it blue." })
+      await save()
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "The agent made it blue.", stopped: false })
+    })
+
+    it("keeps the last answer when Claude Code quits while agents work, and none when a turn was running", async () => {
+      await send("Stop", { last_assistant_message: "The agent is at work.", background_tasks: [{ type: "subagent", status: "running" }] })
+      await send("SessionEnd", { reason: "other" })
+      expect(await readEnded(dir)).toMatchObject({ said: "The agent is at work.", stopped: false })
+      await send("UserPromptSubmit")
+      await writeFile(join(repo, "a.txt"), "more")
+      await send("SessionEnd", { reason: "other" })
+      expect(await readEnded(dir)).toMatchObject({ said: null, stopped: true })
+    })
+
+    it("says nothing when two sessions' work goes up as one entry", async () => {
+      await send("UserPromptSubmit", { session_id: "s2" })
+      await send("Stop", SAID)
+      await save()
+      expect(await readEnded(dir)).not.toBeNull()
+      await send("Stop", { session_id: "s2", ...NO_AGENTS, last_assistant_message: "2 + 2 = 4." })
+      await save()
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "", stopped: false })
     })
   })
 

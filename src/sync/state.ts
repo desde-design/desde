@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join, resolve } from "node:path"
@@ -66,6 +67,10 @@ export async function setTurn(dir: string, session: string, pid: number, running
   await writeJson(turnFile(dir, session), { ...(await ownerOf(pid)), running, agents } satisfies Turn)
 }
 
+/** True while this session's turn is going on. */
+export const isInTurn = async (dir: string, session: string): Promise<boolean> =>
+  (await readJson<Turn>(turnFile(dir, session)))?.running === true
+
 /** Also works when the checkout is gone: then there is nothing left to remove. */
 export const clearTurn = (dir: string, session: string): Promise<void> => rm(turnFile(dir, session), { force: true })
 
@@ -89,6 +94,33 @@ export async function countActiveTurns(dir: string): Promise<number> {
     if (turn && (turn.running || turn.agents > 0) && (await alive(turn))) count++
   }
   return count
+}
+
+/** A Claude turn that has ended, until its work is saved as an entry. */
+export interface EndedTurn {
+  /** Tells it apart from the next one. */
+  id: string
+  session: string
+  /** The first sentence of Claude's answer. Null when there is none, or when it is about a part of the work only. */
+  said: string | null
+  /** It ended before Claude was done. */
+  stopped: boolean
+}
+
+const endedFile = (dir: string): string => join(dir, "ended.json")
+export const readEnded = (dir: string): Promise<EndedTurn | null> => readJson(endedFile(dir))
+
+/** Work can wait for agents or for another session. Then this comes in the place of the turn before it. */
+export async function writeEnded(dir: string, turn: Omit<EndedTurn, "id">): Promise<void> {
+  const before = await readEnded(dir)
+  // One entry gets the work of both sessions, so what one of them says is only half of it.
+  const isShared = before !== null && before.session !== turn.session
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), ...(isShared ? { said: null, stopped: false } : {}) } satisfies EndedTurn)
+}
+
+/** Its work is saved. A turn that ended meanwhile stays. */
+export async function clearEnded(dir: string, turn: EndedTurn | null): Promise<void> {
+  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true })
 }
 
 const unsureFile = (dir: string, pid: number): string => join(dir, "unsure", `${pid}.json`)

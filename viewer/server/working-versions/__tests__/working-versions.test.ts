@@ -195,10 +195,10 @@ describe("working versions", () => {
     await writeFile(join(repo, "a.txt"), "two")
     return { id, repo, auth, sync: syncer(repo, { id, ref }, auth) }
   }
-  /** One sync of `repo`. */
-  const syncer = (repo: string, { id, ref }: { id: string; ref: string }, auth: { authorization: string }) => () => {
+  /** One sync of `repo`, after a turn where Claude said `said`. */
+  const syncer = (repo: string, { id, ref }: { id: string; ref: string }, auth: { authorization: string }) => (said: string | null = null) => {
     const target: SyncTarget = { versionId: id, ref, gitUrl: `http://127.0.0.1:${port}/git/${id}.git`, authHeader: auth.authorization }
-    return syncOnce({ repo, target, kind: "claude", turnActive: async () => false })
+    return syncOnce({ repo, target, kind: "claude", turnActive: async () => false, ended: { id: "t", session: "s", said, stopped: false } })
   }
 
   /** Opens a stream the way a page does. `events` is what it has sent so far. */
@@ -240,6 +240,30 @@ describe("working versions", () => {
     expect(got.version satisfies WorkingVersionView).toMatchObject({ branch: "feature-x", owner: { name: "mo" }, uncommittedFiles: 1 })
     expect(got.origin).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.test`, serve: "server" })
     expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
+  })
+
+  it("shows its owner what Claude said, and the lines that changed", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await counted(id, () => sync("The text is two now."))
+    const headers = await session(people.mo)
+    const { history } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body)
+    expect(history).toEqual([expect.objectContaining({ said: "The text is two now.", isStopped: false })])
+    const lines = await call("GET", `/api/v1/working-versions/${id}/history/${history[0].commitSha}`, headers)
+    expect(JSON.parse(lines.body)).toEqual({
+      moreFiles: 0,
+      files: [
+        {
+          ...{ path: "a.txt", change: "changed", hidden: null },
+          places: [{ line: 1, lines: [{ kind: "removed", text: "one" }, { kind: "added", text: "two" }] }],
+        },
+      ],
+    })
+    // Only a commit that is an entry, so nothing else in the repo can be read this way.
+    const other = await git(gitFolder, ["rev-parse", `${history[0].commitSha}^1`])
+    for (const commit of [other, "HEAD", "--output=x"]) {
+      const got = await call("GET", `/api/v1/working-versions/${id}/history/${encodeURIComponent(commit)}`, headers)
+      expect(got.status, commit).toBe(404)
+    }
   })
 
   it("sends a runner that was still starting the work that arrived meanwhile", async () => {
@@ -555,12 +579,15 @@ describe("working versions", () => {
   describe("unpushed work is only for the person who made it", () => {
     const NOBODYS = "0123456789abcdef"
     let id: string
-    let sync: () => Promise<SyncOutcome>
+    let sync: (said?: string) => Promise<SyncOutcome>
     let repo: string
+    let commit: string
     let admin: User
+    const SAID = "Only its owner reads this."
     beforeEach(async () => {
       ;({ id, sync, repo } = await syncedVersion(people.mo))
-      await counted(id, sync)
+      await counted(id, () => sync(SAID))
+      commit = (await storage.getWorkingVersion(id))!.commitSha!
       const name = `admin-${project.slug}`
       admin = await upsertTestUser(storage, { provider: "github", providerUserId: name, email: `${name}@example.com`, displayName: "admin", avatarUrl: "", role: "admin" })
     })
@@ -573,6 +600,7 @@ describe("working versions", () => {
         details: await call("GET", `/api/v1/working-versions/${version}`, headers),
         stream: await call("GET", `/api/v1/working-versions/${version}/stream`, headers),
         log: await call("GET", `/api/v1/working-versions/${version}/log`, headers),
+        "changed lines": await call("GET", `/api/v1/working-versions/${version}/history/${commit}`, headers),
         address: await call("GET", page, { host, "sec-fetch-dest": "iframe" }),
         "live reload": await call("GET", page, { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }),
       }
@@ -583,9 +611,37 @@ describe("working versions", () => {
       at = { host: "127.0.0.1", port: 1, secret: "x" }
       for (const user of [people.ana, people.vic, admin]) {
         const got = await waysIn(user, id)
-        expect(Object.values(got).map(({ status }) => status), user.displayName).toEqual([404, 404, 404, 404, 404])
+        expect(Object.values(got).map(({ status }) => status), user.displayName).toEqual([404, 404, 404, 404, 404, 404])
         expect(got, user.displayName).toEqual(await waysIn(user, NOBODYS))
       }
+    })
+
+    it("gives what Claude said and the changed lines to nobody else, whatever they ask with", async () => {
+      const paths = [
+        ...[`working-versions/${id}`, `working-versions/${id}/history/${commit}`, `projects/${project.id}`],
+        ...[`projects/${project.id}/shown`, `projects/${project.id}/shown?branch=feature-x`, "projects"],
+      ].map((path) => `/api/v1/${path}`)
+      await storage.updateProject(project.id, { access: "public-link" })
+      const ways: Record<string, Record<string, string>> = {
+        nobody: {},
+        teammate: await session(people.ana),
+        viewer: await session(people.vic),
+        admin: await session(admin),
+        "teammate's sync token": await token(people.ana),
+        "teammate's other token": await token(people.ana, ["read", "write"]),
+        "the owner's sync token": await token(people.mo),
+      }
+      for (const [who, headers] of Object.entries(ways)) {
+        for (const path of paths) {
+          const got = await call("GET", path, headers)
+          expect(got.body, `${who} ${path}`).not.toContain(SAID)
+          if (path.includes("/working-versions/")) expect(got.status, `${who} ${path}`).not.toBe(200)
+        }
+      }
+      // Another person's version of the same branch doesn't lead to it either.
+      const anas = await syncedVersion(people.ana)
+      await counted(anas.id, anas.sync)
+      expect((await call("GET", `/api/v1/working-versions/${anas.id}/history/${commit}`, ways.teammate)).status).toBe(404)
     })
 
     it("answers a teammate's old page key the same way, instead of saying to reload", async () => {

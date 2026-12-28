@@ -631,6 +631,19 @@ const workingVersionProblems: Migration = {
   },
 }
 
+/** What an entry in History says, and the commit its changed lines are counted from. */
+const workingVersionEntryWords: Migration = {
+  version: 21,
+  description: "working_version_entries.base_sha, said, is_stopped",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_version_entries ADD COLUMN base_sha TEXT;
+      ALTER TABLE working_version_entries ADD COLUMN said TEXT;
+      ALTER TABLE working_version_entries ADD COLUMN is_stopped INTEGER NOT NULL DEFAULT 0;
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -662,6 +675,7 @@ export const MIGRATIONS: Migration[] = [
   workingVersionRepo,
   commentBranch,
   workingVersionProblems,
+  workingVersionEntryWords,
 ]
 
 /**

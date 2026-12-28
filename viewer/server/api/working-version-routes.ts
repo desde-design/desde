@@ -235,9 +235,18 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       origin: await originOf(req, found.version),
       key: secret ? mintVersionKey({ secret, versionId: found.version.id, userId: found.user.id }) : null,
       history: (await deps.storage.listWorkingVersionEntries(found.version.id, HISTORY)).map(
-        ({ commitSha, kind, createdAt, files }) => ({ commitSha, kind, createdAt, files }),
+        ({ commitSha, kind, createdAt, files, said, isStopped }) => ({ commitSha, kind, createdAt, files, said, isStopped }),
       ),
     })
+  })
+
+  /** The lines one entry of the history changed. `opened` lets only the owner in, also not an admin. */
+  router.get("/working-versions/:versionId/history/:commitSha", async (req, res) => {
+    const found = await opened(req, res)
+    if (!found) return
+    const lines = await versions.changedLines(found.version, String(req.params.commitSha))
+    if (lines) res.json(lines)
+    else res.status(404).json({ error: "This change is not in the history" })
   })
 
   router.get("/working-versions/:versionId/stream", async (req, res) => {

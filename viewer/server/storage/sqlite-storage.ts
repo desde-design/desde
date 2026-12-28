@@ -73,7 +73,21 @@ interface WorkingVersionEntryRow {
   kind: WorkingVersionEntry["kind"]
   created_at: string
   files: string
+  base_sha: string | null
+  said: string | null
+  is_stopped: number
 }
+
+const toWorkingVersionEntry = (row: WorkingVersionEntryRow): WorkingVersionEntry => ({
+  versionId: row.version_id,
+  commitSha: row.commit_sha,
+  kind: row.kind,
+  createdAt: row.created_at,
+  files: JSON.parse(row.files) as string[],
+  baseSha: row.base_sha,
+  said: row.said,
+  isStopped: row.is_stopped === 1,
+})
 
 interface ProjectRow {
   id: string
@@ -2363,24 +2377,27 @@ export class SqliteStorage implements StorageAdapter {
 
   async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
     const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO working_version_entries (version_id, commit_sha, kind, created_at, files, base_sha, said, is_stopped)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     for (const entry of entries) {
-      insert.run(entry.versionId, entry.commitSha, entry.kind, entry.createdAt, JSON.stringify(entry.files))
+      const { versionId, commitSha, kind, createdAt, files, baseSha, said, isStopped } = entry
+      insert.run(versionId, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
     }
+  }
+
+  async getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null> {
+    const row = this.db
+      .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? AND commit_sha = ?`)
+      .get(versionId, commitSha) as unknown as WorkingVersionEntryRow | undefined
+    return row ? toWorkingVersionEntry(row) : null
   }
 
   async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
     const rows = this.db
       .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? ORDER BY rowid DESC LIMIT ?`)
       .all(versionId, limit) as unknown as WorkingVersionEntryRow[]
-    return rows.map((row) => ({
-      versionId: row.version_id,
-      commitSha: row.commit_sha,
-      kind: row.kind,
-      createdAt: row.created_at,
-      files: JSON.parse(row.files) as string[],
-    }))
+    return rows.map(toWorkingVersionEntry)
   }
 
   async close(): Promise<void> {

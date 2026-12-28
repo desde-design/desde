@@ -1222,6 +1222,9 @@ describe("migration 19: a comment records its branch", () => {
         ALTER TABLE comments DROP COLUMN is_branch_deleted;
         ALTER TABLE working_versions DROP COLUMN problems;
         ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
         PRAGMA user_version = 18;
         INSERT INTO comments (id, project_id, number, position, body, author, created_at) VALUES
           ('c1', 'p1', 1, '{"anchorSelector":"h1","page":"/"}', 'old', '{"uid":"viewer:mo","displayName":"Mo","email":"","photoURL":""}', '2026-02-01T00:00:00.000Z');
@@ -1246,6 +1249,9 @@ describe("migration 20: each clone has its own sync problem", () => {
       db.exec(`
         ALTER TABLE working_versions DROP COLUMN problems;
         ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
         PRAGMA user_version = 19;
         INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at, uncommitted_files, problem) VALUES
           ('v1', 'p1', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 3, '{"state":"conflict","files":["a.txt"],"detail":""}');
@@ -1253,6 +1259,33 @@ describe("migration 20: each clone has its own sync problem", () => {
       db.close()
       const store = new SqliteStorage(dbPath)
       expect(await store.getWorkingVersion("v1")).toMatchObject({ branch: "main", uncommittedFiles: 3, problems: [] })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 21: an entry keeps what Claude said, and where its lines start", () => {
+  it("keeps the older entries, without a sentence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-21-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        PRAGMA user_version = 20;
+        INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
+          ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+        { commitSha: "c1", files: ["a.txt"], baseSha: null, said: null, isStopped: false },
+      ])
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })

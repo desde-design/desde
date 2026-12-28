@@ -4,17 +4,22 @@ import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
 import { isNewAddress, readBranchLink, readRepoLink } from "./link"
 import { addressMessage, alsoWorkingMessage, messageFor } from "./messages"
+import { firstSentence } from "./said"
 import { takeSnapshot, type EntryKind } from "./snapshot"
 import {
   anyTurnActive,
+  clearEnded,
   clearTurn,
   clearUnsure,
+  isInTurn,
   markUnsure,
+  readEnded,
   readLast,
   setTurn,
   stateDir,
   takeNotice,
   whoEdited,
+  writeEnded,
   writeLast,
   type LastSync,
 } from "./state"
@@ -34,6 +39,8 @@ export interface HookInput {
   cwd: string
   source?: string
   reason?: string
+  /** Claude's whole answer. After an API error, the error. After Esc, there is none. */
+  last_assistant_message?: string
   /** Only `Stop` has it. After Esc or an API error, nobody says what still runs. */
   background_tasks?: { type: string; status?: string }[]
 }
@@ -64,6 +71,15 @@ async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
   return (await readRepoLink(repo)) ? { repo, dir: await stateDir(repo) } : null
 }
 
+/** Keeps what the entry of this turn will say. */
+async function saveWords(input: HookInput, dir: string): Promise<void> {
+  const { session_id: session, hook_event_name: event } = input
+  if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false })
+  // Quitting while agents work: the turn itself had ended, and has its words.
+  if (event === "SessionEnd" && !(await isInTurn(dir, session)) && (await readEnded(dir))) return
+  await writeEnded(dir, { session, said: null, stopped: true })
+}
+
 /** Syncs every folder the turn worked in. While its agents run, those syncs wait. */
 async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]): Promise<void> {
   const tasks = input.background_tasks ?? []
@@ -72,6 +88,8 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]):
   for (const folder of folders) {
     // A folder deleted during the turn can now belong to the repo around it.
     const connected = (await connectedFolder(folder.repo))?.repo === folder.repo
+    // Before its mark goes: from then on, any sync can save the work.
+    if (connected) await saveWords(input, folder.dir)
     if (connected && agents > 0) {
       await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents)
       waiting.push(folder)
@@ -147,7 +165,11 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
   // After a refusal, everything goes up as one entry, so this doesn't add one.
   if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
     // If this fails, the sync at the end of the turn fails the same way and says so.
-    await takeSnapshot(repo, link.link.versionId, editor).catch(() => undefined)
+    // A message sent while Claude worked comes right after the turn, before that turn's sync.
+    const ended = await readEnded(dir)
+    await takeSnapshot(repo, link.link.versionId, ended ? "claude" : editor, ended)
+      .then(() => clearEnded(dir, ended))
+      .catch(() => undefined)
   }
   if (!last) return null
   let next = last

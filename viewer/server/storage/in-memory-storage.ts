@@ -1210,6 +1210,11 @@ export class InMemoryStorage implements StorageAdapter {
     }
   }
 
+  async getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null> {
+    const found = this.workingVersionEntries.find((e) => e.versionId === versionId && e.commitSha === commitSha)
+    return found ? structuredClone(found) : null
+  }
+
   async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
     return structuredClone(
       this.workingVersionEntries.filter((entry) => entry.versionId === versionId).reverse().slice(0, limit),

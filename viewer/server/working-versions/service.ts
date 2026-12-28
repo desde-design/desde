@@ -10,6 +10,7 @@ import type { ProcessStatus } from "../serve/prototype-processes"
 import { projectAtBranch } from "../serve/branch-address"
 import type { FirstBuildState } from "../serve/shown-key"
 import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
+import type { ChangedLines } from "./changed-lines"
 import type { GitStore } from "./git-store"
 import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
 import { liveRef, newVersionId } from "./version-id"
@@ -92,6 +93,8 @@ export interface WorkingVersions {
    */
   list(projectId: string, userId: string): Promise<WorkingVersionView[]>
   view(version: WorkingVersion): Promise<WorkingVersionView>
+  /** The lines that one entry of this version changed, or null when there is no such entry. */
+  changedLines(version: WorkingVersion, commitSha: string): Promise<ChangedLines | null>
   /** Starts it when it isn't running, and brings it up to date. */
   start(version: WorkingVersion, project: Project): Promise<void>
   /**
@@ -281,6 +284,10 @@ export function createWorkingVersions(deps: {
     refresh,
     start,
     view,
+    async changedLines(version, commitSha) {
+      const entry = await storage.getWorkingVersionEntry(version.id, commitSha)
+      return entry && store.lines(version.projectId, { base: entry.baseSha, commit: commitSha, files: entry.files })
+    },
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
         const known = await ofBranch(user, project.id, branch)
@@ -328,7 +335,7 @@ export function createWorkingVersions(deps: {
       if (!facts || facts.commit === version.commitSha) return
       const entries = await store.entries(project.id, ref, version.commitSha)
       await storage.addWorkingVersionEntries(
-        entries.map((e) => ({ versionId, commitSha: e.commit, kind: e.kind, createdAt: e.at, files: e.files })),
+        entries.map(({ commit, base, at, ...entry }) => ({ ...entry, versionId, commitSha: commit, baseSha: base, createdAt: at })),
       )
       const updated = await storage.updateWorkingVersion(versionId, {
         commitSha: facts.commit,

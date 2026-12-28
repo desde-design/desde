@@ -2,14 +2,22 @@ import { chmod, mkdir, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { git, readRef, splitNul, tryGit } from "../../../src/sync/git"
+import { tidySentence } from "../../../src/sync/said"
 import type { EntryKind } from "../../../src/sync/snapshot"
 import { UPDATE_HOOK } from "../git-store/update-hook"
+import { changedLines, type ChangedLines } from "./changed-lines"
 
 export interface StoredEntry {
   commit: string
   kind: EntryKind
   at: string
   files: string[]
+  /** The commit its changes are counted from. */
+  base: string | null
+  /** What Claude said first about the turn. */
+  said: string | null
+  /** The turn ended before Claude was done. */
+  isStopped: boolean
 }
 
 export interface VersionFacts {
@@ -35,12 +43,22 @@ export interface GitStore {
   behind(projectId: string, ref: string, branch: string): Promise<number>
   /** The entries after `since`, oldest first. */
   entries(projectId: string, ref: string, since: string | null): Promise<StoredEntry[]>
+  /** The lines of `files` that differ between two commits. Without `base`, since the commit before `commit`. */
+  lines(projectId: string, entry: { base: string | null; commit: string; files: string[] }): Promise<ChangedLines>
   remove(projectId: string): Promise<void>
 }
 
 const MAX_ENTRIES_PER_PUSH = 200
 const changedBetween = async (dir: string, from: string, to: string): Promise<string[]> =>
   splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to]))
+/** The sentence as the laptop wrote it into the entry. It is checked again, because any program can write one. */
+function readSaid(encoded: string): string | null {
+  try {
+    return tidySentence(decodeURIComponent(encoded))
+  } catch {
+    return null
+  }
+}
 const KINDS: readonly string[] = ["claude", "hand", "hand-or-claude", "combined"] satisfies EntryKind[]
 
 export function createGitStore(root: string): GitStore {
@@ -129,20 +147,24 @@ export function createGitStore(root: string): GitStore {
       const log = await git(dir, [
         "log",
         `--max-count=${MAX_ENTRIES_PER_PUSH}`,
-        "--format=%H%x09%cI%x09%(trailers:key=Desde-Entry,valueonly,separator=%x2C)",
+        `--format=${["%H", "%cI", ...["Entry", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=%x2C)`)].join("%x09")}`,
         ref,
         ...range,
       ])
       const found: StoredEntry[] = []
       for (const line of log.split("\n").reverse()) {
-        const [commit = "", at = "", kind = ""] = line.split("\t")
+        const [commit = "", at = "", kind = "", said = "", stopped = ""] = line.split("\t")
         if (!KINDS.includes(kind)) continue
-        const first = await readRef(dir, `${commit}^1`)
-        const files =
-          first === null ? [] : splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", first, commit]))
-        found.push({ commit, kind: kind as EntryKind, at, files })
+        const base = await readRef(dir, `${commit}^1`)
+        const files = base === null ? [] : await changedBetween(dir, base, commit)
+        found.push({ commit, kind: kind as EntryKind, at, files, base, said: readSaid(said), isStopped: stopped === "yes" })
       }
       return found
+    },
+    async lines(projectId, { base, commit, files }) {
+      const dir = dirFor(projectId)
+      const from = base ?? (await readRef(dir, `${commit}^1`))
+      return from === null ? { files: [], moreFiles: 0 } : changedLines(dir, from, commit, files)
     },
     async remove(projectId) {
       await rm(dirFor(projectId), { recursive: true, force: true })

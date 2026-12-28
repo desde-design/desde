@@ -2092,10 +2092,15 @@ export function storageAdapterContract(
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         const id = "a".repeat(16)
         await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
-        const entry = (commitSha: string) => ({ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] })
+        const entry = (commitSha: string) => ({
+          ...{ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
+          ...{ baseSha: `before ${commitSha}`, said: commitSha === "3" ? "The button is blue." : null, isStopped: commitSha === "2" },
+        })
         await store.addWorkingVersionEntries([entry("1"), entry("2")])
         await store.addWorkingVersionEntries([entry("2"), entry("3")])
-        expect((await store.listWorkingVersionEntries(id, 2)).map((e) => e.commitSha)).toEqual(["3", "2"])
+        expect(await store.listWorkingVersionEntries(id, 2)).toEqual([entry("3"), entry("2")])
+        expect(await store.getWorkingVersionEntry(id, "3")).toEqual(entry("3"))
+        expect(await store.getWorkingVersionEntry("b".repeat(16), "3")).toBeNull()
         await store.deleteProject(project.id)
         expect(await store.getWorkingVersion(id)).toBeNull()
         expect(await store.listWorkingVersionEntries(id, 10)).toEqual([])

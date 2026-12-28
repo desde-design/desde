@@ -144,6 +144,7 @@ import { dirname, join as join2 } from "node:path";
 
 // src/sync/state.ts
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -183,6 +184,7 @@ var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z
 async function setTurn(dir, session, pid, running, agents = 0) {
   await writeJson(turnFile(dir, session), { ...await ownerOf(pid), running, agents });
 }
+var isInTurn = async (dir, session) => (await readJson(turnFile(dir, session)))?.running === true;
 var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
 async function anyTurnActive(dir) {
   for (const name of await readdir(join(dir, "turns"))) {
@@ -201,6 +203,16 @@ async function countActiveTurns(dir) {
     if (turn && (turn.running || turn.agents > 0) && await alive(turn)) count++;
   }
   return count;
+}
+var endedFile = (dir) => join(dir, "ended.json");
+var readEnded = (dir) => readJson(endedFile(dir));
+async function writeEnded(dir, turn) {
+  const before = await readEnded(dir);
+  const isShared = before !== null && before.session !== turn.session;
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
+}
+async function clearEnded(dir, turn) {
+  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
 }
 var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
 async function markUnsure(dir, pid) {
@@ -559,6 +571,63 @@ function messageFor(last) {
   }
 }
 
+// src/sync/said.ts
+var MAX_SAID = 200;
+var LOOK_AT = 4e3;
+function tidySentence(value) {
+  if (typeof value !== "string") return null;
+  const line = value.slice(0, LOOK_AT).replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cs}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "").trim();
+  if (line === "") return null;
+  if (line.length <= MAX_SAID) return line;
+  let cut = "";
+  for (const letter of line) {
+    if (cut.length + letter.length > MAX_SAID - 1) break;
+    cut += letter;
+  }
+  const space = cut.lastIndexOf(" ");
+  return `${(space > MAX_SAID / 2 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
+}
+function withoutMarkdown(text) {
+  return text.replace(/!?\[([^\][]*)\]\([^()\s]*\)/g, "$1").replace(/`+([^`]+)`+/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|[\s(])[*_]{1,2}([^\s*_](?:[^*_]*[^\s*_])?)[*_]{1,2}(?=$|[\s).,:;!?])/g, "$1$2");
+}
+function paragraphs(answer) {
+  const found = [];
+  let open = false;
+  let isCode = false;
+  for (const line of answer.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      isCode = !isCode;
+      open = false;
+      continue;
+    }
+    if (isCode) continue;
+    if (/^\s*($|#{1,6}\s|\||([-*_]\s*){3,}$)/.test(line)) {
+      open = false;
+      continue;
+    }
+    const item = /^\s*(?:[-*+]|\d+[.)]|>)\s+(.*)$/.exec(line);
+    if (item || !open) found.push(item?.[1] ?? line);
+    else found[found.length - 1] += ` ${line}`;
+    open = true;
+  }
+  return found;
+}
+function firstSentence(answer) {
+  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+  const sentences = [];
+  for (const paragraph of paragraphs((answer ?? "").slice(0, LOOK_AT))) {
+    const text = withoutMarkdown(paragraph).replace(/\s+/g, " ").trim();
+    for (const { segment } of segmenter.segment(text)) {
+      if (segment.trim() !== "") sentences.push(segment.trim());
+    }
+    if (sentences.length > 1) break;
+  }
+  const [first, second] = sentences;
+  if (first === void 0) return null;
+  const isLeadIn = first.split(" ").length <= 2 && /[.!]$/.test(first);
+  return tidySentence(isLeadIn && second !== void 0 ? `${first} ${second}` : first);
+}
+
 // src/sync/snapshot.ts
 import { copyFile, mkdtemp, rm as rm2, stat, utimes } from "node:fs/promises";
 import { basename, join as join3, resolve as resolve3 } from "node:path";
@@ -640,18 +709,21 @@ async function minimalParents(repo, candidates) {
   }
   return kept;
 }
-async function commitTree(repo, tree, parents, kind, head) {
+async function commitTree(repo, tree, parents, kind, head, turn = null) {
+  const said = turn?.said ? `Desde-Said: ${encodeURIComponent(turn.said)}
+` : "";
+  const stopped = turn?.stopped ? "Desde-Stopped: yes\n" : "";
   const message = `Desde ${kind}
 
 Desde-Entry: ${kind}
 Desde-Head: ${head}
-`;
+${said}${stopped}`;
   return git(repo, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p])], {
     env: IDENTITY,
     input: message
   });
 }
-async function takeSnapshot(repo, versionId, kind) {
+async function takeSnapshot(repo, versionId, kind, turn = null) {
   for (; ; ) {
     const skipped = await findSkipped(repo);
     const tree = await withPrivateIndex(repo, (env) => stageAll(repo, env, skipped));
@@ -664,7 +736,7 @@ async function takeSnapshot(repo, versionId, kind) {
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head]);
-    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head);
+    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head, turn);
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""]);
     if (moved.code === 0) return { commit, tree, skipped };
   }
@@ -720,12 +792,19 @@ async function connectedFolder(cwd) {
   if (repo === null) return null;
   return await readRepoLink(repo) ? { repo, dir: await stateDir(repo) } : null;
 }
+async function saveWords(input, dir) {
+  const { session_id: session, hook_event_name: event } = input;
+  if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false });
+  if (event === "SessionEnd" && !await isInTurn(dir, session) && await readEnded(dir)) return;
+  await writeEnded(dir, { session, said: null, stopped: true });
+}
 async function endTurn(input, deps, folders) {
   const tasks = input.background_tasks ?? [];
   const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length;
   const waiting = [];
   for (const folder of folders) {
     const connected = (await connectedFolder(folder.repo))?.repo === folder.repo;
+    if (connected) await saveWords(input, folder.dir);
     if (connected && agents > 0) {
       await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents);
       waiting.push(folder);
@@ -788,7 +867,8 @@ async function startTurn({ repo, dir }, session, claudePid) {
   await setTurn(dir, session, claudePid, true);
   const last = await readLast(dir);
   if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
-    await takeSnapshot(repo, link.link.versionId, editor).catch(() => void 0);
+    const ended = await readEnded(dir);
+    await takeSnapshot(repo, link.link.versionId, ended ? "claude" : editor, ended).then(() => clearEnded(dir, ended)).catch(() => void 0);
   }
   if (!last) return null;
   let next = last;
@@ -898,7 +978,8 @@ async function syncOnce(opts) {
   if (await opts.turnActive()) return { state: "waiting" };
   let { keep } = opts;
   for (let attempt2 = 0; attempt2 < MAX_TRIES; attempt2++) {
-    const mine = await takeSnapshot(repo, target.versionId, opts.kind);
+    const mine = await takeSnapshot(repo, target.versionId, opts.ended ? "claude" : opts.kind, opts.ended);
+    await opts.onSaved?.();
     const fetched = await fetchServer(repo, target);
     if (!fetched.ok) return { state: "offline", detail: fetched.detail };
     const theirs = fetched.commit;
@@ -981,11 +1062,19 @@ async function attempt(opts, dir, mayOpenAgain = true) {
   const branch = checkout.ready ? checkout.branch : await branchOf(repo);
   const link = await readRepoLink(repo);
   if (!link) return { branch, outcome: { state: "not-connected" } };
+  const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
   const token = await readToken(link.server);
-  if (!token) return { branch, outcome: { state: "signed-out" } };
+  if (!token) {
+    const known = checkout.ready ? await readBranchLink(repo, branch) : null;
+    const ended = await readEnded(dir);
+    if (known && ended && !await turnActive()) {
+      await takeSnapshot(repo, known.link.versionId, "claude", ended);
+      await clearEnded(dir, ended);
+    }
+    return { branch, outcome: { state: "signed-out" } };
+  }
   let versionId = null;
   const report = async (id, outcome) => reportProblem(link.server, token, id, await cloneId(repo), outcome);
-  const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
   try {
     if (!checkout.ready) {
       const outcome2 = { state: "paused", reason: checkout.reason };
@@ -997,9 +1086,12 @@ async function attempt(opts, dir, mayOpenAgain = true) {
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null;
     const version = await linkFor(repo, branch, link.server, link.projectId, token);
     versionId = version.versionId;
+    const ended = await readEnded(dir);
     const outcome = await syncOnce({
       repo,
       kind: opts.kind,
+      ended,
+      onSaved: () => clearEnded(dir, ended),
       choice: opts.choice,
       keep: opts.keep,
       turnActive,

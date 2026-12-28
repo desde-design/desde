@@ -12,6 +12,7 @@ import {
   type EntryKind,
   type SkippedFile,
 } from "./snapshot"
+import type { EndedTurn } from "./state"
 
 export interface SyncTarget {
   versionId: string
@@ -31,6 +32,10 @@ export interface SyncOptions {
   repo: string
   target: SyncTarget
   kind: EntryKind
+  /** The Claude turn whose work this sync finds. Without one, it is `kind`. */
+  ended?: EndedTurn | null
+  /** The laptop's work is saved as an entry, and goes up with this sync or a later one. */
+  onSaved?: () => Promise<void>
   /** Answers the question a first sync asks when the server already has older work. */
   choice?: FirstSyncChoice
   /** Ends a conflict: files both sides changed in the same place become this side's version. */
@@ -101,7 +106,8 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
 
   let { keep } = opts
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
-    const mine = await takeSnapshot(repo, target.versionId, opts.kind)
+    const mine = await takeSnapshot(repo, target.versionId, opts.ended ? "claude" : opts.kind, opts.ended)
+    await opts.onSaved?.()
     const fetched = await fetchServer(repo, target)
     if (!fetched.ok) return { state: "offline", detail: fetched.detail }
     const theirs = fetched.commit

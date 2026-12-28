@@ -1,6 +1,7 @@
 import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { git, readRef, splitNul, treeOf, tryGit } from "./git"
+import type { EndedTurn } from "./state"
 
 /** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
 export type EntryKind = "claude" | "hand" | "hand-or-claude" | "combined"
@@ -119,14 +120,21 @@ export async function minimalParents(repo: string, candidates: (string | null)[]
   return kept
 }
 
+/** What an entry says about the turn that made it. */
+export type TurnWords = Pick<EndedTurn, "said" | "stopped">
+
 export async function commitTree(
   repo: string,
   tree: string,
   parents: string[],
   kind: EntryKind,
   head: string,
+  turn: TurnWords | null = null,
 ): Promise<string> {
-  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n`
+  // Encoded, so that the sentence stays one line of plain letters in every repo's settings.
+  const said = turn?.said ? `Desde-Said: ${encodeURIComponent(turn.said)}\n` : ""
+  const stopped = turn?.stopped ? "Desde-Stopped: yes\n" : ""
+  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n${said}${stopped}`
   return git(repo, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p])], {
     env: IDENTITY,
     input: message,
@@ -137,7 +145,12 @@ export async function commitTree(
  * Saves the current files as an entry. When nothing changed since the last
  * entry and HEAD has not moved, it returns that entry instead of a new one.
  */
-export async function takeSnapshot(repo: string, versionId: string, kind: EntryKind): Promise<Snapshot> {
+export async function takeSnapshot(
+  repo: string,
+  versionId: string,
+  kind: EntryKind,
+  turn: TurnWords | null = null,
+): Promise<Snapshot> {
   for (;;) {
     const skipped = await findSkipped(repo)
     const tree = await withPrivateIndex(repo, (env) => stageAll(repo, env, skipped))
@@ -151,7 +164,7 @@ export async function takeSnapshot(repo: string, versionId: string, kind: EntryK
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head])
     // Nobody was looking before the first one, so it can hold anybody's work.
-    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head)
+    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head, turn)
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""])
     if (moved.code === 0) return { commit, tree, skipped }
   }

@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { beforeEach, describe, expect, it } from "vitest"
@@ -117,6 +117,111 @@ describe("the git store", () => {
       { kind: "hand-or-claude", files: ["d.txt"] },
       { kind: "claude", files: ["e.txt"] },
     ])
+  })
+
+  describe("what an entry says and shows", () => {
+    /** One entry with `write`'s changes, on the server. */
+    const entry = async (write: () => Promise<unknown>, words = { said: null as string | null, stopped: false }) => {
+      const since = (await store.facts("p1", ref, "main"))?.commit ?? null
+      await write()
+      await takeSnapshot(laptop, id, "claude", words)
+      await push()
+      return (await store.entries("p1", ref, since)).at(-1)!
+    }
+    const file = (name: string, text: string | Buffer) => writeFile(join(laptop, name), text)
+
+    it("has Claude's sentence, and whether the turn was stopped", async () => {
+      const said = 'Größer: the "b" button, 100% wide.'
+      expect(await entry(() => file("b.txt", "b\n"), { said, stopped: false })).toMatchObject({ said, isStopped: false })
+      expect(await entry(() => file("b.txt", "c\n"), { said: null, stopped: true })).toMatchObject({ said: null, isStopped: true })
+    })
+
+    it("trusts no sentence that comes with a push", async () => {
+      const write = async (trailer: string) => {
+        await push()
+        const parent = (await store.facts("p1", ref, "main"))!.commit
+        const tree = await git(laptop, ["rev-parse", "HEAD^{tree}"])
+        const commit = await git(laptop, ["commit-tree", tree, "-p", parent, "-m", `x\n\nDesde-Entry: claude\nDesde-Said: ${trailer}`])
+        await git(laptop, ["push", "-q", store.dirFor("p1"), `${commit}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
+        await git(laptop, ["update-ref", `refs/desde/local/${id}`, commit])
+        return (await store.entries("p1", ref, parent))[0]!.said
+      }
+      await file("b.txt", "b\n")
+      expect(await write("%E0%A4%A")).toBeNull()
+      expect(await write(encodeURIComponent("one\ntwo\u202e\u0007three"))).not.toMatch(/[\n\u202e\u0007]/)
+      expect((await write("a".repeat(5000)))!.length).toBeLessThanOrEqual(200)
+    })
+
+    it("shows the lines that changed, and what happened to each file", async () => {
+      await entry(() => file("b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n"))
+      const found = await entry(async () => {
+        await file("b.txt", "1\n2\n3\n4\nfive\n6\n7\n8\n")
+        await file("new [1].txt", "--- a\n+++ b\n@@ -1 +1 @@")
+        await rm(join(laptop, "a.txt"))
+      })
+      expect(await store.lines("p1", found)).toEqual({
+        moreFiles: 0,
+        files: [
+          { path: "a.txt", change: "deleted", hidden: null, places: [{ line: 0, lines: [{ kind: "removed", text: "a" }] }] },
+          {
+            ...{ path: "b.txt", change: "changed", hidden: null },
+            places: [
+              {
+                line: 3,
+                lines: [
+                  { kind: "same", text: "3" },
+                  { kind: "same", text: "4" },
+                  { kind: "removed", text: "5" },
+                  { kind: "added", text: "five" },
+                  { kind: "same", text: "6" },
+                  { kind: "same", text: "7" },
+                ],
+              },
+            ],
+          },
+          {
+            ...{ path: "new [1].txt", change: "added", hidden: null },
+            places: [{ line: 1, lines: ["--- a", "+++ b", "@@ -1 +1 @@"].map((text) => ({ kind: "added", text })) }],
+          },
+        ],
+      })
+    })
+
+    it("counts the lines from the entry's own start, also when it has several commits", async () => {
+      const first = await entry(() => file("b.txt", "one\n"))
+      const last = await entry(() => file("b.txt", "two\n"))
+      const { files } = await store.lines("p1", { ...last, base: first.base })
+      expect(files).toMatchObject([{ path: "b.txt", change: "added", places: [{ lines: [{ kind: "added", text: "two" }] }] }])
+      expect(await store.lines("p1", { ...last, base: null })).toEqual(await store.lines("p1", last))
+    })
+
+    it("shows only the entry's own files", async () => {
+      const found = await entry(async () => {
+        await file("b.txt", "b\n")
+        await file("c.txt", "c\n")
+      })
+      expect((await store.lines("p1", { ...found, files: ["c.txt", "gone.txt"] })).files.map((f) => f.path)).toEqual(["c.txt"])
+    })
+
+    it("has a limit on everything", async () => {
+      const found = await entry(async () => {
+        await file("big.txt", "x\n".repeat(300_000))
+        await file("long.txt", `${"y".repeat(5000)}\n`)
+        await file("many.txt", "z\n".repeat(1000))
+        await file("picture.png", Buffer.from([0x89, 0x50, 0, 0, 1, 2]))
+      })
+      const [big, long, many, picture] = (await store.lines("p1", found)).files
+      expect(big).toMatchObject({ path: "big.txt", hidden: "too-large", places: [] })
+      expect(long!.places[0]!.lines[0]!.text).toHaveLength(500)
+      expect(many).toMatchObject({ hidden: "cut" })
+      expect(many!.places[0]!.lines).toHaveLength(400)
+      expect(picture).toMatchObject({ hidden: "binary", places: [] })
+      const lots = await entry(async () => {
+        for (let i = 0; i < 60; i++) await file(`f${i}.txt`, `${i}\n`)
+      })
+      const got = await store.lines("p1", lots)
+      expect([got.files.length, got.moreFiles]).toEqual([50, 10])
+    })
   })
 
   it("has no facts before the first sync", async () => {

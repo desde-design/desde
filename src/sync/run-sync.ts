@@ -2,8 +2,8 @@ import { readCheckoutState } from "./checkout-state"
 import { matching } from "./connect"
 import { git, tryGit } from "./git"
 import { cloneId, readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "./link"
-import type { EntryKind } from "./snapshot"
-import { anyTurnActive, readLast, stateDir, withSyncLock, writeLast, type Here, type LastSync } from "./state"
+import { takeSnapshot, type EntryKind } from "./snapshot"
+import { anyTurnActive, clearEnded, readEnded, readLast, stateDir, withSyncLock, writeLast, type Here, type LastSync } from "./state"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "./sync"
 import { openVersion, readToken, renameVersion, reportProblem, ServerError, tellCheckout } from "./server-api"
 
@@ -62,12 +62,21 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
   const branch = checkout.ready ? checkout.branch : await branchOf(repo)
   const link = await readRepoLink(repo)
   if (!link) return { branch, outcome: { state: "not-connected" } }
+  const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
   const token = await readToken(link.server)
-  if (!token) return { branch, outcome: { state: "signed-out" } }
+  if (!token) {
+    // The entry is made now, so that work from after this one is not in it.
+    const known = checkout.ready ? await readBranchLink(repo, branch) : null
+    const ended = await readEnded(dir)
+    if (known && ended && !(await turnActive())) {
+      await takeSnapshot(repo, known.link.versionId, "claude", ended)
+      await clearEnded(dir, ended)
+    }
+    return { branch, outcome: { state: "signed-out" } }
+  }
   let versionId: string | null = null
   const report = async (id: string, outcome: LastSync["outcome"]): Promise<void> =>
     reportProblem(link.server, token, id, await cloneId(repo), outcome)
-  const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
   try {
     if (!checkout.ready) {
       const outcome: SyncOutcome = { state: "paused", reason: checkout.reason }
@@ -79,9 +88,13 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null
     const version = await linkFor(repo, branch, link.server, link.projectId, token)
     versionId = version.versionId
+    // Read for each sync: a turn can end while an older sync is at work, and that one goes round again.
+    const ended = await readEnded(dir)
     const outcome = await syncOnce({
       repo,
       kind: opts.kind,
+      ended,
+      onSaved: () => clearEnded(dir, ended),
       choice: opts.choice,
       keep: opts.keep,
       turnActive,

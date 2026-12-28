@@ -675,6 +675,12 @@ export interface WorkingVersionEntry {
   kind: "claude" | "hand" | "hand-or-claude" | "combined"
   createdAt: string
   files: string[]
+  /** The commit its changes are counted from. Null for one from before this was kept: then it is the commit before it. */
+  baseSha: string | null
+  /** The first sentence of Claude's answer. Only for the owner of the version. */
+  said: string | null
+  /** The turn ended before Claude was done. */
+  isStopped: boolean
 }
 export interface StorageAdapter {
   createProject(input: ProjectCreateInput): Promise<Project>
@@ -1359,6 +1365,7 @@ export interface StorageAdapter {
   addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void>
   /** Newest first. */
   listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
+  getWorkingVersionEntry(versionId: string, commitSha: string): Promise<WorkingVersionEntry | null>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>
