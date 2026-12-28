@@ -45,7 +45,7 @@ export function messageFor(last: LastSync): string | null {
     case "waiting":
       return null
     case "conflict":
-      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to combine them.`
+      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to choose what to keep.`
     case "needs-choice":
       return "Desde: there is older work for this branch, and nothing was changed. Run /desde:sync to choose what to keep."
     case "paused":

@@ -510,7 +510,7 @@ function messageFor(last) {
     case "waiting":
       return null;
     case "conflict":
-      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to combine them.`;
+      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to choose what to keep.`;
     case "needs-choice":
       return "Desde: there is older work for this branch, and nothing was changed. Run /desde:sync to choose what to keep.";
     case "paused":
@@ -788,7 +788,7 @@ var IDENTITY2 = {
   GIT_COMMITTER_NAME: "Desde",
   GIT_COMMITTER_EMAIL: "sync@desde.invalid"
 };
-async function combineTrees(repo, base, ours, theirs, oursInConflicts = false) {
+async function combineTrees(repo, base, ours, theirs, inConflicts) {
   const wrap = (tree2, parent) => git(repo, ["commit-tree", tree2, ...parent ? ["-p", parent] : []], { env: IDENTITY2, input: "combine\n" });
   const root = await wrap(base);
   const result = await tryGit(repo, [
@@ -804,8 +804,8 @@ async function combineTrees(repo, base, ours, theirs, oursInConflicts = false) {
   if (result.code === 0) return { ok: true, tree };
   if (result.code === 1) {
     const conflicts = [...new Set(files)];
-    if (!oursInConflicts) return { ok: false, files: conflicts };
-    return { ok: true, tree: await withFilesFrom(repo, tree, ours, conflicts) };
+    if (!inConflicts) return { ok: false, files: conflicts };
+    return { ok: true, tree: await withFilesFrom(repo, tree, inConflicts === "ours" ? ours : theirs, conflicts) };
   }
   throw new Error(`git merge-tree failed: ${result.stderr.trim()}`);
 }
@@ -861,6 +861,7 @@ async function syncOnce(opts) {
   const checkout = await readCheckoutState(repo);
   if (!checkout.ready) return { state: "paused", reason: checkout.reason };
   if (await opts.turnActive()) return { state: "waiting" };
+  let { keep } = opts;
   for (let attempt2 = 0; attempt2 < MAX_TRIES; attempt2++) {
     const mine = await takeSnapshot(repo, target.versionId, opts.kind);
     const fetched = await fetchServer(repo, target);
@@ -872,20 +873,23 @@ async function syncOnce(opts) {
     if (theirs !== null && theirs !== shared) {
       const theirTree = await treeOf(repo, theirs);
       const differs = theirTree !== mine.tree;
-      if (shared === null && differs && opts.choice === void 0) {
+      if (shared === null && differs && opts.choice === void 0 && opts.keep === void 0) {
         return { state: "needs-choice", files: await changedFiles(repo, mine.tree, theirTree) };
       }
       let tree = mine.tree;
       if (differs && opts.choice !== "keep-laptop") {
         const base = shared ?? await git(repo, ["merge-base", mine.commit, theirs]);
-        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, opts.keepLaptop);
+        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, keep && (keep === "laptop" ? "ours" : "theirs"));
         if (!combined.ok) return { state: "conflict", files: combined.files, theirs };
         tree = combined.tree;
       }
       if (tree !== mine.tree) {
         if (await opts.turnActive()) return { state: "waiting" };
         written = await changedFiles(repo, mine.tree, tree);
-        if (!await writeFiles(repo, mine.tree, tree, mine.skipped)) continue;
+        if (!await writeFiles(repo, mine.tree, tree, mine.skipped)) {
+          if (keep === "desde") keep = void 0;
+          continue;
+        }
       }
       const parents = await minimalParents(repo, [mine.commit, theirs]);
       result = parents.length === 1 && tree === await treeOf(repo, parents[0]) ? parents[0] : await commitTree(repo, tree, parents, "combined", checkout.head);
@@ -962,7 +966,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
       repo,
       kind: opts.kind,
       choice: opts.choice,
-      keepLaptop: opts.keepLaptop,
+      keep: opts.keep,
       turnActive,
       target: {
         versionId: version.versionId,
@@ -1032,6 +1036,10 @@ async function runSync(opts) {
 }
 
 // src/sync/cli.ts
+var CONFLICT_FLAGS = [
+  ["--keep-laptop", "laptop"],
+  ["--keep-desde", "desde"]
+];
 async function readStdin() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
@@ -1089,11 +1097,13 @@ async function main() {
       console.log("This copy of the repo no longer syncs with Desde. Work that is already there stays. Run /desde:connect to start again.");
       return;
     case "sync": {
+      const keep = CONFLICT_FLAGS.filter(([flag]) => args.includes(flag)).map(([, side]) => side);
+      if (keep.length > 1) throw new Error("Choose one: --keep-laptop or --keep-desde.");
       const last = await runSync({
         repo: cwd,
         kind: "claude",
         inTurn: true,
-        keepLaptop: args.includes("--keep-laptop"),
+        keep: keep[0],
         choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-laptop") ? "keep-laptop" : void 0
       });
       console.log(JSON.stringify(last?.outcome ?? { state: "running" }, null, 2));

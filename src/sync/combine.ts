@@ -22,8 +22,8 @@ export async function combineTrees(
   base: string,
   ours: string,
   theirs: string,
-  /** Where both changed the same place, use our file. Everything else is still combined. */
-  oursInConflicts = false,
+  /** Where both changed the same place, use the whole file of this side. Everything else is still combined. */
+  inConflicts?: "ours" | "theirs",
 ): Promise<CombineResult> {
   const wrap = (tree: string, parent?: string): Promise<string> =>
     git(repo, ["commit-tree", tree, ...(parent ? ["-p", parent] : [])], { env: IDENTITY, input: "combine\n" })
@@ -41,8 +41,8 @@ export async function combineTrees(
   if (result.code === 0) return { ok: true, tree }
   if (result.code === 1) {
     const conflicts = [...new Set(files)]
-    if (!oursInConflicts) return { ok: false, files: conflicts }
-    return { ok: true, tree: await withFilesFrom(repo, tree, ours, conflicts) }
+    if (!inConflicts) return { ok: false, files: conflicts }
+    return { ok: true, tree: await withFilesFrom(repo, tree, inConflicts === "ours" ? ours : theirs, conflicts) }
   }
   throw new Error(`git merge-tree failed: ${result.stderr.trim()}`)
 }

@@ -4,6 +4,12 @@ import { git, tryGit } from "./git"
 import { handleHook, newAddressLine, startDetachedSync, type HookInput } from "./hook"
 import { crashMessage, messageFor } from "./messages"
 import { runSync } from "./run-sync"
+import type { ConflictChoice } from "./sync"
+
+const CONFLICT_FLAGS: [flag: string, keep: ConflictChoice][] = [
+  ["--keep-laptop", "laptop"],
+  ["--keep-desde", "desde"],
+]
 
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = []
@@ -66,11 +72,13 @@ async function main(): Promise<void> {
       console.log("This copy of the repo no longer syncs with Desde. Work that is already there stays. Run /desde:connect to start again.")
       return
     case "sync": {
+      const keep = CONFLICT_FLAGS.filter(([flag]) => args.includes(flag)).map(([, side]) => side)
+      if (keep.length > 1) throw new Error("Choose one: --keep-laptop or --keep-desde.")
       const last = await runSync({
         repo: cwd,
         kind: "claude",
         inTurn: true,
-        keepLaptop: args.includes("--keep-laptop"),
+        keep: keep[0],
         choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-laptop") ? "keep-laptop" : undefined,
       })
       console.log(JSON.stringify(last?.outcome ?? { state: "running" }, null, 2))

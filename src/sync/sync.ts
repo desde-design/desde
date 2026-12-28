@@ -24,6 +24,8 @@ export interface SyncTarget {
 }
 
 export type FirstSyncChoice = "bring-in" | "keep-laptop"
+/** Whose version of the files in conflict to keep. */
+export type ConflictChoice = "laptop" | "desde"
 
 export interface SyncOptions {
   repo: string
@@ -31,8 +33,8 @@ export interface SyncOptions {
   kind: EntryKind
   /** Answers the question a first sync asks when the server already has older work. */
   choice?: FirstSyncChoice
-  /** Ends a conflict: files both sides changed in the same place keep the laptop's version. */
-  keepLaptop?: boolean
+  /** Ends a conflict: files both sides changed in the same place become this side's version. */
+  keep?: ConflictChoice
   /** Checked right before laptop files are written. True means a Claude turn is running. */
   turnActive: () => Promise<boolean>
 }
@@ -97,6 +99,7 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
   if (!checkout.ready) return { state: "paused", reason: checkout.reason }
   if (await opts.turnActive()) return { state: "waiting" }
 
+  let { keep } = opts
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
     const mine = await takeSnapshot(repo, target.versionId, opts.kind)
     const fetched = await fetchServer(repo, target)
@@ -109,20 +112,25 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
     if (theirs !== null && theirs !== shared) {
       const theirTree = await treeOf(repo, theirs)
       const differs = theirTree !== mine.tree
-      if (shared === null && differs && opts.choice === undefined) {
+      // A conflict comes after the older work was brought in, so who settles one has answered this.
+      if (shared === null && differs && opts.choice === undefined && opts.keep === undefined) {
         return { state: "needs-choice", files: await changedFiles(repo, mine.tree, theirTree) }
       }
       let tree = mine.tree
       if (differs && opts.choice !== "keep-laptop") {
         const base = shared ?? (await git(repo, ["merge-base", mine.commit, theirs]))
-        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, opts.keepLaptop)
+        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, keep && (keep === "laptop" ? "ours" : "theirs"))
         if (!combined.ok) return { state: "conflict", files: combined.files, theirs }
         tree = combined.tree
       }
       if (tree !== mine.tree) {
         if (await opts.turnActive()) return { state: "waiting" }
         written = await changedFiles(repo, mine.tree, tree)
-        if (!(await writeFiles(repo, mine.tree, tree, mine.skipped))) continue
+        if (!(await writeFiles(repo, mine.tree, tree, mine.skipped))) {
+          // Somebody saved a file just now. Giving up the laptop's version was about the older one, so ask again.
+          if (keep === "desde") keep = undefined
+          continue
+        }
       }
       const parents = await minimalParents(repo, [mine.commit, theirs])
       result =

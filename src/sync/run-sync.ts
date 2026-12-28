@@ -12,7 +12,7 @@ const PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|ya
 /** A proxy's way to say that the server behind it did not answer, as during a restart. */
 const GATEWAY = new Set([502, 503, 504])
 
-export interface RunOptions extends Pick<SyncOptions, "choice" | "keepLaptop"> {
+export interface RunOptions extends Pick<SyncOptions, "choice" | "keep"> {
   repo: string
   kind: EntryKind
   /** `/desde:sync` runs inside a turn, and may write files anyway: the user asked for it. */
@@ -83,7 +83,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       repo,
       kind: opts.kind,
       choice: opts.choice,
-      keepLaptop: opts.keepLaptop,
+      keep: opts.keep,
       turnActive,
       target: {
         versionId: version.versionId,

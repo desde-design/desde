@@ -229,7 +229,7 @@ describe("when somebody else is working on the branch", () => {
     const dir = await stateDir(repo)
     const last = (await readLast(dir))!
     await writeLast(dir, { ...last, outcome: { state: "conflict", files: ["a.txt"], theirs: "" } })
-    const problem = "Desde: sync is paused. a.txt changed here and in Desde in the same place. Run /desde:sync to combine them."
+    const problem = "Desde: sync is paused. a.txt changed here and in Desde in the same place. Run /desde:sync to choose what to keep."
     expect([await say("UserPromptSubmit"), await say("UserPromptSubmit")]).toEqual([`${problem}\n${MO}`, problem])
   })
 

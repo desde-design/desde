@@ -37,6 +37,26 @@ it("tells Claude that new work syncs by itself", async () => {
   expect(/^description: (.*)$/m.exec(command)?.[1]).toBe("Settle a paused sync with Desde. New work syncs by itself after each turn")
 })
 
+it("takes only one side of a conflict, and says so before it does anything", async () => {
+  const repo = await makeRepo()
+  const said = await new Promise<{ code: number | null; err: string }>((done) => {
+    const child = spawn(process.execPath, [PROGRAM, "sync", "--keep-laptop", "--keep-desde"], { cwd: repo, stdio: ["ignore", "ignore", "pipe"] })
+    let err = ""
+    child.stderr.on("data", (chunk) => (err += chunk))
+    child.on("close", (code) => done({ code, err }))
+  })
+  expect(said).toEqual({ code: 1, err: "Choose one: --keep-laptop or --keep-desde.\n" })
+})
+
+it("offers three ways to settle a conflict", async () => {
+  const command = await readFile("claude-plugin/commands/sync.md", "utf8")
+  expect([...command.matchAll(/^- \*\*(.*?)\.?\*\*/gm)].map((m) => m[1])).toEqual([
+    "Combine both",
+    "Keep this computer's version",
+    "Keep the version in Desde",
+  ])
+})
+
 describe("the built program as a hook", () => {
   const run = (cwd: string, input: string, env: Record<string, string> = {}) =>
     new Promise<{ code: number | null; out: string }>((done) => {
