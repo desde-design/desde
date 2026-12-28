@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import type { SyncProblemText } from "@/lib/sync-problem"
 import { failureMessage, fetchJson } from "../api-client"
+import { readClosedSyncNotes, saveClosedSyncNotes } from "./closed-sync-notes"
 import { versionNotice, type WorkingVersionSummary } from "./working-versions"
 
 /** "2:32 PM", with the day in front when it was not today. */
@@ -88,7 +89,16 @@ export function VersionNotice({ version, frameSaysStarting, className }: Version
   const [error, setError] = useState<string | null>(null)
   // The server doesn't know the reader's time zone, so only the browser writes a time.
   const inBrowser = useSyncExternalStore(never, () => true, () => false)
-  const notice = inBrowser ? versionNotice(version, clock, frameSaysStarting) : null
+  const [closed, setClosed] = useState(() => readClosedSyncNotes(version.id))
+  const notice = inBrowser ? versionNotice(version, clock, { frameSaysStarting, closed }) : null
+
+  function closeNote(problemId: string): void {
+    // Another tab may have closed a note too. A problem that is over never comes back under its id.
+    const all = new Set([...readClosedSyncNotes(version.id), ...closed, problemId])
+    const next = version.problems.map(({ id }) => id).filter((id) => all.has(id))
+    setClosed(next)
+    saveClosedSyncNotes(version.id, next)
+  }
 
   async function loadLog(open: boolean): Promise<void> {
     if (!open) return
@@ -104,14 +114,15 @@ export function VersionNotice({ version, frameSaysStarting, className }: Version
   if (notice === null) return null
   if (typeof notice !== "string") {
     return (
-      <Callout className={className} tone="warning" data-testid="version-notice">
+      <Callout className={className} tone="warning" onDismiss={() => closeNote(notice.id)} data-testid="version-notice">
         <SyncProblemNote problem={notice} />
       </Callout>
     )
   }
   const failed = !version.waitingForMemory && (version.installFailed !== null || version.process.state === "crashed")
+  const hasOpenProblem = version.problems.some(({ id }) => !closed.includes(id))
   return (
-    <Callout className={className} tone={failed || version.problem ? "warning" : "info"} data-testid="version-notice">
+    <Callout className={className} tone={failed || hasOpenProblem ? "warning" : "info"} data-testid="version-notice">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 break-words">{notice}</span>
         {failed ? (

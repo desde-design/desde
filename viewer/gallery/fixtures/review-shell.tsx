@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { FollowLaptopProvider } from "../../app/project/follow-laptop"
 import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
+import type { SyncProblem } from "@/lib/sync-problem"
 import type { WorkingVersionList, WorkingVersionSummary } from "../../app/project/working-versions"
 import type { LaptopState } from "../../server/working-versions/service"
 import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
@@ -175,7 +176,7 @@ const SAMPLE_VERSION: WorkingVersionSummary = {
   unpushedCommits: 1,
   commitsToPull: 0,
   updatedAt: "2026-12-22T09:14:00.000Z",
-  problem: null,
+  problems: [],
   process: { state: "running" },
   waitingForMemory: false,
   pausedFor: null,
@@ -187,12 +188,12 @@ const OTHER_VERSIONS: WorkingVersionSummary[] = [
     ...SAMPLE_VERSION,
     id: "bcdefghijkmnpqrs",
     branch: "checkout-redesign-with-a-long-branch-name",
-    problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
+    problems: [{ id: "p1", state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
   },
   { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", commitsToPull: 2 },
 ]
 
-const SYNC_PROBLEMS: [id: string, label: string, problem: NonNullable<WorkingVersionSummary["problem"]>][] = [
+const SYNC_PROBLEMS: [id: string, label: string, problem: SyncProblem][] = [
   ["conflict", "a sync conflict in one file", { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
   [
     "conflict-files",
@@ -1589,7 +1590,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
           project={versionProject({
             process: { state: "stopped" },
             waitingForMemory: true,
-            problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
+            problems: [{ id: "p1", state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
           })}
           routes={VERSION_ROUTES}
         />
@@ -1599,7 +1600,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     ...SYNC_PROBLEMS.map(([id, label, problem]) => ({
       id: `review/version-${id}`,
       label: `Unpushed work: ${label}`,
-      render: () => <ReviewShellFixture project={versionProject({ problem })} routes={VERSION_ROUTES} />,
+      render: () => <ReviewShellFixture project={versionProject({ problems: [{ id, ...problem }] })} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
     })),
     {

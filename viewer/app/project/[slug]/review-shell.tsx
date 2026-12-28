@@ -1972,6 +1972,7 @@ export function ReviewShell({
 
         {openVersion ? (
           <VersionNotice
+            key={openVersion.id}
             version={openVersion}
             frameSaysStarting={saysStarting(nextVersionKey) || startingPageIn === frameGeneration}
             className="flex-none shadow-xs"

@@ -25,7 +25,7 @@ const version: WorkingVersionSummary = {
   unpushedCommits: 0,
   commitsToPull: 0,
   updatedAt: "2026-12-21T14:32:00Z",
-  problem: null,
+  problems: [],
   process: { state: "running" },
   waitingForMemory: false,
   pausedFor: null,
@@ -99,7 +99,7 @@ describe("the branch menu", () => {
   })
 
   it("says when the sync of the reader's work has a problem", async () => {
-    const stuck = { ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }
+    const stuck = { ...version, problems: [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }] }
     render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [stuck] }} />)
     openMenu()
     expect((await lines())[1]).toBe("feature-x | Your work · Sync is paused /project/demo/feature-x")
@@ -114,7 +114,7 @@ describe("the branch menu", () => {
     ["crashed", "The last sync failed"],
     ["something new", "The last sync failed"],
   ])("has a short text for each problem: %s", (state, text) => {
-    expect(versionSummary({ ...version, problem: { state, files: [], detail: "" } })).toBe(text)
+    expect(versionSummary({ ...version, problems: [{ id: "p1", state, files: [], detail: "" }] })).toBe(text)
   })
 
   it("marks the reader's own work on main when that is open", async () => {
@@ -220,11 +220,11 @@ it("says one thing at a time, the most useful first", () => {
   const time = () => "14:32"
   expect(versionNotice(version, time)).toBeNull()
   expect(versionNotice({ ...version, process: { state: "stopped" } }, time)).toBe("Paused. Reload to start.")
-  expect(versionNotice({ ...version, problem: { state: "crashed", files: [], detail: "" } }, time)).toMatchObject({ heading: "Sync failed" })
+  expect(versionNotice({ ...version, problems: [{ id: "p1", state: "crashed", files: [], detail: "" }] }, time)).toMatchObject({ heading: "Sync failed" })
   expect(versionNotice({ ...version, installFailed: { showing: "" }, process: { state: "stopped" } }, time)).toBe(
     "Couldn't install the latest packages. Showing the version from 14:32.",
   )
-  expect(versionNotice({ ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }, time)).toMatchObject({ heading: "Sync conflict" })
+  expect(versionNotice({ ...version, problems: [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }] }, time)).toMatchObject({ heading: "Sync conflict" })
 })
 
 it("says why it is paused, when the server knows", () => {
@@ -238,12 +238,12 @@ it("says why it is paused, when the server knows", () => {
 
 it("leaves waiting for memory to the page that shows it, and still says what is wrong with the sync", () => {
   const time = () => "14:32"
-  const problem = { state: "conflict", files: ["a.tsx"], detail: "" }
+  const problems = [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }]
   // It asks again every few seconds, so its state goes back and forth.
   for (const state of ["stopped", "starting"]) {
     const waiting = { ...version, process: { state }, waitingForMemory: true, installFailed: { showing: "" } }
     expect(versionNotice(waiting, time)).toBeNull()
-    expect(versionNotice({ ...waiting, problem }, time)).toMatchObject({ heading: "Sync conflict" })
+    expect(versionNotice({ ...waiting, problems }, time)).toMatchObject({ heading: "Sync conflict" })
   }
 })
 
@@ -251,17 +251,17 @@ it("leaves starting to the page that says it, and still says what else is wrong"
   const time = () => "14:32"
   const starting = { ...version, process: { state: "starting" } }
   expect(versionNotice(starting, time)).toBe("Starting")
-  expect(versionNotice(starting, time, true)).toBeNull()
-  const problem = { state: "conflict", files: ["a.tsx"], detail: "" }
-  expect(versionNotice({ ...starting, problem }, time, true)).toMatchObject({ heading: "Sync conflict" })
-  expect(versionNotice({ ...starting, installFailed: { showing: "" } }, time, true)).toContain("Couldn't install")
+  expect(versionNotice(starting, time, { frameSaysStarting: true })).toBeNull()
+  const problems = [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }]
+  expect(versionNotice({ ...starting, problems }, time, { frameSaysStarting: true })).toMatchObject({ heading: "Sync conflict" })
+  expect(versionNotice({ ...starting, installFailed: { showing: "" } }, time, { frameSaysStarting: true })).toContain("Couldn't install")
   // Only starting: a paused one keeps its older copy on screen.
-  expect(versionNotice({ ...version, process: { state: "stopped" } }, time, true)).toBe("Paused. Reload to start.")
+  expect(versionNotice({ ...version, process: { state: "stopped" } }, time, { frameSaysStarting: true })).toBe("Paused. Reload to start.")
 })
 
 describe("the note about a sync problem", () => {
   const show = (files: string[], state = "conflict") => {
-    render(<VersionNotice version={{ ...version, problem: { state, files, detail: "" } }} />)
+    render(<VersionNotice version={{ ...version, problems: [{ id: "p1", state, files, detail: "" }] }} />)
     return screen.getByTestId("version-notice")
   }
 
@@ -275,6 +275,60 @@ describe("the note about a sync problem", () => {
     expect(Array.from(note.querySelectorAll("code")).map((part) => part.textContent)).toEqual(["src/a.tsx", "/desde:sync"])
     expect(screen.getByRole("button", { name: "Copy /desde:sync" })).toBeTruthy()
     expect(screen.queryByRole("list")).toBeNull()
+  })
+
+  describe("its close button", () => {
+    const conflict = { id: "p1", state: "conflict", files: ["src/a.tsx"], detail: "" }
+    const refused = { id: "p2", state: "refused", files: [], detail: "" }
+    const open = (...problems: WorkingVersionSummary["problems"]) => render(<VersionNotice version={{ ...version, problems }} />)
+    const heading = () => screen.queryByTestId("version-notice")?.querySelector("p")?.textContent ?? null
+    const close = () => fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    beforeEach(() => window.localStorage.clear())
+
+    it("hides that problem, also after a reload", () => {
+      open(conflict)
+      close()
+      expect(heading()).toBeNull()
+      cleanup()
+      open(conflict)
+      expect(heading()).toBeNull()
+    })
+
+    it("shows a new problem, also when it says the same", () => {
+      const { rerender } = open(conflict)
+      close()
+      rerender(<VersionNotice version={{ ...version, problems: [{ ...conflict, id: "p3" }] }} />)
+      expect(heading()).toBe("Sync conflict")
+    })
+
+    it("leaves the note about another computer's problem, whichever came last", () => {
+      const { rerender } = open(refused, conflict)
+      close()
+      expect(heading()).toBe("Sync conflict")
+      rerender(<VersionNotice version={{ ...version, problems: [conflict, refused] }} />)
+      expect(heading()).toBe("Sync conflict")
+      close()
+      expect(heading()).toBeNull()
+      cleanup()
+      open(refused, conflict)
+      expect(heading()).toBeNull()
+    })
+
+    it("works for this visit when the browser blocks storage", () => {
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked") })
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked") })
+      open(conflict)
+      close()
+      expect(heading()).toBeNull()
+      vi.restoreAllMocks()
+    })
+
+    it("is only on notes about the sync", () => {
+      render(<VersionNotice version={{ ...version, process: { state: "stopped" }, problems: [conflict] }} />)
+      expect(heading()).toBeNull()
+      expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+      expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull()
+    })
   })
 
   it("lists the names of several files, up to five", () => {

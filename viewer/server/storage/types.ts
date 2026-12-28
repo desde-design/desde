@@ -631,6 +631,8 @@ export interface WorkingVersionProblem {
 
 /** One of a person's clones can have a problem while another one goes on syncing. */
 export interface CloneProblem extends WorkingVersionProblem {
+  /** Stays the same while the clone goes on reporting the same problem. */
+  id: string
   clone: string
 }
 

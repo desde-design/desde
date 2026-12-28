@@ -2069,7 +2069,7 @@ export function storageAdapterContract(
         await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
         await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
         await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
-        const problems = [{ clone: "one", state: "conflict" as const, files: ["src/App.tsx"], detail: "" }]
+        const problems = [{ id: "p1", clone: "one", state: "conflict" as const, files: ["src/App.tsx"], detail: "" }]
         const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problems })
         expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problems })
         expect(await store.getWorkingVersion("a".repeat(16))).toEqual(updated)

@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto"
 import type { IncomingMessage } from "node:http"
+import { syncProblemText } from "../../../src/lib/sync-problem"
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import { verifyMachineToken } from "../auth/machine-token"
 import { createPushedWork, repoKey } from "../build/pushed-work"
@@ -25,7 +27,8 @@ export interface WorkingVersionView {
   /** Commits on GitHub's branch that this version does not have. */
   commitsToPull: number
   updatedAt: string
-  problem: WorkingVersionProblem | null
+  /** One for each clone that has one, the newest first. */
+  problems: (WorkingVersionProblem & { id: string })[]
   process: ProcessStatus
   waitingForMemory: boolean
   /** Why it is paused. Null when it isn't, and when the server doesn't know, as after a restart. */
@@ -133,9 +136,10 @@ export function maySync(user: User): boolean {
   return user.status === "active" && (user.role === "admin" || user.role === "editor")
 }
 
-/** The page has room for one problem. */
-function problemToShow({ problems: [newest] }: WorkingVersion): WorkingVersionProblem | null {
-  return newest ? { state: newest.state, files: newest.files, detail: newest.detail } : null
+/** Two reports are about the same problem when the page says the same about both. */
+function isSameProblem(a: WorkingVersionProblem, b: WorkingVersionProblem): boolean {
+  const [one, other] = [a, b].map((problem) => JSON.stringify(syncProblemText(problem, "page")))
+  return one === other
 }
 
 const isUnfinished = (version: WorkingVersion): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
@@ -319,7 +323,7 @@ export function createWorkingVersions(deps: {
       unpushedCommits: version.unpushedCommits,
       commitsToPull: await store.behind(version.projectId, liveRef(version.userId, version.id), version.branch).catch(() => 0),
       updatedAt: version.updatedAt,
-      problem: problemToShow(version),
+      problems: version.problems.map(({ id, state, files, detail }) => ({ id, state, files, detail })),
       process: launcher.status(version.id),
       waitingForMemory: launcher.waitingForMemory(version.id),
       pausedFor: launcher.pausedFor(version.id),
@@ -453,8 +457,10 @@ export function createWorkingVersions(deps: {
       await lock.run(`problems:${versionId}`, async () => {
         const before = (await storage.getWorkingVersion(versionId))?.problems ?? []
         const others = before.filter((other) => other.clone !== clone)
+        const last = before.find((other) => other.clone === clone)
+        const id = problem && last && isSameProblem(last, problem) ? last.id : randomUUID()
         const version = await storage.updateWorkingVersion(versionId, {
-          problems: problem ? [{ clone, ...problem }, ...others] : others,
+          problems: problem ? [{ id, clone, ...problem }, ...others] : others,
         })
         changed(version.projectId)
       })

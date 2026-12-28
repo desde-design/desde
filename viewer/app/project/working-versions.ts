@@ -7,6 +7,9 @@ import type { PushedLine } from "../../server/serve/branch-address"
 import { duration } from "../../server/serve/memory-wait"
 import type { PausedFor } from "../../server/serve/process-state"
 
+/** The id stays the same while a computer goes on reporting the same problem. */
+export type VersionProblem = SyncProblem & { id: string }
+
 /** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
 export interface WorkingVersionSummary {
   id: string
@@ -16,7 +19,8 @@ export interface WorkingVersionSummary {
   unpushedCommits: number
   commitsToPull: number
   updatedAt: string
-  problem: SyncProblem | null
+  /** One for each computer whose sync has a problem, the newest first. */
+  problems: VersionProblem[]
   process: { state: string }
   waitingForMemory: boolean
   /** Null when it isn't paused, and when the server doesn't know why. */
@@ -45,7 +49,8 @@ const SHORT_PROBLEMS: Record<string, string> = {
 
 /** What the menu says about the reader's own work: what is wrong with the sync, or what is not on GitHub yet. */
 export function versionSummary(version: WorkingVersionSummary): string {
-  if (version.problem) return SHORT_PROBLEMS[version.problem.state] ?? "The last sync failed"
+  const [newest] = version.problems
+  if (newest) return SHORT_PROBLEMS[newest.state] ?? "The last sync failed"
   return describeChanges(version) || "No changes yet"
 }
 
@@ -75,9 +80,13 @@ function pausedText(pausedFor: PausedFor | null): string {
 export function versionNotice(
   version: WorkingVersionSummary,
   time: (iso: string) => string,
-  /** The page in the prototype's place says that it starts. */
-  frameSaysStarting = false,
-): string | SyncProblemText | null {
+  { frameSaysStarting = false, closed = [] }: {
+    /** The page in the prototype's place says that it starts. */
+    frameSaysStarting?: boolean
+    /** The ids of the problems whose note the reader closed. */
+    closed?: readonly string[]
+  } = {},
+): string | (SyncProblemText & { id: string }) | null {
   // The page in the prototype's place says that it waits for memory, and counts down to the next try.
   if (!version.waitingForMemory) {
     if (version.installFailed) {
@@ -87,7 +96,8 @@ export function versionNotice(
     if (version.process.state === "starting" && !frameSaysStarting) return "Starting"
     if (version.process.state === "crashed") return "This version isn't running."
   }
-  return version.problem && syncProblemText(version.problem, "page")
+  const problem = version.problems.find(({ id }) => !closed.includes(id))
+  return problem ? { id: problem.id, ...syncProblemText(problem, "page") } : null
 }
 
 export interface WorkingVersionList {

@@ -42,7 +42,7 @@ const VERSION: WorkingVersionSummary = {
   unpushedCommits: 0,
   commitsToPull: 0,
   updatedAt: "2026-12-23T14:32:00Z",
-  problem: null,
+  problems: [],
   process: { state: "running" },
   waitingForMemory: false,
   pausedFor: null,
