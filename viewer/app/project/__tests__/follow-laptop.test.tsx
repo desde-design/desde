@@ -228,7 +228,7 @@ describe("a page goes where the laptop changes something", () => {
 })
 
 describe("while a comment is open", () => {
-  const WAITS = "Your laptop is working on branch feature-y. This page opens it when you close the comment."
+  const WORKS_ON = "Your laptop is working on branch feature-y. Open feature-y"
   const openComment = async (): Promise<void> => {
     fireEvent.click(await screen.findByText("Is this right?"))
     expect(outside()).not.toBeNull()
@@ -237,39 +237,59 @@ describe("while a comment is open", () => {
   const outside = () => document.querySelector(".fixed.inset-0.z-40")
   const closeComment = (): void => void fireEvent.click(outside()!)
 
-  it("the page waits, says so, and goes there when the comment is closed", async () => {
+  it("the page stays, also when the comment is closed, and the note has the link", async () => {
     const { rerender } = render(link("feature-x"))
     hear("laptop", laptop("feature-x", true))
     await openComment()
     hear("laptop", changed("feature-x", "feature-y", 1))
-    expect(router.replace).not.toHaveBeenCalled()
-    expect(says()?.trim()).toBe(WAITS)
+    expect(says()).toBe(WORKS_ON)
     closeComment()
-    expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(says()).toBe(WORKS_ON)
+    expect(goesTo("Open feature-y")).toBe("/project/demo/feature-y")
+    // A new build of the same branch makes the page anew.
+    rerender(
+      <Page>
+        <ReviewShell key="newer build" project={{ ...BUILD, branch: "feature-x", deploymentId: "d2" }} />
+      </Page>,
+    )
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    expect(says()).toBe(WORKS_ON)
     rerender(link("feature-y"))
-    expect(says()).toBe(WENT("feature-y", "feature-x"))
+    expect(says()).toBeUndefined()
   })
 
-  it("the page has nowhere to go when the laptop is back before that", async () => {
+  it("the page goes along with the next change after that", async () => {
+    render(link("feature-x"))
+    hear("laptop", laptop("feature-x", true))
+    await openComment()
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    closeComment()
+    hear("laptop", changed("feature-x", "feature-y", 2))
+    expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
+  })
+
+  it("the note goes away when the laptop works on this branch again", async () => {
     render(link("feature-x"))
     hear("laptop", laptop("feature-x", true))
     await openComment()
     hear("laptop", changed("feature-x", "feature-y", 1))
     hear("laptop", changed("feature-x", "feature-x", 2))
     expect(says()).toBeUndefined()
-    closeComment()
-    expect(router.replace).not.toHaveBeenCalled()
   })
 
-  it("the note can be closed, and the page still goes there", async () => {
-    render(link("feature-x"))
+  it("the note stays closed, and no other one takes its place", async () => {
+    const { rerender } = render(link())
+    hear("laptop", laptop("main", false, "feature-x"))
+    rerender(link("feature-x"))
     hear("laptop", laptop("feature-x", true))
     await openComment()
     hear("laptop", changed("feature-x", "feature-y", 1))
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
-    expect(says()).toBeUndefined()
     closeComment()
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
+    expect(says()).toBeUndefined()
+    expect(router.replace).not.toHaveBeenCalled()
   })
 
   it("new content of the same branch waits too", async () => {
