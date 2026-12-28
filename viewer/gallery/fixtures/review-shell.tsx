@@ -266,6 +266,25 @@ function FollowedLaptop() {
   )
 }
 
+function LaptopElsewhere({ isCollapsed = false }: { isCollapsed?: boolean }) {
+  return (
+    <ReviewShellFixture
+      project={BRANCH_PROJECT}
+      routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+      run={async (cancelled) => {
+        await showVersions(VERSIONS, false, cancelled)
+        await sendLaptop(
+          { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name" },
+          cancelled,
+        )
+        if (!isCollapsed) return
+        const collapse = await waitForElement(() => document.querySelector<HTMLElement>('[data-testid="collapse-rail"]'))
+        if (collapse && !cancelled()) clickLikeUser(collapse)
+      }}
+    />
+  )
+}
+
 /** Clicks a button by its text once it is there. */
 async function press(cancelled: () => boolean, text: RegExp): Promise<void> {
   const button = await waitForElement(() => findButtonByText(text))
@@ -1387,19 +1406,13 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     {
       id: "review/laptop-note",
       label: "The laptop is on another branch than the page",
-      render: () => (
-        <ReviewShellFixture
-          project={BRANCH_PROJECT}
-          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
-          run={async (cancelled) => {
-            await showVersions(VERSIONS, false, cancelled)
-            await sendLaptop(
-              { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name" },
-              cancelled,
-            )
-          }}
-        />
-      ),
+      render: () => <LaptopElsewhere />,
+      readyWhen: '[data-testid="laptop-notice"]',
+    },
+    {
+      id: "review/laptop-note-collapsed",
+      label: "The laptop is on another branch, and the panel is collapsed",
+      render: () => <LaptopElsewhere isCollapsed />,
       readyWhen: '[data-testid="laptop-notice"]',
     },
     {

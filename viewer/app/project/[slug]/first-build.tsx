@@ -43,7 +43,8 @@ import { useCurrentUser } from "../../use-current-user"
 import { DeploymentDetailDialog } from "../deployment-detail-dialog"
 import { loadDeployments } from "../deployments-panel"
 import { RepoSettingsDialog } from "../repo-settings-dialog"
-import { LaptopNotice, useFollowLaptop } from "../follow-laptop"
+import { useFollowLaptop } from "../follow-laptop"
+import { LaptopNotice } from "../laptop-notice"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useFollowLink, useShown } from "../use-follow-link"
@@ -78,13 +79,12 @@ export function FirstBuild({
       <AppHeader href="/">
         {/* Somebody without an account has no unpushed work here, and sees no branches. */}
         {user && list ? (
-          <VersionMenu slug={project.slug} list={list} current={branch ?? null} onOpenChange={setMenuOpen} />
+          <LaptopNotice line={laptopLine} side="bottom" className="flex min-w-0">
+            <VersionMenu slug={project.slug} list={list} current={branch ?? null} onOpenChange={setMenuOpen} />
+          </LaptopNotice>
         ) : null}
         <AccountMenu size="icon" />
       </AppHeader>
-      <div className="mx-auto w-full max-w-lg px-4">
-        <LaptopNotice line={laptopLine} className="mt-4" />
-      </div>
 
       {canManage ? (
         <ManagedFirstBuild project={project} state={state} branch={branch} />

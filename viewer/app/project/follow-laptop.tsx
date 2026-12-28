@@ -1,8 +1,6 @@
 "use client"
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
-import Link from "next/link"
-import { Callout } from "@/components/blocks/callout"
 import { branchHref } from "../../server/serve/branch-link"
 import type { LaptopState } from "../../server/working-versions/service"
 import { useRouterReplace } from "./use-router-refresh"
@@ -23,6 +21,9 @@ interface Memory {
   setMove(move: Move | null): void
   closed: Closed
   setClosed(slug: string, branch: string | null): void
+  /** The text of the note on screen, or nothing. */
+  announced: string
+  setAnnounced(text: string): void
 }
 
 /** The branch the note was closed on, per project. */
@@ -73,15 +74,31 @@ function useMemory(): Memory {
     setClosedState((before) => closedWith(before, slug, branch))
     saveClosed(closedWith(readClosed(), slug, branch))
   }, [])
-  return { lastSeen, move, setMove, closed, setClosed }
+  const [announced, setAnnounced] = useState("")
+  return { lastSeen, move, setMove, closed, setClosed, announced, setAnnounced }
 }
 
-/** Sits in the project's layout: following opens another page, and a new build makes the same page anew. */
+/**
+ * Sits in the project's layout: following opens another page, and a new build
+ * makes the same page anew.
+ *
+ * It also announces the note, which never takes the focus. A screen reader
+ * reads only what changes in a line it already knows, and the note itself is
+ * new on every page.
+ */
 export function FollowLaptopProvider({ children }: { children: ReactNode }) {
-  return <Context value={useMemory()}>{children}</Context>
+  const memory = useMemory()
+  return (
+    <Context value={memory}>
+      {children}
+      <div role="status" aria-live="polite" className="sr-only" data-testid="laptop-announcement">
+        {memory.announced}
+      </div>
+    </Context>
+  )
 }
 
-interface LaptopLine {
+export interface LaptopLine {
   text: string
   link: { href: string; label: string }
   close(): void
@@ -98,7 +115,7 @@ interface LaptopLine {
  */
 export function useFollowLaptop(slug: string, branch: string | undefined, laptop: LaptopState | null): LaptopLine | null {
   const alone = useMemory()
-  const { lastSeen, move, setMove, closed, setClosed } = useContext(Context) ?? alone
+  const { lastSeen, move, setMove, closed, setClosed, setAnnounced } = useContext(Context) ?? alone
   const closedOn = closed[slug] ?? null
   const replace = useRouterReplace()
 
@@ -125,32 +142,21 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
     if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosed(slug, null)
   }, [slug, laptop, closedOn, setClosed])
 
+  let line: LaptopLine | null = null
   if (move !== null && branch === move.to) {
-    return {
+    line = {
       text: `Your laptop switched to branch ${move.to}, so this page did too.`,
       link: { href: move.from.href, label: `Back to ${move.from.branch}` },
       close: () => setMove(null),
     }
+  } else if (laptop !== null && !laptop.isCheckedOut && closedOn !== laptop.page && move?.to !== laptop.on) {
+    line = {
+      text: `Your laptop is on branch ${laptop.on}.`,
+      link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },
+      close: () => setClosed(slug, laptop.page),
+    }
   }
-  if (laptop === null || laptop.isCheckedOut || closedOn === laptop.page) return null
-  if (move !== null && move.to === laptop.on) return null
-  return {
-    text: `Your laptop is on branch ${laptop.on}.`,
-    link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },
-    close: () => setClosed(slug, laptop.page),
-  }
-}
-
-export function LaptopNotice({ line, className }: { line: LaptopLine | null; className?: string }) {
-  if (line === null) return null
-  return (
-    <Callout className={className} onDismiss={line.close} data-testid="laptop-notice">
-      <span className="break-words">
-        {line.text}{" "}
-        <Link href={line.link.href} prefetch={false} className="underline underline-offset-2 hover:no-underline">
-          {line.link.label}
-        </Link>
-      </span>
-    </Callout>
-  )
+  const text = line?.text ?? ""
+  useEffect(() => setAnnounced(text), [text, setAnnounced])
+  return line
 }

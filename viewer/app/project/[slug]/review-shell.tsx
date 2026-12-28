@@ -73,7 +73,8 @@ import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
 import { VersionHistory } from "../version-history"
 import { VersionMenu } from "../version-menu"
 import { VersionNotice } from "../version-notice"
-import { LaptopNotice, useFollowLaptop } from "../follow-laptop"
+import { useFollowLaptop } from "../follow-laptop"
+import { LaptopNotice, useSideOfPanel } from "../laptop-notice"
 import { useWorkingVersions, type WorkingVersionSummary } from "../working-versions"
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
@@ -311,6 +312,7 @@ export function ReviewShell({
     replaceLink(branchHref(project.slug, branchNow))
   }, [project.slug, project.branch, branchNow, replaceLink])
   const laptopLine = useFollowLaptop(project.slug, project.branch, laptop)
+  const sideOfPanel = useSideOfPanel()
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const versions = useWorkingVersions(project.id, versionMenuOpen)
 
@@ -1590,19 +1592,24 @@ export function ReviewShell({
           Filled, bordered and shadowed because it floats over prototype
           content this shell knows nothing about. A ghost button would
           disappear over a dark hero.
+
+          The branch menu is gone with the rail, so the note about the
+          laptop's branch points here.
         */}
         {railCollapsed ? (
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Open panel"
-            title="Open panel"
-            onClick={() => setRailCollapsedAndTools(false)}
-            data-testid="expand-rail"
-            className="absolute top-3 right-3 z-40 rounded-full bg-background shadow-md"
-          >
-            <Minimize2 className="size-4" />
-          </Button>
+          <LaptopNotice line={laptopLine} side="left" className="absolute top-3 right-3 z-40 flex">
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Open panel"
+              title="Open panel"
+              onClick={() => setRailCollapsedAndTools(false)}
+              data-testid="expand-rail"
+              className="rounded-full bg-background shadow-md"
+            >
+              <Minimize2 className="size-4" />
+            </Button>
+          </LaptopNotice>
         ) : null}
       </div>
 
@@ -1779,16 +1786,18 @@ export function ReviewShell({
         {/* A row of its own: beside the project's name neither would fit in 320px. */}
         {versions === null && project.branch === undefined ? null : (
           <div className="flex flex-none items-center justify-between gap-1 px-1">
-            {versions ? (
-              <VersionMenu
-                slug={project.slug}
-                list={versions}
-                current={openBranch ?? null}
-                onOpenChange={setVersionMenuOpen}
-              />
-            ) : (
-              <span className="min-w-0 truncate px-2 text-xs">{project.branch}</span>
-            )}
+            <LaptopNotice line={laptopLine} side={sideOfPanel} className="flex min-w-0">
+              {versions ? (
+                <VersionMenu
+                  slug={project.slug}
+                  list={versions}
+                  current={openBranch ?? null}
+                  onOpenChange={setVersionMenuOpen}
+                />
+              ) : (
+                <span className="min-w-0 truncate px-2 text-xs">{project.branch}</span>
+              )}
+            </LaptopNotice>
             {openVersion ? <VersionHistory versionId={openVersion.id} /> : null}
           </div>
         )}
@@ -1950,8 +1959,6 @@ export function ReviewShell({
             </a>
           </Callout>
         ) : null}
-
-        <LaptopNotice line={laptopLine} className="flex-none shadow-xs" />
 
         {openVersion ? (
           <VersionNotice

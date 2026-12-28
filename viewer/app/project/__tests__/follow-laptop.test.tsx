@@ -10,7 +10,7 @@ import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-ove
 import { FirstBuild } from "../[slug]/first-build"
 import ProjectLayout from "../[slug]/layout"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
-import type { WorkingVersionSummary } from "../working-versions"
+import type { WorkingVersionList, WorkingVersionSummary } from "../working-versions"
 import { installFakeEventSource, openEventSources } from "./fake-event-source"
 
 const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }
@@ -73,6 +73,12 @@ const hear = (event: string, data: unknown): void =>
     for (const source of openEventSources("/prototype-origin/stream")) source.dispatch(event, data)
   })
 const laptop = (page: string, isCheckedOut: boolean, on = page): LaptopState => ({ page, isCheckedOut, on })
+const main = { branch: "main", state: "built" as const, pushedAt: "2026-12-23T14:32:00Z" }
+const LIST: WorkingVersionList = { versions: [], unavailable: null, main, branches: [] }
+const sendBranches = (): void =>
+  act(() => {
+    for (const source of openEventSources("/working-versions/stream")) source.dispatch("versions", LIST)
+  })
 const says = (): string | undefined => screen.queryByTestId("laptop-notice")?.textContent ?? undefined
 const goesTo = (name: string) => screen.getByRole("link", { name }).getAttribute("href")
 
@@ -164,6 +170,9 @@ describe("a page that shows the branch the laptop left", () => {
     hear("laptop", laptop("feature-x", false, "feature-y"))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
     rerender(page("feature-y"))
+    // It points at the branch menu, which waits for the list and for who is reading.
+    await screen.findByTestId("account-menu")
+    sendBranches()
     expect(says()).toBe("Your laptop switched to branch feature-y, so this page did too. Back to feature-x")
   })
 
@@ -223,19 +232,92 @@ describe("the note about the laptop's branch", () => {
   it("closes in one project only", () => {
     const note = laptop("main", false, "feature-y")
     const first = render(link())
+    sendBranches()
     hear("laptop", note)
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     expect(says()).toBeUndefined()
     first.unmount()
 
     const other = render(link(undefined, { id: "p2", slug: "other" }))
+    sendBranches()
     hear("laptop", note)
     expect(says()).toContain("Open feature-y")
     other.unmount()
 
     // And the other project's note doesn't bring this one back.
     render(link())
+    sendBranches()
     hear("laptop", note)
     expect(says()).toBeUndefined()
+  })
+})
+
+describe("the popup that points at the branch menu", () => {
+  const away = laptop("feature-x", false, "feature-y")
+  const dismiss = () => screen.getByRole("button", { name: "Dismiss" })
+
+  it("comes by itself, and leaves the focus and the Escape key alone", () => {
+    render(link("feature-x"))
+    sendBranches()
+    const focused = screen.getByRole("button", { name: "Collapse panel" })
+    focused.focus()
+    hear("laptop", away)
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
+    expect(document.activeElement).toBe(focused)
+    // `fireEvent` answers false when somebody stopped the key.
+    expect(fireEvent.keyDown(focused, { key: "Escape" })).toBe(true)
+    fireEvent.pointerDown(document.body)
+    expect(says()).toBeDefined()
+  })
+
+  it("comes right after the branch menu for the keyboard, and gives the focus back to it when it closes", () => {
+    render(link("feature-x"))
+    sendBranches()
+    hear("laptop", away)
+    const menu = screen.getByRole("button", { name: "Choose a branch" })
+    const stops = Array.from(document.querySelectorAll("a[href], button"))
+    expect(stops.slice(stops.indexOf(menu) + 1, stops.indexOf(menu) + 3)).toEqual([
+      screen.getByRole("link", { name: "Open feature-y" }),
+      dismiss(),
+    ])
+    dismiss().focus()
+    fireEvent.click(dismiss())
+    expect(says()).toBeUndefined()
+    expect(document.activeElement).toBe(menu)
+  })
+
+  it("points at the button that opens the panel while the panel is collapsed", () => {
+    render(link("feature-x"))
+    sendBranches()
+    fireEvent.click(screen.getByRole("button", { name: "Collapse panel" }))
+    hear("laptop", away)
+    expect(says()).toBe("Your laptop is on branch feature-y. Open feature-y")
+    dismiss().focus()
+    fireEvent.click(dismiss())
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open panel" }))
+    fireEvent.click(screen.getByRole("button", { name: "Open panel" }))
+    expect(says()).toBeUndefined()
+  })
+
+  it("goes away when the branches match again", () => {
+    render(link("feature-x"))
+    hear("laptop", away)
+    expect(says()).toBeDefined()
+    hear("laptop", laptop("feature-x", true))
+    expect(says()).toBeUndefined()
+  })
+
+  it("is announced by a line that was there before it, also on the next page", () => {
+    const { rerender } = render(link("feature-x"))
+    const announced = screen.getByTestId("laptop-announcement")
+    expect(announced.getAttribute("aria-live")).toBe("polite")
+    expect(announced.textContent).toBe("")
+    hear("laptop", laptop("feature-x", true))
+    hear("laptop", away)
+    rerender(link("feature-y"))
+    expect(screen.getByTestId("laptop-announcement")).toBe(announced)
+    expect(announced.textContent).toBe("Your laptop switched to branch feature-y, so this page did too.")
+    fireEvent.click(dismiss())
+    expect(announced.textContent).toBe("")
   })
 })
