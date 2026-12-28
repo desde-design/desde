@@ -1425,10 +1425,14 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-waiting",
-      label: "Unpushed work: waiting for memory",
+      label: "Unpushed work: waiting for memory, while sync is paused",
       render: () => (
         <ReviewShellFixture
-          project={versionProject({ process: { state: "stopped" }, waitingForMemory: true })}
+          project={versionProject({
+            process: { state: "stopped" },
+            waitingForMemory: true,
+            problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
+          })}
           routes={VERSION_ROUTES}
         />
       ),

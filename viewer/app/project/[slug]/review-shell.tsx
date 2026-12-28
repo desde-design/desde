@@ -424,7 +424,7 @@ export function ReviewShell({
   if (nextKey !== frameKey) setFrameKey(nextKey)
   // A working version has its own table: a sync starts it again, so its frame must follow.
   const [versionKey, setVersionKey] = useState(INITIAL_VERSION_FRAME_KEY)
-  const nextVersionKey = openVersion ? nextVersionFrameKey(versionKey, liveProcess) : versionKey
+  const nextVersionKey = openVersion ? nextVersionFrameKey(versionKey, liveProcess, openVersion.waitingForMemory) : versionKey
   if (nextVersionKey !== versionKey) setVersionKey(nextVersionKey)
   const frameGeneration: BridgeGeneration = openVersion ? nextVersionKey.key : nextKey.key
 

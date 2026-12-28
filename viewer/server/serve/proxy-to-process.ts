@@ -553,7 +553,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         res.destroy()
         return
       }
-      sendPrototypePage(res, 502, NOT_ANSWERING, opts.csp)
+      sendPrototypePage(res, 502, NOT_ANSWERING, { csp: opts.csp })
     })
     req.pipe(upstream)
   })

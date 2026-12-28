@@ -150,6 +150,18 @@ describe("a working version on the project page", () => {
     expect(container.querySelector("iframe")).not.toBe(before)
   })
 
+  it("shows the page that waits for memory in place of old work, and no notice", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send(RUNNING)
+    const before = container.querySelector("iframe")
+    send({ state: "stopped" }, { waitingForMemory: true })
+    const waiting = container.querySelector("iframe")
+    expect(waiting).not.toBe(before)
+    expect(screen.queryByTestId("version-notice")).toBeNull()
+    send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
+    expect(container.querySelector("iframe")).toBe(waiting)
+  })
+
   it("stays on the reader's page when a paused version runs again", () => {
     const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     const frame = () => container.querySelector("iframe")

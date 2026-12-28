@@ -214,9 +214,6 @@ it("says one thing at a time, the most useful first", () => {
   const time = () => "14:32"
   expect(versionNotice(version, time)).toBeNull()
   expect(versionNotice({ ...version, process: { state: "stopped" } }, time)).toBe("Paused. Reload to start.")
-  expect(versionNotice({ ...version, process: { state: "stopped" }, waitingForMemory: true }, time)).toBe(
-    "Waiting for memory. It starts on its own.",
-  )
   expect(versionNotice({ ...version, problem: { state: "crashed", files: [], detail: "" } }, time)).toBe(
     "The last sync failed on the owner's computer.",
   )
@@ -226,4 +223,15 @@ it("says one thing at a time, the most useful first", () => {
   expect(versionNotice({ ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }, time)).toBe(
     "Sync is paused: the same place changed on both sides (a.tsx).",
   )
+})
+
+it("leaves waiting for memory to the page that shows it, and still says what is wrong with the sync", () => {
+  const time = () => "14:32"
+  const problem = { state: "conflict", files: ["a.tsx"], detail: "" }
+  // It asks again every few seconds, so its state goes back and forth.
+  for (const state of ["stopped", "starting"]) {
+    const waiting = { ...version, process: { state }, waitingForMemory: true, installFailed: { showing: "" } }
+    expect(versionNotice(waiting, time)).toBeNull()
+    expect(versionNotice({ ...waiting, problem }, time)).toBe("Sync is paused: the same place changed on both sides (a.tsx).")
+  }
 })

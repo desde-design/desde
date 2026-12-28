@@ -2233,8 +2233,13 @@ describe("createServeRouter", () => {
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(503)
       expect(res.headers["retry-after"]).toBe("5")
-      expect(res.text).toContain('<meta http-equiv="refresh" content="5">')
-      expect(res.text).toContain("running ones use 7.6 GB of the 8 GB they may use")
+      expect(res.text).toContain("<h1>Waiting for memory</h1>")
+      expect(res.text).toContain("Retrying in 5 seconds")
+    })
+
+    it("tells a page that waits when the prototype runs, without asking the prototype", async () => {
+      const { app } = await loopbackAppWith({ prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port: 1 }) }) })
+      await request(app).get("/p/srv/").set("x-desde-ask", "1").expect(204)
     })
 
     it("still serves a static deployment from the asset store", async () => {

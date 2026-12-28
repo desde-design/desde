@@ -8,7 +8,7 @@ import { effectiveServeDomain, type ViewerConfig } from "../config"
 import { memoryWaitPage } from "../serve/memory-wait"
 import { PrototypeProcessError } from "../serve/prototype-processes"
 import { CAPABILITY_SEGMENT, capabilityCookieName } from "../serve/prototype-capability-path"
-import { sendPrototypePage, type PrototypePage } from "../serve/prototype-page"
+import { answerReady, isAsking, sendPrototypePage, type PrototypePage } from "../serve/prototype-page"
 import { proxyToProcess } from "../serve/proxy-to-process"
 import { bridgeAssetRelPath, childPathFor } from "../serve/serve-router"
 import { resolveIsolatedOriginServerCsp, slugFromHost } from "../serve/subdomain"
@@ -68,7 +68,7 @@ const EXPIRED: PrototypePage = {
 const STARTING: PrototypePage = {
   title: "Starting",
   text: "The first start also installs packages, which can take a few minutes.",
-  retrySeconds: 2,
+  retry: { seconds: 2 },
 }
 
 function isPageLoad(req: Request): boolean {
@@ -95,7 +95,8 @@ export async function serveWorkingVersion(
     if (csp !== null) res.setHeader("Content-Security-Policy", csp)
     res.send(body)
   }
-  const sendPage = (status: number, page: PrototypePage): void => sendPrototypePage(res, status, page, csp)
+  const sendPage = (status: number, page: PrototypePage): void => 
+    sendPrototypePage(res, status, page, { csp, ownPolicy: deps.config.prototypeCsp })
   const found = opts.local ? await deps.versions.local(versionId) : await openAs(deps, req, versionId)
   if (found === "expired") return sendPage(401, EXPIRED)
   if (!found) return send(404, "text/plain", "Prototype not found")
@@ -110,8 +111,8 @@ export async function serveWorkingVersion(
   const { launcher } = deps
   const status = launcher.status(versionId)
   if (status.state !== "running") {
-    // Only opening the page starts it. A forgotten tab that checks for its server must not.
-    if (!isPageLoad(req)) return send(503, "text/plain", "Paused")
+    // Only opening the page starts it, and a page that waits. A forgotten tab that checks for its server must not.
+    if (!isPageLoad(req) && !isAsking(req)) return send(503, "text/plain", "Paused")
     if (setCookie) res.append("Set-Cookie", setCookie)
     const unsupported = status.state === "crashed" ? unsupportedReason(launcher.log(versionId)) : null
     if (unsupported !== null) {
@@ -132,6 +133,7 @@ export async function serveWorkingVersion(
   }
   const runner = launcher.address(versionId)
   if (!runner) return sendPage(503, STARTING)
+  if (isAsking(req)) return answerReady(res)
   if (isPageLoad(req)) launcher.touch(versionId)
   await launcher.withLease(versionId, () =>
     proxyToProcess(req, res, {

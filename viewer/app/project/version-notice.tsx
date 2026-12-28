@@ -53,7 +53,7 @@ export function VersionNotice({ version, className }: VersionNoticeProps) {
   }
 
   if (text === null) return null
-  const failed = version.installFailed !== null || version.process.state === "crashed"
+  const failed = !version.waitingForMemory && (version.installFailed !== null || version.process.state === "crashed")
   return (
     <Callout className={className} tone={failed || version.problem ? "warning" : "info"} data-testid="version-notice">
       <div className="flex items-center justify-between gap-2">

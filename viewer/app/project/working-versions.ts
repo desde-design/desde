@@ -64,13 +64,15 @@ export function pushedText({ branch, state, pushedAt }: PushedLine): string {
 
 /** What the page should say about this version, or null when there is nothing to say. */
 export function versionNotice(version: WorkingVersionSummary, time: (iso: string) => string): string | null {
-  if (version.installFailed) {
-    return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
+  // The page in the prototype's place says that it waits for memory, and counts down to the next try.
+  if (!version.waitingForMemory) {
+    if (version.installFailed) {
+      return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
+    }
+    if (version.process.state === "stopped") return "Paused. Reload to start."
+    if (version.process.state === "starting") return "Starting"
+    if (version.process.state === "crashed") return "This version isn't running."
   }
-  if (version.waitingForMemory) return "Waiting for memory. It starts on its own."
-  if (version.process.state === "stopped") return "Paused. Reload to start."
-  if (version.process.state === "starting") return "Starting"
-  if (version.process.state === "crashed") return "This version isn't running."
   if (version.problem) {
     const files = version.problem.files.slice(0, 3).join(", ")
     return `${problemText(version.problem.state)}${files ? ` (${files})` : ""}.`

@@ -77,9 +77,14 @@ describe("one memory budget for every prototype", () => {
 
   it("writes a page people can act on, and names no other prototype", () => {
     const page = memoryWaitPage({ used: 7.6 * 1024 * MB, budget: 8 * 1024 * MB, inUseMs: 120_000 }, 5)
-    expect(page.text).toContain("running ones use 7.6 GB of the 8 GB they may use. All of them were used in the last 2 minutes.")
-    expect(page.text).toContain("When one goes 2 minutes without use, it is paused and this one starts.")
-    expect(page.retrySeconds).toBe(5)
+    expect(page).toEqual({
+      title: "Waiting for memory",
+      text: "Desde can't run another prototype right now. This one starts when another one hasn't been used for 2 minutes.",
+      retry: { seconds: 5, countdown: true },
+    })
+    const after = (inUseMs: number, seconds = 5) => memoryWaitPage({ used: 1, budget: 2, inUseMs }, seconds)
+    expect(after(60_000).text).toContain("hasn't been used for 1 minute.")
+    expect(after(20_000, 9)).toMatchObject({ text: expect.stringContaining("for 20 seconds."), retry: { seconds: 9 } })
   })
 
   it("starts one that is too big when nothing else runs", async () => {

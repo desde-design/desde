@@ -27,7 +27,7 @@ import { allowPrototypeCors } from "./prototype-cors"
 import { PROTOTYPE_NOT_FOUND_BODY, type PrototypeOriginHostRequest } from "./prototype-host-scope"
 import { resolveIsolatedOriginCsp, resolveIsolatedOriginServerCsp, type SubdomainRequest } from "./subdomain"
 import { memoryWaitPage } from "./memory-wait"
-import { sendPrototypePage, type PrototypePage } from "./prototype-page"
+import { answerReady, isAsking, sendPrototypePage, type PrototypePage } from "./prototype-page"
 import { isCss, isHtml } from "./mime"
 import { PrototypeProcessError, type PrototypeProcesses } from "./prototype-processes"
 import { proxyToProcess } from "./proxy-to-process"
@@ -869,7 +869,8 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       // see the "applies to EVERY response" note where `csp` is resolved.
       // `proxyToProcess` sets both itself on the paths it owns, including its
       // own 502.
-      const refuse = (status: number, page: PrototypePage): void => sendPrototypePage(res, status, page, csp)
+      const refuse = (status: number, page: PrototypePage): void => 
+        sendPrototypePage(res, status, page, { csp, ownPolicy: deps.prototypeCsp })
       if (!servesAtRoot) {
         refuse(409, {
           title: "Prototype needs an origin",
@@ -924,6 +925,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
           // just fail partway through, so stop here instead — `withLease`'s
           // own `finally` still releases the lease this scope holds.
           if (clientGone) return
+          if (isAsking(req)) return answerReady(res)
           // After `ensure`, not before: this marks the deployment as in use so the
           // idle reaper does not stop a process mid-review.
           deps.prototypeProcesses.touch(deployment.id)
@@ -994,8 +996,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         // A refusal that clears on its own (every slot busy) reloads itself:
         // the record is left `stopped`, which the page deliberately never
         // remounts on, so without this the frame sat on the 503 until the
-        // reader reloaded the whole review (codex round 26). A meta refresh
-        // needs no script, so the prototype CSP does not block it.
+        // reader reloaded the whole review (codex round 26).
         const retryAfter = error instanceof PrototypeProcessError ? error.retryAfterSeconds : undefined
         if (error instanceof PrototypeProcessError && error.memory) {
           refuse(503, memoryWaitPage(error.memory, retryAfter ?? 5))
@@ -1004,7 +1005,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         refuse(503, {
           title: "Prototype unavailable",
           text: message,
-          ...(retryAfter === undefined ? {} : { retrySeconds: retryAfter }),
+          ...(retryAfter === undefined ? {} : { retry: { seconds: retryAfter } }),
         })
       }
       return

@@ -176,6 +176,18 @@ describe("nextVersionFrameKey", () => {
     const all = keys([runningSince("a"), crashed(1, true), crashed(2, false), starting(3), runningSince("b", 3)])
     expect(all.at(-1)).toBe("b")
   })
+  it("loads the page that says it waits for memory, once, and leaves the rest to that page", () => {
+    let current = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
+    const step = (state: ProcessStatus, waiting: boolean) => (current = nextVersionFrameKey(current, state, waiting)).key
+    expect(step(stopped, false)).toBe("static")
+    const waits = step(stopped, true)
+    expect(waits).not.toBe("static")
+    expect([step(starting(2), true), step(stopped, true), step(starting(3), false), step(runningSince("b", 3), false)]).toEqual([waits, waits, waits, waits])
+    expect(step(runningSince("c", 4), false)).toBe("c")
+  })
+  it("keeps the frame whose own first request waits for memory", () => {
+    expect(nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, stopped, true)).toBe(INITIAL_VERSION_FRAME_KEY)
+  })
   it("keeps the same state when there is nothing to change", () => {
     const state = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
     expect(nextVersionFrameKey(state, runningSince("a"))).toBe(state)

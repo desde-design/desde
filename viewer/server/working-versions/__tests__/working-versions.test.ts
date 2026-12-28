@@ -35,6 +35,7 @@ import { createWorkingVersions, type WorkingVersions, type WorkingVersionView } 
 import { versionLabel } from "../version-id"
 import { mintVersionKey, VERSION_KEY_TTL_MS } from "../version-key"
 import { UNSUPPORTED } from "../unsupported"
+import { ASK_HEADER, PAGE_HEADER } from "../../serve/prototype-page"
 import { PrototypeProcessError } from "../../serve/prototype-processes"
 
 for (const who of ["AUTHOR", "COMMITTER"]) {
@@ -458,13 +459,35 @@ describe("working versions", () => {
       expect(opened).toEqual([])
     })
 
-    it("says how much memory is in use when there is none left", async () => {
+    it("says that it waits when there is no memory left, and how long until it tries again", async () => {
       at = null
       const GB = 1024 ** 3
       refusal = new PrototypeProcessError({ state: "stopped" }, "busy", 5, { used: 7.6 * GB, budget: 8 * GB, inUseMs: 120_000 })
       const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
       expect(page.status).toBe(503)
-      expect(page.body).toContain("7.6 GB of the 8 GB")
+      expect(page.body).toContain("This one starts when another one hasn't been used for 2 minutes.")
+      expect(page.body).toContain("Retrying in 5 seconds")
+      expect(page.headers["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline'")
+      // The page asks by itself, and that counts as a page that is open.
+      const ask = { host, "sec-fetch-dest": "empty", [ASK_HEADER]: "1" }
+      expect((await call("GET", `/?~c=${key(people.mo)}`, ask)).headers[PAGE_HEADER]).toBe("Waiting for memory")
+      refusal = new Error("starting")
+      expect((await call("GET", `/?~c=${key(people.mo)}`, ask)).headers[PAGE_HEADER]).toBe("Starting")
+      expect(opened).toEqual([id, id, id])
+    })
+
+    it("tells a page that waits when the prototype runs, without loading the prototype for it", async () => {
+      const answer = await call("GET", `/?~c=${key(people.mo)}`, { host, [ASK_HEADER]: "1" })
+      expect([answer.status, answer.body, answer.headers["cache-control"]]).toEqual([204, "", "no-store"])
+    })
+
+    it("needs no script where the server has a security policy of its own", async () => {
+      await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test", VIEWER_PROTOTYPE_CSP: "script-src 'self'" })
+      at = null
+      const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
+      expect(page.headers["content-security-policy"]).toBe("script-src 'self'")
+      expect(page.body).toContain('http-equiv="refresh"')
+      expect(page.body).not.toContain("<script")
     })
 
     it("starts for a page load, and not for a forgotten tab", async () => {
