@@ -6,6 +6,7 @@ import type { GitGrant } from "../git-store/git-http"
 import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../keyed-lock"
 import type { RunnerStatus } from "../../runner/updater"
+import type { PausedFor } from "../serve/process-state"
 import type { ProcessStatus } from "../serve/prototype-processes"
 import { projectAtBranch } from "../serve/branch-address"
 import type { FirstBuildState } from "../serve/shown-key"
@@ -27,6 +28,8 @@ export interface WorkingVersionView {
   problem: WorkingVersionProblem | null
   process: ProcessStatus
   waitingForMemory: boolean
+  /** Why it is paused. Null when it isn't, and when the server doesn't know, as after a restart. */
+  pausedFor: PausedFor | null
   /** Set when the newest packages could not be installed. */
   installFailed: { showing: string } | null
 }
@@ -319,6 +322,7 @@ export function createWorkingVersions(deps: {
       problem: problemToShow(version),
       process: launcher.status(version.id),
       waitingForMemory: launcher.waitingForMemory(version.id),
+      pausedFor: launcher.pausedFor(version.id),
       installFailed: installFailed.get(version.id) ?? null,
     }
   }

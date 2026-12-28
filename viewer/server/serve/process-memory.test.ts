@@ -47,6 +47,12 @@ describe("one memory budget for every prototype", () => {
     now += 5000
     await start("c")
     expect(["a", "b", "c"].map((id) => procs.status(id).state)).toEqual(["stopped", "running", "running"])
+    expect(["a", "b", "never started"].map((id) => procs.pausedFor(id))).toEqual(["memory", null, null])
+    // The review page of a built prototype gets the status, and it is the same as before.
+    expect(procs.status("a")).toEqual({ state: "stopped" })
+    now += 5000
+    await start("a")
+    expect(procs.pausedFor("a")).toBeNull()
   })
 
   it("never stops one in use, and says so instead", async () => {

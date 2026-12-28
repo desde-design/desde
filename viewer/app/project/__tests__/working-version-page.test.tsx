@@ -25,6 +25,7 @@ const VERSION: WorkingVersionSummary = {
   problem: null,
   process: { state: "starting" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 const RUNNING = { state: "running", port: 4321, since: "2026-12-21T14:32:00Z", generation: 1 } as const

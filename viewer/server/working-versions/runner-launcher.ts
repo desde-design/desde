@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { RunnerConfig } from "../../runner/main"
 import type { RunnerStatus } from "../../runner/updater"
+import type { PausedFor } from "../serve/process-state"
 import type { ProcessStatus, PrototypeProcesses } from "../serve/prototype-processes"
 import { RUNNER_SECRET_HEADER, type RunnerAddress } from "../serve/ws-tunnel"
 import { isVersionId } from "./version-id"
@@ -30,6 +31,8 @@ export interface RunnerLauncher {
   log(versionId: string): string
   /** True while somebody has its page open and there is no memory to start it. */
   waitingForMemory(versionId: string): boolean
+  /** Why it was paused, or null when it isn't, or when this server doesn't know. */
+  pausedFor(versionId: string): PausedFor | null
   touch(versionId: string): void
   withLease<T>(versionId: string, fn: () => Promise<T>): Promise<T>
   subscribe(versionId: string, listener: (status: ProcessStatus) => void): () => void
@@ -151,6 +154,7 @@ export function createLocalRunnerLauncher(deps: {
     },
     log: (versionId) => processes.serverLog(versionId),
     waitingForMemory: (versionId) => processes.waitingForMemory(versionId),
+    pausedFor: (versionId) => processes.pausedFor(versionId),
     touch(versionId) {
       processes.touch(versionId)
       const now = new Date()

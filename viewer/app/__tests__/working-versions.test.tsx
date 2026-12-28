@@ -28,6 +28,7 @@ const version: WorkingVersionSummary = {
   problem: null,
   process: { state: "running" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 
@@ -224,6 +225,15 @@ it("says one thing at a time, the most useful first", () => {
     "Couldn't install the latest packages. Showing the version from 14:32.",
   )
   expect(versionNotice({ ...version, problem: { state: "conflict", files: ["a.tsx"], detail: "" } }, time)).toMatchObject({ heading: "Sync conflict" })
+})
+
+it("says why it is paused, when the server knows", () => {
+  const paused = (pausedFor: WorkingVersionSummary["pausedFor"]) =>
+    versionNotice({ ...version, process: { state: "stopped" }, pausedFor }, () => "14:32")
+  expect(paused("memory")).toBe("Paused, because another prototype needed the memory. Reload to start it again.")
+  expect(paused({ unusedMs: 30 * 60_000 })).toBe("Paused, because nobody used it for 30 minutes. Reload to start it again.")
+  expect(paused({ unusedMs: 60_000 })).toBe("Paused, because nobody used it for 1 minute. Reload to start it again.")
+  expect(paused(null)).toBe("Paused. Reload to start.")
 })
 
 it("leaves waiting for memory to the page that shows it, and still says what is wrong with the sync", () => {

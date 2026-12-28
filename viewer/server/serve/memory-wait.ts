@@ -13,7 +13,7 @@ export interface MemoryWait {
 }
 
 const gigabytes = (bytes: number): string => `${Number((bytes / GB).toFixed(1))} GB`
-const duration = (ms: number): string => {
+export const duration = (ms: number): string => {
   const [n, unit] = ms < 60_000 ? [Math.round(ms / 1000), "second"] : [Math.round(ms / 60_000), "minute"]
   return `${n} ${unit}${n === 1 ? "" : "s"}`
 }

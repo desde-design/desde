@@ -17,6 +17,7 @@ import {
   BUDGET_REFUSAL,
   RETIRED_REFUSAL,
   type Limits,
+  type PausedFor,
   type ProcessEvent,
   type ProcessRecord,
   type TransitionResult,
@@ -223,6 +224,8 @@ export interface PrototypeProcesses {
   serverLog(deploymentId: string): string
   /** True while somebody has its page open and there is no memory to start it. */
   waitingForMemory(id: string): boolean
+  /** Why it was put away, or null when it wasn't, or when this server doesn't know. */
+  pausedFor(id: string): PausedFor | null
   /**
    * Calls `listener` with the new status every time this deployment's
    * status CHANGES, and returns the unsubscribe.
@@ -1518,6 +1521,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       return statusOf(id)
     },
     waitingForMemory: isWaiting,
+    pausedFor(id) {
+      const state = entries.get(id)?.record.state
+      return state?.kind === "idle" ? (state.pausedFor ?? null) : null
+    },
     serverLog(id) {
       return entries.get(id)?.log ?? ""
     },

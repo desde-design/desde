@@ -93,6 +93,7 @@ describe("working versions", () => {
       status: () => log ? { state: "crashed", exitCode: 1, restarts: 1, reason: "It stopped.", retryable: true, generation: 1 } : (at ? { state: "running", port: at.port, since: "", generation: 1 } : { state: "stopped" }),
       log: () => log,
       waitingForMemory: () => false,
+      pausedFor: () => null,
       touch: vi.fn(),
       withLease: (_id, fn) => fn(),
       subscribe: () => () => undefined,
@@ -879,6 +880,13 @@ describe("working versions", () => {
       await openPage(id, people.mo, page.mark())
       await settled()
       expect(opened).toEqual([])
+    })
+
+    it("says why it is paused", async () => {
+      at = null
+      launcher.pausedFor = () => "memory"
+      const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body)
+      expect(version).toMatchObject({ process: { state: "stopped" }, pausedFor: "memory" })
     })
 
     it("doesn't take the server's own stop for a pause", async () => {

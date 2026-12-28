@@ -178,6 +178,7 @@ const SAMPLE_VERSION: WorkingVersionSummary = {
   problem: null,
   process: { state: "running" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 
@@ -1552,9 +1553,31 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-paused",
-      label: "Unpushed work: paused after 30 minutes",
+      label: "Unpushed work: paused, and the server doesn't know why",
       render: () => (
         <ReviewShellFixture project={versionProject({ process: { state: "stopped" } })} routes={VERSION_ROUTES} />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-paused-unused",
+      label: "Unpushed work: paused after 30 minutes",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ process: { state: "stopped" }, pausedFor: { unusedMs: 30 * 60_000 } })}
+          routes={VERSION_ROUTES}
+        />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-paused-memory",
+      label: "Unpushed work: paused for another prototype",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ process: { state: "stopped" }, pausedFor: "memory" })}
+          routes={VERSION_ROUTES}
+        />
       ),
       readyWhen: '[data-testid="version-notice"]',
     },

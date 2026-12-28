@@ -134,6 +134,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     subscribe: () => () => {},
     serverLog: () => "",
     waitingForMemory: () => false,
+    pausedFor: () => null,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react"
 import { formatRelativeTime } from "@/lib/relative-time"
 import { syncProblemText, type SyncProblem, type SyncProblemText } from "@/lib/sync-problem"
 import type { PushedLine } from "../../server/serve/branch-address"
+import { duration } from "../../server/serve/memory-wait"
+import type { PausedFor } from "../../server/serve/process-state"
 
 /** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
 export interface WorkingVersionSummary {
@@ -17,6 +19,8 @@ export interface WorkingVersionSummary {
   problem: SyncProblem | null
   process: { state: string }
   waitingForMemory: boolean
+  /** Null when it isn't paused, and when the server doesn't know why. */
+  pausedFor: PausedFor | null
   installFailed: { showing: string } | null
 }
 
@@ -61,6 +65,12 @@ export function pushedText({ branch, state, pushedAt }: PushedLine): string {
   }
 }
 
+function pausedText(pausedFor: PausedFor | null): string {
+  if (pausedFor === null) return "Paused. Reload to start."
+  const why = pausedFor === "memory" ? "another prototype needed the memory" : `nobody used it for ${duration(pausedFor.unusedMs)}`
+  return `Paused, because ${why}. Reload to start it again.`
+}
+
 /** What the page should say about this version, or null when there is nothing to say. */
 export function versionNotice(
   version: WorkingVersionSummary,
@@ -73,7 +83,7 @@ export function versionNotice(
     if (version.installFailed) {
       return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
     }
-    if (version.process.state === "stopped") return "Paused. Reload to start."
+    if (version.process.state === "stopped") return pausedText(version.pausedFor)
     if (version.process.state === "starting" && !frameSaysStarting) return "Starting"
     if (version.process.state === "crashed") return "This version isn't running."
   }

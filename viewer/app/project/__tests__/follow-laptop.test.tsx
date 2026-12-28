@@ -45,6 +45,7 @@ const VERSION: WorkingVersionSummary = {
   problem: null,
   process: { state: "running" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 

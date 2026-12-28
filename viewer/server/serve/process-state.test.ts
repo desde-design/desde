@@ -112,6 +112,22 @@ describe("transition", () => {
     expect(isReapable(running, t0 + 1e9, 1)).toBe(false)
   })
 
+  it("remembers why a running one was put away, until it starts again", () => {
+    const running = after(newRecord(t0), [
+      { type: "start-requested" },
+      { type: "spawned", generation: 1 },
+      { type: "ready", port: 1, generation: 1 },
+    ])
+    const evicted = after(running, [{ type: "evict" }])
+    expect(evicted.state).toEqual({ kind: "idle", pausedFor: "memory" })
+    const reaped = after(running, [{ type: "reap", now: t0 + 5000, idleMs: 5000 }])
+    expect(reaped.state).toEqual({ kind: "idle", pausedFor: { unusedMs: 5000 } })
+    // Later sweeps and new files change nothing about it.
+    expect(after(evicted, [{ type: "reap", now: t0 + 1e9, idleMs: 1 }, { type: "files-changed" }]).state).toEqual(evicted.state)
+    expect(after(evicted, [{ type: "start-requested" }, { type: "stop-requested" }]).state).toEqual({ kind: "idle" })
+    expect(after(running, [{ type: "stop-requested" }]).state).toEqual({ kind: "idle" })
+  })
+
   it("exited, unreachable, timed-out and a non-permanent start-failed each charge one attempt", () => {
     const running = after(newRecord(t0), [
       { type: "start-requested" },

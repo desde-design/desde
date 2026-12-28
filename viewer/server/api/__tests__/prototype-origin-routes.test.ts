@@ -227,6 +227,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
     },
     serverLog: () => "",
     waitingForMemory: () => false,
+    pausedFor: () => null,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),

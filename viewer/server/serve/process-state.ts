@@ -11,8 +11,11 @@
  * section 1).
  */
 
+/** Why a running one was put away: another prototype needed its memory, or nobody used it for so long. */
+export type PausedFor = "memory" | { unusedMs: number }
+
 export type ProcessState =
-  | { kind: "idle" }
+  | { kind: "idle"; pausedFor?: PausedFor }
   | { kind: "starting"; generation: number }
   | { kind: "running"; generation: number; port: number; since: number }
   | { kind: "crashed"; exitCode: number | null; reason: string; permanent: boolean }
@@ -305,11 +308,11 @@ export function transition(
         case "reap": {
           if (record.leases > 0) return refuse(record, LEASE_HELD_REAP_REFUSAL)
           if (!isReapable(record, event.now, event.idleMs)) return ok(record)
-          return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+          return ok({ ...record, state: { kind: "idle", pausedFor: { unusedMs: event.idleMs } } }, [{ kind: "kill" }])
         }
         case "evict": {
           if (record.leases > 0) return refuse(record, LEASE_HELD_EVICT_REFUSAL)
-          return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+          return ok({ ...record, state: { kind: "idle", pausedFor: "memory" } }, [{ kind: "kill" }])
         }
         default: {
           const _exhaustive: never = event
