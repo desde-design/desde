@@ -1032,6 +1032,8 @@ describe("working versions", () => {
         }
       }
       const settled = () => new Promise((done) => setTimeout(done, 250))
+      /** Two syncs in one millisecond have no order. */
+      const laterThanNow = () => new Promise((done) => setTimeout(done, 5))
 
       it("on the version's own page, on the project's page, and nobody else's", async () => {
         const mo = await syncedVersion(people.mo)
@@ -1098,6 +1100,7 @@ describe("working versions", () => {
         expect(at).toBeGreaterThan(first)
 
         // A turn over there that changes nothing, and one that only says something.
+        await laterThanNow()
         await says(mo)
         await waitFor(() => expect(main.laptop()?.on).toBe("feature-x"))
         expect(main.laptop()?.changed).toEqual({ branch: "feature-y", at })
@@ -1134,6 +1137,7 @@ describe("working versions", () => {
         const main = await page(people.mo)
         await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-y"))
         const { at } = main.laptop()!.changed!
+        await laterThanNow()
         await says(mo, other)
         await waitFor(() => expect(main.laptop()?.changed?.branch).toBe("feature-x"))
         expect(main.laptop()!.changed!.at).toBeGreaterThan(at)
