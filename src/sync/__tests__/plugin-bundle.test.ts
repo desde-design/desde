@@ -29,7 +29,7 @@ it("the plugin's built program is up to date", async () => {
 
 it("runs on every moment that can start or end a turn", async () => {
   const { hooks } = JSON.parse(await readFile("claude-plugin/hooks/hooks.json", "utf8")) as { hooks: Record<string, unknown> }
-  expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"])
+  expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"])
 })
 
 // Claude reads this in every conversation, and nothing else tells it about syncing.
@@ -109,8 +109,8 @@ describe("the built program as a hook", () => {
   it("leaves a repo that isn't connected alone, also without git on this computer", async () => {
     const repo = await makeRepo()
     const config = await realpath(await mkdtemp(join(tmpdir(), "desde-config-")))
-    for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Interrupt", "StopFailure", "SessionEnd"]) {
-      const input = JSON.stringify({ hook_event_name: event, session_id: "s", cwd: repo, agent_id: "a1" })
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "StopFailure", "SessionEnd"]) {
+      const input = JSON.stringify({ hook_event_name: event, session_id: "s", cwd: repo })
       expect(await run(repo, input, { XDG_CONFIG_HOME: config })).toEqual({ code: 0, out: "" })
       expect(await run(repo, input, { XDG_CONFIG_HOME: config, PATH: "/nowhere" })).toEqual({ code: 0, out: "" })
     }

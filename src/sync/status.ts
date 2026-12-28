@@ -4,7 +4,7 @@ import { git, readRef, splitNul, tryGit } from "./git"
 import { readBranchLink, readRepoLink } from "./link"
 import { readToken } from "./server-api"
 import { findSkipped, sharedRef, withPrivateIndex } from "./snapshot"
-import { countActiveTurns, isSyncing, readLast, stateFolder, type LastSync } from "./state"
+import { isSyncing, readLast, stateFolder, type LastSync } from "./state"
 
 /** Files that are different from the last version the server has, or null when it has none. */
 async function changedSince(repo: string, versionId: string): Promise<number | null> {
@@ -86,7 +86,7 @@ export async function describeStatus(cwd: string, now = new Date()): Promise<str
     return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "computer"))
   }
 
-  const whenDone = (await countActiveTurns(dir)) > 1 ? "when every Claude Code session in this folder has finished its turn" : "when this turn ends"
+  const whenDone = "when this turn ends"
   const problem = last?.branch === checkout.branch || last?.outcome.state === "signed-out" ? problemOfLast(last, link.server, now) : null
   if (problem) return withProblem(problem)
   if (last?.branch !== checkout.branch || last.outcome.state !== "synced") {

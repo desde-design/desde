@@ -86,17 +86,6 @@ function syncProblemText({ state, files, detail }, place) {
   }
 }
 
-// src/sync/agents.ts
-import { mkdir as mkdir2, readdir as readdir2, rm as rm2 } from "node:fs/promises";
-import { join as join2 } from "node:path";
-
-// src/sync/state.ts
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-
 // src/sync/git.ts
 import { spawn } from "node:child_process";
 function tryGit(cwd, args, opts = {}) {
@@ -146,173 +135,6 @@ async function treeOf(cwd, commit) {
 }
 function splitNul(text) {
   return text.split("\0").filter((part) => part !== "");
-}
-
-// src/sync/state.ts
-var stateFolder = async (repo) => resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
-async function stateDir(repo) {
-  const dir = await stateFolder(repo);
-  await mkdir(join(dir, "turns"), { recursive: true });
-  return dir;
-}
-var userDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "desde");
-async function readJson(file) {
-  try {
-    return JSON.parse(await readFile(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-async function writeJson(file, value) {
-  const next = `${file}.${process.pid}`;
-  await writeFile(next, JSON.stringify(value));
-  await rename(next, file);
-}
-function startedAt(pid) {
-  return new Promise((done) => {
-    execFile(
-      "ps",
-      ["-o", "lstart=", "-p", String(pid)],
-      { env: { ...process.env, LC_ALL: "C" } },
-      (error, out) => done(error ? null : out.trim() || null)
-    );
-  });
-}
-var exists = (file) => readFile(file).then(() => true, () => false);
-var ownerOf = async (pid) => ({ pid, started: await startedAt(pid) });
-var alive = async (owner) => owner !== null && owner.started !== null && await startedAt(owner.pid) === owner.started;
-var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`);
-var readTurn = (dir, session) => readJson(turnFile(dir, session));
-async function setTurn(dir, session, pid, running, agents = 0, from) {
-  const before = from ?? await readTurn(dir, session);
-  await writeJson(turnFile(dir, session), { ...before, ...await ownerOf(pid), id: before?.id ?? randomUUID(), running, agents });
-}
-async function markShared(dir, session) {
-  const turn = await readTurn(dir, session);
-  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true });
-}
-async function countCheck(dir, session) {
-  const turn = await readTurn(dir, session);
-  if (turn) await writeJson(turnFile(dir, session), { ...turn, checks: (turn.checks ?? 0) + 1 });
-}
-var isInTurn = async (dir, session) => (await readTurn(dir, session))?.running === true;
-var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
-async function anyTurnActive(dir) {
-  for (const name of await readdir(join(dir, "turns"))) {
-    if (!name.endsWith(".json")) continue;
-    const file = join(dir, "turns", name);
-    const turn = await readJson(file);
-    if (!await alive(turn)) await rm(file, { force: true });
-    else if (turn && (turn.running || turn.agents > 0)) return true;
-  }
-  return false;
-}
-async function countActiveTurns(dir) {
-  let count = 0;
-  for (const name of await readdir(join(dir, "turns")).catch(() => [])) {
-    const turn = await readJson(join(dir, "turns", name));
-    if (turn && (turn.running || turn.agents > 0) && await alive(turn)) count++;
-  }
-  return count;
-}
-async function isOtherTurnActive(dir, session) {
-  const own = session === void 0 ? null : await readTurn(dir, session);
-  const isOwnCounted = session === void 0 || own !== null && (own.running || own.agents > 0);
-  return await countActiveTurns(dir) > (isOwnCounted ? 1 : 0);
-}
-var endedFile = (dir) => join(dir, "ended.json");
-var readEnded = (dir) => readJson(endedFile(dir));
-var isOfAnother = (ended, session, turn) => ended !== null && ended.session !== session && ended.turn !== turn;
-async function writeEnded(dir, turn) {
-  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)];
-  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true;
-  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
-}
-async function clearEnded(dir, turn) {
-  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
-}
-var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
-async function markUnsure(dir, pid) {
-  await mkdir(join(dir, "unsure"), { recursive: true });
-  await writeJson(unsureFile(dir, pid), await ownerOf(pid));
-}
-var clearUnsure = (dir, pid) => rm(unsureFile(dir, pid), { force: true });
-async function whoEdited(dir) {
-  let isUnsure = false;
-  for (const folder2 of ["turns", "unsure"]) {
-    for (const name of await readdir(join(dir, folder2)).catch(() => [])) {
-      if (!name.endsWith(".json")) continue;
-      const file = join(dir, folder2, name);
-      const mark = await readJson(file);
-      const isAlive = await alive(mark);
-      if (!isAlive) await rm(file, { force: true });
-      if (folder2 === "unsure" || !isAlive && (mark?.running || (mark?.agents ?? 0) > 0)) isUnsure = true;
-    }
-  }
-  return isUnsure ? "hand-or-claude" : "hand";
-}
-var isSyncing = async (dir) => alive(await readJson(join(dir, "lock.json")));
-async function withSyncLock(dir, work) {
-  const lock = join(dir, "lock.json");
-  const again = join(dir, "again");
-  for (let attempt2 = 0; attempt2 < 20; attempt2++) {
-    await writeFile(again, "");
-    try {
-      await writeFile(lock, JSON.stringify(await ownerOf(process.pid)), { flag: "wx" });
-    } catch {
-      const owner = await readJson(lock);
-      if (await alive(owner)) return null;
-      await new Promise((done) => setTimeout(done, 100));
-      const second = await readJson(lock);
-      if (!await alive(second) && second?.pid === owner?.pid) await rm(lock, { force: true });
-      continue;
-    }
-    let result;
-    try {
-      do {
-        await rm(again, { force: true });
-        result = await work();
-      } while (await exists(again));
-    } finally {
-      await rm(lock, { force: true });
-    }
-    if (!await exists(again)) return result;
-  }
-  return null;
-}
-var NOTICE = "notice.json";
-var writeNotice = async (repo, line) => writeJson(join(await stateDir(repo), NOTICE), line);
-async function takeNotice(repo) {
-  const file = join(await stateFolder(repo), NOTICE);
-  const line = await readJson(file);
-  if (line !== null) await rm(file, { force: true });
-  return line;
-}
-var readLast = (dir) => readJson(join(dir, "last.json"));
-var writeLast = (dir, last) => writeJson(join(dir, "last.json"), last);
-
-// src/sync/agents.ts
-var folder = () => join2(userDir(), "agents");
-var nameOf = (pid, id) => `${pid}-${id.replace(/[^A-Za-z0-9-]/g, "")}.json`;
-var namesOf = async (pid) => (await readdir2(folder()).catch(() => [])).filter((name) => name.startsWith(`${pid}-`) && name.endsWith(".json"));
-async function markAgent(pid, id, repo) {
-  await mkdir2(folder(), { recursive: true, mode: 448 });
-  await writeJson(join2(folder(), nameOf(pid, id)), { ...await ownerOf(pid), repo });
-}
-var clearAgent = (pid, id) => rm2(join2(folder(), nameOf(pid, id)), { force: true });
-async function keepAgents(pid, ids) {
-  const known = new Set(await namesOf(pid));
-  for (const id of ids) if (!known.delete(nameOf(pid, id))) await markAgent(pid, id, null);
-  for (const name of known) await rm2(join2(folder(), name), { force: true });
-}
-async function hasAgentIn(repo, pid) {
-  for (const name of await namesOf(pid)) {
-    const file = join2(folder(), name);
-    const agent = await readJson(file);
-    if (!agent || !await alive(agent)) await rm2(file, { force: true });
-    else if (agent.repo === null || agent.repo === repo) return true;
-  }
-  return false;
 }
 
 // src/sync/link.ts
@@ -393,8 +215,9 @@ var PAUSED = {
 };
 var CHECK_RULE = [
   "This repo is connected to Desde, which runs the work as a page people can open. Work syncs there by itself after each turn. Nobody has to run a command for that.",
-  "When you changed something that shows on a page, and you have a browser, look at it in Desde before you finish: run /desde:check and do what it says. Look once, and once more if you fixed something. Then finish, and say in one or two sentences what you checked and what is still wrong.",
-  "When nothing you changed shows on a page, don't check, and don't mention it. Without a browser, don't check, and say in one sentence that you didn't look at the page. While one of your agents is working in this folder, don't check, and say so.",
+  "When you or one of your agents changed something that shows on a page, and you have a browser, look at it in Desde before you finish: run /desde:check and do what it says. Look once, and once more if you fixed something. Then finish, and say in one or two sentences what you checked and what is still wrong.",
+  "When nothing that changed shows on a page, don't check, and don't mention it. Without a browser, don't check, and say in one sentence that you didn't look at the page.",
+  "An agent can still be working in this folder. Look anyway. If the page shows its unfinished work, leave that alone, and say so.",
   "If the browser isn't signed in to Desde, ask the person to sign in there, and finish. Never sign in for them."
 ].join("\n");
 var SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB", submodule: "a submodule" };
@@ -446,7 +269,7 @@ function messageFor(last) {
 
 // src/sync/checkout-state.ts
 import { existsSync } from "node:fs";
-import { resolve as resolve2 } from "node:path";
+import { resolve } from "node:path";
 var HALF_DONE = [
   ["rebase-merge", "rebase"],
   ["rebase-apply", "rebase"],
@@ -456,9 +279,9 @@ var HALF_DONE = [
   ["BISECT_LOG", "bisect"]
 ];
 async function readCheckoutState(repo) {
-  const gitDir = resolve2(repo, await git(repo, ["rev-parse", "--git-dir"]));
+  const gitDir = resolve(repo, await git(repo, ["rev-parse", "--git-dir"]));
   for (const [file, reason] of HALF_DONE) {
-    if (existsSync(resolve2(gitDir, file))) return { ready: false, reason };
+    if (existsSync(resolve(gitDir, file))) return { ready: false, reason };
   }
   const branch = await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
   if (branch.code !== 0) return { ready: false, reason: "no-branch" };
@@ -489,9 +312,160 @@ async function repoAddress(repo) {
 }
 
 // src/sync/server-api.ts
-import { chmod, mkdir as mkdir3, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
-import { dirname, join as join3 } from "node:path";
-var connectionsFile = () => join3(userDir(), "connections.json");
+import { chmod, mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
+import { dirname, join as join2 } from "node:path";
+
+// src/sync/state.ts
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve as resolve2 } from "node:path";
+var stateFolder = async (repo) => resolve2(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
+async function stateDir(repo) {
+  const dir = await stateFolder(repo);
+  await mkdir(join(dir, "turns"), { recursive: true });
+  return dir;
+}
+var userDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "desde");
+async function readJson(file) {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+async function writeJson(file, value) {
+  const next = `${file}.${process.pid}`;
+  await writeFile(next, JSON.stringify(value));
+  await rename(next, file);
+}
+function startedAt(pid) {
+  return new Promise((done) => {
+    execFile(
+      "ps",
+      ["-o", "lstart=", "-p", String(pid)],
+      { env: { ...process.env, LC_ALL: "C" } },
+      (error, out) => done(error ? null : out.trim() || null)
+    );
+  });
+}
+var exists = (file) => readFile(file).then(() => true, () => false);
+var ownerOf = async (pid) => ({ pid, started: await startedAt(pid) });
+var alive = async (owner) => owner !== null && owner.started !== null && await startedAt(owner.pid) === owner.started;
+var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`);
+var readTurn = (dir, session) => readJson(turnFile(dir, session));
+async function setTurn(dir, session, pid, running, agents = 0, from) {
+  const before = from ?? await readTurn(dir, session);
+  const checks = running && before?.running === false ? 0 : before?.checks;
+  await writeJson(turnFile(dir, session), { ...before, checks, ...await ownerOf(pid), id: before?.id ?? randomUUID(), running, agents });
+}
+async function markShared(dir, session) {
+  const turn = await readTurn(dir, session);
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true });
+}
+async function countCheck(dir, session) {
+  const turn = await readTurn(dir, session);
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, checks: (turn.checks ?? 0) + 1 });
+}
+var isInTurn = async (dir, session) => (await readTurn(dir, session))?.running === true;
+var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
+async function anyTurnActive(dir) {
+  for (const name of await readdir(join(dir, "turns"))) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, "turns", name);
+    const turn = await readJson(file);
+    if (!await alive(turn)) await rm(file, { force: true });
+    else if (turn && (turn.running || turn.agents > 0)) return true;
+  }
+  return false;
+}
+async function countActiveTurns(dir) {
+  let count = 0;
+  for (const name of await readdir(join(dir, "turns")).catch(() => [])) {
+    const turn = await readJson(join(dir, "turns", name));
+    if (turn && (turn.running || turn.agents > 0) && await alive(turn)) count++;
+  }
+  return count;
+}
+async function isOtherTurnActive(dir, session) {
+  const own = session === void 0 ? null : await readTurn(dir, session);
+  const isOwnCounted = session === void 0 || own !== null && (own.running || own.agents > 0);
+  return await countActiveTurns(dir) > (isOwnCounted ? 1 : 0);
+}
+var endedFile = (dir) => join(dir, "ended.json");
+var readEnded = (dir) => readJson(endedFile(dir));
+var isOfAnother = (ended, session, turn) => ended !== null && ended.session !== session && ended.turn !== turn;
+async function writeEnded(dir, turn) {
+  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)];
+  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true || await isOtherTurnActive(dir, turn.session);
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
+}
+async function clearEnded(dir, turn) {
+  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
+}
+var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
+async function markUnsure(dir, pid) {
+  await mkdir(join(dir, "unsure"), { recursive: true });
+  await writeJson(unsureFile(dir, pid), await ownerOf(pid));
+}
+var clearUnsure = (dir, pid) => rm(unsureFile(dir, pid), { force: true });
+async function whoEdited(dir) {
+  let isUnsure = false;
+  for (const folder of ["turns", "unsure"]) {
+    for (const name of await readdir(join(dir, folder)).catch(() => [])) {
+      if (!name.endsWith(".json")) continue;
+      const file = join(dir, folder, name);
+      const mark = await readJson(file);
+      const isAlive = await alive(mark);
+      if (!isAlive) await rm(file, { force: true });
+      if (folder === "unsure" || !isAlive && (mark?.running || (mark?.agents ?? 0) > 0)) isUnsure = true;
+    }
+  }
+  return isUnsure ? "hand-or-claude" : "hand";
+}
+var isSyncing = async (dir) => alive(await readJson(join(dir, "lock.json")));
+async function withSyncLock(dir, work) {
+  const lock = join(dir, "lock.json");
+  const again = join(dir, "again");
+  for (let attempt2 = 0; attempt2 < 20; attempt2++) {
+    await writeFile(again, "");
+    try {
+      await writeFile(lock, JSON.stringify(await ownerOf(process.pid)), { flag: "wx" });
+    } catch {
+      const owner = await readJson(lock);
+      if (await alive(owner)) return null;
+      await new Promise((done) => setTimeout(done, 100));
+      const second = await readJson(lock);
+      if (!await alive(second) && second?.pid === owner?.pid) await rm(lock, { force: true });
+      continue;
+    }
+    let result;
+    try {
+      do {
+        await rm(again, { force: true });
+        result = await work();
+      } while (await exists(again));
+    } finally {
+      await rm(lock, { force: true });
+    }
+    if (!await exists(again)) return result;
+  }
+  return null;
+}
+var NOTICE = "notice.json";
+var writeNotice = async (repo, line) => writeJson(join(await stateDir(repo), NOTICE), line);
+async function takeNotice(repo) {
+  const file = join(await stateFolder(repo), NOTICE);
+  const line = await readJson(file);
+  if (line !== null) await rm(file, { force: true });
+  return line;
+}
+var readLast = (dir) => readJson(join(dir, "last.json"));
+var writeLast = (dir, last) => writeJson(join(dir, "last.json"), last);
+
+// src/sync/server-api.ts
+var connectionsFile = () => join2(userDir(), "connections.json");
 async function readConnections() {
   try {
     return JSON.parse(await readFile2(connectionsFile(), "utf8"));
@@ -506,7 +480,7 @@ var signedInServers = async () => Object.keys(await readConnections());
 async function saveToken(server, token) {
   const file = connectionsFile();
   const all = { ...await readConnections(), [server]: { token } };
-  await mkdir3(dirname(file), { recursive: true, mode: 448 });
+  await mkdir2(dirname(file), { recursive: true, mode: 448 });
   const next = `${file}.${process.pid}`;
   await writeFile2(next, JSON.stringify(all, null, 2), { mode: 384 });
   await chmod(next, 384);
@@ -705,8 +679,8 @@ async function connectByItself(repo) {
 var disconnect = (repo) => removeRepoLink(repo);
 
 // src/sync/snapshot.ts
-import { copyFile, mkdtemp, rm as rm3, stat, utimes } from "node:fs/promises";
-import { basename, join as join4, resolve as resolve3 } from "node:path";
+import { copyFile, mkdtemp, rm as rm2, stat, utimes } from "node:fs/promises";
+import { basename, join as join3, resolve as resolve3 } from "node:path";
 var MAX_FILE_BYTES = 50 * 1024 * 1024;
 var localRef = (versionId) => `refs/desde/local/${versionId}`;
 var sharedRef = (versionId) => `refs/desde/shared/${versionId}`;
@@ -737,7 +711,7 @@ async function findSkipped(repo) {
       skipped.push({ path, reason: "submodule" });
       continue;
     }
-    const info = await stat(join4(repo, path)).catch(() => null);
+    const info = await stat(join3(repo, path)).catch(() => null);
     if (info?.isFile() && info.size > MAX_FILE_BYTES) skipped.push({ path, reason: "too-large" });
   }
   const staged = splitNul(await git(repo, ["ls-files", "-s", "-z"]));
@@ -750,18 +724,18 @@ async function findSkipped(repo) {
 }
 async function withPrivateIndex(repo, fn) {
   const gitDir = resolve3(repo, await git(repo, ["rev-parse", "--git-dir"]));
-  const dir = await mkdtemp(join4(gitDir, "desde-index-"));
-  const index = join4(dir, "index");
+  const dir = await mkdtemp(join3(gitDir, "desde-index-"));
+  const index = join3(dir, "index");
   try {
-    const original = await stat(join4(gitDir, "index")).catch(() => null);
+    const original = await stat(join3(gitDir, "index")).catch(() => null);
     if (original) {
-      await copyFile(join4(gitDir, "index"), index);
+      await copyFile(join3(gitDir, "index"), index);
       const second = Math.floor(original.mtimeMs / 1e3);
       await utimes(index, second, second);
     }
     return await fn({ GIT_INDEX_FILE: index });
   } finally {
-    await rm3(dir, { recursive: true, force: true });
+    await rm2(dir, { recursive: true, force: true });
   }
 }
 async function stageAll(repo, env, skipped) {
@@ -907,7 +881,7 @@ async function syncOnce(opts) {
   const { repo, target } = opts;
   const checkout = await readCheckoutState(repo);
   if (!checkout.ready) return { state: "paused", reason: checkout.reason };
-  if (await opts.turnActive()) return { state: "waiting" };
+  if (!opts.ended && await opts.turnActive()) return { state: "waiting" };
   let { keep } = opts;
   for (let attempt2 = 0; attempt2 < MAX_TRIES; attempt2++) {
     const mine = await takeSnapshot(repo, target.versionId, opts.ended ? "claude" : opts.kind, opts.ended);
@@ -964,38 +938,38 @@ async function syncOnce(opts) {
 }
 
 // src/sync/turn-folders.ts
-import { readdir as readdir3, mkdir as mkdir4, rm as rm4 } from "node:fs/promises";
-import { join as join5 } from "node:path";
+import { readdir as readdir2, mkdir as mkdir3, rm as rm3 } from "node:fs/promises";
+import { join as join4 } from "node:path";
 var read = (session) => readJson(turnFile(userDir(), session));
 async function readTurnFolders(session) {
   return (await read(session))?.folders ?? [];
 }
 async function saveTurnFolders(session, pid, folders, agents = 0) {
-  const dir = join5(userDir(), "turns");
-  await mkdir4(dir, { recursive: true, mode: 448 });
-  for (const name of await readdir3(dir)) {
-    const file = join5(dir, name);
-    if (name.endsWith(".json") && !await alive(await readJson(file))) await rm4(file, { force: true });
+  const dir = join4(userDir(), "turns");
+  await mkdir3(dir, { recursive: true, mode: 448 });
+  for (const name of await readdir2(dir)) {
+    const file = join4(dir, name);
+    if (name.endsWith(".json") && !await alive(await readJson(file))) await rm3(file, { force: true });
   }
   await writeJson(turnFile(userDir(), session), { ...await ownerOf(pid), folders, agents });
 }
-var forgetTurnFolders = (session) => rm4(turnFile(userDir(), session), { force: true });
-function withFolder(folders, folder2) {
-  return folder2 && !folders.some((known) => known.repo === folder2.repo) ? [...folders, folder2] : folders;
+var forgetTurnFolders = (session) => rm3(turnFile(userDir(), session), { force: true });
+function withFolder(folders, folder) {
+  return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders;
 }
-async function turnHere(folder2, session) {
+async function turnHere(folder, session) {
   if (!session) return null;
-  const known = await readTurn(folder2.dir, session);
+  const known = await readTurn(folder.dir, session);
   if (known?.running) return known;
   const saved = await read(session);
   if (!saved || saved.agents > 0 || !await alive(saved)) return null;
-  await setTurn(folder2.dir, session, saved.pid, true);
-  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder2));
-  return readTurn(folder2.dir, session);
+  await setTurn(folder.dir, session, saved.pid, true);
+  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder));
+  return readTurn(folder.dir, session);
 }
 var hasAgents = async (session) => ((await read(session))?.agents ?? 0) > 0;
 async function takeOverAgents(session, pid) {
-  const names = await readdir3(join5(userDir(), "turns")).catch(() => []);
+  const names = await readdir2(join4(userDir(), "turns")).catch(() => []);
   if (names.length === 0) return;
   const me = await ownerOf(pid);
   for (const name of names) {
@@ -1020,7 +994,7 @@ async function wordsInTurn(dir, turn, session) {
   return {
     words: { turn: turn.id, said: null, stopped: false },
     onSaved: async () => {
-      if (isOfAnother(ended, session, turn.id)) await markShared(dir, session);
+      if (isOfAnother(ended, session, turn.id) || await isOtherTurnActive(dir, session)) await markShared(dir, session);
       await clearEnded(dir, ended);
     }
   };
@@ -1054,12 +1028,12 @@ async function attempt(opts, dir, mayOpenAgain = true) {
   const branch = checkout.ready ? checkout.branch : await branchOf(repo);
   const link = await readRepoLink(repo);
   if (!link) return { branch, outcome: { state: "not-connected" } };
-  const turnActive = async () => opts.sendOnly ? isOtherTurnActive(dir, opts.session) : opts.inTurn !== true && await anyTurnActive(dir);
+  const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
   const token = await readToken(link.server);
   if (!token) {
     const known = checkout.ready ? await readBranchLink(repo, branch) : null;
     const ended = await readEnded(dir);
-    if (known && ended && !await turnActive()) {
+    if (known && ended) {
       await takeSnapshot(repo, known.link.versionId, "claude", ended);
       await clearEnded(dir, ended);
     }
@@ -1077,7 +1051,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
       if (known) await report(known.link.versionId, outcome2);
       return { branch, outcome: outcome2 };
     }
-    if (await turnActive()) return { branch, outcome: { state: "waiting" } };
+    if (!await readEnded(dir) && await turnActive()) return { branch, outcome: { state: "waiting" } };
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null;
     const version = await linkFor(repo, branch, link.server, link.projectId, token);
     versionId = version.versionId;
@@ -1228,7 +1202,7 @@ ${written(problem2)}${url}`;
   if (!checkout.ready) {
     return withProblem(syncProblemText({ state: "paused", files: [], detail: checkout.reason }, "computer"));
   }
-  const whenDone = await countActiveTurns(dir) > 1 ? "when every Claude Code session in this folder has finished its turn" : "when this turn ends";
+  const whenDone = "when this turn ends";
   const problem = last?.branch === checkout.branch || last?.outcome.state === "signed-out" ? problemOfLast(last, link.server, now) : null;
   if (problem) return withProblem(problem);
   if (last?.branch !== checkout.branch || last.outcome.state !== "synced") {
@@ -1249,9 +1223,7 @@ ${DONT_LOOK} The work stays safe on this computer, and the sync at the end of th
 var nothingToOpen = (why) => `Not checked. The work is in Desde, but ${why}
 
 ${DONT_LOOK}`;
-var HALF_DONE2 = "A check sends the whole folder, so it would show half-finished work.";
-var OTHER_SESSION = `Another Claude Code session is working in this folder. ${HALF_DONE2}`;
-var OWN_AGENT = `One of your agents may still be working in this folder. ${HALF_DONE2}`;
+var OTHER_SESSION = "Another Claude Code session is working in this folder too, so the page can show its unfinished work. Leave that work alone, and say so.";
 async function check(cwd, session, tries = 30, pause = 500) {
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
   if (top.code !== 0) return notChecked("This folder isn't in a git repo.");
@@ -1264,15 +1236,12 @@ async function check(cwd, session, tries = 30, pause = 500) {
   if (done >= CHECKS_PER_TURN) {
     return "Not sent. This turn has had its two checks. Finish your turn now, and say what you checked and what is still wrong. The work syncs by itself when the turn ends.";
   }
-  if (await isOtherTurnActive(dir, session)) return notChecked(OTHER_SESSION);
-  if (turn && await hasAgentIn(repo, turn.pid)) return notChecked(OWN_AGENT);
   let last = null;
   for (let i = 0; last === null && i < tries; i++) {
     if (i > 0) await new Promise((next) => setTimeout(next, pause));
     last = await runSync({ repo, kind: "claude", inTurn: true, session, sendOnly: true });
   }
   if (last === null) return notChecked("Another sync is still running.");
-  if (last.outcome.state === "waiting") return notChecked(OTHER_SESSION);
   if (last.outcome.state === "newer") {
     return notChecked("Desde has newer work for this branch, from another computer. A check changes no files here.");
   }
@@ -1292,7 +1261,8 @@ async function check(cwd, session, tries = 30, pause = 500) {
     `Sent to Desde.${turn ? ` This is check ${done + 1} of ${CHECKS_PER_TURN} in this turn.` : ""}`,
     `The page in Desde: ${address.url}`,
     ...address.prototype.address ? [`The prototype's own address: ${address.prototype.address}`] : [],
-    ...leftOut ? [leftOut] : []
+    ...leftOut ? [leftOut] : [],
+    ...await isOtherTurnActive(dir, session) ? [OTHER_SESSION] : []
   ].join("\n");
 }
 
@@ -1372,32 +1342,28 @@ async function connectedFolder(cwd) {
 async function saveWords(input, dir) {
   const { session_id: session, hook_event_name: event } = input;
   if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false });
-  if (event === "SessionEnd" && !await isInTurn(dir, session) && await readEnded(dir)) return;
-  await writeEnded(dir, { session, said: null, stopped: true });
+  if (event !== "SessionEnd" || await isInTurn(dir, session)) return writeEnded(dir, { session, said: null, stopped: true });
+  if (!await readEnded(dir)) await writeEnded(dir, { session, said: null, stopped: false });
 }
 async function endTurn(input, deps, folders) {
   const tasks = input.background_tasks ?? [];
-  const working = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running");
-  const agents = working.length;
-  if (input.background_tasks && folders.length > 0) {
-    await keepAgents(deps.claudePid, working.flatMap((task) => task.id ? [task.id] : []));
-  }
-  const waiting = [];
-  for (const folder2 of folders) {
-    const connected = (await connectedFolder(folder2.repo))?.repo === folder2.repo;
-    if (connected) await saveWords(input, folder2.dir);
+  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length;
+  const inUse = [];
+  for (const folder of folders) {
+    const connected = (await connectedFolder(folder.repo))?.repo === folder.repo;
+    if (connected) await saveWords(input, folder.dir);
     if (connected && agents > 0) {
-      await setTurn(folder2.dir, input.session_id, deps.claudePid, false, agents);
-      waiting.push(folder2);
+      await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents);
+      inUse.push(folder);
     } else {
-      await clearTurn(folder2.dir, input.session_id);
+      await clearTurn(folder.dir, input.session_id);
     }
     if (!connected) continue;
-    if (input.background_tasks) await clearUnsure(folder2.dir, deps.claudePid);
-    else await markUnsure(folder2.dir, deps.claudePid);
-    deps.startSync(folder2.repo, "claude");
+    if (input.background_tasks) await clearUnsure(folder.dir, deps.claudePid);
+    else await markUnsure(folder.dir, deps.claudePid);
+    deps.startSync(folder.repo, "claude");
   }
-  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents);
+  if (inUse.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, inUse, agents);
   else await forgetTurnFolders(input.session_id);
 }
 async function handleHook(input, deps) {
@@ -1429,12 +1395,6 @@ async function handleHook(input, deps) {
         claude: here && notice !== null ? CHECK_RULE : null
       };
     }
-    case "SubagentStart":
-      if (here && input.agent_id) await markAgent(deps.claudePid, input.agent_id, here.repo);
-      return NOTHING;
-    case "SubagentStop":
-      if (input.agent_id) await clearAgent(deps.claudePid, input.agent_id);
-      return NOTHING;
     case "Stop":
     case "StopFailure":
     case "Interrupt":

@@ -42,7 +42,11 @@ export interface SyncOptions {
   keep?: ConflictChoice
   /** For a check: stops where a usual sync would write files here. */
   sendOnly?: boolean
-  /** Checked right before laptop files are written. True means a Claude turn is running. */
+  /**
+   * True while Claude or one of its agents may be changing files here. Work that
+   * nobody finished is only sent with a turn that ended, and files are never
+   * written here meanwhile.
+   */
   turnActive: () => Promise<boolean>
 }
 
@@ -106,7 +110,7 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
   const { repo, target } = opts
   const checkout = await readCheckoutState(repo)
   if (!checkout.ready) return { state: "paused", reason: checkout.reason }
-  if (await opts.turnActive()) return { state: "waiting" }
+  if (!opts.ended && (await opts.turnActive())) return { state: "waiting" }
 
   let { keep } = opts
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {

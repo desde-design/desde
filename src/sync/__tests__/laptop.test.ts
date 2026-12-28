@@ -147,7 +147,7 @@ describe("hooks", () => {
     expect(started).toEqual(["hand", "claude", "claude", "claude"])
   })
 
-  it("waits for agents, and not for a dev server left running", async () => {
+  it("counts agents as work, and not a dev server left running", async () => {
     await send("Stop", { background_tasks: [{ type: "shell", status: "running" }] })
     expect(await anyTurnActive(dir)).toBe(false)
     await send("Stop", { background_tasks: [{ type: "subagent", status: "running" }] })
@@ -293,12 +293,17 @@ describe("hooks", () => {
       expect((await entries())[0]).toEqual({ kind: "hand", said: "", stopped: false })
     })
 
-    it("is the last answer when the work waited for agents", async () => {
+    it("is each answer in turn while agents work, in one entry", async () => {
       await send("Stop", { last_assistant_message: "The agent is at work.", ...{ background_tasks: [{ type: "subagent", status: "running" }] } })
       await save()
+      const id = (): Promise<string> => git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Turn,valueonly,separator=)", localRef(VERSION.versionId)])
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "The agent is at work.", stopped: false })
+      const first = await id()
+      await writeFile(join(repo, "a.txt"), "by the agent")
       await send("UserPromptSubmit")
       await send("Stop", { ...NO_AGENTS, last_assistant_message: "The agent made it blue." })
       await save()
+      expect(await id()).toBe(first)
       expect((await entries())[0]).toEqual({ kind: "claude", said: "The agent made it blue.", stopped: false })
     })
 
@@ -306,17 +311,26 @@ describe("hooks", () => {
       await send("Stop", { last_assistant_message: "The agent is at work.", background_tasks: [{ type: "subagent", status: "running" }] })
       await send("SessionEnd", { reason: "other" })
       expect(await readEnded(dir)).toMatchObject({ said: "The agent is at work.", stopped: false })
+      // The same, when that sentence went up before. The turn itself was not stopped.
+      await send("UserPromptSubmit")
+      await send("Stop", { last_assistant_message: "The agent is at work.", background_tasks: [{ type: "subagent", status: "running" }] })
+      await save()
+      await send("SessionEnd", { reason: "other" })
+      expect(await readEnded(dir)).toMatchObject({ said: null, stopped: false })
+      await save()
       await send("UserPromptSubmit")
       await writeFile(join(repo, "a.txt"), "more")
       await send("SessionEnd", { reason: "other" })
       expect(await readEnded(dir)).toMatchObject({ said: null, stopped: true })
     })
 
-    it("says nothing when two sessions' work goes up as one entry", async () => {
+    it("says nothing while another session is at work, because its work goes up too", async () => {
       await send("UserPromptSubmit", { session_id: "s2" })
       await send("Stop", SAID)
       await save()
-      expect(await readEnded(dir)).not.toBeNull()
+      // Sent at once, and not when the other one is done.
+      expect(await readEnded(dir)).toBeNull()
+      expect((await entries())[0]).toEqual({ kind: "claude", said: "", stopped: false })
       await send("Stop", { session_id: "s2", ...NO_AGENTS, last_assistant_message: "2 + 2 = 4." })
       await save()
       expect((await entries())[0]).toEqual({ kind: "claude", said: "", stopped: false })
@@ -405,7 +419,7 @@ describe("hooks", () => {
     await saveToken("https://v.test", "t")
     await writeLast(dir, { branch: "main", outcome: { state: "conflict", files: ["a.txt"], theirs: "" }, packages: [], at: "" })
     await setTurn(dir, "other", process.pid, true)
-    expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("waiting")
+    expect((await runSync({ repo, kind: "hand" }))?.outcome.state).toBe("waiting")
     expect((await readLast(dir))?.outcome.state).toBe("conflict")
   })
 })

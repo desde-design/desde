@@ -1,5 +1,4 @@
 import { spawn } from "node:child_process"
-import { clearAgent, keepAgents, markAgent } from "./agents"
 import { readCheckoutState } from "./checkout-state"
 import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
@@ -44,8 +43,6 @@ export interface HookInput {
   last_assistant_message?: string
   /** Only `Stop` has it. After Esc or an API error, nobody says what still runs. */
   background_tasks?: { id?: string; type: string; status?: string }[]
-  /** Which agent started or ended. */
-  agent_id?: string
 }
 
 export interface HookAnswer {
@@ -86,20 +83,16 @@ async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
 async function saveWords(input: HookInput, dir: string): Promise<void> {
   const { session_id: session, hook_event_name: event } = input
   if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false })
-  // Quitting while agents work: the turn itself had ended, and has its words.
-  if (event === "SessionEnd" && !(await isInTurn(dir, session)) && (await readEnded(dir))) return
-  await writeEnded(dir, { session, said: null, stopped: true })
+  if (event !== "SessionEnd" || (await isInTurn(dir, session))) return writeEnded(dir, { session, said: null, stopped: true })
+  // Quitting while agents work: the turn itself had ended, and has its words. They may have gone up already.
+  if (!(await readEnded(dir))) await writeEnded(dir, { session, said: null, stopped: false })
 }
 
-/** Syncs every folder the turn worked in. While its agents run, those syncs wait. */
+/** Syncs every folder the turn worked in. While its agents run, the folders stay marked as in use. */
 async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]): Promise<void> {
   const tasks = input.background_tasks ?? []
-  const working = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running")
-  const agents = working.length
-  if (input.background_tasks && folders.length > 0) {
-    await keepAgents(deps.claudePid, working.flatMap((task) => (task.id ? [task.id] : [])))
-  }
-  const waiting: TurnFolder[] = []
+  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length
+  const inUse: TurnFolder[] = []
   for (const folder of folders) {
     // A folder deleted during the turn can now belong to the repo around it.
     const connected = (await connectedFolder(folder.repo))?.repo === folder.repo
@@ -107,7 +100,7 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]):
     if (connected) await saveWords(input, folder.dir)
     if (connected && agents > 0) {
       await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents)
-      waiting.push(folder)
+      inUse.push(folder)
     } else {
       await clearTurn(folder.dir, input.session_id)
     }
@@ -116,7 +109,7 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]):
     else await markUnsure(folder.dir, deps.claudePid)
     deps.startSync(folder.repo, "claude")
   }
-  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents)
+  if (inUse.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, inUse, agents)
   else await forgetTurnFolders(input.session_id)
 }
 
@@ -155,19 +148,13 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Hook
         claude: here && notice !== null ? CHECK_RULE : null,
       }
     }
-    case "SubagentStart":
-      if (here && input.agent_id) await markAgent(deps.claudePid, input.agent_id, here.repo)
-      return NOTHING
-    case "SubagentStop":
-      if (input.agent_id) await clearAgent(deps.claudePid, input.agent_id)
-      return NOTHING
     case "Stop":
     case "StopFailure":
     case "Interrupt":
       await endTurn(input, deps, withFolder(await readTurnFolders(session), here))
       return NOTHING
     case "SessionEnd": {
-      // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
+      // Claude Code itself goes on, and so do the agents. What they change from now on goes up with the next turn that ends.
       if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return NOTHING
       // Also runs when nothing is going on, as when the desktop app puts a session away.
       const folders = await readTurnFolders(session)

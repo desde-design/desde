@@ -236,7 +236,30 @@ describe("syncOnce", () => {
     expect(await git(w.store, ["merge-base", "--is-ancestor", older, REF])).toBe("")
   })
 
-  it("waits while a turn is running, and never writes files during one", async () => {
+  it("sends a turn that has ended at once, also while somebody is at work here", async () => {
+    const w = await makeWorld()
+    await sync(w, w.a)
+    await writeFile(join(w.a, "page.txt"), "mine\n")
+    const ended = { said: "Mine.", stopped: false }
+    expect(await sync(w, w.a, { ended, turnActive: async () => true })).toMatchObject({ state: "synced", sent: true })
+    expect(await git(w.store, ["show", `${REF}:page.txt`])).toBe("mine")
+  })
+
+  it("waits with work from another computer while somebody is at work here, and then brings it in and sends", async () => {
+    const w = await makeWorld()
+    await sync(w, w.a)
+    await sync(w, w.b)
+    await writeFile(join(w.b, "from-b.txt"), "b\n")
+    await sync(w, w.b)
+    await writeFile(join(w.a, "page.txt"), "mine\n")
+    const ended = { said: "Mine.", stopped: false }
+    expect(await sync(w, w.a, { ended, turnActive: async () => true })).toEqual({ state: "waiting" })
+    expect(existsSync(join(w.a, "from-b.txt"))).toBe(false)
+    expect(await sync(w, w.a)).toMatchObject({ state: "synced", sent: true, written: ["from-b.txt"] })
+    expect(await git(w.store, ["show", `${REF}:page.txt`])).toBe("mine")
+  })
+
+  it("waits outside a turn while one is running, and never writes files during one", async () => {
     const w = await makeWorld()
     await sync(w, w.a)
     await sync(w, w.b)

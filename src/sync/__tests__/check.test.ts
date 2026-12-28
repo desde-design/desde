@@ -12,7 +12,7 @@ import { CHECK_RULE } from "../messages"
 import { runSync } from "../run-sync"
 import { saveToken } from "../server-api"
 import { localRef } from "../snapshot"
-import { ownerOf, readLast, stateDir, writeJson, writeNotice, type PrototypeAddress } from "../state"
+import { ownerOf, readEnded, readLast, stateDir, writeJson, writeNotice, type PrototypeAddress } from "../state"
 import { makeRepo, makeWorld, sync, type World } from "./helpers"
 
 /** `/desde:check` sends the work in the middle of a turn, so that Claude can look at it. Rules R3, R5 and R6. */
@@ -117,6 +117,36 @@ describe("a check", () => {
     expect(await check(repo, "s1", 40, 20)).toContain("check 1 of 2")
   })
 
+  const RUNNING = { background_tasks: [{ id: "a1", type: "subagent", status: "running" }] }
+  const OTHERS = "Another Claude Code session is working in this folder too, so the page can show its unfinished work. Leave that work alone, and say so."
+
+  it("goes on while another session is at work here, or its agents are, and says so", async () => {
+    await write("mine")
+    await hook("UserPromptSubmit", { session_id: "s2" })
+    const said = await run()
+    expect(said).toContain("check 1 of 2")
+    expect(said).toContain(OTHERS)
+    expect(await inDesde()).toBe("mine")
+    await hook("Stop", { session_id: "s2", ...RUNNING })
+    expect(await run()).toContain(OTHERS)
+    await hook("Stop", { session_id: "s2", ...NO_AGENTS })
+    await hook("Stop", NO_AGENTS)
+    await hook("UserPromptSubmit")
+    expect(await run()).not.toContain("Another Claude Code session")
+  })
+
+  it("goes on while an agent from the turn before is at work, with two new checks for each turn", async () => {
+    for (const text of ["one", "two", "three"]) {
+      await write(text)
+      expect(await run()).toContain("check 1 of 2")
+      expect(await inDesde()).toBe(text)
+      await write(`${text} again`)
+      expect(await run()).toContain("check 2 of 2")
+      await hook("Stop", RUNNING)
+      await hook("UserPromptSubmit")
+    }
+  })
+
   it("can run outside a turn, without a limit", async () => {
     await hook("Stop", NO_AGENTS)
     for (const session of ["s1", undefined, undefined]) expect(await check(repo, session, 2, 20)).toMatch(/^Sent to Desde\.\n/)
@@ -194,58 +224,6 @@ describe("no check", () => {
     await expectNoCheck("Choose what to keep")
   })
 
-  it("while another session is at work here, or its agents are", async () => {
-    await write("mine")
-    await hook("UserPromptSubmit", { session_id: "s2" })
-    await expectNoCheck("Another Claude Code session is working in this folder.")
-    await hook("Stop", { session_id: "s2", background_tasks: [{ id: "a1", type: "subagent", status: "running" }] })
-    await expectNoCheck("Another Claude Code session")
-    await hook("Stop", { session_id: "s2", ...NO_AGENTS })
-    expect(await run()).toContain("check 1 of 2")
-  })
-
-  it("while one of this session's agents is at work here", async () => {
-    await write("mine")
-    await hook("SubagentStart", { agent_id: "a1" })
-    await hook("SubagentStart", { agent_id: "a2" })
-    await hook("SubagentStop", { agent_id: "a2" })
-    await expectNoCheck("One of your agents may still be working in this folder.")
-    await hook("SubagentStop", { agent_id: "a1" })
-    expect(await run()).toContain("check 1 of 2")
-  })
-
-  it("while an agent from the turn before is still at work, and only that long", async () => {
-    await hook("SubagentStart", { agent_id: "a1" })
-    await hook("Stop", { background_tasks: [{ id: "a1", type: "subagent", status: "running" }] })
-    await hook("UserPromptSubmit")
-    await expectNoCheck("One of your agents")
-    // A workflow says nothing when it starts, so the end of the turn names it.
-    await hook("Stop", { background_tasks: [{ id: "w1", type: "workflow", status: "running" }] })
-    await hook("UserPromptSubmit")
-    await expectNoCheck("One of your agents")
-    await hook("Stop", NO_AGENTS)
-    await hook("UserPromptSubmit")
-    expect(await run()).toContain("check 1 of 2")
-  })
-
-  it("after Esc, until Claude Code says that no agent is left", async () => {
-    await hook("SubagentStart", { agent_id: "a1" })
-    await hook("Interrupt")
-    await hook("UserPromptSubmit")
-    await expectNoCheck("One of your agents")
-    await hook("Stop", NO_AGENTS)
-    await hook("UserPromptSubmit")
-    expect(await run()).toContain("check 1 of 2")
-  })
-
-  it("for an agent in another folder, or of a Claude Code that is gone, is no reason", async () => {
-    const other = await makeRepo()
-    await writeRepoLink(other, { server: url, projectId: "p1" })
-    await hook("SubagentStart", { agent_id: "a1", cwd: other })
-    await hook("SubagentStart", { agent_id: "a2" }, 999_999)
-    expect(await run()).toContain("check 1 of 2")
-  })
-
   it("when this server has no address to look at", async () => {
     await write("mine")
     prototype = { canShow: false, address: null }
@@ -277,6 +255,28 @@ describe("the rule Claude gets", () => {
     expect(await hook("UserPromptSubmit")).toMatchObject({ person: expect.stringContaining("Desde: connected to Shop."), claude: CHECK_RULE })
     expect(await hook("UserPromptSubmit")).toMatchObject({ claude: null })
   })
+})
+
+it("sends a turn at its end, also when it left an agent running or another session is at work", async () => {
+  await hook("UserPromptSubmit", { session_id: "s2" })
+  await write("one")
+  await hook("Stop", { background_tasks: [{ id: "a1", type: "subagent", status: "running" }] })
+  expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("synced")
+  expect(await inDesde()).toBe("one")
+  // Nobody's turn has ended since, so this is half of somebody's work.
+  await write("half")
+  expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("waiting")
+  expect(await inDesde()).toBe("one")
+})
+
+it("puts no sentence on an entry that also has another session's work", async () => {
+  await hook("UserPromptSubmit", { session_id: "s2" })
+  await write("half of the other's")
+  await run()
+  await hook("Stop", { session_id: "s2", ...NO_AGENTS })
+  await runSync({ repo, kind: "claude" })
+  await hook("Stop", { ...NO_AGENTS, last_assistant_message: "2 + 2 = 4." })
+  expect(await readEnded(dir)).toMatchObject({ said: null, stopped: false })
 })
 
 it("belongs to the turn's one entry", async () => {

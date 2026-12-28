@@ -51,7 +51,7 @@ export async function wordsInTurn(
   return {
     words: { turn: turn.id, said: null, stopped: false },
     onSaved: async () => {
-      if (isOfAnother(ended, session, turn.id)) await markShared(dir, session)
+      if (isOfAnother(ended, session, turn.id) || (await isOtherTurnActive(dir, session))) await markShared(dir, session)
       await clearEnded(dir, ended)
     },
   }
@@ -100,14 +100,13 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
   const branch = checkout.ready ? checkout.branch : await branchOf(repo)
   const link = await readRepoLink(repo)
   if (!link) return { branch, outcome: { state: "not-connected" } }
-  const turnActive = async (): Promise<boolean> =>
-    opts.sendOnly ? isOtherTurnActive(dir, opts.session) : opts.inTurn !== true && (await anyTurnActive(dir))
+  const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
   const token = await readToken(link.server)
   if (!token) {
     // The entry is made now, so that work from after this one is not in it.
     const known = checkout.ready ? await readBranchLink(repo, branch) : null
     const ended = await readEnded(dir)
-    if (known && ended && !(await turnActive())) {
+    if (known && ended) {
       await takeSnapshot(repo, known.link.versionId, "claude", ended)
       await clearEnded(dir, ended)
     }
@@ -126,7 +125,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       if (known) await report(known.link.versionId, outcome)
       return { branch, outcome }
     }
-    if (await turnActive()) return { branch, outcome: { state: "waiting" } }
+    if (!(await readEnded(dir)) && (await turnActive())) return { branch, outcome: { state: "waiting" } }
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null
     const version = await linkFor(repo, branch, link.server, link.projectId, token)
     versionId = version.versionId

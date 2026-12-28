@@ -67,13 +67,12 @@ it("counts what changed since: changed, new and deleted files, and not what neve
   expect(await say()).toBe(`${FINE} 2 files changed since then. They sync when this turn ends.\n${URL}`)
 })
 
-it("says when another session here is still at work, because a sync waits for it", async () => {
+it("says the same while another session here is at work, because a sync doesn't wait for it", async () => {
   await last(synced)
   await writeFile(join(repo, "a.txt"), "two")
   await setTurn(dir, "mine", process.pid, true)
-  expect(await say()).toContain("It syncs when this turn ends.")
   await setTurn(dir, "other", process.pid, true)
-  expect(await say()).toContain("It syncs when every Claude Code session in this folder has finished its turn.")
+  expect(await say()).toContain("It syncs when this turn ends.")
 })
 
 it("says that a sync is running, and doesn't believe a sync that crashed", async () => {
