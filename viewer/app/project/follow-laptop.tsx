@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { Callout } from "@/components/blocks/callout"
 import { branchHref } from "../../server/serve/branch-link"
@@ -21,30 +21,38 @@ interface Memory {
   lastSeen: { read(): Seen | null; write(seen: Seen): void }
   move: Move | null
   setMove(move: Move | null): void
-  /** The branch the note was closed on. */
-  closedOn: string | null
-  setClosedOn(branch: string | null): void
+  closed: Closed
+  setClosed(slug: string, branch: string | null): void
 }
 
+/** The branch the note was closed on, per project. */
+type Closed = Readonly<Record<string, string>>
+
 const Context = createContext<Memory | null>(null)
-const CLOSED = "desde:laptop-note-closed"
+const CLOSED = "desde:laptop-notes-closed"
 
 /** Storage can be blocked. The note then comes back after a reload. */
-function readClosed(): string | null {
+function readClosed(): Closed {
   try {
-    return typeof window === "undefined" ? null : window.sessionStorage.getItem(CLOSED)
+    const saved = typeof window === "undefined" ? null : window.sessionStorage.getItem(CLOSED)
+    return saved === null ? {} : (JSON.parse(saved) as Closed)
   } catch {
-    return null
+    return {}
   }
 }
 
-function saveClosed(branch: string | null): void {
+function saveClosed(closed: Closed): void {
   try {
-    if (branch === null) window.sessionStorage.removeItem(CLOSED)
-    else window.sessionStorage.setItem(CLOSED, branch)
+    window.sessionStorage.setItem(CLOSED, JSON.stringify(closed))
   } catch {
     // Closed until a reload.
   }
+}
+
+/** `closed` with the note of one project closed on `branch`, or open again. */
+function closedWith(closed: Closed, slug: string, branch: string | null): Closed {
+  const { [slug]: _, ...others } = closed
+  return branch === null ? others : { ...others, [slug]: branch }
 }
 
 function createLastSeen(): Memory["lastSeen"] {
@@ -60,12 +68,12 @@ function createLastSeen(): Memory["lastSeen"] {
 function useMemory(): Memory {
   const [lastSeen] = useState(createLastSeen)
   const [move, setMove] = useState<Move | null>(null)
-  const [closedOn, setClosed] = useState(readClosed)
-  const [setClosedOn] = useState(() => (branch: string | null) => {
-    setClosed(branch)
-    saveClosed(branch)
-  })
-  return { lastSeen, move, setMove, closedOn, setClosedOn }
+  const [closed, setClosedState] = useState(readClosed)
+  const setClosed = useCallback((slug: string, branch: string | null) => {
+    setClosedState((before) => closedWith(before, slug, branch))
+    saveClosed(closedWith(readClosed(), slug, branch))
+  }, [])
+  return { lastSeen, move, setMove, closed, setClosed }
 }
 
 /** Sits in the project's layout: following opens another page, and a new build makes the same page anew. */
@@ -90,7 +98,8 @@ interface LaptopLine {
  */
 export function useFollowLaptop(slug: string, branch: string | undefined, laptop: LaptopState | null): LaptopLine | null {
   const alone = useMemory()
-  const { lastSeen, move, setMove, closedOn, setClosedOn } = useContext(Context) ?? alone
+  const { lastSeen, move, setMove, closed, setClosed } = useContext(Context) ?? alone
+  const closedOn = closed[slug] ?? null
   const replace = useRouterReplace()
 
   useEffect(() => {
@@ -113,8 +122,8 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
   }, [branch, move, setMove])
 
   useEffect(() => {
-    if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosedOn(null)
-  }, [laptop, closedOn, setClosedOn])
+    if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosed(slug, null)
+  }, [slug, laptop, closedOn, setClosed])
 
   if (move !== null && branch === move.to) {
     return {
@@ -128,7 +137,7 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
   return {
     text: `Your laptop is on ${laptop.on}.`,
     link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },
-    close: () => setClosedOn(laptop.page),
+    close: () => setClosed(slug, laptop.page),
   }
 }
 

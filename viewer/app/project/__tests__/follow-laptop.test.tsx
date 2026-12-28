@@ -219,4 +219,23 @@ describe("the note about the laptop's branch", () => {
     hear("laptop", note)
     expect(says()).toBe("Your laptop is on feature-y. Open feature-y")
   })
+
+  it("closes in one project only", () => {
+    const note = laptop("main", false, "feature-y")
+    const first = render(link())
+    hear("laptop", note)
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(says()).toBeUndefined()
+    first.unmount()
+
+    const other = render(link(undefined, { id: "p2", slug: "other" }))
+    hear("laptop", note)
+    expect(says()).toContain("Open feature-y")
+    other.unmount()
+
+    // And the other project's note doesn't bring this one back.
+    render(link())
+    hear("laptop", note)
+    expect(says()).toBeUndefined()
+  })
 })
