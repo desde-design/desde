@@ -19,7 +19,7 @@ const PAUSED: Record<string, string> = {
 export const CHECK_RULE = [
   "This repo is connected to Desde, which runs the work as a page people can open. Work syncs there by itself after each turn. Nobody has to run a command for that.",
   "When you changed something that shows on a page, and you have a browser, look at it in Desde before you finish: run /desde:check and do what it says. Look once, and once more if you fixed something. Then finish, and say in one or two sentences what you checked and what is still wrong.",
-  "Don't check when nothing you changed shows on a page. Without a browser, don't check, and say in one sentence that you didn't look at the page. While one of your agents is working in this folder, don't check, and say so.",
+  "When nothing you changed shows on a page, don't check, and don't mention it. Without a browser, don't check, and say in one sentence that you didn't look at the page. While one of your agents is working in this folder, don't check, and say so.",
   "If the browser isn't signed in to Desde, ask the person to sign in there, and finish. Never sign in for them.",
 ].join("\n")
 
