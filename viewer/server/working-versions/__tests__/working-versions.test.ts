@@ -616,7 +616,9 @@ describe("working versions", () => {
       const ask = { host, "sec-fetch-dest": "empty", [ASK_HEADER]: "1" }
       expect((await call("GET", `/?~c=${key(people.mo)}`, ask)).headers[PAGE_HEADER]).toBe("Waiting for memory")
       refusal = new Error("starting")
-      expect((await call("GET", `/?~c=${key(people.mo)}`, ask)).headers[PAGE_HEADER]).toBe("Starting")
+      const starting = await call("GET", `/?~c=${key(people.mo)}`, ask)
+      // It asks every 2 seconds, and the page has a large picture in it.
+      expect([starting.headers[PAGE_HEADER], starting.body]).toEqual(["Starting", ""])
       expect(opened).toEqual([id, id, id])
     })
 

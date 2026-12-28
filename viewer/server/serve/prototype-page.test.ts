@@ -19,6 +19,14 @@ describe("a page in the prototype's place", () => {
     expect(page).toContain("<p>It uses &lt;b&gt;nothing&lt;/b&gt; &amp; &quot;x&quot;.</p>")
   })
 
+  it("shows the loading cat only while something loads, and never where a policy could block it", () => {
+    const starting = { title: "Starting", text: "", retry: { seconds: 2 }, isLoading: true }
+    const cat = /<img src="data:image\/webp;base64,UklGR[^"]{10000,}" width="80" height="80" alt="">/
+    expect(prototypePageHtml(starting)).toMatch(cat)
+    expect(prototypePageHtml(starting, { scripts: false })).not.toContain("<img")
+    expect(prototypePageHtml({ ...starting, isLoading: false })).not.toContain("<img")
+  })
+
   it("loads nothing from the prototype's own address, where Desde's files aren't", () => {
     for (const page of [prototypePageHtml({ title: "Stopped", text: "" }), prototypePageHtml(memoryWaitPage({ used: 1, budget: 2, inUseMs: 120_000 }, 5))]) {
       expect([...page.matchAll(/(?:src|href)="([^"]*)"|url\(([^)]*)\)/g)].map((m) => m[1] ?? m[2])).toEqual(

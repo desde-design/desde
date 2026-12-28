@@ -69,6 +69,7 @@ const STARTING: PrototypePage = {
   title: "Starting",
   text: "The first start also installs packages, which can take a few minutes.",
   retry: { seconds: 2 },
+  isLoading: true,
 }
 
 function isPageLoad(req: Request): boolean {

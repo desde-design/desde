@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import type { Request, Response } from "express"
 import { escapeHtml, htmlPage } from "../html-page"
 
@@ -7,7 +8,19 @@ export interface PrototypePage {
   text: string
   /** It asks for the prototype again after each `seconds`, and shows them passing with `countdown`. */
   retry?: { seconds: number; countdown?: boolean }
+  /** Something is loading, so the page shows the same cat as the rest of Desde. */
+  isLoading?: boolean
 }
+
+let cat: string | null = null
+/** In the page itself, because a prototype's address serves none of Desde's files. */
+function loadingCat(): string {
+  cat ??= readFileSync(new URL("../../../src/assets/loading-cat.webp", import.meta.url)).toString("base64")
+  return `<img src="data:image/webp;base64,${cat}" width="80" height="80" alt="">\n`
+}
+
+/** Puts the cat where `ProjectLoader` has it just before, so it stays in place and only the text changes. */
+const LOADING_STYLES = "main{justify-content:flex-start;gap:12px;padding-top:max(32px,calc(50vh - 56px));}\n"
 
 /** On a request from a page that waits: it only asks whether there is something else to show. */
 export const ASK_HEADER = "x-desde-ask"
@@ -54,16 +67,19 @@ setInterval(async () => {
 
 /**
  * Without `scripts` the browser loads the whole page again for each try. That
- * is for a server with a security policy of its own, which may block them.
+ * is for a server with a security policy of its own, which may block them. It
+ * may block the cat too, and each try would load that again.
  */
-export function prototypePageHtml({ title, text, retry }: PrototypePage, { scripts = true } = {}): string {
+export function prototypePageHtml({ title, text, retry, isLoading }: PrototypePage, { scripts = true } = {}): string {
+  const hasCat = isLoading === true && scripts
   const copy = [`<h1>${escapeHtml(title)}</h1>`, `<p>${escapeHtml(text)}</p>`]
   if (retry?.countdown) copy.push(`<p id="retry">Retrying ${scripts ? "in" : "every"} ${retry.seconds} seconds</p>`)
   if (retry && scripts) copy.push(`<script>${retryScript(title, retry.seconds)}</script>`)
   return htmlPage({
     title,
     head: retry && !scripts ? `<meta http-equiv="refresh" content="${retry.seconds}">` : "",
-    styles: retry?.countdown ? "#retry{font-variant-numeric:tabular-nums;}\n" : "",
+    styles: `${retry?.countdown ? "#retry{font-variant-numeric:tabular-nums;}\n" : ""}${hasCat ? LOADING_STYLES : ""}`,
+    above: hasCat ? loadingCat() : "",
     copy: copy.join("\n"),
   })
 }
@@ -84,5 +100,7 @@ export function sendPrototypePage(
   res.setHeader(PAGE_HEADER, page.title)
   if (csp !== null) res.setHeader("Content-Security-Policy", csp)
   if (page.retry) res.setHeader("Retry-After", String(page.retry.seconds))
-  res.send(prototypePageHtml(page, { scripts: ownPolicy === null || ownPolicy === "off" }))
+  // A page that asks reads only the headers.
+  if (isAsking(res.req)) res.end()
+  else res.send(prototypePageHtml(page, { scripts: ownPolicy === null || ownPolicy === "off" }))
 }
