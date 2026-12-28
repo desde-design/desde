@@ -339,12 +339,70 @@ const SAMPLE_VERSION_LOG = [
 const VERSION_ROUTES = {
   [COMMENTS_PATH]: COMMENTS_OK,
   [`${VERSION_PATH}/log`]: ok({ log: SAMPLE_VERSION_LOG }),
-  [VERSION_PATH]: ok({
-    history: [
-      { commitSha: "c3", kind: "claude", createdAt: "2026-12-22T09:14:00.000Z", files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx"] },
-      { commitSha: "c2", kind: "hand", createdAt: "2026-12-22T09:02:00.000Z", files: ["src/styles/theme.css"] },
-      { commitSha: "c1", kind: "combined", createdAt: "2026-12-21T16:40:00.000Z", files: ["package.json", "package-lock.json"] },
+}
+
+const HISTORY_PATH = `/api/v1/projects/${PROJECT_ID}/history`
+const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
+const MANY_FILES = Array.from({ length: 62 }, (_, i) => `src/components/checkout/fields/AddressField${i + 1}.tsx`)
+/** One of each kind, with the longest sentence there can be. */
+const HISTORY = {
+  versionId: SAMPLE_VERSION.id,
+  entries: [
+    { commitSha: "c7", kind: "claude", createdAt: minutesAgo(3), files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx", "public/visa.png"], said: "The order summary now stays in view while the form scrolls.", isStopped: false },
+    { commitSha: "c6", kind: "claude", createdAt: minutesAgo(16), files: ["src/pages/Checkout.tsx"], said: null, isStopped: true },
+    { commitSha: "c5", kind: "hand", createdAt: minutesAgo(48), files: ["src/styles/theme.css"], said: null, isStopped: false },
+    { commitSha: "c4", kind: "claude", createdAt: minutesAgo(95), files: MANY_FILES, said: "I moved every address field into a component of its own, gave each one the same label, hint and error text, and changed the checkout, the account page and the address book so that all of them use the…", isStopped: false },
+    { commitSha: "c3", kind: "hand-or-claude", createdAt: minutesAgo(180), files: ["src/lib/format-money.ts", "src/lib/format-date.ts"], said: null, isStopped: false },
+    { commitSha: "c2", kind: "claude", createdAt: minutesAgo(1500), files: ["src/App.tsx"], said: null, isStopped: false },
+    { commitSha: "c1", kind: "combined", createdAt: minutesAgo(2900), files: ["package.json", "package-lock.json", "src/App.tsx", "src/main.tsx", "vite.config.ts"], said: null, isStopped: false },
+  ],
+}
+const line = (kind: "same" | "added" | "removed", text: string) => ({ kind, text })
+const HISTORY_ROUTES = {
+  ...VERSION_ROUTES,
+  [HISTORY_PATH]: ok(HISTORY),
+  [`${VERSION_PATH}/history/c7`]: ok({
+    moreFiles: 0,
+    files: [
+      {
+        ...{ path: "src/pages/Checkout.tsx", change: "changed", hidden: null },
+        places: [
+          {
+            line: 18,
+            lines: [
+              line("same", "  return ("),
+              line("same", '    <main className="checkout">'),
+              line("removed", "      <OrderSummary items={items} />"),
+              line("added", '      <OrderSummary items={items} isSticky className="checkout__summary" />'),
+              line("same", "      <AddressForm />"),
+              line("same", "      <PaymentForm />"),
+            ],
+          },
+          { line: 64, lines: [line("same", "}"), line("removed", ""), line("same", "export default Checkout")] },
+        ],
+      },
+      {
+        ...{ path: "src/components/OrderSummary.tsx", change: "added", hidden: null },
+        places: [
+          {
+            line: 1,
+            lines: [
+              line("added", "export function OrderSummary({ items, isSticky }: Props) {"),
+              line("added", '  return <aside data-sticky={isSticky}>{items.length} items</aside>'),
+              line("added", "}"),
+            ],
+          },
+        ],
+      },
+      { path: "public/visa.png", change: "deleted", hidden: "binary", places: [] },
     ],
+  }),
+  [`${VERSION_PATH}/history/c4`]: ok({
+    moreFiles: 12,
+    files: MANY_FILES.slice(0, 50).map((path, i) => ({
+      ...{ path, change: "added", hidden: i === 1 ? "cut" : i === 2 ? "too-large" : null },
+      places: i === 2 ? [] : [{ line: 1, lines: Array.from({ length: i === 1 ? 60 : 3 }, (_, n) => line("added", `  <input name="address-${i + 1}-${n + 1}" />`)) }],
+    })),
   }),
 }
 
@@ -437,7 +495,7 @@ async function clickCommentMode(cancelled: () => boolean): Promise<void> {
   clickLikeUser(button)
 }
 
-/** Clicks one of the rail's three tabs by its visible label. */
+/** Clicks one of the rail's tabs by its visible label. */
 async function clickTab(cancelled: () => boolean, label: RegExp): Promise<void> {
   const tab = await waitForElement(() =>
     findByText<HTMLButtonElement>('[role="tab"]', label),
@@ -782,6 +840,22 @@ export function ReviewShellFixture({
     <Scenario routes={routes}>
       <ReviewShell project={project} />
     </Scenario>
+  )
+}
+
+/** The History tab, with the lines of the entry at `entry` open. */
+function HistoryTab({ entry }: { entry?: number }) {
+  return (
+    <ReviewShellFixture
+      project={versionProject()}
+      routes={HISTORY_ROUTES}
+      run={async (cancelled) => {
+        await clickTab(cancelled, /^History$/)
+        if (entry === undefined) return
+        const row = await waitForElement(() => document.querySelectorAll<HTMLButtonElement>('[data-testid="history-entry"]')[entry] ?? null)
+        if (row && !cancelled()) clickLikeUser(row)
+      }}
+    />
   )
 }
 
@@ -1448,12 +1522,33 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       render: () => <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} />,
     },
     {
-      id: "review/version-history",
-      label: "Unpushed work: history open",
+      id: "review/history-tab",
+      label: "History tab: one entry of each kind",
+      render: () => <HistoryTab />,
+      readyWhen: '[data-testid="history-entry"]',
+    },
+    {
+      id: "review/history-lines",
+      label: "History tab: the changed lines of an entry",
+      render: () => <HistoryTab entry={0} />,
+      readyWhen: '[data-testid="history-lines"] section',
+    },
+    {
+      id: "review/history-many-files",
+      label: "History tab: a long sentence and more files than it shows",
+      render: () => <HistoryTab entry={3} />,
+      readyWhen: '[data-testid="history-lines"] section',
+    },
+    {
+      id: "review/history-empty",
+      label: "History tab: no own changes on this branch",
       render: () => (
-        <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} run={(cancelled) => press(cancelled, /^History$/)} />
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK, [HISTORY_PATH]: ok({ versionId: null, entries: [] }) }}
+          run={(cancelled) => clickTab(cancelled, /^History$/)}
+        />
       ),
-      readyWhen: '[role="dialog"] li',
+      readyWhen: '[data-slot="empty-state"]',
     },
     {
       id: "review/version-paused",

@@ -9,7 +9,7 @@ import type { RunnerStatus } from "../../runner/updater"
 import type { ProcessStatus } from "../serve/prototype-processes"
 import { projectAtBranch } from "../serve/branch-address"
 import type { FirstBuildState } from "../serve/shown-key"
-import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
+import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionEntry, WorkingVersionProblem } from "../storage/types"
 import type { ChangedLines } from "./changed-lines"
 import type { GitStore } from "./git-store"
 import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
@@ -93,6 +93,14 @@ export interface WorkingVersions {
    */
   list(projectId: string, userId: string): Promise<WorkingVersionView[]>
   view(version: WorkingVersion): Promise<WorkingVersionView>
+  /**
+   * This person's own last changes on a branch, newest first, also after they
+   * were pushed. Without `branch`, on the main one. Null when they have no
+   * version there.
+   */
+  history(user: User | null, projectId: string, branch: string | undefined, limit: number): Promise<{ versionId: string; entries: WorkingVersionEntry[] } | null>
+  /** Another value as soon as that history has a new entry. */
+  historyMark(user: User | null, projectId: string, branch: string | undefined): Promise<string | null>
   /** The lines that one entry of this version changed, or null when there is no such entry. */
   changedLines(version: WorkingVersion, commitSha: string): Promise<ChangedLines | null>
   /** Starts it when it isn't running, and brings it up to date. */
@@ -211,6 +219,14 @@ export function createWorkingVersions(deps: {
   const ofBranch = async (user: User, projectId: string, branch: string): Promise<WorkingVersion | undefined> =>
     newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
 
+  const history: WorkingVersions["history"] = async (user, projectId, branch, limit) => {
+    const project = await storage.getProject(projectId)
+    const page = branch ?? project?.repoConfig?.branch
+    if (user === null || !project || page === undefined || !(await canRead(user, project))) return null
+    const version = await ofBranch(user, projectId, page)
+    return version ? { versionId: version.id, entries: await storage.listWorkingVersionEntries(version.id, limit) } : null
+  }
+
   const refresh = async (project: Project, force = false): Promise<void> => {
     const repo = project.repoConfig
     const app = deps.github.appClient
@@ -284,6 +300,11 @@ export function createWorkingVersions(deps: {
     refresh,
     start,
     view,
+    history,
+    async historyMark(user, projectId, branch) {
+      const found = await history(user, projectId, branch, 1)
+      return found && `${found.versionId} ${found.entries[0]?.commitSha ?? ""}`
+    },
     async changedLines(version, commitSha) {
       const entry = await storage.getWorkingVersionEntry(version.id, commitSha)
       return entry && store.lines(version.projectId, { base: entry.baseSha, commit: commitSha, files: entry.files })

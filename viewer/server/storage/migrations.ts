@@ -631,7 +631,10 @@ const workingVersionProblems: Migration = {
   },
 }
 
-/** What an entry in History says, and the commit its changed lines are counted from. */
+/**
+ * What an entry in History says, and the commit its changed lines are counted
+ * from. Entries that changed no file are no longer kept.
+ */
 const workingVersionEntryWords: Migration = {
   version: 21,
   description: "working_version_entries.base_sha, said, is_stopped",
@@ -640,6 +643,7 @@ const workingVersionEntryWords: Migration = {
       ALTER TABLE working_version_entries ADD COLUMN base_sha TEXT;
       ALTER TABLE working_version_entries ADD COLUMN said TEXT;
       ALTER TABLE working_version_entries ADD COLUMN is_stopped INTEGER NOT NULL DEFAULT 0;
+      DELETE FROM working_version_entries WHERE files = '[]';
     `)
   },
 }

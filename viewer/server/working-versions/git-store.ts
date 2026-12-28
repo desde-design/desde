@@ -41,7 +41,7 @@ export interface GitStore {
   isIn(projectId: string, ref: string, commit: string): Promise<boolean>
   /** How many commits GitHub's branch has that this version does not. */
   behind(projectId: string, ref: string, branch: string): Promise<number>
-  /** The entries after `since`, oldest first. */
+  /** The entries after `since` that changed a file, oldest first. */
   entries(projectId: string, ref: string, since: string | null): Promise<StoredEntry[]>
   /** The lines of `files` that differ between two commits. Without `base`, since the commit before `commit`. */
   lines(projectId: string, entry: { base: string | null; commit: string; files: string[] }): Promise<ChangedLines>
@@ -157,6 +157,8 @@ export function createGitStore(root: string): GitStore {
         if (!KINDS.includes(kind)) continue
         const base = await readRef(dir, `${commit}^1`)
         const files = base === null ? [] : await changedBetween(dir, base, commit)
+        // Connecting a repo without changes makes one of these, and so does a commit.
+        if (files.length === 0) continue
         found.push({ commit, kind: kind as EntryKind, at, files, base, said: readSaid(said), isStopped: stopped === "yes" })
       }
       return found

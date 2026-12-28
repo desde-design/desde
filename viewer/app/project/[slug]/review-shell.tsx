@@ -51,6 +51,7 @@ import {
 import { resolveAuthor, saveReviewerIdentity } from "../reviewer-identity"
 import { useViewerBridge, type BridgeGeneration } from "../use-viewer-bridge"
 import { DeploymentsPanel } from "../deployments-panel"
+import { HistoryPanel } from "../history-panel"
 import { RepoSettingsDialog } from "../repo-settings-dialog"
 import { AccountMenu } from "../../account-menu"
 import { failureMessage } from "../../api-client"
@@ -70,7 +71,6 @@ import type { DeploymentServe } from "../../../server/storage/types"
 import { decidePrototypeEmbed } from "./prototype-embed-decision"
 import { PrototypeUnavailable } from "./prototype-unavailable"
 import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
-import { VersionHistory } from "../version-history"
 import { VersionMenu } from "../version-menu"
 import { VersionNotice } from "../version-notice"
 import { useFollowLaptop } from "../follow-laptop"
@@ -203,7 +203,7 @@ const POPUP_WIDTH = 320
  * The rail's three tabs. "Dev" is the label, `inspect` the value — the label
  * is the original's word for it and the value says what it does.
  */
-type RailTab = "comments" | "inspect" | "deployments"
+type RailTab = "comments" | "inspect" | "history" | "deployments"
 
 /**
  * The port-unreachable watchdog banner's own sentence. Named the `-p` flag
@@ -295,6 +295,7 @@ export function ReviewShell({
     shown,
     laptop,
     buildNews,
+    historyMark,
   } = useLivePrototypeOrigin(project.id, initialOrigin, { versionId: project.version?.id, branch: project.branch })
   useFollowLink(project.shown, shown)
   /** The working version on screen, or null for a build. */
@@ -1783,9 +1784,9 @@ export function ReviewShell({
           </Button>
         </div>
 
-        {/* A row of its own: beside the project's name neither would fit in 320px. */}
+        {/* A row of its own: beside the project's name it wouldn't fit in 320px. */}
         {versions === null && project.branch === undefined ? null : (
-          <div className="flex flex-none items-center justify-between gap-1 px-1">
+          <div className="flex flex-none items-center px-1">
             <LaptopNotice line={laptopLine} side={sideOfPanel} className="flex min-w-0">
               {versions ? (
                 <VersionMenu
@@ -1798,7 +1799,6 @@ export function ReviewShell({
                 <span className="min-w-0 truncate px-2 text-xs">{project.branch}</span>
               )}
             </LaptopNotice>
-            {openVersion ? <VersionHistory versionId={openVersion.id} /> : null}
           </div>
         )}
 
@@ -2056,6 +2056,9 @@ export function ReviewShell({
               </TabsTrigger>
               <TabsTrigger value="inspect" data-testid="rail-tab-inspect">
                 Inspect
+              </TabsTrigger>
+              <TabsTrigger value="history" data-testid="rail-tab-history">
+                History
               </TabsTrigger>
               <TabsTrigger value="deployments" data-testid="rail-tab-deployments">
                 Builds
@@ -2324,6 +2327,11 @@ export function ReviewShell({
               active={activeTab === "inspect"}
               repo={projectRepo}
             />
+          </TabsContent>
+
+          <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto">
+            {/* Another branch has another list, so nothing of this one may stay. */}
+            <HistoryPanel key={openBranch ?? ""} projectId={project.id} branch={openBranch} mark={historyMark} />
           </TabsContent>
 
           <TabsContent value="deployments" className="min-h-0 flex-1 overflow-y-auto">

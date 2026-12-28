@@ -36,6 +36,11 @@
  *
  * `laptop` says which branch it is on, for `follow-laptop.tsx`.
  *
+ * ## The reader's own history
+ *
+ * `history` is a mark that changes with every new entry, so an open History
+ * tab knows when to read its list again.
+ *
  * ## What it does not do
  *
  * No retry logic of its own. `EventSource` reconnects on its own schedule, and
@@ -88,6 +93,8 @@ export function useLivePrototypeOrigin(
   laptop: LaptopState | null
   /** Goes up each time the builds of this project changed. */
   buildNews: number
+  /** Another value when the reader's own history on this branch has a new entry. */
+  historyMark: string | null
 } {
   const { versionId, branch } = follow
   /**
@@ -101,6 +108,7 @@ export function useLivePrototypeOrigin(
   const [failure, setFailure] = useState<DeploymentFailure | null>(null)
   /** The working version as its stream last sent it, or `null` before that. */
   const [buildNews, setBuildNews] = useState(0)
+  const [historyMark, setHistoryMark] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null)
   const [laptop, setLaptop] = useState<LaptopState | null>(null)
   const [version, setVersion] = useState<WorkingVersionSummary | null>(null)
@@ -156,10 +164,11 @@ export function useLivePrototypeOrigin(
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return
       setLive(readPrototypeOrigin(parsed))
       if (!versionId) return
-      const own = parsed as { version?: WorkingVersionSummary; shown?: string; laptop?: LaptopState | null }
+      const own = parsed as { version?: WorkingVersionSummary; shown?: string; laptop?: LaptopState | null; history?: string | null }
       setVersion(own.version ?? null)
       setShown(own.shown ?? null)
       setLaptop(own.laptop ?? null)
+      setHistoryMark(own.history ?? null)
     }
 
     const onBuilds = (): void => setBuildNews((n) => n + 1)
@@ -167,6 +176,9 @@ export function useLivePrototypeOrigin(
 
     const onLaptop = (event: Event): void =>
       setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null)
+
+    const onHistory = (event: Event): void =>
+      setHistoryMark(JSON.parse((event as MessageEvent<string>).data) as string | null)
 
     function onFailure(event: Event): void {
       let parsed: unknown
@@ -181,17 +193,19 @@ export function useLivePrototypeOrigin(
     source.addEventListener("origin", onOrigin)
     source.addEventListener("shown", onShown)
     source.addEventListener("laptop", onLaptop)
+    source.addEventListener("history", onHistory)
     source.addEventListener("builds", onBuilds)
     source.addEventListener("deployment-failure", onFailure)
     return () => {
       source.removeEventListener("origin", onOrigin)
       source.removeEventListener("shown", onShown)
       source.removeEventListener("laptop", onLaptop)
+      source.removeEventListener("history", onHistory)
       source.removeEventListener("builds", onBuilds)
       source.removeEventListener("deployment-failure", onFailure)
       source.close()
     }
   }, [projectId, initial, versionId, branch])
 
-  return { origin: live ?? initial, failure, version, shown, laptop, buildNews }
+  return { origin: live ?? initial, failure, version, shown, laptop, buildNews, historyMark }
 }

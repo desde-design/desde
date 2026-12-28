@@ -24,6 +24,7 @@ const MAX_FILES = 50
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_BYTES = 4 * 1024 * 1024
 const MAX_LINES_PER_FILE = 400
+const MAX_LINES = 2000
 const MAX_LINE = 500
 
 interface Change {
@@ -65,6 +66,7 @@ export function readPatch(patch: string): Map<string, Places> {
   const found = new Map<string, Places>()
   let file: Places | null = null
   let shown = 0
+  let shownInAll = 0
   const text = patch.split("\n")
   for (let i = 0; i < text.length; i++) {
     const line = text[i]!
@@ -89,8 +91,11 @@ export function readPatch(patch: string): Map<string, Places> {
       const kind = next.startsWith("+") ? "added" : next.startsWith("-") ? "removed" : "same"
       if (kind !== "added") before -= 1
       if (kind !== "removed") after -= 1
-      if (shown++ < MAX_LINES_PER_FILE) lines.push({ kind, text: next.slice(1, MAX_LINE + 1) })
-      else file.hidden = "cut"
+      if (shown < MAX_LINES_PER_FILE && shownInAll < MAX_LINES) {
+        shown += 1
+        shownInAll += 1
+        lines.push({ kind, text: next.slice(1, MAX_LINE + 1) })
+      } else file.hidden = "cut"
     }
     if (lines.length > 0) file.places.push({ line: Number(place[2]), lines })
   }

@@ -3,7 +3,7 @@
 /** The page behind a branch's link: which address it opens, and how it moves when the link shows something else. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
@@ -74,6 +74,7 @@ const COMMENT = {
 
 let asked: string[]
 let saved: unknown[]
+let history: object[]
 function Page({ children }: { children: ReactNode }): ReactNode {
   const base = `/api/v1/projects/${ID}`
   const table = routeTable({
@@ -84,6 +85,7 @@ function Page({ children }: { children: ReactNode }): ReactNode {
     }),
     [`GET ${base}/comments`]: ok({ comments: [COMMENT] }),
     [`GET ${base}/participants`]: ok({ participants: [] }),
+    [`GET ${base}/history`]: () => ok({ versionId: "v1", entries: history }),
     [`GET ${base}/deployments`]: ok({ deployments: [] }),
     [`GET ${base}`]: ok({ id: ID, name: "Demo", canComment: true, repoConfig: { owner: "acme", name: "demo", branch: "main" } }),
   })
@@ -121,12 +123,38 @@ beforeEach(() => {
   installFakeEventSource()
   asked = []
   saved = []
+  history = []
   router.refresh.mockClear()
   router.replace.mockClear()
 })
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+describe("the History tab", () => {
+  const entry = (commitSha: string, said: string) => ({
+    ...{ commitSha, kind: "claude", createdAt: "2026-12-23T14:00:00Z", files: ["a.txt"], said, isStopped: false },
+  })
+  const streams = {
+    "the person's own work": [OWN_WORK, "/working-versions/", "origin", (mark: string) => ({ ...OWN_WORK, origin: VERSION_ORIGIN, version: VERSION, history: mark })],
+    "a build": [BUILD, "/prototype-origin/stream", "history", (mark: string) => mark],
+  } as const
+  for (const [page, [project, stream, event, body]] of Object.entries(streams)) {
+    it(`lists the changes on this branch beside ${page}, and new ones while it is open`, async () => {
+      history = [entry("c1", "The card is wider.")]
+      render(open(project))
+      const tabs = screen.getAllByRole("tab").map((tab) => tab.textContent)
+      expect(tabs).toEqual(["Comments", "Inspect", "History", "Builds"])
+      expect(screen.queryByRole("button", { name: "History" })).toBeNull()
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "History" }))
+      expect(await screen.findByText("The card is wider.")).toBeTruthy()
+      expect(asked.filter((url) => url.includes("/history")).map(branchIn)).toEqual([BRANCH])
+      history = [entry("c2", "The card has a shadow."), ...history]
+      hear(stream, event, body("v1 c2"))
+      expect(await screen.findByText("The card has a shadow.")).toBeTruthy()
+    })
+  }
 })
 
 describe("a branch's build", () => {

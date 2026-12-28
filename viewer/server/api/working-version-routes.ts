@@ -225,6 +225,23 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     else res.json(what)
   })
 
+  /**
+   * A person's own last changes on a branch, and on the main one without
+   * `?branch=`. Everyone else, also an admin, gets the same answer as somebody
+   * who never changed anything there.
+   */
+  router.get("/projects/:id/history", async (req, res) => {
+    const ctx = await resolveReadContext(deps, req)
+    const user = "error" in ctx ? null : ctx.user
+    const found = await versions.history(user, String(req.params.id), branchOf(req), HISTORY)
+    res.json({
+      versionId: found?.versionId ?? null,
+      entries: (found?.entries ?? []).map(
+        ({ commitSha, kind, createdAt, files, said, isStopped }) => ({ commitSha, kind, createdAt, files, said, isStopped }),
+      ),
+    })
+  })
+
   router.get("/working-versions/:versionId", async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
@@ -234,9 +251,6 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       projectId: found.project.id,
       origin: await originOf(req, found.version),
       key: secret ? mintVersionKey({ secret, versionId: found.version.id, userId: found.user.id }) : null,
-      history: (await deps.storage.listWorkingVersionEntries(found.version.id, HISTORY)).map(
-        ({ commitSha, kind, createdAt, files, said, isStopped }) => ({ commitSha, kind, createdAt, files, said, isStopped }),
-      ),
     })
   })
 
@@ -263,6 +277,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
         version: await versions.view(now.version),
         shown: shownKey(what),
         laptop: await versions.laptop(ctx.user, now.project.id, now.version.branch),
+        history: await versions.historyMark(ctx.user, now.project.id, now.version.branch),
       }
     }
     const { version, project } = found

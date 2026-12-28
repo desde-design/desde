@@ -1068,6 +1068,18 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       res.write(`event: laptop\ndata: ${laptop}\n\n`)
     }
 
+    let sentHistory = "null"
+    /** Tells an open History that the person changed something on this branch. */
+    const sendHistory = async (): Promise<void> => {
+      if (closed) return
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
+      if (!outcome.ok) return
+      const mark = JSON.stringify(await deps.workingVersions.historyMark(outcome.access.ctx.user, project.id, branch))
+      if (closed || mark === sentHistory) return
+      sentHistory = mark
+      res.write(`event: history\ndata: ${mark}\n\n`)
+    }
+
     /**
      * An open review is use. The listener registry reaps a loopback port
      * that saw no prototype request for 30 minutes, and this stream checked
@@ -1126,10 +1138,12 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     unsubscribeVersions = deps.workingVersions.subscribe(project.id, () => {
       // Before `shown`: a page that follows the laptop has no use for new content.
       enqueue(sendLaptop)
+      enqueue(sendHistory)
       // Only a branch's link can show somebody's unpushed work.
       if (branch !== undefined) enqueue(sendShown)
     })
     enqueue(sendLaptop)
+    enqueue(sendHistory)
     enqueue(sendShown)
     enqueue(sendDeploymentFailure)
 

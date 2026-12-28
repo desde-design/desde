@@ -216,12 +216,29 @@ describe("the git store", () => {
       expect(many).toMatchObject({ hidden: "cut" })
       expect(many!.places[0]!.lines).toHaveLength(400)
       expect(picture).toMatchObject({ hidden: "binary", places: [] })
+      const wordy = await entry(async () => {
+        for (let i = 0; i < 8; i++) await file(`w${i}.txt`, `${i}\n`.repeat(300))
+      })
+      const counts = (await store.lines("p1", wordy)).files.map((f) => f.places.flatMap((p) => p.lines).length)
+      expect(counts).toEqual([300, 300, 300, 300, 300, 300, 200, 0])
       const lots = await entry(async () => {
         for (let i = 0; i < 60; i++) await file(`f${i}.txt`, `${i}\n`)
       })
       const got = await store.lines("p1", lots)
       expect([got.files.length, got.moreFiles]).toEqual([50, 10])
     })
+  })
+
+  it("lists no entry that changed no file, as after connecting or after a commit", async () => {
+    await push()
+    expect(await store.facts("p1", ref, "main")).not.toBeNull()
+    expect(await store.entries("p1", ref, null)).toEqual([])
+    await writeFile(join(laptop, "b.txt"), "b\n")
+    await push()
+    await git(laptop, ["add", "."])
+    await git(laptop, ["commit", "-qm", "second"])
+    await push()
+    expect(await store.entries("p1", ref, null)).toMatchObject([{ files: ["b.txt"] }])
   })
 
   it("has no facts before the first sync", async () => {

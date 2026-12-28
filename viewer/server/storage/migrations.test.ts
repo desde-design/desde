@@ -1267,7 +1267,7 @@ describe("migration 20: each clone has its own sync problem", () => {
 })
 
 describe("migration 21: an entry keeps what Claude said, and where its lines start", () => {
-  it("keeps the older entries, without a sentence", async () => {
+  it("keeps the older entries that changed a file, without a sentence", async () => {
     const dir = mkdtempSync(join(tmpdir(), "viewer-migration-21-"))
     const dbPath = join(dir, "viewer.db")
     try {
@@ -1279,6 +1279,7 @@ describe("migration 21: an entry keeps what Claude said, and where its lines sta
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
         PRAGMA user_version = 20;
         INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
+          ('v1', 'c0', 'hand', '2026-01-31T00:00:00.000Z', '[]'),
           ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]');
       `)
       db.close()

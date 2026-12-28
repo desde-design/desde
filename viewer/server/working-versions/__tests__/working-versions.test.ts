@@ -239,16 +239,67 @@ describe("working versions", () => {
     const got = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body)
     expect(got.version satisfies WorkingVersionView).toMatchObject({ branch: "feature-x", owner: { name: "mo" }, uncommittedFiles: 1 })
     expect(got.origin).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.test`, serve: "server" })
-    expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
+  })
+
+  /** What the History tab lists, on the page of `branch` or of the project itself. */
+  const historyOf = async (headers: Record<string, string>, branch?: string) => {
+    const got = await call("GET", `/api/v1/projects/${project.id}/history${branch ? `?branch=${branch}` : ""}`, headers)
+    expect(got.status).toBe(200)
+    return JSON.parse(got.body) as { versionId: string | null; entries: { commitSha: string; kind: string; files: string[]; said: string | null }[] }
+  }
+  const NONE = { versionId: null, entries: [] }
+
+  it("lists each person's own changes on a branch, and an empty history to everyone else", async () => {
+    const mos = await syncedVersion(people.mo)
+    await counted(mos.id, () => mos.sync("Mo's work."))
+    const anas = await syncedVersion(people.ana)
+    await counted(anas.id, () => anas.sync("Ana's work."))
+    const [mo, ana, vic] = [await session(people.mo), await session(people.ana), await session(people.vic)]
+    expect(await historyOf(mo, "feature-x")).toMatchObject({ versionId: mos.id, entries: [{ said: "Mo's work.", files: ["a.txt"] }] })
+    expect(await historyOf(ana, "feature-x")).toMatchObject({ versionId: anas.id, entries: [{ said: "Ana's work." }] })
+    expect(await historyOf(vic, "feature-x")).toEqual(NONE)
+    expect(await historyOf({}, "feature-x")).toEqual(NONE)
+    expect(await historyOf(mos.auth, "feature-x")).toEqual(NONE)
+    // The project's own link is the main branch's, and an unknown branch has nothing.
+    expect(await historyOf(mo)).toEqual(NONE)
+    expect(await historyOf(mo, "other")).toEqual(NONE)
+  })
+
+  it("lists the changes on main on the project's own link, also when nothing is unpushed any more", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await counted(id, () => sync("On main."))
+    await storage.updateWorkingVersion(id, { branch: "main", uncommittedFiles: 0, unpushedCommits: 0 })
+    const headers = await session(people.mo)
+    expect((await historyOf(headers)).entries).toMatchObject([{ said: "On main." }])
+    await storage.setUserStatus(people.mo.id, "removed")
+    expect(await historyOf(headers)).toEqual(NONE)
+  })
+
+  it("tells an open page about a new entry, on the work and on a build, and nobody else's page", async () => {
+    const { id, repo, sync } = await syncedVersion(people.mo)
+    await counted(id, sync)
+    const work = await openPage(id)
+    const marks = () => work.events<{ history: string }>().map(({ history }) => history)
+    const build = `/projects/${project.id}/prototype-origin/stream`
+    await storage.updateWorkingVersion(id, { branch: "main" })
+    const mine = await follow(people.mo, build)
+    const anas = await follow(people.ana, build)
+    await waitFor(() => expect(mine.named("history")).toBe(1))
+    const before = marks().at(-1)
+    await writeFile(join(repo, "b.txt"), "new")
+    await counted(id, sync)
+    await waitFor(() => expect(mine.named("history")).toBe(2))
+    await waitFor(() => expect(marks().at(-1)).not.toBe(before))
+    expect(anas.named("history")).toBe(0)
   })
 
   it("shows its owner what Claude said, and the lines that changed", async () => {
     const { id, sync } = await syncedVersion(people.mo)
     await counted(id, () => sync("The text is two now."))
     const headers = await session(people.mo)
-    const { history } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body)
+    const { entries: history } = await historyOf(headers, "feature-x")
     expect(history).toEqual([expect.objectContaining({ said: "The text is two now.", isStopped: false })])
-    const lines = await call("GET", `/api/v1/working-versions/${id}/history/${history[0].commitSha}`, headers)
+    const lines = await call("GET", `/api/v1/working-versions/${id}/history/${history[0]!.commitSha}`, headers)
     expect(JSON.parse(lines.body)).toEqual({
       moreFiles: 0,
       files: [
@@ -259,7 +310,7 @@ describe("working versions", () => {
       ],
     })
     // Only a commit that is an entry, so nothing else in the repo can be read this way.
-    const other = await git(gitFolder, ["rev-parse", `${history[0].commitSha}^1`])
+    const other = await git(gitFolder, ["rev-parse", `${history[0]!.commitSha}^1`])
     for (const commit of [other, "HEAD", "--output=x"]) {
       const got = await call("GET", `/api/v1/working-versions/${id}/history/${encodeURIComponent(commit)}`, headers)
       expect(got.status, commit).toBe(404)
@@ -619,6 +670,7 @@ describe("working versions", () => {
     it("gives what Claude said and the changed lines to nobody else, whatever they ask with", async () => {
       const paths = [
         ...[`working-versions/${id}`, `working-versions/${id}/history/${commit}`, `projects/${project.id}`],
+        ...[`projects/${project.id}/history`, `projects/${project.id}/history?branch=feature-x`],
         ...[`projects/${project.id}/shown`, `projects/${project.id}/shown?branch=feature-x`, "projects"],
       ].map((path) => `/api/v1/${path}`)
       await storage.updateProject(project.id, { access: "public-link" })
