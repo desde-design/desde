@@ -9,6 +9,7 @@ import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRU
 import { newVersionId } from "../working-versions/version-id"
 import type {
   BuildStep,
+  CloneProblem,
   CreateUserInput,
   Deployment,
   DeploymentCreateInput,
@@ -47,7 +48,6 @@ import type {
   WorkingVersion,
   WorkingVersionEntry,
   WorkingVersionPatch,
-  WorkingVersionProblem,
 } from "./types"
 import type { CommentAuthor, CommentReply } from "@/types/bridge"
 
@@ -61,7 +61,7 @@ interface WorkingVersionRow {
   commit_sha: string | null
   uncommitted_files: number
   unpushed_commits: number
-  problem: string | null
+  problems: string
   checked_out: number
   synced_at: string | null
   repo: string | null
@@ -2309,7 +2309,7 @@ export class SqliteStorage implements StorageAdapter {
       commitSha: row.commit_sha,
       uncommittedFiles: row.uncommitted_files,
       unpushedCommits: row.unpushed_commits,
-      problem: row.problem === null ? null : (JSON.parse(row.problem) as WorkingVersionProblem),
+      problems: JSON.parse(row.problems) as CloneProblem[],
       checkedOut: row.checked_out === 1,
       syncedAt: row.synced_at,
       repo: row.repo,
@@ -2345,7 +2345,7 @@ export class SqliteStorage implements StorageAdapter {
     this.db
       .prepare(
         `UPDATE working_versions SET branch = ?, updated_at = ?, commit_sha = ?, uncommitted_files = ?,
-           unpushed_commits = ?, problem = ?, checked_out = ?, synced_at = ? WHERE id = ?`,
+           unpushed_commits = ?, problems = ?, checked_out = ?, synced_at = ? WHERE id = ?`,
       )
       .run(
         next.branch,
@@ -2353,7 +2353,7 @@ export class SqliteStorage implements StorageAdapter {
         next.commitSha,
         next.uncommittedFiles,
         next.unpushedCommits,
-        next.problem === null ? null : JSON.stringify(next.problem),
+        JSON.stringify(next.problems),
         next.checkedOut ? 1 : 0,
         next.syncedAt,
         id,

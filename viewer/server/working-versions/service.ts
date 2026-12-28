@@ -84,7 +84,8 @@ export interface WorkingVersions {
   checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
   /** Null for somebody who has not synced this project. Without `branch`, the page shows the main one. */
   laptop(user: User | null, projectId: string, branch?: string): Promise<LaptopState | null>
-  report(versionId: string, problem: WorkingVersionProblem | null): Promise<void>
+  /** What one clone of the repo says after a sync. Only that clone can say that its problem is over. */
+  report(versionId: string, clone: string, problem: WorkingVersionProblem | null): Promise<void>
   /**
    * This person's versions with changes that are not on GitHub yet, and the
    * ones they have checked out, most recently changed first.
@@ -116,6 +117,11 @@ const REFRESH_EVERY_MS = 60_000
 
 export function maySync(user: User): boolean {
   return user.status === "active" && (user.role === "admin" || user.role === "editor")
+}
+
+/** The page has room for one problem. */
+function problemToShow({ problems: [newest] }: WorkingVersion): WorkingVersionProblem | null {
+  return newest ? { state: newest.state, files: newest.files, detail: newest.detail } : null
 }
 
 const isUnfinished = (version: WorkingVersion): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
@@ -264,7 +270,7 @@ export function createWorkingVersions(deps: {
       unpushedCommits: version.unpushedCommits,
       commitsToPull: await store.behind(version.projectId, liveRef(version.userId, version.id), version.branch).catch(() => 0),
       updatedAt: version.updatedAt,
-      problem: version.problem,
+      problem: problemToShow(version),
       process: launcher.status(version.id),
       waitingForMemory: launcher.waitingForMemory(version.id),
       installFailed: installFailed.get(version.id) ?? null,
@@ -329,7 +335,6 @@ export function createWorkingVersions(deps: {
         uncommittedFiles: facts.uncommittedFiles,
         unpushedCommits: facts.unpushedCommits,
         updatedAt: new Date(now()).toISOString(),
-        problem: null,
       })
       changed(project.id)
       // Not waited for: the laptop's push is done, and an install can take minutes.
@@ -378,9 +383,15 @@ export function createWorkingVersions(deps: {
       const [last] = checkedOut.sort((a, b) => (b.syncedAt ?? "").localeCompare(a.syncedAt ?? ""))
       return last ? { page, isCheckedOut: checkedOut.some((v) => v.branch === page), on: last.branch } : null
     },
-    async report(versionId, problem) {
-      const version = await storage.updateWorkingVersion(versionId, { problem })
-      changed(version.projectId)
+    async report(versionId, clone, problem) {
+      await lock.run(`problems:${versionId}`, async () => {
+        const before = (await storage.getWorkingVersion(versionId))?.problems ?? []
+        const others = before.filter((other) => other.clone !== clone)
+        const version = await storage.updateWorkingVersion(versionId, {
+          problems: problem ? [{ clone, ...problem }, ...others] : others,
+        })
+        changed(version.projectId)
+      })
     },
     async list(projectId, userId) {
       const versions = newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === userId))

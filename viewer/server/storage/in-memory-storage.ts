@@ -1172,7 +1172,7 @@ export class InMemoryStorage implements StorageAdapter {
       commitSha: null,
       uncommittedFiles: 0,
       unpushedCommits: 0,
-      problem: null,
+      problems: [],
       checkedOut: false,
       syncedAt: null,
     }

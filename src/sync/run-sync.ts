@@ -1,7 +1,7 @@
 import { readCheckoutState } from "./checkout-state"
 import { matching } from "./connect"
 import { git, tryGit } from "./git"
-import { readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "./link"
+import { cloneId, readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "./link"
 import type { EntryKind } from "./snapshot"
 import { anyTurnActive, readLast, stateDir, withSyncLock, writeLast, type Here, type LastSync } from "./state"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "./sync"
@@ -65,12 +65,14 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
   const token = await readToken(link.server)
   if (!token) return { branch, outcome: { state: "signed-out" } }
   let versionId: string | null = null
+  const report = async (id: string, outcome: LastSync["outcome"]): Promise<void> =>
+    reportProblem(link.server, token, id, await cloneId(repo), outcome)
   const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
   try {
     if (!checkout.ready) {
       const outcome: SyncOutcome = { state: "paused", reason: checkout.reason }
       const known = branch ? await readBranchLink(repo, branch) : null
-      if (known) await reportProblem(link.server, token, known.link.versionId, outcome)
+      if (known) await report(known.link.versionId, outcome)
       return { branch, outcome }
     }
     if (await turnActive()) return { branch, outcome: { state: "waiting" } }
@@ -106,7 +108,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       }
     } else if (outcome.state !== "waiting") {
       // The sync itself is done, so what it found counts even if this message is lost.
-      await reportProblem(link.server, token, version.versionId, outcome).catch(() => undefined)
+      await report(version.versionId, outcome).catch(() => undefined)
       const before = (await readLast(dir))?.here?.version ?? null
       const left = before === version.versionId ? null : before
       const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null)
@@ -120,7 +122,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     if (!(error instanceof ServerError)) {
       const outcome = { state: "crashed" as const, detail: error instanceof Error ? error.message : String(error) }
       // The server may be out of reach too. Claude Code shows it either way.
-      if (versionId) await reportProblem(link.server, token, versionId, outcome).catch(() => undefined)
+      if (versionId) await report(versionId, outcome).catch(() => undefined)
       return { branch, outcome }
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } }

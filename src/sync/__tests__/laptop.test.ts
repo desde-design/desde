@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { beforeEach, describe, expect, it } from "vitest"
 import { git, readRef } from "../git"
 import { handleHook, type HookInput } from "../hook"
-import { readBranchLink, readRepoLink, writeBranchLink, writeRepoLink } from "../link"
+import { cloneId, readBranchLink, readRepoLink, writeBranchLink, writeRepoLink } from "../link"
 import { messageFor } from "../messages"
 import { runSync } from "../run-sync"
 import { localRef } from "../snapshot"
@@ -42,6 +42,16 @@ describe("the link between a branch and its working version", () => {
     setTimeout(() => void rm(lock), 200)
     await writeBranchLink(repo, "main", VERSION)
     expect(await readBranchLink(repo, "main")).toEqual({ link: VERSION, renamed: false })
+  })
+
+  it("names a clone and its worktrees, and gives another clone another name", async () => {
+    const name = await cloneId(repo)
+    const worktree = join(await mkdtemp(join(tmpdir(), "desde-worktree-")), "w")
+    await git(repo, ["worktree", "add", "-q", "-b", "other", worktree])
+    expect([await cloneId(repo), await cloneId(worktree)]).toEqual([name, name])
+    const clone = await mkdtemp(join(tmpdir(), "desde-clone-"))
+    await git(clone, ["clone", "-q", repo, "."])
+    expect(await cloneId(clone)).not.toBe(name)
   })
 
   it("is not brought along by a clone", async () => {
@@ -213,7 +223,7 @@ describe("hooks", () => {
         expect(last?.outcome).toMatchObject({ state: "crashed", detail: expect.stringContaining("locked.txt") })
         expect((await readLast(dir))?.outcome.state).toBe("crashed")
         expect(seen).toEqual([
-          ["PUT", `/api/v1/sync/versions/${VERSION.versionId}/problem`, { problem: { state: "crashed", files: [], detail: "" } }],
+          ["PUT", `/api/v1/sync/versions/${VERSION.versionId}/problem`, { clone: await git(repo, ["config", "desde.clone"]), problem: { state: "crashed", files: [], detail: "" } }],
         ])
       } finally {
         server.close()

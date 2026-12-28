@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 // src/sync/connect.ts
 import { spawn as spawn2 } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes as randomBytes2 } from "node:crypto";
 import { createServer } from "node:http";
 import { homedir as homedir2, hostname } from "node:os";
 
@@ -59,6 +59,7 @@ function splitNul(text) {
 }
 
 // src/sync/link.ts
+import { randomBytes } from "node:crypto";
 async function setting(repo, name) {
   const got = await tryGit(repo, ["config", "--local", "--get", name]);
   return got.code === 0 ? got.stdout.trim() : null;
@@ -81,6 +82,13 @@ async function writeRepoLink(repo, link) {
   await saveSetting(repo, "desde.server", link.server);
   await saveSetting(repo, "desde.project", link.projectId);
   await saveSetting(repo, "desde.by-itself", null);
+}
+async function cloneId(repo) {
+  const known = await setting(repo, "desde.clone");
+  if (known) return known;
+  const made = randomBytes(12).toString("base64url");
+  await saveSetting(repo, "desde.clone", made);
+  return made;
 }
 async function readByItself(repo) {
   const saved = await setting(repo, "desde.by-itself");
@@ -306,8 +314,8 @@ function problemOf(outcome) {
       return null;
   }
 }
-function reportProblem(server, token, id, outcome) {
-  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { problem: problemOf(outcome) }, token);
+function reportProblem(server, token, id, clone, outcome) {
+  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { clone, problem: problemOf(outcome) }, token);
 }
 
 // src/sync/connect.ts
@@ -333,8 +341,8 @@ function tooOld(gitVersion, nodeVersion) {
   return null;
 }
 async function signIn(server, open) {
-  const state = randomBytes(16).toString("base64url");
-  const verifier = randomBytes(32).toString("base64url");
+  const state = randomBytes2(16).toString("base64url");
+  const verifier = randomBytes2(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
   const answers = createServer();
   await new Promise((done) => answers.listen(0, "127.0.0.1", done));
@@ -937,12 +945,13 @@ async function attempt(opts, dir, mayOpenAgain = true) {
   const token = await readToken(link.server);
   if (!token) return { branch, outcome: { state: "signed-out" } };
   let versionId = null;
+  const report = async (id, outcome) => reportProblem(link.server, token, id, await cloneId(repo), outcome);
   const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
   try {
     if (!checkout.ready) {
       const outcome2 = { state: "paused", reason: checkout.reason };
       const known = branch ? await readBranchLink(repo, branch) : null;
-      if (known) await reportProblem(link.server, token, known.link.versionId, outcome2);
+      if (known) await report(known.link.versionId, outcome2);
       return { branch, outcome: outcome2 };
     }
     if (await turnActive()) return { branch, outcome: { state: "waiting" } };
@@ -975,7 +984,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
         return attempt(opts, dir, false);
       }
     } else if (outcome.state !== "waiting") {
-      await reportProblem(link.server, token, version.versionId, outcome).catch(() => void 0);
+      await report(version.versionId, outcome).catch(() => void 0);
       const before = (await readLast(dir))?.here?.version ?? null;
       const left = before === version.versionId ? null : before;
       const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null);
@@ -988,7 +997,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
   } catch (error) {
     if (!(error instanceof ServerError)) {
       const outcome = { state: "crashed", detail: error instanceof Error ? error.message : String(error) };
-      if (versionId) await reportProblem(link.server, token, versionId, outcome).catch(() => void 0);
+      if (versionId) await report(versionId, outcome).catch(() => void 0);
       return { branch, outcome };
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } };

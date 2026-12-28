@@ -2065,16 +2065,16 @@ export function storageAdapterContract(
       it("creates one, updates it, and lists the most recently changed first", async () => {
         const store = await fresh()
         const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main", repo: "acme/web" })
-        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null, checkedOut: false, syncedAt: null, repo: "acme/web" })
+        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problems: [], checkedOut: false, syncedAt: null, repo: "acme/web" })
         await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
         await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
         await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
-        const problem = { state: "conflict" as const, files: ["src/App.tsx"], detail: "" }
-        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problem })
-        expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problem })
+        const problems = [{ clone: "one", state: "conflict" as const, files: ["src/App.tsx"], detail: "" }]
+        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problems })
+        expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problems })
         expect(await store.getWorkingVersion("a".repeat(16))).toEqual(updated)
         expect((await store.listWorkingVersions("p1")).map((v) => v.id[0])).toEqual(["a", "b"])
-        expect((await store.updateWorkingVersion("a".repeat(16), { problem: null })).problem).toBeNull()
+        expect((await store.updateWorkingVersion("a".repeat(16), { problems: [] })).problems).toEqual([])
         await store.updateWorkingVersion("a".repeat(16), { checkedOut: true })
         await store.updateWorkingVersion("a".repeat(16), { uncommittedFiles: 4 })
         expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(true)

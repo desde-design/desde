@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { GitError, tryGit } from "./git"
 
 /**
@@ -40,6 +41,18 @@ export async function writeRepoLink(repo: string, link: RepoLink): Promise<void>
   await saveSetting(repo, "desde.server", link.server)
   await saveSetting(repo, "desde.project", link.projectId)
   await saveSetting(repo, "desde.by-itself", null)
+}
+
+/**
+ * A name for this clone and its worktrees, made the first time. The server uses
+ * it to tell a person's clones apart, and it says nothing about the computer.
+ */
+export async function cloneId(repo: string): Promise<string> {
+  const known = await setting(repo, "desde.clone")
+  if (known) return known
+  const made = randomBytes(12).toString("base64url")
+  await saveSetting(repo, "desde.clone", made)
+  return made
 }
 
 /**

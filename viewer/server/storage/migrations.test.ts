@@ -1220,6 +1220,8 @@ describe("migration 19: a comment records its branch", () => {
       db.exec(`
         ALTER TABLE comments DROP COLUMN branch;
         ALTER TABLE comments DROP COLUMN is_branch_deleted;
+        ALTER TABLE working_versions DROP COLUMN problems;
+        ALTER TABLE working_versions ADD COLUMN problem TEXT;
         PRAGMA user_version = 18;
         INSERT INTO comments (id, project_id, number, position, body, author, created_at) VALUES
           ('c1', 'p1', 1, '{"anchorSelector":"h1","page":"/"}', 'old', '{"uid":"viewer:mo","displayName":"Mo","email":"","photoURL":""}', '2026-02-01T00:00:00.000Z');
@@ -1227,6 +1229,30 @@ describe("migration 19: a comment records its branch", () => {
       db.close()
       const store = new SqliteStorage(dbPath)
       expect(await store.getComment("c1")).toMatchObject({ body: "old", branch: null, isBranchDeleted: false })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 20: each clone has its own sync problem", () => {
+  it("keeps the unpushed work, and starts without problems", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-20-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE working_versions DROP COLUMN problems;
+        ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        PRAGMA user_version = 19;
+        INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at, uncommitted_files, problem) VALUES
+          ('v1', 'p1', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 3, '{"state":"conflict","files":["a.txt"],"detail":""}');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.getWorkingVersion("v1")).toMatchObject({ branch: "main", uncommittedFiles: 3, problems: [] })
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })

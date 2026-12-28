@@ -619,6 +619,18 @@ const commentBranch: Migration = {
   },
 }
 
+/** A person's clones share a version, and each can have a problem of its own. A clone says its problem again at every sync. */
+const workingVersionProblems: Migration = {
+  version: 20,
+  description: "working_versions.problems, one for each clone",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_versions DROP COLUMN problem;
+      ALTER TABLE working_versions ADD COLUMN problems TEXT NOT NULL DEFAULT '[]';
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -649,6 +661,7 @@ export const MIGRATIONS: Migration[] = [
   workingVersionSyncedAt,
   workingVersionRepo,
   commentBranch,
+  workingVersionProblems,
 ]
 
 /**

@@ -8,6 +8,7 @@ import { maySync } from "../working-versions/service"
 
 const PROBLEMS: readonly string[] = ["conflict", "paused", "needs-choice", "refused", "busy", "crashed"]
 const MAX_FILES = 200
+const CLONE = /^[A-Za-z0-9_-]{1,64}$/
 
 function readBranch(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 250 ? value : null
@@ -108,15 +109,17 @@ export function createSyncRoutes(deps: AppDeps): Router {
     res.status(204).end()
   })
 
+  /** After a sync: what is wrong in this clone of the repo, or null when nothing is. */
   router.put("/sync/versions/:id/problem", async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
-    const problem = readProblem((req.body as { problem?: unknown } | undefined)?.problem)
-    if (problem === undefined) {
-      res.status(400).json({ error: "problem must be null or describe one" })
+    const { clone, problem: rawProblem } = (req.body ?? {}) as Record<string, unknown>
+    const problem = readProblem(rawProblem)
+    if (problem === undefined || typeof clone !== "string" || !CLONE.test(clone)) {
+      res.status(400).json({ error: "clone is required, and problem must be null or describe one" })
       return
     }
-    await deps.workingVersions.report(found.version.id, problem)
+    await deps.workingVersions.report(found.version.id, clone, problem)
     res.status(204).end()
   })
   return router

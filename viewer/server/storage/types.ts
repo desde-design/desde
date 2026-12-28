@@ -621,12 +621,17 @@ export interface DomainRule {
 }
 
 
-/** Why a working version is not up to date, in the laptop's own words. Null when it is. */
+/** Why a clone of the repo and its working version differ, in the laptop's own words. */
 export interface WorkingVersionProblem {
   state: "conflict" | "paused" | "needs-choice" | "refused" | "busy" | "crashed"
   /** The files both sides changed, or a short reason. Never file contents. */
   files: string[]
   detail: string
+}
+
+/** One of a person's clones can have a problem while another one goes on syncing. */
+export interface CloneProblem extends WorkingVersionProblem {
+  clone: string
 }
 
 /** One person's current files on one branch. */
@@ -641,7 +646,8 @@ export interface WorkingVersion {
   commitSha: string | null
   uncommittedFiles: number
   unpushedCommits: number
-  problem: WorkingVersionProblem | null
+  /** At most one for each clone, the newest first. */
+  problems: CloneProblem[]
   /** False once the checkout it was synced from has moved to another branch. */
   checkedOut: boolean
   /** When a checkout on this branch last synced, also if nothing had changed. */
@@ -656,7 +662,7 @@ export interface WorkingVersionPatch {
   commitSha?: string
   uncommittedFiles?: number
   unpushedCommits?: number
-  problem?: WorkingVersionProblem | null
+  problems?: CloneProblem[]
   checkedOut?: boolean
   syncedAt?: string
 }

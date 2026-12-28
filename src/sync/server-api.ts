@@ -108,7 +108,7 @@ export function tellCheckout(
   return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)
 }
 
-/** What the server should show about a sync that did not finish. Null clears it. */
+/** What the server should show about a sync that did not finish. Null clears what this clone said before. */
 export function problemOf(outcome: LastSync["outcome"]): { state: string; files: string[]; detail: string } | null {
   switch (outcome.state) {
     case "conflict":
@@ -128,6 +128,7 @@ export function problemOf(outcome: LastSync["outcome"]): { state: string; files:
   }
 }
 
-export function reportProblem(server: string, token: string, id: string, outcome: LastSync["outcome"]): Promise<void> {
-  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { problem: problemOf(outcome) }, token)
+/** `clone` is the one that synced. The server keeps the problems of the other ones. */
+export function reportProblem(server: string, token: string, id: string, clone: string, outcome: LastSync["outcome"]): Promise<void> {
+  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { clone, problem: problemOf(outcome) }, token)
 }

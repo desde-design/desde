@@ -364,12 +364,50 @@ describe("working versions", () => {
     expect((await sync()).state).not.toBe("synced")
   })
 
-  it("shows a reported problem", async () => {
-    const { id, auth, sync } = await syncedVersion(people.mo)
-    await sync()
-    const problem = { state: "conflict", files: ["a.txt"], detail: "" }
-    expect((await call("PUT", `/api/v1/sync/versions/${id}/problem`, auth, { problem })).status).toBe(204)
-    expect(JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body).version.problem).toEqual(problem)
+  describe("a sync problem", () => {
+    const ONE = "1".repeat(16)
+    const TWO = "2".repeat(16)
+    const conflict = { state: "conflict", files: ["a.txt"], detail: "" }
+    let made: Awaited<ReturnType<typeof syncedVersion>>
+    beforeEach(async () => {
+      made = await syncedVersion(people.mo)
+      await counted(made.id, made.sync)
+    })
+    /** What one clone says after each of its syncs. */
+    const report = async (clone: unknown, problem: unknown) =>
+      (await call("PUT", `/api/v1/sync/versions/${made.id}/problem`, made.auth, { clone, problem })).status
+    const shown = async () =>
+      JSON.parse((await call("GET", `/api/v1/working-versions/${made.id}`, await session(people.mo))).body).version.problem
+
+    it("shows on the page, until the clone that has it says it is over", async () => {
+      expect(await report(ONE, conflict)).toBe(204)
+      expect(await shown()).toEqual(conflict)
+      expect(await report(ONE, null)).toBe(204)
+      expect(await shown()).toBeNull()
+    })
+
+    it("stays while another clone goes on syncing", async () => {
+      await report(ONE, conflict)
+      await writeFile(join(made.repo, "a.txt"), "from the other computer")
+      await counted(made.id, made.sync)
+      expect(await shown()).toEqual(conflict)
+      await report(TWO, null)
+      expect(await shown()).toEqual(conflict)
+    })
+
+    it("is the newest of two, and then the one that is left", async () => {
+      const refused = { state: "refused", files: [], detail: "too large" }
+      await report(ONE, conflict)
+      await report(TWO, refused)
+      expect(await shown()).toEqual(refused)
+      await report(TWO, null)
+      expect(await shown()).toEqual(conflict)
+    })
+
+    it("needs to say which clone has it", async () => {
+      for (const clone of [undefined, "", 7, "x".repeat(65)]) expect(await report(clone, conflict)).toBe(400)
+      expect(await shown()).toBeNull()
+    })
   })
 
   describe("the page", () => {
