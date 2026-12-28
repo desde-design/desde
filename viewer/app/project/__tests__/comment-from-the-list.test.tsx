@@ -84,24 +84,26 @@ const card = (): { left: string; top: string } | null => {
   return box && { left: box.style.left, top: box.style.top }
 }
 
-beforeEach(async () => {
+async function open(project: ReviewShellProject): Promise<void> {
   installFakeEventSource()
   render(
     <Page>
-      <ReviewShell project={PROJECT} />
+      <ReviewShell project={project} />
     </Page>,
   )
   await screen.findByText(HERE.body)
   posted = []
   vi.spyOn(frame(), "postMessage").mockImplementation((message: unknown) => void posted.push(message as (typeof posted)[number]))
   vi.useFakeTimers()
-})
+}
 afterEach(() => {
   vi.useRealTimers()
   cleanup()
 })
 
 describe("a click on a comment in the list", () => {
+  beforeEach(() => open(PROJECT))
+
   it("opens it at its pin, and nowhere else before that", () => {
     shows("/")
     fireEvent.click(row("c1"))
@@ -198,4 +200,16 @@ describe("a click on a comment in the list", () => {
     later(10_000)
     expect(asked()).toEqual([{ page: "/workspaces" }])
   })
+})
+
+it("goes to a comment's screen where all prototypes share one address", async () => {
+  await open({ ...PROJECT, mode: "prototype-origin" })
+  expect(document.querySelector("iframe")!.getAttribute("src")).toContain("/p/demo/")
+  shows("/p/demo/")
+  fireEvent.click(row("c2"))
+  later(300)
+  expect(asked()).toEqual([{ page: "/p/demo/workspaces" }])
+  shows("/p/demo/workspaces")
+  later(300)
+  expect(asked()).toEqual([{ commentId: "c2" }])
 })
