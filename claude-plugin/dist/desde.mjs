@@ -181,10 +181,16 @@ var exists = (file) => readFile(file).then(() => true, () => false);
 var ownerOf = async (pid) => ({ pid, started: await startedAt(pid) });
 var alive = async (owner) => owner !== null && owner.started !== null && await startedAt(owner.pid) === owner.started;
 var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`);
-async function setTurn(dir, session, pid, running, agents = 0) {
-  await writeJson(turnFile(dir, session), { ...await ownerOf(pid), running, agents });
+var readTurn = (dir, session) => readJson(turnFile(dir, session));
+async function setTurn(dir, session, pid, running, agents = 0, from) {
+  const before = from ?? await readTurn(dir, session);
+  await writeJson(turnFile(dir, session), { ...before, ...await ownerOf(pid), id: before?.id ?? randomUUID(), running, agents });
 }
-var isInTurn = async (dir, session) => (await readJson(turnFile(dir, session)))?.running === true;
+async function markShared(dir, session) {
+  const turn = await readTurn(dir, session);
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true });
+}
+var isInTurn = async (dir, session) => (await readTurn(dir, session))?.running === true;
 var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
 async function anyTurnActive(dir) {
   for (const name of await readdir(join(dir, "turns"))) {
@@ -206,10 +212,11 @@ async function countActiveTurns(dir) {
 }
 var endedFile = (dir) => join(dir, "ended.json");
 var readEnded = (dir) => readJson(endedFile(dir));
+var isOfAnother = (ended, session, turn) => ended !== null && ended.session !== session && ended.turn !== turn;
 async function writeEnded(dir, turn) {
-  const before = await readEnded(dir);
-  const isShared = before !== null && before.session !== turn.session;
-  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
+  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)];
+  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true;
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
 }
 async function clearEnded(dir, turn) {
   if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
@@ -710,6 +717,8 @@ async function minimalParents(repo, candidates) {
   return kept;
 }
 async function commitTree(repo, tree, parents, kind, head, turn = null) {
+  const id = turn?.turn ? `Desde-Turn: ${turn.turn}
+` : "";
   const said = turn?.said ? `Desde-Said: ${encodeURIComponent(turn.said)}
 ` : "";
   const stopped = turn?.stopped ? "Desde-Stopped: yes\n" : "";
@@ -717,11 +726,19 @@ async function commitTree(repo, tree, parents, kind, head, turn = null) {
 
 Desde-Entry: ${kind}
 Desde-Head: ${head}
-${said}${stopped}`;
+${id}${said}${stopped}`;
   return git(repo, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p])], {
     env: IDENTITY,
     input: message
   });
+}
+var ENTRIES_OF_A_TURN = 50;
+async function hasNewWords(repo, last, turn) {
+  if (!turn?.turn || !turn.said && !turn.stopped) return false;
+  const format = ["Turn", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=)`).join("%x09");
+  const log = await git(repo, ["log", "--first-parent", `--max-count=${ENTRIES_OF_A_TURN}`, `--format=${format}`, last]);
+  const newest = log.split("\n").map((line) => line.split("	")).find(([id]) => id === turn.turn);
+  return newest !== void 0 && (newest[1] !== encodeURIComponent(turn.said ?? "") || newest[2] !== (turn.stopped ? "yes" : ""));
 }
 async function takeSnapshot(repo, versionId, kind, turn = null) {
   for (; ; ) {
@@ -732,7 +749,7 @@ async function takeSnapshot(repo, versionId, kind, turn = null) {
     if (last !== null && await treeOf(repo, last) === tree) {
       if ((await tryGit(repo, ["merge-base", "--is-ancestor", head, last])).code === 0) {
         const recorded = await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Head,valueonly)", last]);
-        if (recorded.trim() === head) return { commit: last, tree, skipped };
+        if (recorded.trim() === head && !await hasNewWords(repo, last, turn)) return { commit: last, tree, skipped };
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head]);
@@ -762,6 +779,16 @@ var forgetTurnFolders = (session) => rm3(turnFile(userDir(), session), { force: 
 function withFolder(folders, folder) {
   return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders;
 }
+async function turnHere(folder, session) {
+  if (!session) return null;
+  const known = await readTurn(folder.dir, session);
+  if (known?.running) return known;
+  const saved = await read(session);
+  if (!saved || saved.agents > 0 || !await alive(saved)) return null;
+  await setTurn(folder.dir, session, saved.pid, true);
+  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder));
+  return readTurn(folder.dir, session);
+}
 var hasAgents = async (session) => ((await read(session))?.agents ?? 0) > 0;
 async function takeOverAgents(session, pid) {
   const names = await readdir2(join4(userDir(), "turns")).catch(() => []);
@@ -773,7 +800,7 @@ async function takeOverAgents(session, pid) {
     if (!saved || saved.agents === 0 || saved.pid !== me.pid || saved.started !== me.started) continue;
     await saveTurnFolders(session, pid, saved.folders, saved.agents);
     for (const { dir } of saved.folders) {
-      await setTurn(dir, session, pid, false, saved.agents).catch(() => void 0);
+      await setTurn(dir, session, pid, false, saved.agents, await readTurn(dir, before)).catch(() => void 0);
       if (before !== session) await clearTurn(dir, before);
     }
     if (before !== session) await forgetTurnFolders(before);
@@ -1033,6 +1060,17 @@ async function syncOnce(opts) {
 // src/sync/run-sync.ts
 var PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
 var GATEWAY = /* @__PURE__ */ new Set([502, 503, 504]);
+async function wordsInTurn(dir, turn, session) {
+  const ended = await readEnded(dir);
+  if (!turn || !session) return { words: ended, onSaved: () => clearEnded(dir, ended) };
+  return {
+    words: { turn: turn.id, said: null, stopped: false },
+    onSaved: async () => {
+      if (isOfAnother(ended, session, turn.id)) await markShared(dir, session);
+      await clearEnded(dir, ended);
+    }
+  };
+}
 async function branchOf(repo) {
   return (await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
 }
@@ -1086,12 +1124,13 @@ async function attempt(opts, dir, mayOpenAgain = true) {
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null;
     const version = await linkFor(repo, branch, link.server, link.projectId, token);
     versionId = version.versionId;
-    const ended = await readEnded(dir);
+    const turn = opts.inTurn && opts.kind === "claude" ? await turnHere({ repo, dir }, opts.session) : null;
+    const { words, onSaved } = await wordsInTurn(dir, turn, opts.session);
     const outcome = await syncOnce({
       repo,
       kind: opts.kind,
-      ended,
-      onSaved: () => clearEnded(dir, ended),
+      ended: words,
+      onSaved,
       choice: opts.choice,
       keep: opts.keep,
       turnActive,
@@ -1397,6 +1436,7 @@ async function main() {
         repo: cwd,
         kind: "claude",
         inTurn: true,
+        session: process.env.CLAUDE_CODE_SESSION_ID,
         keep: keep[0],
         choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-laptop") ? "keep-laptop" : void 0
       });

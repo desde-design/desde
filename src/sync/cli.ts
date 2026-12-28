@@ -82,6 +82,7 @@ async function main(): Promise<void> {
         repo: cwd,
         kind: "claude",
         inTurn: true,
+        session: process.env.CLAUDE_CODE_SESSION_ID,
         keep: keep[0],
         choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-laptop") ? "keep-laptop" : undefined,
       })

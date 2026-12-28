@@ -2,9 +2,23 @@ import { readCheckoutState } from "./checkout-state"
 import { matching } from "./connect"
 import { git, tryGit } from "./git"
 import { cloneId, readBranchLink, readRepoLink, writeBranchLink, type BranchLink } from "./link"
-import { takeSnapshot, type EntryKind } from "./snapshot"
-import { anyTurnActive, clearEnded, readEnded, readLast, stateDir, withSyncLock, writeLast, type Here, type LastSync } from "./state"
+import { takeSnapshot, type EntryKind, type TurnWords } from "./snapshot"
+import {
+  anyTurnActive,
+  clearEnded,
+  isOfAnother,
+  markShared,
+  readEnded,
+  readLast,
+  stateDir,
+  withSyncLock,
+  writeLast,
+  type Here,
+  type LastSync,
+  type Turn,
+} from "./state"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "./sync"
+import { turnHere } from "./turn-folders"
 import { openVersion, readToken, renameVersion, reportProblem, ServerError, tellCheckout } from "./server-api"
 
 const PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/
@@ -17,6 +31,29 @@ export interface RunOptions extends Pick<SyncOptions, "choice" | "keep"> {
   kind: EntryKind
   /** `/desde:sync` runs inside a turn, and may write files anyway: the user asked for it. */
   inTurn?: boolean
+  /** The conversation that asked, for a sync inside a turn. */
+  session?: string
+}
+
+/**
+ * What the entry of this sync says about its turn. Inside a turn that is the
+ * turn itself, which has no sentence yet. After one, the turn that has ended.
+ */
+export async function wordsInTurn(
+  dir: string,
+  turn: Turn | null,
+  session: string | undefined,
+): Promise<{ words: TurnWords | null; onSaved: () => Promise<void> }> {
+  // Read for each sync: a turn can end while an older sync is at work, and that one goes round again.
+  const ended = await readEnded(dir)
+  if (!turn || !session) return { words: ended, onSaved: () => clearEnded(dir, ended) }
+  return {
+    words: { turn: turn.id, said: null, stopped: false },
+    onSaved: async () => {
+      if (isOfAnother(ended, session, turn.id)) await markShared(dir, session)
+      await clearEnded(dir, ended)
+    },
+  }
 }
 
 async function branchOf(repo: string): Promise<string> {
@@ -88,13 +125,13 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null
     const version = await linkFor(repo, branch, link.server, link.projectId, token)
     versionId = version.versionId
-    // Read for each sync: a turn can end while an older sync is at work, and that one goes round again.
-    const ended = await readEnded(dir)
+    const turn = opts.inTurn && opts.kind === "claude" ? await turnHere({ repo, dir }, opts.session) : null
+    const { words, onSaved } = await wordsInTurn(dir, turn, opts.session)
     const outcome = await syncOnce({
       repo,
       kind: opts.kind,
-      ended,
-      onSaved: () => clearEnded(dir, ended),
+      ended: words,
+      onSaved,
       choice: opts.choice,
       keep: opts.keep,
       turnActive,

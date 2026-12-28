@@ -121,7 +121,7 @@ export async function minimalParents(repo: string, candidates: (string | null)[]
 }
 
 /** What an entry says about the turn that made it. */
-export type TurnWords = Pick<EndedTurn, "said" | "stopped">
+export type TurnWords = Pick<EndedTurn, "said" | "stopped"> & { turn?: string | null }
 
 export async function commitTree(
   repo: string,
@@ -131,14 +131,30 @@ export async function commitTree(
   head: string,
   turn: TurnWords | null = null,
 ): Promise<string> {
+  const id = turn?.turn ? `Desde-Turn: ${turn.turn}\n` : ""
   // Encoded, so that the sentence stays one line of plain letters in every repo's settings.
   const said = turn?.said ? `Desde-Said: ${encodeURIComponent(turn.said)}\n` : ""
   const stopped = turn?.stopped ? "Desde-Stopped: yes\n" : ""
-  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n${said}${stopped}`
+  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n${id}${said}${stopped}`
   return git(repo, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p])], {
     env: IDENTITY,
     input: message,
   })
+}
+
+/** How far back to look for a turn's own entries. */
+const ENTRIES_OF_A_TURN = 50
+
+/**
+ * True when this turn sent work before it had these words. Claude's sentence
+ * comes at the end, and by then a check may have sent everything.
+ */
+async function hasNewWords(repo: string, last: string, turn: TurnWords | null): Promise<boolean> {
+  if (!turn?.turn || (!turn.said && !turn.stopped)) return false
+  const format = ["Turn", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=)`).join("%x09")
+  const log = await git(repo, ["log", "--first-parent", `--max-count=${ENTRIES_OF_A_TURN}`, `--format=${format}`, last])
+  const newest = log.split("\n").map((line) => line.split("\t")).find(([id]) => id === turn.turn)
+  return newest !== undefined && (newest[1] !== encodeURIComponent(turn.said ?? "") || newest[2] !== (turn.stopped ? "yes" : ""))
 }
 
 /**
@@ -159,7 +175,7 @@ export async function takeSnapshot(
     if (last !== null && (await treeOf(repo, last)) === tree) {
       if ((await tryGit(repo, ["merge-base", "--is-ancestor", head, last])).code === 0) {
         const recorded = await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Head,valueonly)", last])
-        if (recorded.trim() === head) return { commit: last, tree, skipped }
+        if (recorded.trim() === head && !(await hasNewWords(repo, last, turn))) return { commit: last, tree, skipped }
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head])

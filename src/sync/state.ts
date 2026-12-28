@@ -55,21 +55,37 @@ export const alive = async (owner: Owner | null): Promise<boolean> =>
   owner !== null && owner.started !== null && (await startedAt(owner.pid)) === owner.started
 
 export interface Turn extends Owner {
+  /** Goes into every entry of the turn, so that Desde shows them as one. */
+  id: string
   running: boolean
   /** Agents the last turn left running. */
   agents: number
+  /** A sync of the turn also sent another session's work. */
+  isShared?: boolean
 }
 
 export const turnFile = (dir: string, session: string): string =>
   join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`)
 
-export async function setTurn(dir: string, session: string, pid: number, running: boolean, agents = 0): Promise<void> {
-  await writeJson(turnFile(dir, session), { ...(await ownerOf(pid)), running, agents } satisfies Turn)
+export const readTurn = (dir: string, session: string): Promise<Turn | null> => readJson(turnFile(dir, session))
+
+/**
+ * A mark that is still there means that the turn goes on: a message came while
+ * Claude worked, or the turn waits for its agents. So it keeps its id.
+ */
+export async function setTurn(dir: string, session: string, pid: number, running: boolean, agents = 0, from?: Turn | null): Promise<void> {
+  const before = from ?? (await readTurn(dir, session))
+  await writeJson(turnFile(dir, session), { ...before, ...(await ownerOf(pid)), id: before?.id ?? randomUUID(), running, agents } satisfies Turn)
+}
+
+/** From now on, what this turn's Claude says is about a part of its entry only. */
+export async function markShared(dir: string, session: string): Promise<void> {
+  const turn = await readTurn(dir, session)
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true } satisfies Turn)
 }
 
 /** True while this session's turn is going on. */
-export const isInTurn = async (dir: string, session: string): Promise<boolean> =>
-  (await readJson<Turn>(turnFile(dir, session)))?.running === true
+export const isInTurn = async (dir: string, session: string): Promise<boolean> => (await readTurn(dir, session))?.running === true
 
 /** Also works when the checkout is gone: then there is nothing left to remove. */
 export const clearTurn = (dir: string, session: string): Promise<void> => rm(turnFile(dir, session), { force: true })
@@ -98,8 +114,10 @@ export async function countActiveTurns(dir: string): Promise<number> {
 
 /** A Claude turn that has ended, until its work is saved as an entry. */
 export interface EndedTurn {
-  /** Tells it apart from the next one. */
+  /** Tells it apart from the next one. A turn that waited for agents ends twice. */
   id: string
+  /** The turn's own id. */
+  turn: string
   session: string
   /** The first sentence of Claude's answer. Null when there is none, or when it is about a part of the work only. */
   said: string | null
@@ -110,12 +128,16 @@ export interface EndedTurn {
 const endedFile = (dir: string): string => join(dir, "ended.json")
 export const readEnded = (dir: string): Promise<EndedTurn | null> => readJson(endedFile(dir))
 
+/** `/clear` changes the conversation while a turn waits for its agents, and that is still the same turn. */
+export const isOfAnother = (ended: EndedTurn | null, session: string, turn: string | undefined): boolean =>
+  ended !== null && ended.session !== session && ended.turn !== turn
+
 /** Work can wait for agents or for another session. Then this comes in the place of the turn before it. */
-export async function writeEnded(dir: string, turn: Omit<EndedTurn, "id">): Promise<void> {
-  const before = await readEnded(dir)
+export async function writeEnded(dir: string, turn: Omit<EndedTurn, "id" | "turn">): Promise<void> {
+  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)]
   // One entry gets the work of both sessions, so what one of them says is only half of it.
-  const isShared = before !== null && before.session !== turn.session
-  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), ...(isShared ? { said: null, stopped: false } : {}) } satisfies EndedTurn)
+  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...(isShared ? { said: null, stopped: false } : {}) } satisfies EndedTurn)
 }
 
 /** Its work is saved. A turn that ended meanwhile stays. */

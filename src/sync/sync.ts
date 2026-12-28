@@ -11,8 +11,8 @@ import {
   withPrivateIndex,
   type EntryKind,
   type SkippedFile,
+  type TurnWords,
 } from "./snapshot"
-import type { EndedTurn } from "./state"
 
 export interface SyncTarget {
   versionId: string
@@ -33,7 +33,7 @@ export interface SyncOptions {
   target: SyncTarget
   kind: EntryKind
   /** The Claude turn whose work this sync finds. Without one, it is `kind`. */
-  ended?: EndedTurn | null
+  ended?: TurnWords | null
   /** The laptop's work is saved as an entry, and goes up with this sync or a later one. */
   onSaved?: () => Promise<void>
   /** Answers the question a first sync asks when the server already has older work. */
