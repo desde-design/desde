@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { BranchLink } from "./link"
-import { userDir, type AlsoWorking, type LastSync } from "./state"
+import { userDir, type AlsoWorking, type LastSync, type PrototypeAddress } from "./state"
 
 const connectionsFile = (): string => join(userDir(), "connections.json")
 
@@ -105,8 +105,10 @@ export function tellCheckout(
   token: string,
   id: string,
   left: string | null,
-): Promise<{ others: AlsoWorking[]; link?: string; project?: string }> {
-  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token)
+  /** Also ask for the prototype's own address. */
+  prototype = false,
+): Promise<{ others: AlsoWorking[]; link?: string; project?: string; prototype?: PrototypeAddress }> {
+  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left, ...(prototype ? { prototype } : {}) }, token)
 }
 
 /** What the server should show about a sync that did not finish. Null clears what this clone said before. */

@@ -35,7 +35,7 @@ const SIGNED_OUT: SyncProblemText = {
 }
 
 /** What was wrong at the last sync, or null when a new sync is all it takes. */
-function problemOfLast({ outcome, at }: LastSync, server: string, now: Date): SyncProblemText | null {
+export function problemOfLast({ outcome, at }: LastSync, server: string, now: Date): SyncProblemText | null {
   switch (outcome.state) {
     case "conflict":
     case "needs-choice":
@@ -59,7 +59,7 @@ function problemOfLast({ outcome, at }: LastSync, server: string, now: Date): Sy
   }
 }
 
-const written = ({ heading, text, files, fix }: SyncProblemText): string =>
+export const written = ({ heading, text, files, fix }: SyncProblemText): string =>
   [`**${heading}.** ${text}`, ...files.map((file) => `- \`${file}\``), fix].join("\n")
 
 /**

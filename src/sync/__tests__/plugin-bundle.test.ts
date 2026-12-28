@@ -6,6 +6,8 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { build } from "esbuild"
 import { describe, expect, it } from "vitest"
+import { writeRepoLink } from "../link"
+import { CHECK_RULE } from "../messages"
 import { makeRepo } from "./helpers"
 
 const PROGRAM = resolve("claude-plugin/dist/desde.mjs")
@@ -27,7 +29,7 @@ it("the plugin's built program is up to date", async () => {
 
 it("runs on every moment that can start or end a turn", async () => {
   const { hooks } = JSON.parse(await readFile("claude-plugin/hooks/hooks.json", "utf8")) as { hooks: Record<string, unknown> }
-  expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"])
+  expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "UserPromptSubmit"])
 })
 
 // Claude reads this in every conversation, and nothing else tells it about syncing.
@@ -69,6 +71,16 @@ it("says whether a repo syncs, with /desde:status", async () => {
   expect(said).toBe("This repo isn't connected to Desde. Run `/desde:connect` to start.\n")
 })
 
+// Claude reads its description in every conversation, next to the rule in `messages.ts`.
+it("tells Claude how to look at its own work, and that this is only for looking", async () => {
+  const command = await readFile("claude-plugin/commands/check.md", "utf8")
+  expect(/^description: (.*)$/m.exec(command)?.[1]).toBe(
+    "Look at a change in Desde before you finish: send the work now, and get the page to open. Only for looking, because work syncs by itself after each turn",
+  )
+  expect(/^allowed-tools: (.*)$/m.exec(command)?.[1]).toBe("Bash(node:*)")
+  expect(command).toContain('dist/desde.mjs" check`')
+})
+
 describe("the built program as a hook", () => {
   const run = (cwd: string, input: string, env: Record<string, string> = {}) =>
     new Promise<{ code: number | null; out: string }>((done) => {
@@ -86,11 +98,19 @@ describe("the built program as a hook", () => {
     }
   })
 
+  it("says the rule to Claude, and nothing to the person", async () => {
+    const repo = await makeRepo()
+    await writeRepoLink(repo, { server: "http://127.0.0.1:9", projectId: "p1" })
+    const config = await realpath(await mkdtemp(join(tmpdir(), "desde-config-")))
+    const { out } = await run(repo, JSON.stringify({ hook_event_name: "SessionStart", source: "compact", session_id: "s", cwd: repo }), { XDG_CONFIG_HOME: config })
+    expect(JSON.parse(out)).toEqual({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: CHECK_RULE } })
+  })
+
   it("leaves a repo that isn't connected alone, also without git on this computer", async () => {
     const repo = await makeRepo()
     const config = await realpath(await mkdtemp(join(tmpdir(), "desde-config-")))
-    for (const event of ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "StopFailure", "SessionEnd"]) {
-      const input = JSON.stringify({ hook_event_name: event, session_id: "s", cwd: repo })
+    for (const event of ["SessionStart", "UserPromptSubmit", "SubagentStart", "SubagentStop", "Stop", "Interrupt", "StopFailure", "SessionEnd"]) {
+      const input = JSON.stringify({ hook_event_name: event, session_id: "s", cwd: repo, agent_id: "a1" })
       expect(await run(repo, input, { XDG_CONFIG_HOME: config })).toEqual({ code: 0, out: "" })
       expect(await run(repo, input, { XDG_CONFIG_HOME: config, PATH: "/nowhere" })).toEqual({ code: 0, out: "" })
     }

@@ -12,6 +12,17 @@ const PAUSED: Record<string, string> = {
   revert: "a revert is half done",
   bisect: "a bisect is running",
 }
+/**
+ * What Claude is told about Desde in every conversation. The steps are in the
+ * command, `claude-plugin/commands/check.md`, so they cost nothing until then.
+ */
+export const CHECK_RULE = [
+  "This repo is connected to Desde, which runs the work as a page people can open. Work syncs there by itself after each turn. Nobody has to run a command for that.",
+  "When you changed something that shows on a page, and you have a browser, look at it in Desde before you finish: run /desde:check and do what it says. Look once, and once more if you fixed something. Then finish, and say in one or two sentences what you checked and what is still wrong.",
+  "Don't check when nothing you changed shows on a page. Without a browser, don't check, and say in one sentence that you didn't look at the page. While one of your agents is working in this folder, don't check, and say so.",
+  "If the browser isn't signed in to Desde, ask the person to sign in there, and finish. Never sign in for them.",
+].join("\n")
+
 const SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB", submodule: "a submodule" }
 
 /** Also used by a hook that failed before it could start a sync. */
@@ -43,6 +54,7 @@ export function messageFor(last: LastSync): string | null {
       return parts.length > 0 ? `Desde: ${parts.join(" ")}` : null
     }
     case "waiting":
+    case "newer":
       return null
     case "conflict":
       return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to choose what to keep.`

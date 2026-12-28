@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
 import { resolveSyncUser } from "../auth/authorize"
 import { branchHref } from "../serve/branch-link"
+import { createVersionOrigin } from "../serve/version-origin"
 import type { Project, User, WorkingVersion, WorkingVersionProblem } from "../storage/types"
 import { liveRef } from "../working-versions/version-id"
 import { maySync } from "../working-versions/service"
@@ -29,6 +30,7 @@ function readProblem(value: unknown): WorkingVersionProblem | null | undefined {
 /** The only API a `sync` token can use. Everything here is about the caller's own work. */
 export function createSyncRoutes(deps: AppDeps): Router {
   const router = Router()
+  const { addressOf } = createVersionOrigin(deps)
   const syncer = async (req: Request, res: Response): Promise<User | null> => {
     const user = await resolveSyncUser(deps, req)
     if (!user) {
@@ -82,11 +84,11 @@ export function createSyncRoutes(deps: AppDeps): Router {
     res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
   })
 
-  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, the branch's link, and the project's name. */
+  /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, the branch's link, the project's name, and for a check the prototype's address. */
   router.put("/sync/versions/:id/checkout", async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
-    const left = (req.body as { left?: unknown } | undefined)?.left ?? null
+    const { left = null, prototype } = (req.body ?? {}) as { left?: unknown; prototype?: unknown }
     if (left !== null && typeof left !== "string") {
       res.status(400).json({ error: "left must be null or a version" })
       return
@@ -95,6 +97,8 @@ export function createSyncRoutes(deps: AppDeps): Router {
       others: await deps.workingVersions.checkedOut(found.user, found.version, found.project, left),
       link: branchHref(found.project.slug, found.version.branch),
       project: found.project.name,
+      // Only when asked, because it can open a port.
+      ...(prototype === true ? { prototype: await addressOf(req, found.version) } : {}),
     })
   })
 

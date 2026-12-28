@@ -105,7 +105,7 @@ describe("hooks", () => {
     handleHook(
       { hook_event_name: event, session_id: "s1", cwd: repo, ...more },
       { claudePid: process.pid, startSync: (_repo, kind) => started.push(kind) },
-    )
+    ).then((answer) => answer.person)
   beforeEach(async () => {
     started.length = 0
     await writeRepoLink(repo, { server: "https://v.test", projectId: "p1" })

@@ -960,6 +960,30 @@ describe("working versions", () => {
       expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card`, project: "Demo" })
     })
 
+    describe("the prototype's own address, which a check asks for", () => {
+      const ask = async (host = "desde.test", env?: Record<string, string>) => {
+        const mo = await syncedVersion(people.mo)
+        if (env) await startServer(env)
+        const got = await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, { ...mo.auth, host }, { left: null, prototype: true })
+        return { id: mo.id, prototype: (JSON.parse(got.body) as { prototype: { canShow: boolean; address: string | null } }).prototype }
+      }
+
+      it("comes without the key that opens it", async () => {
+        const { id, prototype } = await ask()
+        expect(prototype).toEqual({ canShow: true, address: `http://${versionLabel(id)}.apps.test` })
+      })
+
+      it("is a local port on a laptop where each prototype has one", async () => {
+        const env = { VIEWER_PUBLIC_URL: "http://localhost:3100", PORT: "3100" }
+        expect((await ask("localhost:3100", env)).prototype).toEqual({ canShow: true, address: expect.stringMatching(/^http:\/\/(127\.0\.0\.1|localhost):\d+$/) })
+      })
+
+      it("says when this server can't show unpushed work", async () => {
+        const env = { VIEWER_PUBLIC_URL: "http://desde.test" }
+        expect((await ask("desde.test", env)).prototype).toEqual({ canShow: false, address: null })
+      })
+    })
+
     describe("an open page hears where the laptop is", () => {
       type Laptop = { page: string; isCheckedOut: boolean; on: string }
       const page = async (user: User, branch?: string) => {

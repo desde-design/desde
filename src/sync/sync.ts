@@ -40,6 +40,8 @@ export interface SyncOptions {
   choice?: FirstSyncChoice
   /** Ends a conflict: files both sides changed in the same place become this side's version. */
   keep?: ConflictChoice
+  /** For a check: stops where a usual sync would write files here. */
+  sendOnly?: boolean
   /** Checked right before laptop files are written. True means a Claude turn is running. */
   turnActive: () => Promise<boolean>
 }
@@ -53,6 +55,8 @@ export type SyncOutcome =
   | { state: "offline"; detail: string }
   | { state: "refused"; detail: string }
   | { state: "busy" }
+  /** Only with `sendOnly`: the server has work that this checkout doesn't have. */
+  | { state: "newer" }
 
 const MAX_TRIES = 3
 
@@ -130,6 +134,7 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
         tree = combined.tree
       }
       if (tree !== mine.tree) {
+        if (opts.sendOnly) return { state: "newer" }
         if (await opts.turnActive()) return { state: "waiting" }
         written = await changedFiles(repo, mine.tree, tree)
         if (!(await writeFiles(repo, mine.tree, tree, mine.skipped))) {

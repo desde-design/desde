@@ -57,7 +57,7 @@ const nobody = (): void => {
   throw new Error("The browser must not open")
 }
 const prompt = (): Promise<string | null> =>
-  handleHook({ hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: repo }, { claudePid: process.pid, startSync: () => undefined })
+  handleHook({ hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: repo }, { claudePid: process.pid, startSync: () => undefined }).then((answer) => answer.person)
 
 beforeEach(async () => {
   process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))

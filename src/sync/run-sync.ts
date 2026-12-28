@@ -7,6 +7,7 @@ import {
   anyTurnActive,
   clearEnded,
   isOfAnother,
+  isOtherTurnActive,
   markShared,
   readEnded,
   readLast,
@@ -26,7 +27,7 @@ const PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|ya
 /** A proxy's way to say that the server behind it did not answer, as during a restart. */
 const GATEWAY = new Set([502, 503, 504])
 
-export interface RunOptions extends Pick<SyncOptions, "choice" | "keep"> {
+export interface RunOptions extends Pick<SyncOptions, "choice" | "keep" | "sendOnly"> {
   repo: string
   kind: EntryKind
   /** `/desde:sync` runs inside a turn, and may write files anyway: the user asked for it. */
@@ -99,7 +100,8 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
   const branch = checkout.ready ? checkout.branch : await branchOf(repo)
   const link = await readRepoLink(repo)
   if (!link) return { branch, outcome: { state: "not-connected" } }
-  const turnActive = async (): Promise<boolean> => opts.inTurn !== true && (await anyTurnActive(dir))
+  const turnActive = async (): Promise<boolean> =>
+    opts.sendOnly ? isOtherTurnActive(dir, opts.session) : opts.inTurn !== true && (await anyTurnActive(dir))
   const token = await readToken(link.server)
   if (!token) {
     // The entry is made now, so that work from after this one is not in it.
@@ -112,8 +114,11 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     return { branch, outcome: { state: "signed-out" } }
   }
   let versionId: string | null = null
-  const report = async (id: string, outcome: LastSync["outcome"]): Promise<void> =>
-    reportProblem(link.server, token, id, await cloneId(repo), outcome)
+  const report = async (id: string, outcome: LastSync["outcome"]): Promise<void> => {
+    // The sync at the end of the turn finds the same problem, and reports it then.
+    if (opts.sendOnly && outcome.state !== "synced") return
+    await reportProblem(link.server, token, id, await cloneId(repo), outcome)
+  }
   try {
     if (!checkout.ready) {
       const outcome: SyncOutcome = { state: "paused", reason: checkout.reason }
@@ -134,6 +139,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       onSaved,
       choice: opts.choice,
       keep: opts.keep,
+      sendOnly: opts.sendOnly,
       turnActive,
       target: {
         versionId: version.versionId,
@@ -156,14 +162,15 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
         await openAgain(repo, branch, link.server, link.projectId, token)
         return attempt(opts, dir, false)
       }
-    } else if (outcome.state !== "waiting") {
+    } else if (outcome.state !== "waiting" && (outcome.state === "synced" || !opts.sendOnly)) {
       // The sync itself is done, so what it found counts even if this message is lost.
       await report(version.versionId, outcome).catch(() => undefined)
       const before = (await readLast(dir))?.here?.version ?? null
       const left = before === version.versionId ? null : before
-      const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null)
+      const answer = await tellCheckout(link.server, token, version.versionId, left, opts.sendOnly).catch(() => null)
       if (answer) {
-        const address = answer.link ? { address: { branch, url: `${link.server}${answer.link}` } } : {}
+        const { link: page, prototype } = answer
+        const address = page ? { address: { branch, url: `${link.server}${page}`, ...(prototype === undefined ? {} : { prototype }) } } : {}
         return { branch, outcome, here: { version: version.versionId, others: answer.others, project: answer.project, ...address } }
       }
     }
@@ -192,6 +199,7 @@ export async function runSync(opts: RunOptions): Promise<LastSync | null> {
   return withSyncLock(dir, async () => {
     const { branch, outcome, here: answer } = await attempt({ ...opts, repo }, dir)
     const before = await readLast(dir)
+    if (opts.sendOnly && outcome.state !== "synced") return { branch, outcome, packages: [], at: new Date().toISOString() }
     // Waiting says nothing new, so a problem from before stays on record.
     if (before && outcome.state === "waiting") return { ...before, branch, outcome }
     const packages = outcome.state === "synced" ? outcome.written.filter((file) => PACKAGE_FILE.test(file)) : []

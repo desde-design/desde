@@ -1,11 +1,101 @@
 // src/sync/cli.ts
 import { fileURLToPath } from "node:url";
 
-// src/sync/connect.ts
-import { spawn as spawn2 } from "node:child_process";
-import { createHash, randomBytes as randomBytes2 } from "node:crypto";
-import { createServer } from "node:http";
-import { homedir as homedir2, hostname } from "node:os";
+// src/lib/sync-problem.ts
+var GIT_STEPS = {
+  rebase: "A rebase",
+  merge: "A merge",
+  "cherry-pick": "A cherry-pick",
+  revert: "A revert",
+  bisect: "A bisect"
+};
+var TOO_LARGE = /exceeds maximum allowed size|HTTP 413/;
+function syncProblemText({ state, files, detail }, place) {
+  const onPage = place === "page";
+  const shows = onPage ? "This page" : "Desde";
+  const inClaude = onPage ? "in Claude Code on that computer" : "in Claude Code here";
+  const reason = detail.trim() === "" ? "" : ` The reason: ${detail.trim().replace(/\.$/, "")}.`;
+  const mayMiss = `${shows} may not show your latest work.`;
+  switch (state) {
+    case "conflict": {
+      const [file] = files;
+      const isOne = files.length === 1;
+      const change = isOne ? "change" : "changes";
+      const what = isOne ? `The same part of \`${file}\` was` : `The same parts of ${files.length} files were`;
+      const other = onPage ? `The computer with the other ${change} has stopped syncing.` : `This computer has the other ${change}, and has stopped syncing.`;
+      return {
+        heading: "Sync conflict",
+        text: `${what} changed on two of your computers. ${shows} shows the ${change} that arrived first. ${other}`,
+        files: isOne ? [] : files,
+        fix: `To fix it, run \`/desde:sync\` ${inClaude}, and choose what to keep.`
+      };
+    }
+    case "needs-choice":
+      return {
+        heading: "Choose what to keep",
+        text: `${onPage ? "One of your computers" : "This computer"} has other files than Desde for this branch. Nothing was changed.`,
+        files: [],
+        fix: `Run \`/desde:sync\` ${inClaude} to choose.`
+      };
+    case "paused": {
+      const heading = "Sync is paused";
+      if (detail === "no-branch") {
+        return { heading, text: "No branch is checked out.", files: [], fix: "Switch to a branch. Your work syncs again after Claude's next turn." };
+      }
+      if (detail === "no-commits") {
+        return { heading, text: "This repo has no commits yet.", files: [], fix: "Make the first commit. Your work syncs after Claude's next turn." };
+      }
+      return {
+        heading,
+        text: onPage ? "A git step on your computer isn't finished, such as a merge or a rebase." : `${GIT_STEPS[detail] ?? "A git step"} on this computer isn't finished.`,
+        files: [],
+        fix: `Finish it ${onPage ? "there" : "here"}. Your work syncs again after Claude's next turn.`
+      };
+    }
+    case "refused": {
+      const text = onPage ? "Desde didn't accept the last changes from one of your computers, so this page doesn't show them." : "Desde didn't accept the last changes from this computer, so it doesn't show them.";
+      if (TOO_LARGE.test(detail)) {
+        return {
+          heading: "Changes too large to sync",
+          text: `${text} One sync can send up to 200 MB, and some servers allow less.`,
+          files: [],
+          fix: `Remove large new files from the repo's folder${onPage ? " on that computer" : ""}. The rest syncs after Claude's next turn.`
+        };
+      }
+      return {
+        heading: "Changes not accepted",
+        text: onPage ? text : `${text}${reason}`,
+        files: [],
+        fix: onPage ? `Run \`/desde:sync\` ${inClaude}. It tries again, and says why if it fails.` : "Once that is solved, your work syncs after Claude's next turn."
+      };
+    }
+    case "busy":
+      return {
+        heading: "Sync didn't finish",
+        text: `Files kept changing while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}`,
+        files: [],
+        fix: `It tries again after Claude's next turn. To try now, run \`/desde:sync\` ${inClaude}.`
+      };
+    default:
+      return {
+        heading: "Sync failed",
+        text: `Something went wrong while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}${onPage ? "" : reason}`,
+        files: [],
+        fix: onPage ? `Run \`/desde:sync\` ${inClaude}. It tries again, and says why if it fails.` : `Run \`/desde:sync\` ${inClaude} to try again.`
+      };
+  }
+}
+
+// src/sync/agents.ts
+import { mkdir as mkdir2, readdir as readdir2, rm as rm2 } from "node:fs/promises";
+import { join as join2 } from "node:path";
+
+// src/sync/state.ts
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 
 // src/sync/git.ts
 import { spawn } from "node:child_process";
@@ -56,6 +146,173 @@ async function treeOf(cwd, commit) {
 }
 function splitNul(text) {
   return text.split("\0").filter((part) => part !== "");
+}
+
+// src/sync/state.ts
+var stateFolder = async (repo) => resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
+async function stateDir(repo) {
+  const dir = await stateFolder(repo);
+  await mkdir(join(dir, "turns"), { recursive: true });
+  return dir;
+}
+var userDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "desde");
+async function readJson(file) {
+  try {
+    return JSON.parse(await readFile(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+async function writeJson(file, value) {
+  const next = `${file}.${process.pid}`;
+  await writeFile(next, JSON.stringify(value));
+  await rename(next, file);
+}
+function startedAt(pid) {
+  return new Promise((done) => {
+    execFile(
+      "ps",
+      ["-o", "lstart=", "-p", String(pid)],
+      { env: { ...process.env, LC_ALL: "C" } },
+      (error, out) => done(error ? null : out.trim() || null)
+    );
+  });
+}
+var exists = (file) => readFile(file).then(() => true, () => false);
+var ownerOf = async (pid) => ({ pid, started: await startedAt(pid) });
+var alive = async (owner) => owner !== null && owner.started !== null && await startedAt(owner.pid) === owner.started;
+var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`);
+var readTurn = (dir, session) => readJson(turnFile(dir, session));
+async function setTurn(dir, session, pid, running, agents = 0, from) {
+  const before = from ?? await readTurn(dir, session);
+  await writeJson(turnFile(dir, session), { ...before, ...await ownerOf(pid), id: before?.id ?? randomUUID(), running, agents });
+}
+async function markShared(dir, session) {
+  const turn = await readTurn(dir, session);
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true });
+}
+async function countCheck(dir, session) {
+  const turn = await readTurn(dir, session);
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, checks: (turn.checks ?? 0) + 1 });
+}
+var isInTurn = async (dir, session) => (await readTurn(dir, session))?.running === true;
+var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
+async function anyTurnActive(dir) {
+  for (const name of await readdir(join(dir, "turns"))) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(dir, "turns", name);
+    const turn = await readJson(file);
+    if (!await alive(turn)) await rm(file, { force: true });
+    else if (turn && (turn.running || turn.agents > 0)) return true;
+  }
+  return false;
+}
+async function countActiveTurns(dir) {
+  let count = 0;
+  for (const name of await readdir(join(dir, "turns")).catch(() => [])) {
+    const turn = await readJson(join(dir, "turns", name));
+    if (turn && (turn.running || turn.agents > 0) && await alive(turn)) count++;
+  }
+  return count;
+}
+async function isOtherTurnActive(dir, session) {
+  const own = session === void 0 ? null : await readTurn(dir, session);
+  const isOwnCounted = session === void 0 || own !== null && (own.running || own.agents > 0);
+  return await countActiveTurns(dir) > (isOwnCounted ? 1 : 0);
+}
+var endedFile = (dir) => join(dir, "ended.json");
+var readEnded = (dir) => readJson(endedFile(dir));
+var isOfAnother = (ended, session, turn) => ended !== null && ended.session !== session && ended.turn !== turn;
+async function writeEnded(dir, turn) {
+  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)];
+  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true;
+  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
+}
+async function clearEnded(dir, turn) {
+  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
+}
+var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
+async function markUnsure(dir, pid) {
+  await mkdir(join(dir, "unsure"), { recursive: true });
+  await writeJson(unsureFile(dir, pid), await ownerOf(pid));
+}
+var clearUnsure = (dir, pid) => rm(unsureFile(dir, pid), { force: true });
+async function whoEdited(dir) {
+  let isUnsure = false;
+  for (const folder2 of ["turns", "unsure"]) {
+    for (const name of await readdir(join(dir, folder2)).catch(() => [])) {
+      if (!name.endsWith(".json")) continue;
+      const file = join(dir, folder2, name);
+      const mark = await readJson(file);
+      const isAlive = await alive(mark);
+      if (!isAlive) await rm(file, { force: true });
+      if (folder2 === "unsure" || !isAlive && (mark?.running || (mark?.agents ?? 0) > 0)) isUnsure = true;
+    }
+  }
+  return isUnsure ? "hand-or-claude" : "hand";
+}
+var isSyncing = async (dir) => alive(await readJson(join(dir, "lock.json")));
+async function withSyncLock(dir, work) {
+  const lock = join(dir, "lock.json");
+  const again = join(dir, "again");
+  for (let attempt2 = 0; attempt2 < 20; attempt2++) {
+    await writeFile(again, "");
+    try {
+      await writeFile(lock, JSON.stringify(await ownerOf(process.pid)), { flag: "wx" });
+    } catch {
+      const owner = await readJson(lock);
+      if (await alive(owner)) return null;
+      await new Promise((done) => setTimeout(done, 100));
+      const second = await readJson(lock);
+      if (!await alive(second) && second?.pid === owner?.pid) await rm(lock, { force: true });
+      continue;
+    }
+    let result;
+    try {
+      do {
+        await rm(again, { force: true });
+        result = await work();
+      } while (await exists(again));
+    } finally {
+      await rm(lock, { force: true });
+    }
+    if (!await exists(again)) return result;
+  }
+  return null;
+}
+var NOTICE = "notice.json";
+var writeNotice = async (repo, line) => writeJson(join(await stateDir(repo), NOTICE), line);
+async function takeNotice(repo) {
+  const file = join(await stateFolder(repo), NOTICE);
+  const line = await readJson(file);
+  if (line !== null) await rm(file, { force: true });
+  return line;
+}
+var readLast = (dir) => readJson(join(dir, "last.json"));
+var writeLast = (dir, last) => writeJson(join(dir, "last.json"), last);
+
+// src/sync/agents.ts
+var folder = () => join2(userDir(), "agents");
+var nameOf = (pid, id) => `${pid}-${id.replace(/[^A-Za-z0-9-]/g, "")}.json`;
+var namesOf = async (pid) => (await readdir2(folder()).catch(() => [])).filter((name) => name.startsWith(`${pid}-`) && name.endsWith(".json"));
+async function markAgent(pid, id, repo) {
+  await mkdir2(folder(), { recursive: true, mode: 448 });
+  await writeJson(join2(folder(), nameOf(pid, id)), { ...await ownerOf(pid), repo });
+}
+var clearAgent = (pid, id) => rm2(join2(folder(), nameOf(pid, id)), { force: true });
+async function keepAgents(pid, ids) {
+  const known = new Set(await namesOf(pid));
+  for (const id of ids) if (!known.delete(nameOf(pid, id))) await markAgent(pid, id, null);
+  for (const name of known) await rm2(join2(folder(), name), { force: true });
+}
+async function hasAgentIn(repo, pid) {
+  for (const name of await namesOf(pid)) {
+    const file = join2(folder(), name);
+    const agent = await readJson(file);
+    if (!agent || !await alive(agent)) await rm2(file, { force: true });
+    else if (agent.repo === null || agent.repo === repo) return true;
+  }
+  return false;
 }
 
 // src/sync/link.ts
@@ -123,6 +380,99 @@ async function writeBranchLink(repo, branch, link) {
   }
 }
 
+// src/sync/messages.ts
+var list = (files) => files.length <= 5 ? files.join(", ") : `${files.slice(0, 5).join(", ")} and ${files.length - 5} more`;
+var PAUSED = {
+  "no-branch": "no branch is checked out",
+  "no-commits": "this repo has no commits yet",
+  rebase: "a rebase is half done",
+  merge: "a merge is half done",
+  "cherry-pick": "a cherry-pick is half done",
+  revert: "a revert is half done",
+  bisect: "a bisect is running"
+};
+var CHECK_RULE = [
+  "This repo is connected to Desde, which runs the work as a page people can open. Work syncs there by itself after each turn. Nobody has to run a command for that.",
+  "When you changed something that shows on a page, and you have a browser, look at it in Desde before you finish: run /desde:check and do what it says. Look once, and once more if you fixed something. Then finish, and say in one or two sentences what you checked and what is still wrong.",
+  "Don't check when nothing you changed shows on a page. Without a browser, don't check, and say in one sentence that you didn't look at the page. While one of your agents is working in this folder, don't check, and say so.",
+  "If the browser isn't signed in to Desde, ask the person to sign in there, and finish. Never sign in for them."
+].join("\n");
+var SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB", submodule: "a submodule" };
+function crashMessage(detail) {
+  return `Desde: sync failed on this computer. ${detail.trim()}`;
+}
+function alsoWorkingMessage(others, branch) {
+  const names = new Intl.ListFormat("en-US").format(others.map((other) => other.name));
+  const newest = Math.max(...others.map((other) => Date.parse(other.changedAt)));
+  const day = new Date(newest).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const working = `${names} ${others.length === 1 ? "is" : "are"} also working on ${branch} (last change ${day}).`;
+  return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`;
+}
+var addressMessage = ({ branch, url }) => `Desde: ${branch} is at ${url}`;
+function messageFor(last) {
+  const { outcome } = last;
+  switch (outcome.state) {
+    case "synced": {
+      const parts = [];
+      if (last.packages.length > 0) parts.push(`${list(last.packages)} changed in Desde. Install your packages again.`);
+      if (outcome.skipped.length > 0) {
+        parts.push(`Not sent to Desde: ${list(outcome.skipped.map((s) => `${s.path} (${SKIPPED[s.reason]})`))}.`);
+      }
+      return parts.length > 0 ? `Desde: ${parts.join(" ")}` : null;
+    }
+    case "waiting":
+    case "newer":
+      return null;
+    case "conflict":
+      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to choose what to keep.`;
+    case "needs-choice":
+      return "Desde: there is older work for this branch, and nothing was changed. Run /desde:sync to choose what to keep.";
+    case "paused":
+      return `Desde: sync is paused because ${PAUSED[outcome.reason]}.`;
+    case "offline":
+      return "Desde: couldn't connect. Your changes will sync later.";
+    case "refused":
+      return `Desde: the changes were not accepted. ${outcome.detail}`;
+    case "busy":
+      return "Desde: this version kept changing. The next sync tries again.";
+    case "crashed":
+      return crashMessage(outcome.detail);
+    case "not-connected":
+      return "Desde: this repo isn't connected. Run /desde:connect.";
+    case "signed-out":
+      return "Desde: this laptop is signed out. Run /desde:connect.";
+  }
+}
+
+// src/sync/checkout-state.ts
+import { existsSync } from "node:fs";
+import { resolve as resolve2 } from "node:path";
+var HALF_DONE = [
+  ["rebase-merge", "rebase"],
+  ["rebase-apply", "rebase"],
+  ["MERGE_HEAD", "merge"],
+  ["CHERRY_PICK_HEAD", "cherry-pick"],
+  ["REVERT_HEAD", "revert"],
+  ["BISECT_LOG", "bisect"]
+];
+async function readCheckoutState(repo) {
+  const gitDir = resolve2(repo, await git(repo, ["rev-parse", "--git-dir"]));
+  for (const [file, reason] of HALF_DONE) {
+    if (existsSync(resolve2(gitDir, file))) return { ready: false, reason };
+  }
+  const branch = await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  if (branch.code !== 0) return { ready: false, reason: "no-branch" };
+  const head = await readRef(repo, "HEAD");
+  if (head === null) return { ready: false, reason: "no-commits" };
+  return { ready: true, branch: branch.stdout.trim(), head };
+}
+
+// src/sync/connect.ts
+import { spawn as spawn2 } from "node:child_process";
+import { createHash, randomBytes as randomBytes2 } from "node:crypto";
+import { createServer } from "node:http";
+import { homedir as homedir2, hostname } from "node:os";
+
 // src/sync/repo-address.ts
 function parseRepoRemote(remoteUrl) {
   const trimmed = remoteUrl.trim();
@@ -139,150 +489,9 @@ async function repoAddress(repo) {
 }
 
 // src/sync/server-api.ts
-import { chmod, mkdir as mkdir2, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
-import { dirname, join as join2 } from "node:path";
-
-// src/sync/state.ts
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
-var stateFolder = async (repo) => resolve(repo, await git(repo, ["rev-parse", "--git-dir"]), "desde");
-async function stateDir(repo) {
-  const dir = await stateFolder(repo);
-  await mkdir(join(dir, "turns"), { recursive: true });
-  return dir;
-}
-var userDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "desde");
-async function readJson(file) {
-  try {
-    return JSON.parse(await readFile(file, "utf8"));
-  } catch {
-    return null;
-  }
-}
-async function writeJson(file, value) {
-  const next = `${file}.${process.pid}`;
-  await writeFile(next, JSON.stringify(value));
-  await rename(next, file);
-}
-function startedAt(pid) {
-  return new Promise((done) => {
-    execFile(
-      "ps",
-      ["-o", "lstart=", "-p", String(pid)],
-      { env: { ...process.env, LC_ALL: "C" } },
-      (error, out) => done(error ? null : out.trim() || null)
-    );
-  });
-}
-var exists = (file) => readFile(file).then(() => true, () => false);
-var ownerOf = async (pid) => ({ pid, started: await startedAt(pid) });
-var alive = async (owner) => owner !== null && owner.started !== null && await startedAt(owner.pid) === owner.started;
-var turnFile = (dir, session) => join(dir, "turns", `${session.replace(/[^A-Za-z0-9-]/g, "")}.json`);
-var readTurn = (dir, session) => readJson(turnFile(dir, session));
-async function setTurn(dir, session, pid, running, agents = 0, from) {
-  const before = from ?? await readTurn(dir, session);
-  await writeJson(turnFile(dir, session), { ...before, ...await ownerOf(pid), id: before?.id ?? randomUUID(), running, agents });
-}
-async function markShared(dir, session) {
-  const turn = await readTurn(dir, session);
-  if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true });
-}
-var isInTurn = async (dir, session) => (await readTurn(dir, session))?.running === true;
-var clearTurn = (dir, session) => rm(turnFile(dir, session), { force: true });
-async function anyTurnActive(dir) {
-  for (const name of await readdir(join(dir, "turns"))) {
-    if (!name.endsWith(".json")) continue;
-    const file = join(dir, "turns", name);
-    const turn = await readJson(file);
-    if (!await alive(turn)) await rm(file, { force: true });
-    else if (turn && (turn.running || turn.agents > 0)) return true;
-  }
-  return false;
-}
-async function countActiveTurns(dir) {
-  let count = 0;
-  for (const name of await readdir(join(dir, "turns")).catch(() => [])) {
-    const turn = await readJson(join(dir, "turns", name));
-    if (turn && (turn.running || turn.agents > 0) && await alive(turn)) count++;
-  }
-  return count;
-}
-var endedFile = (dir) => join(dir, "ended.json");
-var readEnded = (dir) => readJson(endedFile(dir));
-var isOfAnother = (ended, session, turn) => ended !== null && ended.session !== session && ended.turn !== turn;
-async function writeEnded(dir, turn) {
-  const [before, mark] = [await readEnded(dir), await readTurn(dir, turn.session)];
-  const isShared = isOfAnother(before, turn.session, mark?.id) || mark?.isShared === true;
-  await writeJson(endedFile(dir), { ...turn, id: randomUUID(), turn: mark?.id ?? randomUUID(), ...isShared ? { said: null, stopped: false } : {} });
-}
-async function clearEnded(dir, turn) {
-  if (turn !== null && (await readEnded(dir))?.id === turn.id) await rm(endedFile(dir), { force: true });
-}
-var unsureFile = (dir, pid) => join(dir, "unsure", `${pid}.json`);
-async function markUnsure(dir, pid) {
-  await mkdir(join(dir, "unsure"), { recursive: true });
-  await writeJson(unsureFile(dir, pid), await ownerOf(pid));
-}
-var clearUnsure = (dir, pid) => rm(unsureFile(dir, pid), { force: true });
-async function whoEdited(dir) {
-  let isUnsure = false;
-  for (const folder of ["turns", "unsure"]) {
-    for (const name of await readdir(join(dir, folder)).catch(() => [])) {
-      if (!name.endsWith(".json")) continue;
-      const file = join(dir, folder, name);
-      const mark = await readJson(file);
-      const isAlive = await alive(mark);
-      if (!isAlive) await rm(file, { force: true });
-      if (folder === "unsure" || !isAlive && (mark?.running || (mark?.agents ?? 0) > 0)) isUnsure = true;
-    }
-  }
-  return isUnsure ? "hand-or-claude" : "hand";
-}
-var isSyncing = async (dir) => alive(await readJson(join(dir, "lock.json")));
-async function withSyncLock(dir, work) {
-  const lock = join(dir, "lock.json");
-  const again = join(dir, "again");
-  for (let attempt2 = 0; attempt2 < 20; attempt2++) {
-    await writeFile(again, "");
-    try {
-      await writeFile(lock, JSON.stringify(await ownerOf(process.pid)), { flag: "wx" });
-    } catch {
-      const owner = await readJson(lock);
-      if (await alive(owner)) return null;
-      await new Promise((done) => setTimeout(done, 100));
-      const second = await readJson(lock);
-      if (!await alive(second) && second?.pid === owner?.pid) await rm(lock, { force: true });
-      continue;
-    }
-    let result;
-    try {
-      do {
-        await rm(again, { force: true });
-        result = await work();
-      } while (await exists(again));
-    } finally {
-      await rm(lock, { force: true });
-    }
-    if (!await exists(again)) return result;
-  }
-  return null;
-}
-var NOTICE = "notice.json";
-var writeNotice = async (repo, line) => writeJson(join(await stateDir(repo), NOTICE), line);
-async function takeNotice(repo) {
-  const file = join(await stateFolder(repo), NOTICE);
-  const line = await readJson(file);
-  if (line !== null) await rm(file, { force: true });
-  return line;
-}
-var readLast = (dir) => readJson(join(dir, "last.json"));
-var writeLast = (dir, last) => writeJson(join(dir, "last.json"), last);
-
-// src/sync/server-api.ts
-var connectionsFile = () => join2(userDir(), "connections.json");
+import { chmod, mkdir as mkdir3, readFile as readFile2, rename as rename2, writeFile as writeFile2 } from "node:fs/promises";
+import { dirname, join as join3 } from "node:path";
+var connectionsFile = () => join3(userDir(), "connections.json");
 async function readConnections() {
   try {
     return JSON.parse(await readFile2(connectionsFile(), "utf8"));
@@ -297,7 +506,7 @@ var signedInServers = async () => Object.keys(await readConnections());
 async function saveToken(server, token) {
   const file = connectionsFile();
   const all = { ...await readConnections(), [server]: { token } };
-  await mkdir2(dirname(file), { recursive: true, mode: 448 });
+  await mkdir3(dirname(file), { recursive: true, mode: 448 });
   const next = `${file}.${process.pid}`;
   await writeFile2(next, JSON.stringify(all, null, 2), { mode: 384 });
   await chmod(next, 384);
@@ -342,8 +551,8 @@ async function openVersion(server, token, projectId, branch) {
 function renameVersion(server, token, id, branch) {
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token);
 }
-function tellCheckout(server, token, id, left) {
-  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left }, token);
+function tellCheckout(server, token, id, left, prototype = false) {
+  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left, ...prototype ? { prototype } : {} }, token);
 }
 function problemOf(outcome) {
   switch (outcome.state) {
@@ -495,149 +704,9 @@ async function connectByItself(repo) {
 }
 var disconnect = (repo) => removeRepoLink(repo);
 
-// src/sync/hook.ts
-import { spawn as spawn3 } from "node:child_process";
-
-// src/sync/checkout-state.ts
-import { existsSync } from "node:fs";
-import { resolve as resolve2 } from "node:path";
-var HALF_DONE = [
-  ["rebase-merge", "rebase"],
-  ["rebase-apply", "rebase"],
-  ["MERGE_HEAD", "merge"],
-  ["CHERRY_PICK_HEAD", "cherry-pick"],
-  ["REVERT_HEAD", "revert"],
-  ["BISECT_LOG", "bisect"]
-];
-async function readCheckoutState(repo) {
-  const gitDir = resolve2(repo, await git(repo, ["rev-parse", "--git-dir"]));
-  for (const [file, reason] of HALF_DONE) {
-    if (existsSync(resolve2(gitDir, file))) return { ready: false, reason };
-  }
-  const branch = await tryGit(repo, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  if (branch.code !== 0) return { ready: false, reason: "no-branch" };
-  const head = await readRef(repo, "HEAD");
-  if (head === null) return { ready: false, reason: "no-commits" };
-  return { ready: true, branch: branch.stdout.trim(), head };
-}
-
-// src/sync/messages.ts
-var list = (files) => files.length <= 5 ? files.join(", ") : `${files.slice(0, 5).join(", ")} and ${files.length - 5} more`;
-var PAUSED = {
-  "no-branch": "no branch is checked out",
-  "no-commits": "this repo has no commits yet",
-  rebase: "a rebase is half done",
-  merge: "a merge is half done",
-  "cherry-pick": "a cherry-pick is half done",
-  revert: "a revert is half done",
-  bisect: "a bisect is running"
-};
-var SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB", submodule: "a submodule" };
-function crashMessage(detail) {
-  return `Desde: sync failed on this computer. ${detail.trim()}`;
-}
-function alsoWorkingMessage(others, branch) {
-  const names = new Intl.ListFormat("en-US").format(others.map((other) => other.name));
-  const newest = Math.max(...others.map((other) => Date.parse(other.changedAt)));
-  const day = new Date(newest).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const working = `${names} ${others.length === 1 ? "is" : "are"} also working on ${branch} (last change ${day}).`;
-  return `Desde: ${working} You can go on, or make your own branch to keep the work apart.`;
-}
-var addressMessage = ({ branch, url }) => `Desde: ${branch} is at ${url}`;
-function messageFor(last) {
-  const { outcome } = last;
-  switch (outcome.state) {
-    case "synced": {
-      const parts = [];
-      if (last.packages.length > 0) parts.push(`${list(last.packages)} changed in Desde. Install your packages again.`);
-      if (outcome.skipped.length > 0) {
-        parts.push(`Not sent to Desde: ${list(outcome.skipped.map((s) => `${s.path} (${SKIPPED[s.reason]})`))}.`);
-      }
-      return parts.length > 0 ? `Desde: ${parts.join(" ")}` : null;
-    }
-    case "waiting":
-      return null;
-    case "conflict":
-      return `Desde: sync is paused. ${list(outcome.files)} changed here and in Desde in the same place. Run /desde:sync to choose what to keep.`;
-    case "needs-choice":
-      return "Desde: there is older work for this branch, and nothing was changed. Run /desde:sync to choose what to keep.";
-    case "paused":
-      return `Desde: sync is paused because ${PAUSED[outcome.reason]}.`;
-    case "offline":
-      return "Desde: couldn't connect. Your changes will sync later.";
-    case "refused":
-      return `Desde: the changes were not accepted. ${outcome.detail}`;
-    case "busy":
-      return "Desde: this version kept changing. The next sync tries again.";
-    case "crashed":
-      return crashMessage(outcome.detail);
-    case "not-connected":
-      return "Desde: this repo isn't connected. Run /desde:connect.";
-    case "signed-out":
-      return "Desde: this laptop is signed out. Run /desde:connect.";
-  }
-}
-
-// src/sync/said.ts
-var MAX_SAID = 200;
-var LOOK_AT = 4e3;
-function tidySentence(value) {
-  if (typeof value !== "string") return null;
-  const line = value.slice(0, LOOK_AT).replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cs}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "").trim();
-  if (line === "") return null;
-  if (line.length <= MAX_SAID) return line;
-  let cut = "";
-  for (const letter of line) {
-    if (cut.length + letter.length > MAX_SAID - 1) break;
-    cut += letter;
-  }
-  const space = cut.lastIndexOf(" ");
-  return `${(space > MAX_SAID / 2 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
-}
-function withoutMarkdown(text) {
-  return text.replace(/!?\[([^\][]*)\]\([^()\s]*\)/g, "$1").replace(/`+([^`]+)`+/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|[\s(])[*_]{1,2}([^\s*_](?:[^*_]*[^\s*_])?)[*_]{1,2}(?=$|[\s).,:;!?])/g, "$1$2");
-}
-function paragraphs(answer) {
-  const found = [];
-  let open = false;
-  let isCode = false;
-  for (const line of answer.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      isCode = !isCode;
-      open = false;
-      continue;
-    }
-    if (isCode) continue;
-    if (/^\s*($|#{1,6}\s|\||([-*_]\s*){3,}$)/.test(line)) {
-      open = false;
-      continue;
-    }
-    const item = /^\s*(?:[-*+]|\d+[.)]|>)\s+(.*)$/.exec(line);
-    if (item || !open) found.push(item?.[1] ?? line);
-    else found[found.length - 1] += ` ${line}`;
-    open = true;
-  }
-  return found;
-}
-function firstSentence(answer) {
-  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
-  const sentences = [];
-  for (const paragraph of paragraphs((answer ?? "").slice(0, LOOK_AT))) {
-    const text = withoutMarkdown(paragraph).replace(/\s+/g, " ").trim();
-    for (const { segment } of segmenter.segment(text)) {
-      if (segment.trim() !== "") sentences.push(segment.trim());
-    }
-    if (sentences.length > 1) break;
-  }
-  const [first, second] = sentences;
-  if (first === void 0) return null;
-  const isLeadIn = first.split(" ").length <= 2 && /[.!]$/.test(first);
-  return tidySentence(isLeadIn && second !== void 0 ? `${first} ${second}` : first);
-}
-
 // src/sync/snapshot.ts
-import { copyFile, mkdtemp, rm as rm2, stat, utimes } from "node:fs/promises";
-import { basename, join as join3, resolve as resolve3 } from "node:path";
+import { copyFile, mkdtemp, rm as rm3, stat, utimes } from "node:fs/promises";
+import { basename, join as join4, resolve as resolve3 } from "node:path";
 var MAX_FILE_BYTES = 50 * 1024 * 1024;
 var localRef = (versionId) => `refs/desde/local/${versionId}`;
 var sharedRef = (versionId) => `refs/desde/shared/${versionId}`;
@@ -668,7 +737,7 @@ async function findSkipped(repo) {
       skipped.push({ path, reason: "submodule" });
       continue;
     }
-    const info = await stat(join3(repo, path)).catch(() => null);
+    const info = await stat(join4(repo, path)).catch(() => null);
     if (info?.isFile() && info.size > MAX_FILE_BYTES) skipped.push({ path, reason: "too-large" });
   }
   const staged = splitNul(await git(repo, ["ls-files", "-s", "-z"]));
@@ -681,18 +750,18 @@ async function findSkipped(repo) {
 }
 async function withPrivateIndex(repo, fn) {
   const gitDir = resolve3(repo, await git(repo, ["rev-parse", "--git-dir"]));
-  const dir = await mkdtemp(join3(gitDir, "desde-index-"));
-  const index = join3(dir, "index");
+  const dir = await mkdtemp(join4(gitDir, "desde-index-"));
+  const index = join4(dir, "index");
   try {
-    const original = await stat(join3(gitDir, "index")).catch(() => null);
+    const original = await stat(join4(gitDir, "index")).catch(() => null);
     if (original) {
-      await copyFile(join3(gitDir, "index"), index);
+      await copyFile(join4(gitDir, "index"), index);
       const second = Math.floor(original.mtimeMs / 1e3);
       await utimes(index, second, second);
     }
     return await fn({ GIT_INDEX_FILE: index });
   } finally {
-    await rm2(dir, { recursive: true, force: true });
+    await rm3(dir, { recursive: true, force: true });
   }
 }
 async function stageAll(repo, env, skipped) {
@@ -757,170 +826,6 @@ async function takeSnapshot(repo, versionId, kind, turn = null) {
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""]);
     if (moved.code === 0) return { commit, tree, skipped };
   }
-}
-
-// src/sync/turn-folders.ts
-import { readdir as readdir2, mkdir as mkdir3, rm as rm3 } from "node:fs/promises";
-import { join as join4 } from "node:path";
-var read = (session) => readJson(turnFile(userDir(), session));
-async function readTurnFolders(session) {
-  return (await read(session))?.folders ?? [];
-}
-async function saveTurnFolders(session, pid, folders, agents = 0) {
-  const dir = join4(userDir(), "turns");
-  await mkdir3(dir, { recursive: true, mode: 448 });
-  for (const name of await readdir2(dir)) {
-    const file = join4(dir, name);
-    if (name.endsWith(".json") && !await alive(await readJson(file))) await rm3(file, { force: true });
-  }
-  await writeJson(turnFile(userDir(), session), { ...await ownerOf(pid), folders, agents });
-}
-var forgetTurnFolders = (session) => rm3(turnFile(userDir(), session), { force: true });
-function withFolder(folders, folder) {
-  return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders;
-}
-async function turnHere(folder, session) {
-  if (!session) return null;
-  const known = await readTurn(folder.dir, session);
-  if (known?.running) return known;
-  const saved = await read(session);
-  if (!saved || saved.agents > 0 || !await alive(saved)) return null;
-  await setTurn(folder.dir, session, saved.pid, true);
-  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder));
-  return readTurn(folder.dir, session);
-}
-var hasAgents = async (session) => ((await read(session))?.agents ?? 0) > 0;
-async function takeOverAgents(session, pid) {
-  const names = await readdir2(join4(userDir(), "turns")).catch(() => []);
-  if (names.length === 0) return;
-  const me = await ownerOf(pid);
-  for (const name of names) {
-    const before = name.replace(/\.json$/, "");
-    const saved = await read(before);
-    if (!saved || saved.agents === 0 || saved.pid !== me.pid || saved.started !== me.started) continue;
-    await saveTurnFolders(session, pid, saved.folders, saved.agents);
-    for (const { dir } of saved.folders) {
-      await setTurn(dir, session, pid, false, saved.agents, await readTurn(dir, before)).catch(() => void 0);
-      if (before !== session) await clearTurn(dir, before);
-    }
-    if (before !== session) await forgetTurnFolders(before);
-  }
-}
-
-// src/sync/hook.ts
-var AGENTS = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
-var LEAVING = /* @__PURE__ */ new Set(["clear", "resume"]);
-async function checkoutAround(cwd) {
-  const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
-  return top?.code === 0 ? top.stdout.trim() : null;
-}
-async function connectedFolder(cwd) {
-  const repo = await checkoutAround(cwd);
-  if (repo === null) return null;
-  return await readRepoLink(repo) ? { repo, dir: await stateDir(repo) } : null;
-}
-async function saveWords(input, dir) {
-  const { session_id: session, hook_event_name: event } = input;
-  if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false });
-  if (event === "SessionEnd" && !await isInTurn(dir, session) && await readEnded(dir)) return;
-  await writeEnded(dir, { session, said: null, stopped: true });
-}
-async function endTurn(input, deps, folders) {
-  const tasks = input.background_tasks ?? [];
-  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length;
-  const waiting = [];
-  for (const folder of folders) {
-    const connected = (await connectedFolder(folder.repo))?.repo === folder.repo;
-    if (connected) await saveWords(input, folder.dir);
-    if (connected && agents > 0) {
-      await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents);
-      waiting.push(folder);
-    } else {
-      await clearTurn(folder.dir, input.session_id);
-    }
-    if (!connected) continue;
-    if (input.background_tasks) await clearUnsure(folder.dir, deps.claudePid);
-    else await markUnsure(folder.dir, deps.claudePid);
-    deps.startSync(folder.repo, "claude");
-  }
-  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents);
-  else await forgetTurnFolders(input.session_id);
-}
-async function handleHook(input, deps) {
-  const session = input.session_id;
-  const here = await connectedFolder(input.cwd);
-  switch (input.hook_event_name) {
-    case "SessionStart": {
-      if (input.source === "compact") return null;
-      const editor = here ? await whoEdited(here.dir) : "hand";
-      if (here) await clearTurn(here.dir, session);
-      await takeOverAgents(session, deps.claudePid);
-      if (here) {
-        deps.startSync(here.repo, editor);
-      } else {
-        const repo = await checkoutAround(input.cwd);
-        if (repo && await mayConnectByItself(repo)) deps.startSync(repo, "hand");
-      }
-      return null;
-    }
-    case "UserPromptSubmit": {
-      const folders = withFolder(await readTurnFolders(session), here);
-      if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders);
-      const repo = here?.repo ?? await checkoutAround(input.cwd);
-      const notice = repo ? await takeNotice(repo) : null;
-      const message = here ? await startTurn(here, session, deps.claudePid) : null;
-      return [notice, message].filter((line) => line !== null).join("\n") || null;
-    }
-    case "Stop":
-    case "StopFailure":
-    case "Interrupt":
-      await endTurn(input, deps, withFolder(await readTurnFolders(session), here));
-      return null;
-    case "SessionEnd": {
-      if (LEAVING.has(input.reason ?? "") && await hasAgents(session)) return null;
-      const folders = await readTurnFolders(session);
-      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here));
-      return null;
-    }
-    default:
-      return null;
-  }
-}
-async function startTurn({ repo, dir }, session, claudePid) {
-  const editor = await whoEdited(dir);
-  const others = await anyTurnActive(dir);
-  const checkout = await readCheckoutState(repo);
-  const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null;
-  await setTurn(dir, session, claudePid, true);
-  const last = await readLast(dir);
-  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
-    const ended = await readEnded(dir);
-    await takeSnapshot(repo, link.link.versionId, ended ? "claude" : editor, ended).then(() => clearEnded(dir, ended)).catch(() => void 0);
-  }
-  if (!last) return null;
-  let next = last;
-  let message = messageFor(last);
-  if (last.outcome.state === "synced") {
-    if (message === (last.shown ?? null)) message = null;
-    else next = { ...next, shown: message ?? void 0 };
-  }
-  let warning = null;
-  const { here } = last;
-  if (here && checkout.ready && here.version === link?.link.versionId && here.others.some((other) => !here.shown.includes(other.version))) {
-    warning = alsoWorkingMessage(here.others, checkout.branch);
-    next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } };
-  }
-  if (next !== last) await writeLast(dir, next);
-  return [message, warning, await newAddressLine(repo, last)].filter((line) => line !== null).join("\n") || null;
-}
-async function newAddressLine(repo, last) {
-  const address = last.outcome.state === "synced" ? last.here?.address : void 0;
-  return address && await isNewAddress(repo, address.branch, address.url) ? addressMessage(address) : null;
-}
-function startDetachedSync(script) {
-  return (repo, kind) => {
-    spawn3(process.execPath, [script, "worker", kind], { cwd: repo, detached: true, stdio: "ignore" }).on("error", () => void 0).unref();
-  };
 }
 
 // src/sync/combine.ts
@@ -1027,6 +932,7 @@ async function syncOnce(opts) {
         tree = combined.tree;
       }
       if (tree !== mine.tree) {
+        if (opts.sendOnly) return { state: "newer" };
         if (await opts.turnActive()) return { state: "waiting" };
         written2 = await changedFiles(repo, mine.tree, tree);
         if (!await writeFiles(repo, mine.tree, tree, mine.skipped)) {
@@ -1055,6 +961,54 @@ async function syncOnce(opts) {
     return { state: "synced", commit: result, written: written2, sent: result !== theirs, skipped: mine.skipped };
   }
   return { state: "busy" };
+}
+
+// src/sync/turn-folders.ts
+import { readdir as readdir3, mkdir as mkdir4, rm as rm4 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+var read = (session) => readJson(turnFile(userDir(), session));
+async function readTurnFolders(session) {
+  return (await read(session))?.folders ?? [];
+}
+async function saveTurnFolders(session, pid, folders, agents = 0) {
+  const dir = join5(userDir(), "turns");
+  await mkdir4(dir, { recursive: true, mode: 448 });
+  for (const name of await readdir3(dir)) {
+    const file = join5(dir, name);
+    if (name.endsWith(".json") && !await alive(await readJson(file))) await rm4(file, { force: true });
+  }
+  await writeJson(turnFile(userDir(), session), { ...await ownerOf(pid), folders, agents });
+}
+var forgetTurnFolders = (session) => rm4(turnFile(userDir(), session), { force: true });
+function withFolder(folders, folder2) {
+  return folder2 && !folders.some((known) => known.repo === folder2.repo) ? [...folders, folder2] : folders;
+}
+async function turnHere(folder2, session) {
+  if (!session) return null;
+  const known = await readTurn(folder2.dir, session);
+  if (known?.running) return known;
+  const saved = await read(session);
+  if (!saved || saved.agents > 0 || !await alive(saved)) return null;
+  await setTurn(folder2.dir, session, saved.pid, true);
+  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder2));
+  return readTurn(folder2.dir, session);
+}
+var hasAgents = async (session) => ((await read(session))?.agents ?? 0) > 0;
+async function takeOverAgents(session, pid) {
+  const names = await readdir3(join5(userDir(), "turns")).catch(() => []);
+  if (names.length === 0) return;
+  const me = await ownerOf(pid);
+  for (const name of names) {
+    const before = name.replace(/\.json$/, "");
+    const saved = await read(before);
+    if (!saved || saved.agents === 0 || saved.pid !== me.pid || saved.started !== me.started) continue;
+    await saveTurnFolders(session, pid, saved.folders, saved.agents);
+    for (const { dir } of saved.folders) {
+      await setTurn(dir, session, pid, false, saved.agents, await readTurn(dir, before)).catch(() => void 0);
+      if (before !== session) await clearTurn(dir, before);
+    }
+    if (before !== session) await forgetTurnFolders(before);
+  }
 }
 
 // src/sync/run-sync.ts
@@ -1100,7 +1054,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
   const branch = checkout.ready ? checkout.branch : await branchOf(repo);
   const link = await readRepoLink(repo);
   if (!link) return { branch, outcome: { state: "not-connected" } };
-  const turnActive = async () => opts.inTurn !== true && await anyTurnActive(dir);
+  const turnActive = async () => opts.sendOnly ? isOtherTurnActive(dir, opts.session) : opts.inTurn !== true && await anyTurnActive(dir);
   const token = await readToken(link.server);
   if (!token) {
     const known = checkout.ready ? await readBranchLink(repo, branch) : null;
@@ -1112,7 +1066,10 @@ async function attempt(opts, dir, mayOpenAgain = true) {
     return { branch, outcome: { state: "signed-out" } };
   }
   let versionId = null;
-  const report = async (id, outcome) => reportProblem(link.server, token, id, await cloneId(repo), outcome);
+  const report = async (id, outcome) => {
+    if (opts.sendOnly && outcome.state !== "synced") return;
+    await reportProblem(link.server, token, id, await cloneId(repo), outcome);
+  };
   try {
     if (!checkout.ready) {
       const outcome2 = { state: "paused", reason: checkout.reason };
@@ -1133,6 +1090,7 @@ async function attempt(opts, dir, mayOpenAgain = true) {
       onSaved,
       choice: opts.choice,
       keep: opts.keep,
+      sendOnly: opts.sendOnly,
       turnActive,
       target: {
         versionId: version.versionId,
@@ -1153,13 +1111,14 @@ async function attempt(opts, dir, mayOpenAgain = true) {
         await openAgain(repo, branch, link.server, link.projectId, token);
         return attempt(opts, dir, false);
       }
-    } else if (outcome.state !== "waiting") {
+    } else if (outcome.state !== "waiting" && (outcome.state === "synced" || !opts.sendOnly)) {
       await report(version.versionId, outcome).catch(() => void 0);
       const before = (await readLast(dir))?.here?.version ?? null;
       const left = before === version.versionId ? null : before;
-      const answer = await tellCheckout(link.server, token, version.versionId, left).catch(() => null);
+      const answer = await tellCheckout(link.server, token, version.versionId, left, opts.sendOnly).catch(() => null);
       if (answer) {
-        const address = answer.link ? { address: { branch, url: `${link.server}${answer.link}` } } : {};
+        const { link: page, prototype } = answer;
+        const address = page ? { address: { branch, url: `${link.server}${page}`, ...prototype === void 0 ? {} : { prototype } } } : {};
         return { branch, outcome, here: { version: version.versionId, others: answer.others, project: answer.project, ...address } };
       }
     }
@@ -1184,6 +1143,7 @@ async function runSync(opts) {
   return withSyncLock(dir, async () => {
     const { branch, outcome, here: answer } = await attempt({ ...opts, repo }, dir);
     const before = await readLast(dir);
+    if (opts.sendOnly && outcome.state !== "synced") return { branch, outcome, packages: [], at: (/* @__PURE__ */ new Date()).toISOString() };
     if (before && outcome.state === "waiting") return { ...before, branch, outcome };
     const packages = outcome.state === "synced" ? outcome.written.filter((file) => PACKAGE_FILE.test(file)) : [];
     const shown = (before?.here?.shown ?? []).filter((version) => answer?.others.some((other) => other.version === version));
@@ -1199,91 +1159,6 @@ async function runSync(opts) {
     await writeLast(dir, last);
     return last;
   });
-}
-
-// src/lib/sync-problem.ts
-var GIT_STEPS = {
-  rebase: "A rebase",
-  merge: "A merge",
-  "cherry-pick": "A cherry-pick",
-  revert: "A revert",
-  bisect: "A bisect"
-};
-var TOO_LARGE = /exceeds maximum allowed size|HTTP 413/;
-function syncProblemText({ state, files, detail }, place) {
-  const onPage = place === "page";
-  const shows = onPage ? "This page" : "Desde";
-  const inClaude = onPage ? "in Claude Code on that computer" : "in Claude Code here";
-  const reason = detail.trim() === "" ? "" : ` The reason: ${detail.trim().replace(/\.$/, "")}.`;
-  const mayMiss = `${shows} may not show your latest work.`;
-  switch (state) {
-    case "conflict": {
-      const [file] = files;
-      const isOne = files.length === 1;
-      const change = isOne ? "change" : "changes";
-      const what = isOne ? `The same part of \`${file}\` was` : `The same parts of ${files.length} files were`;
-      const other = onPage ? `The computer with the other ${change} has stopped syncing.` : `This computer has the other ${change}, and has stopped syncing.`;
-      return {
-        heading: "Sync conflict",
-        text: `${what} changed on two of your computers. ${shows} shows the ${change} that arrived first. ${other}`,
-        files: isOne ? [] : files,
-        fix: `To fix it, run \`/desde:sync\` ${inClaude}, and choose what to keep.`
-      };
-    }
-    case "needs-choice":
-      return {
-        heading: "Choose what to keep",
-        text: `${onPage ? "One of your computers" : "This computer"} has other files than Desde for this branch. Nothing was changed.`,
-        files: [],
-        fix: `Run \`/desde:sync\` ${inClaude} to choose.`
-      };
-    case "paused": {
-      const heading = "Sync is paused";
-      if (detail === "no-branch") {
-        return { heading, text: "No branch is checked out.", files: [], fix: "Switch to a branch. Your work syncs again after Claude's next turn." };
-      }
-      if (detail === "no-commits") {
-        return { heading, text: "This repo has no commits yet.", files: [], fix: "Make the first commit. Your work syncs after Claude's next turn." };
-      }
-      return {
-        heading,
-        text: onPage ? "A git step on your computer isn't finished, such as a merge or a rebase." : `${GIT_STEPS[detail] ?? "A git step"} on this computer isn't finished.`,
-        files: [],
-        fix: `Finish it ${onPage ? "there" : "here"}. Your work syncs again after Claude's next turn.`
-      };
-    }
-    case "refused": {
-      const text = onPage ? "Desde didn't accept the last changes from one of your computers, so this page doesn't show them." : "Desde didn't accept the last changes from this computer, so it doesn't show them.";
-      if (TOO_LARGE.test(detail)) {
-        return {
-          heading: "Changes too large to sync",
-          text: `${text} One sync can send up to 200 MB, and some servers allow less.`,
-          files: [],
-          fix: `Remove large new files from the repo's folder${onPage ? " on that computer" : ""}. The rest syncs after Claude's next turn.`
-        };
-      }
-      return {
-        heading: "Changes not accepted",
-        text: onPage ? text : `${text}${reason}`,
-        files: [],
-        fix: onPage ? `Run \`/desde:sync\` ${inClaude}. It tries again, and says why if it fails.` : "Once that is solved, your work syncs after Claude's next turn."
-      };
-    }
-    case "busy":
-      return {
-        heading: "Sync didn't finish",
-        text: `Files kept changing while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}`,
-        files: [],
-        fix: `It tries again after Claude's next turn. To try now, run \`/desde:sync\` ${inClaude}.`
-      };
-    default:
-      return {
-        heading: "Sync failed",
-        text: `Something went wrong while ${onPage ? "one of your computers" : "this computer"} was syncing. ${mayMiss}${onPage ? "" : reason}`,
-        files: [],
-        fix: onPage ? `Run \`/desde:sync\` ${inClaude}. It tries again, and says why if it fails.` : `Run \`/desde:sync\` ${inClaude} to try again.`
-      };
-  }
 }
 
 // src/sync/status.ts
@@ -1365,6 +1240,253 @@ ${written(problem2)}${url}`;
   return `${connected} Last synced ${when(last.at, now)}. ${rest}${url}`;
 }
 
+// src/sync/check.ts
+var CHECKS_PER_TURN = 2;
+var DONT_LOOK = "Finish your turn without looking in Desde. Say in one sentence that you didn't look, and why. Don't run another Desde command, don't change anything to solve this, and don't ask the person to choose.";
+var notChecked = (why) => `Not checked. ${why}
+
+${DONT_LOOK} The work stays safe on this computer, and the sync at the end of the turn handles it.`;
+var nothingToOpen = (why) => `Not checked. The work is in Desde, but ${why}
+
+${DONT_LOOK}`;
+var HALF_DONE2 = "A check sends the whole folder, so it would show half-finished work.";
+var OTHER_SESSION = `Another Claude Code session is working in this folder. ${HALF_DONE2}`;
+var OWN_AGENT = `One of your agents may still be working in this folder. ${HALF_DONE2}`;
+async function check(cwd, session, tries = 30, pause = 500) {
+  const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+  if (top.code !== 0) return notChecked("This folder isn't in a git repo.");
+  const repo = top.stdout.trim();
+  const link = await readRepoLink(repo);
+  if (!link) return notChecked("This repo isn't connected to Desde.");
+  const dir = await stateDir(repo);
+  const turn = await turnHere({ repo, dir }, session);
+  const done = turn?.checks ?? 0;
+  if (done >= CHECKS_PER_TURN) {
+    return "Not sent. This turn has had its two checks. Finish your turn now, and say what you checked and what is still wrong. The work syncs by itself when the turn ends.";
+  }
+  if (await isOtherTurnActive(dir, session)) return notChecked(OTHER_SESSION);
+  if (turn && await hasAgentIn(repo, turn.pid)) return notChecked(OWN_AGENT);
+  let last = null;
+  for (let i = 0; last === null && i < tries; i++) {
+    if (i > 0) await new Promise((next) => setTimeout(next, pause));
+    last = await runSync({ repo, kind: "claude", inTurn: true, session, sendOnly: true });
+  }
+  if (last === null) return notChecked("Another sync is still running.");
+  if (last.outcome.state === "waiting") return notChecked(OTHER_SESSION);
+  if (last.outcome.state === "newer") {
+    return notChecked("Desde has newer work for this branch, from another computer. A check changes no files here.");
+  }
+  if (last.outcome.state !== "synced") {
+    const { outcome } = last;
+    const problem = outcome.state === "paused" ? syncProblemText({ state: "paused", files: [], detail: outcome.reason }, "computer") : problemOfLast(last, link.server, /* @__PURE__ */ new Date());
+    return notChecked(problem ? written(problem) : "The work didn't go up.");
+  }
+  if (turn && session) await countCheck(dir, session);
+  const address = last.here?.address;
+  if (address?.branch !== last.branch || !address.prototype) return nothingToOpen("the server didn't say where it opens.");
+  if (!address.prototype.canShow) {
+    return nothingToOpen("this server can't show work that isn't pushed: every prototype on it shares one address.");
+  }
+  const leftOut = messageFor(last);
+  return [
+    `Sent to Desde.${turn ? ` This is check ${done + 1} of ${CHECKS_PER_TURN} in this turn.` : ""}`,
+    `The page in Desde: ${address.url}`,
+    ...address.prototype.address ? [`The prototype's own address: ${address.prototype.address}`] : [],
+    ...leftOut ? [leftOut] : []
+  ].join("\n");
+}
+
+// src/sync/hook.ts
+import { spawn as spawn3 } from "node:child_process";
+
+// src/sync/said.ts
+var MAX_SAID = 200;
+var LOOK_AT = 4e3;
+function tidySentence(value) {
+  if (typeof value !== "string") return null;
+  const line = value.slice(0, LOOK_AT).replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cs}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "").trim();
+  if (line === "") return null;
+  if (line.length <= MAX_SAID) return line;
+  let cut = "";
+  for (const letter of line) {
+    if (cut.length + letter.length > MAX_SAID - 1) break;
+    cut += letter;
+  }
+  const space = cut.lastIndexOf(" ");
+  return `${(space > MAX_SAID / 2 ? cut.slice(0, space) : cut).trimEnd()}\u2026`;
+}
+function withoutMarkdown(text) {
+  return text.replace(/!?\[([^\][]*)\]\([^()\s]*\)/g, "$1").replace(/`+([^`]+)`+/g, "$1").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/(^|[\s(])[*_]{1,2}([^\s*_](?:[^*_]*[^\s*_])?)[*_]{1,2}(?=$|[\s).,:;!?])/g, "$1$2");
+}
+function paragraphs(answer) {
+  const found = [];
+  let open = false;
+  let isCode = false;
+  for (const line of answer.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      isCode = !isCode;
+      open = false;
+      continue;
+    }
+    if (isCode) continue;
+    if (/^\s*($|#{1,6}\s|\||([-*_]\s*){3,}$)/.test(line)) {
+      open = false;
+      continue;
+    }
+    const item = /^\s*(?:[-*+]|\d+[.)]|>)\s+(.*)$/.exec(line);
+    if (item || !open) found.push(item?.[1] ?? line);
+    else found[found.length - 1] += ` ${line}`;
+    open = true;
+  }
+  return found;
+}
+function firstSentence(answer) {
+  const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+  const sentences = [];
+  for (const paragraph of paragraphs((answer ?? "").slice(0, LOOK_AT))) {
+    const text = withoutMarkdown(paragraph).replace(/\s+/g, " ").trim();
+    for (const { segment } of segmenter.segment(text)) {
+      if (segment.trim() !== "") sentences.push(segment.trim());
+    }
+    if (sentences.length > 1) break;
+  }
+  const [first, second] = sentences;
+  if (first === void 0) return null;
+  const isLeadIn = first.split(" ").length <= 2 && /[.!]$/.test(first);
+  return tidySentence(isLeadIn && second !== void 0 ? `${first} ${second}` : first);
+}
+
+// src/sync/hook.ts
+var NOTHING = { person: null, claude: null };
+var AGENTS = /* @__PURE__ */ new Set(["subagent", "workflow", "teammate"]);
+var LEAVING = /* @__PURE__ */ new Set(["clear", "resume"]);
+async function checkoutAround(cwd) {
+  const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null);
+  return top?.code === 0 ? top.stdout.trim() : null;
+}
+async function connectedFolder(cwd) {
+  const repo = await checkoutAround(cwd);
+  if (repo === null) return null;
+  return await readRepoLink(repo) ? { repo, dir: await stateDir(repo) } : null;
+}
+async function saveWords(input, dir) {
+  const { session_id: session, hook_event_name: event } = input;
+  if (event === "Stop") return writeEnded(dir, { session, said: firstSentence(input.last_assistant_message), stopped: false });
+  if (event === "SessionEnd" && !await isInTurn(dir, session) && await readEnded(dir)) return;
+  await writeEnded(dir, { session, said: null, stopped: true });
+}
+async function endTurn(input, deps, folders) {
+  const tasks = input.background_tasks ?? [];
+  const working = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running");
+  const agents = working.length;
+  if (input.background_tasks && folders.length > 0) {
+    await keepAgents(deps.claudePid, working.flatMap((task) => task.id ? [task.id] : []));
+  }
+  const waiting = [];
+  for (const folder2 of folders) {
+    const connected = (await connectedFolder(folder2.repo))?.repo === folder2.repo;
+    if (connected) await saveWords(input, folder2.dir);
+    if (connected && agents > 0) {
+      await setTurn(folder2.dir, input.session_id, deps.claudePid, false, agents);
+      waiting.push(folder2);
+    } else {
+      await clearTurn(folder2.dir, input.session_id);
+    }
+    if (!connected) continue;
+    if (input.background_tasks) await clearUnsure(folder2.dir, deps.claudePid);
+    else await markUnsure(folder2.dir, deps.claudePid);
+    deps.startSync(folder2.repo, "claude");
+  }
+  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents);
+  else await forgetTurnFolders(input.session_id);
+}
+async function handleHook(input, deps) {
+  const session = input.session_id;
+  const here = await connectedFolder(input.cwd);
+  switch (input.hook_event_name) {
+    case "SessionStart": {
+      if (input.source === "compact") return { person: null, claude: here ? CHECK_RULE : null };
+      const editor = here ? await whoEdited(here.dir) : "hand";
+      if (here) await clearTurn(here.dir, session);
+      await takeOverAgents(session, deps.claudePid);
+      if (here) {
+        deps.startSync(here.repo, editor);
+      } else {
+        const repo = await checkoutAround(input.cwd);
+        if (repo && await mayConnectByItself(repo)) deps.startSync(repo, "hand");
+      }
+      return { person: null, claude: here ? CHECK_RULE : null };
+    }
+    case "UserPromptSubmit": {
+      const folders = withFolder(await readTurnFolders(session), here);
+      if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders);
+      const repo = here?.repo ?? await checkoutAround(input.cwd);
+      const notice = repo ? await takeNotice(repo) : null;
+      const message = here ? await startTurn(here, session, deps.claudePid) : null;
+      return {
+        person: [notice, message].filter((line) => line !== null).join("\n") || null,
+        // The repo connected by itself after this conversation began, so Claude doesn't know the rule yet.
+        claude: here && notice !== null ? CHECK_RULE : null
+      };
+    }
+    case "SubagentStart":
+      if (here && input.agent_id) await markAgent(deps.claudePid, input.agent_id, here.repo);
+      return NOTHING;
+    case "SubagentStop":
+      if (input.agent_id) await clearAgent(deps.claudePid, input.agent_id);
+      return NOTHING;
+    case "Stop":
+    case "StopFailure":
+    case "Interrupt":
+      await endTurn(input, deps, withFolder(await readTurnFolders(session), here));
+      return NOTHING;
+    case "SessionEnd": {
+      if (LEAVING.has(input.reason ?? "") && await hasAgents(session)) return NOTHING;
+      const folders = await readTurnFolders(session);
+      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here));
+      return NOTHING;
+    }
+    default:
+      return NOTHING;
+  }
+}
+async function startTurn({ repo, dir }, session, claudePid) {
+  const editor = await whoEdited(dir);
+  const others = await anyTurnActive(dir);
+  const checkout = await readCheckoutState(repo);
+  const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null;
+  await setTurn(dir, session, claudePid, true);
+  const last = await readLast(dir);
+  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
+    const ended = await readEnded(dir);
+    await takeSnapshot(repo, link.link.versionId, ended ? "claude" : editor, ended).then(() => clearEnded(dir, ended)).catch(() => void 0);
+  }
+  if (!last) return null;
+  let next = last;
+  let message = messageFor(last);
+  if (last.outcome.state === "synced") {
+    if (message === (last.shown ?? null)) message = null;
+    else next = { ...next, shown: message ?? void 0 };
+  }
+  let warning = null;
+  const { here } = last;
+  if (here && checkout.ready && here.version === link?.link.versionId && here.others.some((other) => !here.shown.includes(other.version))) {
+    warning = alsoWorkingMessage(here.others, checkout.branch);
+    next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } };
+  }
+  if (next !== last) await writeLast(dir, next);
+  return [message, warning, await newAddressLine(repo, last)].filter((line) => line !== null).join("\n") || null;
+}
+async function newAddressLine(repo, last) {
+  const address = last.outcome.state === "synced" ? last.here?.address : void 0;
+  return address && await isNewAddress(repo, address.branch, address.url) ? addressMessage(address) : null;
+}
+function startDetachedSync(script) {
+  return (repo, kind) => {
+    spawn3(process.execPath, [script, "worker", kind], { cwd: repo, detached: true, stdio: "ignore" }).on("error", () => void 0).unref();
+  };
+}
+
 // src/sync/cli.ts
 var CONFLICT_FLAGS = [
   ["--keep-laptop", "laptop"],
@@ -1380,11 +1502,16 @@ async function main() {
   const cwd = process.cwd();
   switch (command) {
     case "hook": {
-      const line = await handleHook(JSON.parse(await readStdin()), {
+      const input = JSON.parse(await readStdin());
+      const { person, claude } = await handleHook(input, {
         claudePid: process.ppid,
         startSync: startDetachedSync(fileURLToPath(import.meta.url))
-      }).catch((error) => crashMessage(error instanceof Error ? error.message : String(error)));
-      if (line) process.stdout.write(JSON.stringify({ systemMessage: line }));
+      }).catch((error) => ({ person: crashMessage(error instanceof Error ? error.message : String(error)), claude: null }));
+      const answer = {
+        ...person ? { systemMessage: person } : {},
+        ...claude ? { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: claude } } : {}
+      };
+      if (person || claude) process.stdout.write(JSON.stringify(answer));
       return;
     }
     case "worker":
@@ -1417,6 +1544,9 @@ async function main() {
           console.log(last ? messageFor(last) ?? "Synced. From now on, your work syncs by itself after each turn, on new branches too." : "Another sync is running.");
           const address = last ? await newAddressLine(cwd, last) : null;
           if (address) console.log(address);
+          console.log(`
+For Claude, not for the user:
+${CHECK_RULE}`);
           return;
         }
       }
@@ -1428,6 +1558,9 @@ async function main() {
       return;
     case "status":
       console.log(await describeStatus(cwd));
+      return;
+    case "check":
+      console.log(await check(cwd, process.env.CLAUDE_CODE_SESSION_ID));
       return;
     case "sync": {
       const keep = CONFLICT_FLAGS.filter(([flag]) => args.includes(flag)).map(([, side]) => side);

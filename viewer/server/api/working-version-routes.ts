@@ -11,14 +11,11 @@ import {
 } from "../auth/authorize"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
 import { pushedLines, withBranchAccess } from "../serve/branch-address"
-import { loopbackBindHostFor, type PrototypeOriginResponse } from "../serve/prototype-origin-resolve"
-import { bridgeAssetRelPath } from "../serve/serve-router"
 import { createRequestAddress } from "../serve/shell-origin"
 import { createShown, versionsCanRun } from "../serve/shown"
 import { shownKey } from "../serve/shown-key"
-import { prototypeOriginFor } from "../serve/subdomain"
-import type { Project, User, WorkingVersion } from "../storage/types"
-import { versionLabel } from "../working-versions/version-id"
+import { createVersionOrigin } from "../serve/version-origin"
+import type { Project, User } from "../storage/types"
 import { mintVersionKey } from "../working-versions/version-key"
 import { webhooksReachable } from "../webhook-reachability"
 
@@ -32,6 +29,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
   const router = Router()
   const { workingVersions: versions, runnerLauncher: launcher, config } = deps
   const addressFor = createRequestAddress(deps)
+  const { originOf } = createVersionOrigin(deps)
   const shown = createShown(deps)
   const slots = createConcurrencyLimiter({ max: MAX_CONCURRENT_STREAMS_PER_CLIENT })
 
@@ -84,29 +82,6 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       await loadProjectReadPolicy(deps.storage),
     )
     return pushedLines(deps.storage, deps.github.buildQueue, project, mayOpenBranches)
-  }
-
-  /** The same answer a build gives, so the review page needs no second way to show one. */
-  const originOf = async (req: Request, version: WorkingVersion): Promise<PrototypeOriginResponse> => {
-    const at = addressFor(req)
-    const common = { deploymentId: version.id, serve: "server" as const, process: launcher.status(version.id) }
-    if (at.mode === "subdomain" && at.serveDomain) {
-      const origin = prototypeOriginFor(versionLabel(version.id), at.serveDomain, config.publicUrl)
-      return { ...common, mode: "subdomain", origin, capabilityRequired: true }
-    }
-    if (at.mode !== "loopback" || at.prototypeHost === null) return { ...common, mode: "fallback", origin: null, capabilityRequired: true }
-    const listener = await deps.prototypeListeners.ensure(
-      { id: version.id, slug: versionLabel(version.id), projectId: version.projectId, serve: "server" },
-      { bindHost: loopbackBindHostFor(at.prototypeHost), shellOrigin: at.shellOrigin },
-    )
-    return {
-      ...common,
-      mode: "loopback",
-      origin: listener.origin,
-      capabilityRequired: false,
-      range: config.loopbackPortRange,
-      bridgeAssetPath: `/${bridgeAssetRelPath(deps.bridgeVersion ?? "dev")}`,
-    }
   }
 
   /** An open page keeps looking for pushes that GitHub can't tell this server about, at most once a minute. */

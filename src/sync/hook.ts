@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process"
+import { clearAgent, keepAgents, markAgent } from "./agents"
 import { readCheckoutState } from "./checkout-state"
 import { mayConnectByItself } from "./connect"
 import { tryGit } from "./git"
 import { isNewAddress, readBranchLink, readRepoLink } from "./link"
-import { addressMessage, alsoWorkingMessage, messageFor } from "./messages"
+import { addressMessage, alsoWorkingMessage, CHECK_RULE, messageFor } from "./messages"
 import { firstSentence } from "./said"
 import { takeSnapshot, type EntryKind } from "./snapshot"
 import {
@@ -42,8 +43,18 @@ export interface HookInput {
   /** Claude's whole answer. After an API error, the error. After Esc, there is none. */
   last_assistant_message?: string
   /** Only `Stop` has it. After Esc or an API error, nobody says what still runs. */
-  background_tasks?: { type: string; status?: string }[]
+  background_tasks?: { id?: string; type: string; status?: string }[]
+  /** Which agent started or ended. */
+  agent_id?: string
 }
+
+export interface HookAnswer {
+  /** A line that Claude Code shows the person. Claude doesn't see it. */
+  person: string | null
+  /** A text for Claude. The person doesn't see it. */
+  claude: string | null
+}
+const NOTHING: HookAnswer = { person: null, claude: null }
 
 const AGENTS = new Set(["subagent", "workflow", "teammate"])
 /** Reasons for `SessionEnd` where only the conversation ends. */
@@ -83,7 +94,11 @@ async function saveWords(input: HookInput, dir: string): Promise<void> {
 /** Syncs every folder the turn worked in. While its agents run, those syncs wait. */
 async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]): Promise<void> {
   const tasks = input.background_tasks ?? []
-  const agents = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running").length
+  const working = tasks.filter((task) => AGENTS.has(task.type) && (task.status ?? "running") === "running")
+  const agents = working.length
+  if (input.background_tasks && folders.length > 0) {
+    await keepAgents(deps.claudePid, working.flatMap((task) => (task.id ? [task.id] : [])))
+  }
   const waiting: TurnFolder[] = []
   for (const folder of folders) {
     // A folder deleted during the turn can now belong to the repo around it.
@@ -105,15 +120,15 @@ async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[]):
   else await forgetTurnFolders(input.session_id)
 }
 
-/** Returns a line to show the user, or null. */
-export async function handleHook(input: HookInput, deps: HookDeps): Promise<string | null> {
+export async function handleHook(input: HookInput, deps: HookDeps): Promise<HookAnswer> {
   const session = input.session_id
   const here = await connectedFolder(input.cwd)
 
   switch (input.hook_event_name) {
     case "SessionStart": {
       // A long conversation being shortened can happen in the middle of a turn.
-      if (input.source === "compact") return null
+      // The rule was in the part that is gone now.
+      if (input.source === "compact") return { person: null, claude: here ? CHECK_RULE : null }
       // Before the marks of a Claude Code that was killed are cleared away.
       const editor = here ? await whoEdited(here.dir) : "hand"
       if (here) await clearTurn(here.dir, session)
@@ -125,7 +140,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
         const repo = await checkoutAround(input.cwd)
         if (repo && (await mayConnectByItself(repo))) deps.startSync(repo, "hand")
       }
-      return null
+      return { person: null, claude: here ? CHECK_RULE : null }
     }
     case "UserPromptSubmit": {
       // Folders from the last turn are still here when its agents are running.
@@ -134,23 +149,33 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<stri
       const repo = here?.repo ?? (await checkoutAround(input.cwd))
       const notice = repo ? await takeNotice(repo) : null
       const message = here ? await startTurn(here, session, deps.claudePid) : null
-      return [notice, message].filter((line) => line !== null).join("\n") || null
+      return {
+        person: [notice, message].filter((line) => line !== null).join("\n") || null,
+        // The repo connected by itself after this conversation began, so Claude doesn't know the rule yet.
+        claude: here && notice !== null ? CHECK_RULE : null,
+      }
     }
+    case "SubagentStart":
+      if (here && input.agent_id) await markAgent(deps.claudePid, input.agent_id, here.repo)
+      return NOTHING
+    case "SubagentStop":
+      if (input.agent_id) await clearAgent(deps.claudePid, input.agent_id)
+      return NOTHING
     case "Stop":
     case "StopFailure":
     case "Interrupt":
       await endTurn(input, deps, withFolder(await readTurnFolders(session), here))
-      return null
+      return NOTHING
     case "SessionEnd": {
       // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
-      if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return null
+      if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return NOTHING
       // Also runs when nothing is going on, as when the desktop app puts a session away.
       const folders = await readTurnFolders(session)
       if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here))
-      return null
+      return NOTHING
     }
     default:
-      return null
+      return NOTHING
   }
 }
 

@@ -150,7 +150,7 @@ describe("when somebody else is working on the branch", () => {
   let url: string
 
   const say = (event: string) =>
-    handleHook({ hook_event_name: event, session_id: "s1", cwd: repo }, { claudePid: process.pid, startSync: () => undefined })
+    handleHook({ hook_event_name: event, session_id: "s1", cwd: repo }, { claudePid: process.pid, startSync: () => undefined }).then((answer) => answer.person)
   const sync = async (): Promise<string | undefined> => (await runSync({ repo, kind: "claude" }))?.outcome.state
   /** What Claude Code shows at the start of a turn. The turn then ends with a sync. */
   const turn = async (): Promise<string | null> => {

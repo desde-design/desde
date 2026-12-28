@@ -60,6 +60,8 @@ export interface Turn extends Owner {
   running: boolean
   /** Agents the last turn left running. */
   agents: number
+  /** How often Claude has looked at its work in Desde. */
+  checks?: number
   /** A sync of the turn also sent another session's work. */
   isShared?: boolean
 }
@@ -82,6 +84,11 @@ export async function setTurn(dir: string, session: string, pid: number, running
 export async function markShared(dir: string, session: string): Promise<void> {
   const turn = await readTurn(dir, session)
   if (turn) await writeJson(turnFile(dir, session), { ...turn, isShared: true } satisfies Turn)
+}
+
+export async function countCheck(dir: string, session: string): Promise<void> {
+  const turn = await readTurn(dir, session)
+  if (turn) await writeJson(turnFile(dir, session), { ...turn, checks: (turn.checks ?? 0) + 1 } satisfies Turn)
 }
 
 /** True while this session's turn is going on. */
@@ -110,6 +117,14 @@ export async function countActiveTurns(dir: string): Promise<number> {
     if (turn && (turn.running || turn.agents > 0) && (await alive(turn))) count++
   }
   return count
+}
+
+/** True while a session other than this one is at work on this checkout, or has agents that are. */
+export async function isOtherTurnActive(dir: string, session: string | undefined): Promise<boolean> {
+  const own = session === undefined ? null : await readTurn(dir, session)
+  // Who asks is at work too. When nobody knows which one that is, one is no reason.
+  const isOwnCounted = session === undefined || (own !== null && (own.running || own.agents > 0))
+  return (await countActiveTurns(dir)) > (isOwnCounted ? 1 : 0)
 }
 
 /** A Claude turn that has ended, until its work is saved as an entry. */
@@ -226,6 +241,14 @@ export interface AlsoWorking {
   changedAt: string
 }
 
+/** Where the prototype itself opens, without a key in the address. */
+export interface PrototypeAddress {
+  /** False when the server has no way to show unpushed work. */
+  canShow: boolean
+  /** Null when the server doesn't give it away. */
+  address: string | null
+}
+
 /** What the server last heard about this checkout, and what it answered. */
 export interface Here {
   /** The working version this checkout is on. */
@@ -236,7 +259,12 @@ export interface Here {
   /** The project's name in Desde. */
   project?: string
   /** Where that branch opens in Desde. */
-  address?: { branch: string; url: string }
+  address?: {
+    branch: string
+    url: string
+    /** Only after a check. */
+    prototype?: PrototypeAddress
+  }
 }
 
 export interface LastSync {
