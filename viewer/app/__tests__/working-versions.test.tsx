@@ -202,11 +202,11 @@ describe("the page of a project without a build", () => {
     expect(item.getAttribute("href")).toBe("/settings?section=claude-code")
   })
 
-  it("has no menu for someone who is signed out, because they see no branches", async () => {
+  it("has the menu for someone who is signed out too", async () => {
     render(<Page role={null} />)
     sendList()
     expect(await screen.findByRole("link", { name: /sign in/i })).toBeTruthy()
-    expect(screen.queryByRole("button", { name: "Choose a branch" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Choose a branch" })).toBeTruthy()
   })
 })
 

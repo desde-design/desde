@@ -10,6 +10,7 @@ import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
 import type { BuildQueue } from "../../build/build-queue"
 import { loadConfig } from "../../config"
 import { mintPrototypeCapability } from "../../serve/prototype-capability"
+import { ALLOW_PUBLIC_LINKS_KEY, invalidateInstanceSettingsCache } from "../../instance-settings"
 import { InMemoryStorage } from "../../storage/in-memory-storage"
 import type { Deployment, Project, User } from "../../storage/types"
 import type { WorkingVersions } from "../../working-versions/service"
@@ -116,6 +117,10 @@ describe("builds of branches", () => {
 
   const branches = async (cookie = people.viewer) =>
     (await get(`/api/v1/projects/${project.id}/branches`, cookie).expect(200)).body.branches as Record<string, unknown>[]
+  const publicLinksOff = async () => {
+    await storage.setInstanceSetting(ALLOW_PUBLIC_LINKS_KEY, "false")
+    invalidateInstanceSettingsCache(storage)
+  }
   const addressOf = async (name: string) => (await branches()).find((b) => b.branch === name)?.slug as string
 
   describe("the list", () => {
@@ -143,7 +148,9 @@ describe("builds of branches", () => {
       expect((await branches()).at(-1)).toMatchObject({ branch: "new", activeDeploymentId: null, latest: null })
     })
 
-    it("answers a person with only the public link as if the project was not there", async () => {
+    it("is the same for a person with only the public link, while public links are on", async () => {
+      expect((await get(`/api/v1/projects/${project.id}/branches`).expect(200)).body.branches).toEqual(await branches())
+      await publicLinksOff()
       const refused = await get(`/api/v1/projects/${project.id}/branches`)
       const unknown = await get("/api/v1/projects/none/branches")
       expect([refused.status, refused.text]).toEqual([unknown.status, unknown.text])
@@ -165,13 +172,18 @@ describe("builds of branches", () => {
       expect((await get(`/p/${slug}/`, people.viewer).expect(200)).text).toContain(`build ${next.id}`)
     })
 
-    it("answers a person with only the public link the same as an address that doesn't exist", async () => {
+    it("opens with only the public link, and without a key", async () => {
       const slug = await addressOf("feature/x")
+      expect((await get(`/p/${slug}/`).expect(200)).text).toContain(`build ${branch.id}`)
+    })
+
+    it("is the same as an address that doesn't exist for a person who may not open the project", async () => {
+      const slug = await addressOf("feature/x")
+      await publicLinksOff()
       const refused = await get(`/p/${slug}/`)
       const unknown = await get("/p/br-aaaaaaaaaaaaaaaa/")
       expect([refused.status, refused.text]).toEqual([unknown.status, unknown.text])
       expect(refused.status).toBe(404)
-      expect((await get("/p/acme/").expect(200)).text).toContain(`build ${main.id}`)
     })
 
     it("opens only for people on the list when the project is for invited people", async () => {
@@ -182,6 +194,7 @@ describe("builds of branches", () => {
 
     it("opens with a key for that branch and build, and a key for main doesn't open it", async () => {
       const slug = await addressOf("feature/x")
+      await storage.updateProject(project.id, { access: "all-members" })
       const key = mintPrototypeCapability({ secret: SECRET, slug, deploymentId: branch.id })
       expect((await get(`/p/${slug}/~c/${key}/`).expect(200)).text).toContain(`build ${branch.id}`)
       const mainKey = mintPrototypeCapability({ secret: SECRET, slug: "acme", deploymentId: main.id })
@@ -191,6 +204,8 @@ describe("builds of branches", () => {
     it("is a host of its own with a serve domain", async () => {
       await use({ VIEWER_SERVE_DOMAIN: "apps.test" })
       const slug = await addressOf("feature/x")
+      expect((await get("/", undefined, `${slug}.apps.test`).expect(200)).text).toContain(`build ${branch.id}`)
+      await storage.updateProject(project.id, { access: "all-members" })
       const key = mintPrototypeCapability({ secret: SECRET, slug, deploymentId: branch.id })
       expect((await get(`/?~c=${key}`, undefined, `${slug}.apps.test`).expect(200)).text).toContain(`build ${branch.id}`)
       await get("/", undefined, `${slug}.apps.test`).expect(404)
@@ -210,13 +225,17 @@ describe("builds of branches", () => {
       await use({ VIEWER_SERVE_DOMAIN: "apps.test" })
       const slug = await addressOf("feature/x")
       const one = await origin("?branch=feature%2Fx", people.viewer).expect(200)
-      expect(one.body).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, deploymentId: branch.id, capabilityRequired: true })
+      expect(one.body).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, deploymentId: branch.id, capabilityRequired: false })
       const own = await origin("", people.viewer).expect(200)
       expect(own.body).toMatchObject({ origin: "http://acme.apps.test", deploymentId: main.id, capabilityRequired: false })
       expect((await origin("?branch=main", people.viewer).expect(200)).body).toEqual(own.body)
+      expect((await origin("?branch=feature%2Fx").expect(200)).body).toEqual(one.body)
+      await storage.updateProject(project.id, { access: "all-members" })
+      expect((await origin("?branch=feature%2Fx", people.viewer).expect(200)).body).toMatchObject({ capabilityRequired: true })
     })
 
-    it.each(["prototype-origin", "prototype-origin/stream"])("answers %s 404 with only the public link, and for a branch that isn't there", async (route) => {
+    it.each(["prototype-origin", "prototype-origin/stream"])("answers %s 404 to a person who may not open the project, and for a branch that isn't there", async (route) => {
+      await publicLinksOff()
       const path = `/api/v1/projects/${project.id}/${route}`
       const refused = await get(`${path}?branch=feature%2Fx`)
       const unknown = await get(`${path}?branch=nope`, people.viewer)
@@ -272,14 +291,21 @@ describe("builds of branches", () => {
 
     it("has one branch's builds when asked for that branch", async () => {
       expect(await list("?branch=feature%2Fx", people.viewer)).toEqual([branch.id])
-      await get(`/api/v1/projects/${project.id}/deployments?branch=feature%2Fx`).expect(404)
+      expect(await list("?branch=feature%2Fx")).toEqual([branch.id])
     })
 
     it("adds the build a link names, so the link in an email about a branch opens its log", async () => {
       expect(await list(`?deployment=${branch.id}`, people.editor)).toEqual([branch.id, main.id])
       expect(await list(`?deployment=${main.id}`, people.editor)).toEqual([main.id])
-      // Nothing about a branch for a person with only the public link.
-      expect(await list(`?deployment=${branch.id}`)).toEqual([main.id])
+      expect(await list(`?deployment=${branch.id}`)).toEqual([branch.id, main.id])
+    })
+
+    it("has no log and no reason of a failure for a person with only the public link", async () => {
+      const failed = await built("feature/x", "failed")
+      await storage.updateDeployment(failed.id, { failureReason: "npm said no" })
+      const res = await get(`/api/v1/projects/${project.id}/deployments?branch=feature%2Fx`).expect(200)
+      expect(res.body.deployments[0]).toMatchObject({ id: failed.id, status: "failed" })
+      expect(res.text).not.toMatch(/npm said no|buildLog|failureReason|startedByUserId/)
     })
   })
 

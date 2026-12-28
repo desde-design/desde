@@ -804,7 +804,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | PATCH | `/api/v1/projects/:id` | editor or admin, project readable | Update name / repoUrl / access |
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `project-resolve.ts`. |
 | GET | `/api/v1/projects/:id/deployments` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
-| GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one. 404 for someone who has only a public link |
+| GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one |
 | POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
 | POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
@@ -1048,7 +1048,8 @@ server of its own. Every other branch keeps its last build, and loses it when
 the branch is deleted on GitHub. Files of older builds are removed.
 
 Each branch has one link, `/project/{slug}/{branch}`. `/project/{slug}` is the
-main branch. A public link opens the main branch only.
+main branch. A public link opens the main branch, every pushed branch, and the
+comments on them, without signing in. It never opens unpushed work.
 
 ### Unpushed work from Claude Code
 

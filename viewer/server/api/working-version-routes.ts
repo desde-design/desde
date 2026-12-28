@@ -3,14 +3,11 @@ import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
 import {
   branchOf,
-  canReadProject,
-  loadProjectReadPolicy,
-  makeProjectMembership,
   PROJECT_NOT_FOUND,
   resolveReadContext,
 } from "../auth/authorize"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
-import { pushedLines, withBranchAccess } from "../serve/branch-address"
+import { pushedLines } from "../serve/branch-address"
 import { createRequestAddress } from "../serve/shell-origin"
 import { createShown, versionsCanRun } from "../serve/shown"
 import { shownKey } from "../serve/shown-key"
@@ -65,23 +62,12 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     return found ? { ...found, user } : null
   }
 
-  /** Why this project can't have working versions here, or null. */
-  const reasonAgainst = (req: Request, project: Project): string | null => {
+  /** Why this person can't have working versions of this project here, or null. Somebody without an account has none anywhere. */
+  const reasonAgainst = (req: Request, project: Project, user: User | null): string | null => {
     if (!project.repoConfig) return "This project was uploaded, so it has no branches."
-    return versionsCanRun(addressFor(req))
+    return user === null || versionsCanRun(addressFor(req))
       ? null
       : "Unpushed work needs an address of its own, and every prototype on this server shares one."
-  }
-
-  /** The main branch, and the others this person can open. None with only a public link (X40). */
-  const pushed = async (user: User | null, project: Project) => {
-    const mayOpenBranches = await canReadProject(
-      { user, isAdmin: false },
-      withBranchAccess(project),
-      makeProjectMembership(deps.storage),
-      await loadProjectReadPolicy(deps.storage),
-    )
-    return pushedLines(deps.storage, deps.github.buildQueue, project, mayOpenBranches)
   }
 
   /** An open page keeps looking for pushes that GitHub can't tell this server about, at most once a minute. */
@@ -153,9 +139,14 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     send()
   }
 
+  /** Everything in the branch menu: the pushed branches, and this person's own unpushed work. */
   router.get("/projects/:id/working-versions/stream", async (req, res) => {
-    const user = await person(req, res)
-    if (!user) return
+    const ctx = await resolveReadContext(deps, req)
+    if ("error" in ctx) {
+      res.status(401).json({ error: ctx.error })
+      return
+    }
+    const { user } = ctx
     const projectId = String(req.params.id)
     const project = await versions.readableProject(user, projectId)
     if (!project) {
@@ -164,13 +155,14 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     }
     void versions.refresh(project).catch(notFetched)
     await stream(req, res, projectId, "versions", async () => {
-      const now = await deps.storage.getUser(user.id)
+      const found = user && (await deps.storage.getUser(user.id))
+      const now = found?.status === "active" ? found : null
       const current = await versions.readableProject(now, projectId)
       return current
         ? {
-            versions: await versions.list(projectId, user.id),
-            unavailable: reasonAgainst(req, current),
-            ...(await pushed(now, current)),
+            versions: now ? await versions.list(projectId, now.id) : [],
+            unavailable: reasonAgainst(req, current, now),
+            ...(await pushedLines(deps.storage, deps.github.buildQueue, current)),
           }
         : null
     })

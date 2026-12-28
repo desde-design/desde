@@ -10,15 +10,11 @@ import * as tar from "tar"
 import type { AppDeps } from "../create-app"
 import {
   branchOf,
-  canReadProject,
   getRequestContext,
   hasProjectManageAuthority,
-  loadProjectReadPolicy,
-  makeProjectMembership,
   requireReadableProject,
   resolveReadContext,
 } from "../auth/authorize"
-import { withBranchAccess } from "../serve/branch-address"
 import { pruneSupersededCheckouts } from "../build/checkouts"
 import { pruneSupersededDeploymentAssets, publishOutputDir } from "../build/publish-output"
 import { scanOutputTreeForRootAbsoluteAssets } from "../build/root-absolute-scan"
@@ -293,22 +289,14 @@ export function createDeploymentsRoutes(
 
     // The project's own builds are the main branch's and uploads. Any other
     // branch is asked for by name, and `?deployment=` adds the one build that a
-    // link in an email is about, for someone who can open branches.
+    // link in an email is about.
     const all = await deps.storage.listDeployments(project.id)
     // Without a repo, the main branch is the one whose build the project still opens.
     const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeDeploymentId)?.branch
-    const linked = (await canReadProject(
-      ctx,
-      withBranchAccess(project),
-      makeProjectMembership(deps.storage),
-      await loadProjectReadPolicy(deps.storage),
-    ))
-      ? req.query.deployment
-      : undefined
     const deployments = all.filter((d) =>
       branch !== undefined && branch !== main
         ? d.branch === branch
-        : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === linked,
+        : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === req.query.deployment,
     )
     res.json({
       deployments: canManage ? deployments : deployments.map(toReaderDeployment),

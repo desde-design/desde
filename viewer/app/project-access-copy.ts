@@ -39,7 +39,7 @@ export const ACCESS_LABELS: Record<ProjectAccessValue, string> = {
 export const ACCESS_DESCRIPTIONS: Record<ProjectAccessValue, string> = {
   "all-members": "Everyone in this viewer can open and comment.",
   invited: "Only people who were added can open this project.",
-  "public-link": "Anyone with the link can view. No sign-in needed.",
+  "public-link": "Anyone with the link can open every pushed branch and read its comments. No sign-in needed.",
 }
 
 /**

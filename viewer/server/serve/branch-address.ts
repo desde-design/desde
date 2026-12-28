@@ -5,20 +5,13 @@ import type { Deployment, Project, ProjectBranch, StorageAdapter } from "../stor
 const LABEL = /^br-([a-z0-9]{16})$/
 
 /**
- * The project's public link opens the main branch and nothing else (X40), so
- * for a branch the project counts as one that takes a signed-in person.
- */
-export function withBranchAccess(project: Project): Project {
-  return { ...project, access: project.access === "public-link" ? "all-members" : project.access }
-}
-
-/**
  * A pushed branch as if it were a project of its own: served under
  * `br-<id>` where the project has its slug, and showing the branch's build.
- * Everything that serves a project then serves a branch by the same rules.
+ * Everything that serves a project then serves a branch by the same rules, and
+ * whoever can open the project can open every pushed branch of it.
  */
 export function branchAsProject(project: Project, branch: ProjectBranch): Project {
-  return { ...withBranchAccess(project), slug: `br-${branch.id}`, activeDeploymentId: branch.activeDeploymentId }
+  return { ...project, slug: `br-${branch.id}`, activeDeploymentId: branch.activeDeploymentId }
 }
 
 /** A project's branch by name. The main branch is the project itself, and `null` is no such branch. */
@@ -81,12 +74,11 @@ export interface PushedLine {
   pushedAt: string | null
 }
 
-/** The main branch, and the other pushed branches when this person may open them. */
+/** The main branch, and the other pushed branches. The caller checks who may see them. */
 export async function pushedLines(
   storage: StorageAdapter,
   queue: Pick<BuildQueue, "isWaiting"> | undefined,
   project: Project,
-  mayOpenBranches: boolean,
 ): Promise<{ main: PushedLine; branches: (PushedLine & { branch: string })[] }> {
   const builds = await storage.listDeployments(project.id)
   const main = project.repoConfig?.branch ?? null
@@ -97,7 +89,7 @@ export async function pushedLines(
     const isWaiting = branch !== null && queue?.isWaiting(project.id, branch) === true
     return { branch, state: newestBuildState(newest, isWaiting), pushedAt: samePush.at(-1)?.createdAt ?? null }
   }
-  const others = mayOpenBranches ? await pushedBranches(storage, queue, project) : []
+  const others = await pushedBranches(storage, queue, project)
   return { main: line(main), branches: others.map(({ branch }) => line(branch)) }
 }
 

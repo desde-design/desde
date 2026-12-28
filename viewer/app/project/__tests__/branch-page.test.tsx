@@ -159,9 +159,17 @@ describe("the History tab", () => {
 })
 
 describe("a branch's build", () => {
-  it("opens with a key, also in a project anyone with the link can open", async () => {
-    render(open(BUILD))
+  it("opens with a key, unless anyone with the link can open the project", async () => {
+    const { rerender } = render(open({ ...BUILD, access: "all-members" }))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/?~c=build-key`)
+    rerender(open({ ...BUILD, deploymentId: "d2", capability: null, capabilityRequired: false }))
+    expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/`)
+  })
+
+  it("says that the project is public, but not beside your own unpushed work", async () => {
+    const { rerender } = render(open(BUILD))
+    expect(await screen.findByTestId("public-notice")).toBeTruthy()
+    rerender(open(OWN_WORK))
     await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
     expect(screen.queryByTestId("public-notice")).toBeNull()
   })
@@ -203,12 +211,13 @@ describe("an open page", () => {
   })
 
   it("stays on the same screen from unpushed work to the build, to a newer build, and back", () => {
+    const build: ReviewShellProject = { ...BUILD, access: "all-members" }
     const { rerender } = render(open(OWN_WORK))
     say(VERSION_ORIGIN, "ROUTE_CHANGED", { url: `${VERSION_ORIGIN}/workspaces?~c=own-key&tab=all` })
-    rerender(open(BUILD))
+    rerender(open(build))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/workspaces?~c=build-key&tab=all`)
     // Nobody moved since: the next one opens there too.
-    rerender(open({ ...BUILD, deploymentId: "d2", capability: "next-key" }))
+    rerender(open({ ...build, deploymentId: "d2", capability: "next-key" }))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/workspaces?~c=next-key&tab=all`)
     say(BUILD_ORIGIN, "ROUTE_CHANGED", { url: `${BUILD_ORIGIN}/settings?~c=next-key` })
     rerender(open(OWN_WORK))

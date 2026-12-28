@@ -77,8 +77,7 @@ export function FirstBuild({
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <AppHeader href="/">
-        {/* Somebody without an account has no unpushed work here, and sees no branches. */}
-        {user && list ? (
+        {list ? (
           <LaptopNotice line={laptopLine} side="bottom" className="flex min-w-0">
             <VersionMenu slug={project.slug} list={list} current={branch ?? null} onOpenChange={setMenuOpen} />
           </LaptopNotice>

@@ -300,7 +300,7 @@ export function ReviewShell({
   useFollowLink(project.shown, shown)
   /** The working version on screen, or null for a build. */
   const openVersion = liveVersion ?? project.version ?? null
-  // A public link, and everything recorded with the project itself, is about the main branch's build only.
+  // Everything recorded with the project itself is about the main branch's build only.
   const isMainBuild = openVersion === null && project.servedAs === undefined
 
   // A branch that got another name on the laptop has another link.
@@ -469,10 +469,9 @@ export function ReviewShell({
       prototypeOrigin: liveOrigin.origin,
       mode: liveOrigin.mode,
       capability: project.capability,
-      // A public link opens the main branch's build and nothing else (X40).
+      // A public link opens every pushed branch, and nobody's unpushed work.
       anonymouslyReadable:
         project.version === undefined &&
-        project.servedAs === undefined &&
         prototypeAnonymouslyReadable(project.access, project.publicLinksEnabled),
     }),
     [
@@ -946,7 +945,7 @@ export function ReviewShell({
   // open with no sign-in configured at all: every visitor's first sight of
   // the product was a warning that its intended configuration was a mistake.
   const effectivelyPublic =
-    isMainBuild &&
+    openVersion === null &&
     liveAccess === "public-link" &&
     project.publicLinksEnabled &&
     !currentUserLoading &&

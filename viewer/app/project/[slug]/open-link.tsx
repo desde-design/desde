@@ -183,7 +183,7 @@ export async function OpenLink({
   const deploymentId = origin.deploymentId ?? shown.deploymentId
   const isMain = shown.slug === project.slug
   const capability =
-    isMain && prototypeAnonymouslyReadable(project.access, publicLinksEnabled)
+    prototypeAnonymouslyReadable(project.access, publicLinksEnabled)
       ? null
       : mintPrototypeCapability({ secret: config.sessionSecret, slug: shown.slug, deploymentId })
 

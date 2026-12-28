@@ -203,8 +203,8 @@ describe("working versions", () => {
   }
 
   /** Opens a stream the way a page does. `events` is what it has sent so far. */
-  const follow = async (user: User, path: string, sent: Record<string, string> = {}) => {
-    const headers = { host: "desde.test", ...(await session(user)), ...sent }
+  const follow = async (user: User | null, path: string, sent: Record<string, string> = {}) => {
+    const headers = { host: "desde.test", ...(user ? await session(user) : {}), ...sent }
     let text = ""
     let ended = false
     const req = request({ host: "127.0.0.1", port, path: `/api/v1${path}`, headers }, (res) => {
@@ -1347,15 +1347,39 @@ describe("working versions", () => {
       expect(await shows(people.ana, "main")).toEqual(live)
     })
 
-    it("opens main, and no other branch, for a person with only the public link", async () => {
+    it("opens every pushed branch for a person with only the public link, and nobody's unpushed work", async () => {
       await storage.updateProject(project.id, { access: "public-link" })
       await storage.createDeployment({ projectId: project.id, branch: "main" })
       await storage.addProjectBranch(project.id, "pushed")
       expect(await shows(null, null)).toEqual(firstBuild("building"))
       expect(await shows(null, "main")).toEqual(firstBuild("building"))
       expect(await shows(people.ana, "pushed")).toEqual(firstBuild("none"))
-      expect((await ask(null, "pushed")).body).toBe((await ask(null, "never-there")).body)
-      expect(await shows(null, "pushed")).toBe(404)
+      expect(await shows(null, "pushed")).toEqual(firstBuild("none"))
+      await counted(mo.id, mo.sync)
+      expect(await shows(null)).toBe(404)
+      expect((await ask(null)).body).toBe((await ask(null, "never-there")).body)
+    })
+
+    it("lists the pushed branches for a person with only the public link, without anything about unpushed work", async () => {
+      await counted(mo.id, mo.sync)
+      await storage.createDeployment({ projectId: project.id, branch: "pushed" })
+      await storage.addProjectBranch(project.id, "pushed")
+      const path = `/projects/${project.id}/working-versions/stream`
+      expect((await call("GET", `/api/v1${path}`)).status).toBe(404)
+      await storage.updateProject(project.id, { access: "public-link" })
+      const { events, ended } = await follow(null, path)
+      const visible = {
+        versions: [],
+        unavailable: null,
+        main: { branch: "main", state: "none", pushedAt: null },
+        branches: [{ branch: "pushed", state: "building", pushedAt: expect.any(String) }],
+      }
+      expect(events()).toEqual([visible])
+      await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
+      expect((await follow(null, path)).events()).toEqual([visible])
+      await storage.updateProject(project.id, { access: "all-members" })
+      bus.emitBuilds(project.id)
+      await waitFor(() => expect(ended()).toBe(true))
     })
 
     it("has no branches in an uploaded project", async () => {

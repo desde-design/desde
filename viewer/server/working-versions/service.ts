@@ -361,7 +361,10 @@ export function createWorkingVersions(deps: {
     own,
     async readableProject(user, projectId) {
       const project = await storage.getProject(projectId)
-      return project && (await canRead(user, project)) ? project : null
+      const ctx = { user: user?.status === "active" ? user : null, isAdmin: false }
+      return project && (await canReadProject(ctx, project, makeProjectMembership(storage), await loadProjectReadPolicy(storage)))
+        ? project
+        : null
     },
     readable,
     async toShow(user, project, branch, { built, state }) {

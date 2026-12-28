@@ -1,6 +1,6 @@
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
 import type { AppDeps } from "../create-app"
-import { newestBuildState, projectAtBranch, withBranchAccess } from "./branch-address"
+import { newestBuildState, projectAtBranch } from "./branch-address"
 import type { resolveOrigins } from "./prototype-origin-resolve"
 import type { FirstBuildState, Shown } from "./shown-key"
 
@@ -31,13 +31,7 @@ export function createShown(
     const main = project.repoConfig?.branch
     if (branch !== undefined && main === undefined) return null
     const own = branch === undefined || branch === main
-    const readable = await canReadProject(
-      ctx,
-      own ? project : withBranchAccess(project),
-      makeProjectMembership(storage),
-      await loadProjectReadPolicy(storage),
-    )
-    if (!readable) return null
+    if (!(await canReadProject(ctx, project, makeProjectMembership(storage), await loadProjectReadPolicy(storage)))) return null
 
     const pushed = own ? project : await projectAtBranch(storage, project, branch)
     const builds = await storage.listDeployments(project.id)

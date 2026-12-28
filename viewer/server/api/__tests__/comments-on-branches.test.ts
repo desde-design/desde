@@ -170,7 +170,7 @@ describe("comments belong to a branch", () => {
       await storage.addProjectBranch(projectId, "local")
       expect(await seen(asBob, "local")).toEqual(["on local"])
       expect(await seen(admin, "local")).toEqual(["on local"])
-      expect(await seen(publicLink, "local")).toBe(404)
+      expect(await seen(publicLink, "local")).toEqual(["on local"])
     })
   })
 
@@ -181,7 +181,7 @@ describe("comments belong to a branch", () => {
   describe("who can read, edit, resolve, reply to and delete", () => {
     const cases: [string, ProjectAccess, "public" | "bob" | "admin", string, boolean][] = [
       ["a public link", "public-link", "public", "on main", true],
-      ["a public link", "public-link", "public", "on pushed", false],
+      ["a public link", "public-link", "public", "on pushed", true],
       ["a public link", "public-link", "public", "on local", false],
       ["a member", "public-link", "bob", "on main", true],
       ["a member", "public-link", "bob", "on pushed", true],
@@ -244,14 +244,18 @@ describe("comments belong to a branch", () => {
       await request(stable.app).delete(url(`/${id}`)).set(asAnn).expect(204)
     })
 
-    it("a public link writes on the main branch, and nowhere else", async () => {
+    it("a public link writes and reads on every pushed branch, and nowhere else", async () => {
       await project("public-link")
       expect((await post(publicLink, "hi")).status).toBe(201)
       expect((await post(publicLink, "hi", "main")).status).toBe(201)
-      const refused = await post(publicLink, "hi", "pushed")
+      expect((await post(publicLink, "on pushed", "pushed")).status).toBe(201)
+      expect(await seen(publicLink, "pushed")).toEqual(["on pushed"])
+      await post(asAnn, "on local", "local")
+      const refused = await post(publicLink, "hi", "local")
+      expect(await seen(publicLink, "local")).toBe(404)
       expect(refused.status).toBe(404)
       expect(refused.body).toEqual((await post(publicLink, "hi", "nope")).body)
-      expect(await storage.listComments(projectId)).toHaveLength(2)
+      expect(await storage.listComments(projectId)).toHaveLength(4)
     })
   })
 
@@ -266,11 +270,13 @@ describe("comments belong to a branch", () => {
       await storage.addProjectBranch(projectId, "other")
       for (const as of [asAnn, asBob, publicLink]) expect(await seen(as)).toEqual(["on main"])
       expect(await seen(asBob, "other")).toEqual([])
+      expect(await seen(publicLink, "pushed")).toBe(404)
     })
 
     it("they are kept, and are back when the branch is pushed again", async () => {
       await storage.addProjectBranch(projectId, "pushed")
       expect(await seen(asBob, "pushed")).toEqual(["on pushed"])
+      expect(await seen(publicLink, "pushed")).toEqual(["on pushed"])
       expect(await seen(publicLink)).toEqual(["on main"])
     })
 
@@ -283,12 +289,11 @@ describe("comments belong to a branch", () => {
   })
 
   describe("the main branch", () => {
-    it("a branch that becomes the main one keeps its comments from the public link", async () => {
+    it("a branch that becomes the main one brings its comments along", async () => {
       await project("public-link")
       await threeComments()
       await setMain("pushed")
-      expect(await seen(asBob)).toEqual(["on main", "on pushed"])
-      expect(await seen(publicLink)).toEqual(["on main"])
+      for (const as of [asBob, publicLink]) expect(await seen(as)).toEqual(["on main", "on pushed"])
     })
 
     it("an uploaded project has one list, whatever branch an Editor names", async () => {
@@ -303,8 +308,7 @@ describe("comments belong to a branch", () => {
       await project("public-link")
       await threeComments()
       await storage.clearProjectRepoConfig(projectId)
-      expect(await seen(asBob)).toEqual(["on main", "on pushed"])
-      expect(await seen(publicLink)).toEqual(["on main"])
+      for (const as of [asBob, publicLink]) expect(await seen(as)).toEqual(["on main", "on pushed"])
     })
   })
 
@@ -376,7 +380,11 @@ describe("comments belong to a branch", () => {
     })
 
     it("a branch this person can't open is not found", async () => {
-      expect(await listen(publicLink, "pushed", async () => {})).toBe("404")
+      expect(await listen(publicLink, "local", async () => {})).toBe("404")
+    })
+
+    it("tells a person with only the public link about a comment on a pushed branch", async () => {
+      expect(await listen(publicLink, "pushed", () => post(asAnn, "on pushed", "pushed"))).toBe(1)
     })
 
     it("lets go of both signals when the page closes", async () => {
