@@ -297,7 +297,6 @@ export function ReviewShell({
     buildNews,
     historyMark,
   } = useLivePrototypeOrigin(project.id, initialOrigin, { versionId: project.version?.id, branch: project.branch })
-  useFollowLink(project.shown, shown)
   /** The working version on screen, or null for a build. */
   const openVersion = liveVersion ?? project.version ?? null
   // Everything recorded with the project itself is about the main branch's build only.
@@ -312,7 +311,6 @@ export function ReviewShell({
     wentTo.current = branchNow
     replaceLink(branchHref(project.slug, branchNow))
   }, [project.slug, project.branch, branchNow, replaceLink])
-  const laptopLine = useFollowLaptop(project.slug, project.branch, laptop)
   const sideOfPanel = useSideOfPanel()
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
   const versions = useWorkingVersions(project.id, versionMenuOpen)
@@ -1476,6 +1474,8 @@ export function ReviewShell({
   }, [popupAnchorRect, popupAnchor?.inIframe, iframeOffset])
 
   const isPopupVisible = !!activeComment || !!draft
+  useFollowLink(project.shown, shown, isPopupVisible)
+  const laptopLine = useFollowLaptop(project.slug, project.branch, laptop, isPopupVisible)
 
   return (
     /*

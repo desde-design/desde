@@ -77,13 +77,15 @@ export function LaptopNotice({ line, side, children, className }: LaptopNoticePr
           <span className="min-w-0 flex-1 break-words">
             {line.text}{" "}
             {/* `inline-block` keeps the link on one line where it fits. */}
-            <Link
-              href={line.link.href}
-              prefetch={false}
-              className="inline-block max-w-full underline underline-offset-2 hover:no-underline"
-            >
-              {line.link.label}
-            </Link>
+            {line.link === null ? null : (
+              <Link
+                href={line.link.href}
+                prefetch={false}
+                className="inline-block max-w-full underline underline-offset-2 hover:no-underline"
+              >
+                {line.link.label}
+              </Link>
+            )}
           </span>
           <Button
             variant="ghost"

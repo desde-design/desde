@@ -71,8 +71,8 @@ export function FirstBuild({
   const [menuOpen, setMenuOpen] = useState(false)
   const list = useWorkingVersions(project.id, menuOpen)
   const { shown, laptop } = useShown(project.id, branch)
-  useFollowLink(`first-build:${state}`, shown)
-  const laptopLine = useFollowLaptop(project.slug, branch, laptop)
+  useFollowLink(`first-build:${state}`, shown, false)
+  const laptopLine = useFollowLaptop(project.slug, branch, laptop, false)
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">

@@ -7,8 +7,10 @@ import { useRouterRefresh } from "./use-router-refresh"
 /**
  * Asks for the page again when its link shows something else than what the page
  * was rendered with. Both are the one word from `server/serve/shown.ts`.
+ *
+ * It waits while a comment is open, because a half-written one is only in the page.
  */
-export function useFollowLink(rendered: string | undefined, now: string | null): void {
+export function useFollowLink(rendered: string | undefined, now: string | null, isCommentOpen: boolean): void {
   const refresh = useRouterRefresh()
   const asked = useRef<string | null>(null)
   useEffect(() => {
@@ -16,10 +18,10 @@ export function useFollowLink(rendered: string | undefined, now: string | null):
       asked.current = null
       return
     }
-    if (asked.current === now) return
+    if (asked.current === now || isCommentOpen) return
     asked.current = now
     refresh()
-  }, [rendered, now, refresh])
+  }, [rendered, now, isCommentOpen, refresh])
 }
 
 /** What a link shows now, and where the reader's laptop is, for a page without a prototype in it. */

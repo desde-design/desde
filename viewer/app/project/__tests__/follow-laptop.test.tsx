@@ -49,13 +49,27 @@ const VERSION: WorkingVersionSummary = {
   installFailed: null,
 }
 
+const COMMENT = {
+  id: "c1",
+  projectId: ID,
+  body: "Is this right?",
+  author: { displayName: "Ana" },
+  position: { anchorSelector: "h1", page: "/", anchorX: 0, anchorY: 0 },
+  mentions: [],
+  replies: [],
+  resolved: false,
+  branch: "feature-x",
+  createdAt: "2026-12-23T10:00:00Z",
+  updatedAt: "2026-12-23T10:00:00Z",
+}
+
 function Page({ children }: { children: ReactNode }): ReactNode {
   const base = `/api/v1/projects/${ID}`
   const user = { id: "u1", role: "viewer", email: "a@example.com", displayName: "A", avatarUrl: "", provider: "email", createdAt: "" }
   useFetchOverride(
     routeTable({
       "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: null }),
-      [`GET ${base}/comments`]: ok({ comments: [] }),
+      [`GET ${base}/comments`]: ok({ comments: [COMMENT] }),
       [`GET ${base}/participants`]: ok({ participants: [] }),
       [`GET ${base}/deployments`]: ok({ deployments: [] }),
       [`GET ${base}`]: ok({ id: ID, name: "Demo" }),
@@ -88,6 +102,7 @@ const goesTo = (name: string) => screen.getByRole("link", { name }).getAttribute
 beforeEach(() => {
   installFakeEventSource()
   router.replace.mockClear()
+  router.refresh.mockClear()
   window.sessionStorage.clear()
 })
 afterEach(() => {
@@ -209,6 +224,62 @@ describe("a page goes where the laptop changes something", () => {
     )
     hear("laptop", changed("feature-x", "feature-y", 1))
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
+  })
+})
+
+describe("while a comment is open", () => {
+  const WAITS = "Your laptop is working on branch feature-y. This page opens it when you close the comment."
+  const openComment = async (): Promise<void> => {
+    fireEvent.click(await screen.findByText("Is this right?"))
+    expect(outside()).not.toBeNull()
+  }
+  /** What covers the page while a comment is open. A click on it closes the comment. */
+  const outside = () => document.querySelector(".fixed.inset-0.z-40")
+  const closeComment = (): void => void fireEvent.click(outside()!)
+
+  it("the page waits, says so, and goes there when the comment is closed", async () => {
+    const { rerender } = render(link("feature-x"))
+    hear("laptop", laptop("feature-x", true))
+    await openComment()
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    expect(router.replace).not.toHaveBeenCalled()
+    expect(says()?.trim()).toBe(WAITS)
+    closeComment()
+    expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
+    rerender(link("feature-y"))
+    expect(says()).toBe(WENT("feature-y", "feature-x"))
+  })
+
+  it("the page has nowhere to go when the laptop is back before that", async () => {
+    render(link("feature-x"))
+    hear("laptop", laptop("feature-x", true))
+    await openComment()
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    hear("laptop", changed("feature-x", "feature-x", 2))
+    expect(says()).toBeUndefined()
+    closeComment()
+    expect(router.replace).not.toHaveBeenCalled()
+  })
+
+  it("the note can be closed, and the page still goes there", async () => {
+    render(link("feature-x"))
+    hear("laptop", laptop("feature-x", true))
+    await openComment()
+    hear("laptop", changed("feature-x", "feature-y", 1))
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(says()).toBeUndefined()
+    closeComment()
+    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
+  })
+
+  it("new content of the same branch waits too", async () => {
+    render(link("feature-x"))
+    hear("shown", "build")
+    await openComment()
+    hear("shown", "version")
+    expect(router.refresh).not.toHaveBeenCalled()
+    closeComment()
+    expect(router.refresh).toHaveBeenCalledTimes(1)
   })
 })
 

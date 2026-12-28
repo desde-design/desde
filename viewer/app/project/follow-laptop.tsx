@@ -121,8 +121,14 @@ export function FollowLaptopProvider({ children }: { children: ReactNode }) {
 
 export interface LaptopLine {
   text: string
-  link: { href: string; label: string }
+  link: { href: string; label: string } | null
   close(): void
+}
+
+/** The laptop's last change, if this page doesn't know of it yet and shows another branch. */
+function changeElsewhere(seen: Seen | null, laptop: LaptopState | null): LaptopState["changed"] {
+  const changed = laptop?.changed ?? null
+  return seen !== null && changed !== null && changed.at > seen.at && changed.branch !== laptop?.page ? changed : null
 }
 
 /**
@@ -132,12 +138,21 @@ export interface LaptopLine {
  *
  * The server says where the last change was, and when. So a page goes along
  * once for each change, and a page the reader went back to stays until the next.
+ *
+ * It waits while a comment is open, because a half-written one is only in the page.
  */
-export function useFollowLaptop(slug: string, branch: string | undefined, laptop: LaptopState | null): LaptopLine | null {
+export function useFollowLaptop(
+  slug: string,
+  branch: string | undefined,
+  laptop: LaptopState | null,
+  isCommentOpen: boolean,
+): LaptopLine | null {
   const alone = useMemory()
   const { lastSeen, lastPlace, move, setMove, isPicked, setIsPicked, closed, setClosed, setAnnounced } = useContext(Context) ?? alone
   const closedOn = closed[slug] ?? null
   const replace = useRouterReplace()
+  /** The change whose waiting note was closed. */
+  const [hiddenChange, setHiddenChange] = useState<number | null>(null)
 
   useEffect(() => {
     const before = lastPlace.read()
@@ -153,23 +168,36 @@ export function useFollowLaptop(slug: string, branch: string | undefined, laptop
     const { page, changed, since } = laptop
     const last = lastSeen.read()
     const before = last?.slug === slug ? last : null
-    lastSeen.write({ slug, since, at: Math.max(changed?.at ?? 0, before?.at ?? 0) })
+    const next = changeElsewhere(before, laptop)
+    const mustWait = next !== null && isCommentOpen
+    // A change that has to wait stays new.
+    lastSeen.write({ slug, since, at: mustWait ? (before?.at ?? 0) : Math.max(changed?.at ?? 0, before?.at ?? 0) })
     // A page that was just loaded shows what was asked for.
     if (before === null) return
     // The server has started again, which is like a page that was just loaded.
     if (before.since !== since) setIsPicked(false)
-    if (changed === null || changed.at <= before.at || changed.branch === page) return
+    if (next === null || mustWait) return
     const href = branch === undefined ? `/project/${encodeURIComponent(slug)}` : branchHref(slug, branch)
-    setMove({ from: { branch: page, href }, to: changed.branch })
-    replace(branchHref(slug, changed.branch))
-  }, [slug, branch, laptop, lastSeen, setMove, setIsPicked, replace])
+    setMove({ from: { branch: page, href }, to: next.branch })
+    replace(branchHref(slug, next.branch))
+  }, [slug, branch, laptop, isCommentOpen, lastSeen, setMove, setIsPicked, replace])
 
   useEffect(() => {
     if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosed(slug, null)
   }, [slug, laptop, closedOn, setClosed])
 
   let line: LaptopLine | null = null
-  if (move !== null && branch === move.to) {
+  const seen = lastSeen.read()
+  const waiting = isCommentOpen && seen?.slug === slug ? changeElsewhere(seen, laptop) : null
+  if (waiting !== null) {
+    if (waiting.at !== hiddenChange) {
+      line = {
+        text: `Your laptop is working on branch ${waiting.branch}. This page opens it when you close the comment.`,
+        link: null,
+        close: () => setHiddenChange(waiting.at),
+      }
+    }
+  } else if (move !== null && branch === move.to) {
     line = {
       text: `Your laptop is working on branch ${move.to}, so this page opened it.`,
       link: { href: move.from.href, label: `Back to ${move.from.branch}` },
