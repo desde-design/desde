@@ -206,6 +206,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
   return {
     ensure: () => Promise.reject(new Error("not used by this route")),
     touch: () => {},
+    setPageOpen: () => {},
     withLease: (_id, fn) => fn(),
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),

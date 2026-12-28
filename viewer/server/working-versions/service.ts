@@ -120,6 +120,7 @@ export interface WorkingVersions {
    * starts a version only then. One that arrived while no page was open starts
    * it now: after a server restart, a sync can be faster than the open page.
    * So does a page that `lostItsServer`: it was open while the server restarted.
+   * Once no page is open, the version makes room when another needs the memory.
    */
   pageOpened(version: WorkingVersion, project: Project, lostItsServer?: boolean): () => void
   /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
@@ -501,13 +502,18 @@ export function createWorkingVersions(deps: {
     },
     pageOpened(version, project, lostItsServer = false) {
       openPages.set(version.id, (openPages.get(version.id) ?? 0) + 1)
+      launcher.setPageOpen(version.id, true)
       if (lostItsServer || notStarted.has(version.id)) {
         void start(version, project).catch((error: unknown) => console.error(`[viewer] working version ${version.id}:`, error))
       }
       return () => {
         const left = (openPages.get(version.id) ?? 1) - 1
-        if (left > 0) openPages.set(version.id, left)
-        else openPages.delete(version.id)
+        if (left > 0) {
+          openPages.set(version.id, left)
+          return
+        }
+        openPages.delete(version.id)
+        launcher.setPageOpen(version.id, false)
       }
     },
     subscribe(projectId, listener) {

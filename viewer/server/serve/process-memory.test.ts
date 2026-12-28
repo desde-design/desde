@@ -63,6 +63,39 @@ describe("one memory budget for every prototype", () => {
     expect(procs.status("a").state).toBe("running")
   })
 
+  it("stops one that nobody has open before one that is open, but not after a reload", async () => {
+    let now = 1_000_000
+    const start = await setup({ memoryBudget: 2 * EXPECTED_BYTES, inUseMs: 60_000, now: () => now })
+    await start("a")
+    await start("b")
+    procs.setPageOpen("b", false)
+    now += 5000
+    procs.setPageOpen("b", true)
+    now += 20_000
+    await expect(start("c")).rejects.toThrow("in use")
+    procs.setPageOpen("b", false)
+    now += 9000
+    await expect(start("c")).rejects.toThrow("in use")
+    // A sync uses it, but nobody looks at it.
+    procs.touch("b")
+    now += 1000
+    await start("c")
+    expect(["a", "b", "c"].map((id) => procs.status(id).state)).toEqual(["running", "stopped", "running"])
+    expect(procs.pausedFor("b")).toBe("memory")
+  })
+
+  it("stops the one nobody has open, also when an open one was unused for longer", async () => {
+    let now = 1_000_000
+    const start = await setup({ memoryBudget: 2 * EXPECTED_BYTES, inUseMs: 60_000, now: () => now })
+    await start("a")
+    now += 100_000
+    await start("b")
+    procs.setPageOpen("b", false)
+    now += 10_000
+    await start("c")
+    expect(["a", "b"].map((id) => procs.status(id).state)).toEqual(["running", "stopped"])
+  })
+
   it("says how much is in use, logs it once, and stops waiting when there is room", async () => {
     let now = 1_000_000
     const log = vi.spyOn(console, "warn").mockImplementation(() => undefined)
@@ -85,7 +118,7 @@ describe("one memory budget for every prototype", () => {
     const page = memoryWaitPage({ used: 7.6 * 1024 * MB, budget: 8 * 1024 * MB, inUseMs: 120_000 }, 5)
     expect(page).toEqual({
       title: "Waiting for memory",
-      text: "Other projects are using all the memory. Close one you don't need, or wait. This one starts when another project has been idle for 2 minutes.",
+      text: "Other projects are using all the memory. Close one you don't need, or wait until one has been idle for 2 minutes. Then this one starts by itself.",
       retry: { seconds: 5, countdown: true },
     })
     const after = (inUseMs: number, seconds = 5) => memoryWaitPage({ used: 1, budget: 2, inUseMs }, seconds)

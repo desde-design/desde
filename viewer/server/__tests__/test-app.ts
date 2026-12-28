@@ -55,6 +55,7 @@ export function nullPrototypeProcesses(): PrototypeProcesses {
         new PrototypeProcessError({ state: "stopped" }, "No prototype process manager in this test."),
       ),
     touch: () => {},
+    setPageOpen: () => {},
     withLease: (_id, fn) => fn(),
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),

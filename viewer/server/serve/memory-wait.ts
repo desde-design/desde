@@ -8,7 +8,7 @@ export interface MemoryWait {
   used: number
   /** Bytes they may use together. */
   budget: number
-  /** A prototype used within this time is not stopped for another. */
+  /** A prototype used within this time is not stopped for another, unless its page was closed. */
   inUseMs: number
 }
 
@@ -26,7 +26,7 @@ export function memoryUse(wait: MemoryWait): string {
 export function memoryWaitPage(wait: MemoryWait, retrySeconds: number): PrototypePage {
   return {
     title: "Waiting for memory",
-    text: `Other projects are using all the memory. Close one you don't need, or wait. This one starts when another project has been idle for ${duration(wait.inUseMs)}.`,
+    text: `Other projects are using all the memory. Close one you don't need, or wait until one has been idle for ${duration(wait.inUseMs)}. Then this one starts by itself.`,
     retry: { seconds: retrySeconds, countdown: true },
   }
 }

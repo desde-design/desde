@@ -35,6 +35,8 @@ export interface RunnerLauncher {
   /** Why it was paused, or null when it isn't, or when this server doesn't know. */
   pausedFor(versionId: string): PausedFor | null
   touch(versionId: string): void
+  /** Its owner has its page open, or has closed the last one. */
+  setPageOpen(versionId: string, isOpen: boolean): void
   withLease<T>(versionId: string, fn: () => Promise<T>): Promise<T>
   subscribe(versionId: string, listener: (status: ProcessStatus) => void): () => void
   /** The version a runner's key opens, or null. */
@@ -163,6 +165,7 @@ export function createLocalRunnerLauncher(deps: {
       const now = new Date()
       void utimes(folder(versionId), now, now).catch(() => undefined)
     },
+    setPageOpen: (versionId, isOpen) => processes.setPageOpen(versionId, isOpen),
     withLease: (versionId, fn) => processes.withLease(versionId, fn),
     subscribe: (versionId, listener) => processes.subscribe(versionId, listener),
     versionForKey(key) {

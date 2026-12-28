@@ -95,6 +95,7 @@ describe("working versions", () => {
       waitingForMemory: () => false,
       pausedFor: () => null,
       touch: vi.fn(),
+      setPageOpen: vi.fn(),
       withLease: (_id, fn) => fn(),
       subscribe: () => () => undefined,
       versionForKey: () => null,
@@ -608,7 +609,7 @@ describe("working versions", () => {
       refusal = new PrototypeProcessError({ state: "stopped" }, "busy", 5, { used: 7.6 * GB, budget: 8 * GB, inUseMs: 120_000 })
       const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
       expect(page.status).toBe(503)
-      expect(page.body).toContain("This one starts when another project has been idle for 2 minutes.")
+      expect(page.body).toContain("or wait until one has been idle for 2 minutes. Then this one starts by itself.")
       expect(page.body).toContain("Retrying in 5 seconds")
       expect(page.headers["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline'")
       // The page asks by itself, and that counts as a page that is open.
@@ -841,6 +842,19 @@ describe("working versions", () => {
       await new Promise((done) => setTimeout(done, 100))
       await turn()
       expect(opened).toEqual([id])
+    })
+
+    it("lets go of the memory once the last of its pages is closed, and takes it back when one opens", async () => {
+      const said = () => vi.mocked(launcher.setPageOpen).mock.calls
+      const first = await openPage(id)
+      const second = await openPage(id)
+      first.close()
+      await new Promise((done) => setTimeout(done, 100))
+      expect(said()).toEqual([[id, true], [id, true]])
+      second.close()
+      await waitFor(() => expect(said().slice(2)).toEqual([[id, false]]))
+      await openPage(id)
+      expect(said().slice(3)).toEqual([[id, true]])
     })
 
     it.each([

@@ -124,6 +124,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     ensure: () =>
       Promise.reject(new PrototypeProcessError({ state: "stopped" }, "No process manager in this test.")),
     touch: () => {},
+    setPageOpen: () => {},
     withLease: (_id, fn) => fn(),
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),

@@ -463,6 +463,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
     return {
       ensure: () => Promise.reject(new Error("not used by this route")),
       touch: () => {},
+      setPageOpen: () => {},
       withLease: (_id, fn) => fn(),
       stop: () => Promise.resolve(),
       forget: () => Promise.resolve(),

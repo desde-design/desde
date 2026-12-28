@@ -142,6 +142,12 @@ export interface PrototypeProcesses {
   ensure(target: ProcessTarget): Promise<{ port: number }>
   touch(deploymentId: string): void
   /**
+   * Somebody has its page open, or nobody has any more. One that nobody has
+   * open makes room for another, however recently it was used. Without a call,
+   * only its last use counts.
+   */
+  setPageOpen(id: string, isOpen: boolean): void
+  /**
    * Runs `fn` with a request lease held against this deployment's process,
    * so neither the idle reaper nor eviction can stop it while `fn` is still
    * running.
@@ -256,8 +262,10 @@ export interface PrototypeProcesses {
   shutdown(): Promise<void>
 }
 
-/** A prototype used this recently is never stopped to make room for another. */
+/** A prototype used this recently is not stopped to make room for another, unless its page was closed. */
 export const IN_USE_MS = 2 * 60_000
+/** A page that reloads or loses its connection is back within this time, so it doesn't count as closed. */
+const CLOSED_MS = 10_000
 /** A page that waits for memory asks every few seconds. After this long without asking, nobody is waiting. */
 const WAITING_MS = 90_000
 
@@ -576,6 +584,9 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   /** When each prototype was last told there is no memory for it. */
   const toldToWait = new Map<string, number>()
   const isWaiting = (id: string): boolean => now() - (toldToWait.get(id) ?? -Infinity) < WAITING_MS
+  /** When the last open page of each was closed. */
+  const closedAt = new Map<string, number>()
+  const wasClosed = (id: string): boolean => now() - (closedAt.get(id) ?? Infinity) >= CLOSED_MS
   const pickPort = deps.pickPort ?? pickLoopbackPort
   const readStartedAt = deps.processStartedAt ?? processStartedAtSync
   /**
@@ -1001,7 +1012,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    *
    * A `running` record with an open lease (a response still being streamed)
    * is never a victim (codex round 8, Fix 2), and neither is one used within
-   * `inUseMs`. Both rules are `chooseVictim`'s.
+   * `inUseMs`, unless its page was closed. The rules are `chooseVictim`'s.
    */
   /**
    * `stillOurs` says whether the record this start was granted on is still
@@ -1026,7 +1037,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         used += Math.max(kind === "running" ? 0 : EXPECTED_BYTES, bytes ?? EXPECTED_BYTES)
       }
       if (others === 0 || used + (lastBytes.get(id) ?? EXPECTED_BYTES) <= memoryBudget) break
-      const victimId = chooseVictim(recordsById(), Math.max(now(), lastStamp), inUseMs)
+      const victimId = chooseVictim(recordsById(), Math.max(now(), lastStamp), inUseMs, wasClosed)
       if (victimId !== null) {
         await lock.run(victimId, () => applyAllowingRefusal(victimId, { type: "evict" }))
         continue
@@ -1435,6 +1446,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       const e = entries.get(id)
       if (e) e.record = { ...e.record, lastUsedAt: tick() }
     },
+    setPageOpen(id, isOpen) {
+      if (isOpen) closedAt.delete(id)
+      else closedAt.set(id, now())
+    },
     withLease(id, fn) {
       // Applied HERE, synchronously, before this function's first await, and
       // released in the `finally` below. Both are the only transitions taken
@@ -1498,6 +1513,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       })
     },
     async forget(id) {
+      closedAt.delete(id)
       if (!entries.has(id)) return
       // The machine orders the effects `kill` then `drop`, so the child is
       // down before the record goes: dropping first would let a concurrent
