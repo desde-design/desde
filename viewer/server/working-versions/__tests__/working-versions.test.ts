@@ -442,6 +442,7 @@ describe("working versions", () => {
       const old = mintVersionKey({ secret: SECRET, versionId: id, userId: people.mo.id, now: Date.now() - VERSION_KEY_TTL_MS - 1000 })
       const page = await call("GET", `/?~c=${old}`, { host })
       expect(page.status).toBe(401)
+      expect(page.body).toContain("<h1>Reload needed</h1>")
       expect(page.body).toContain("open for 12 hours. Reload the project page.")
       expect((await call("GET", `/?~c=${old.slice(0, -2)}xx`, { host })).status).toBe(404)
       const ws = { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }
@@ -452,7 +453,8 @@ describe("working versions", () => {
       at = null
       log = `installing\n${UNSUPPORTED} It uses <b>nothing</b> we know.\n`
       const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
-      expect(page.body).toContain("This prototype can't run live yet. It uses &lt;b>nothing&lt;/b> we know.")
+      expect(page.body).toContain("<h1>Not available</h1>")
+      expect(page.body).toContain("This prototype can't run live yet. It uses &lt;b&gt;nothing&lt;/b&gt; we know.")
       expect(opened).toEqual([])
     })
 
@@ -470,7 +472,7 @@ describe("working versions", () => {
       const path = `/?~c=${key(people.mo)}`
       expect((await call("GET", path, { host, "sec-fetch-dest": "empty" })).body).toBe("Paused")
       expect(opened).toEqual([])
-      expect((await call("GET", path, { host, "sec-fetch-dest": "iframe" })).body).toContain("Starting")
+      expect((await call("GET", path, { host, "sec-fetch-dest": "iframe" })).body).toContain("<h1>Starting</h1>")
       expect(opened).toEqual([id])
     })
   })

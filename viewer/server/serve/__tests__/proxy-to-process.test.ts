@@ -759,6 +759,7 @@ describe("proxyToProcess", () => {
     ).get("/p/acme/")
     expect(res.status).toBe(502)
     expect(res.headers["content-type"]).toMatch(/text\/html/)
+    expect(res.text).toContain("<h1>Prototype unavailable</h1>")
     expect(res.text).toContain("not answering")
     expect(res.headers["cache-control"]).toBe("no-store")
     expect(res.headers["x-content-type-options"]).toBe("nosniff")

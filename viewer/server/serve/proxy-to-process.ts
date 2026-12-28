@@ -4,6 +4,7 @@ import { request as httpRequest, type IncomingHttpHeaders } from "node:http"
 import { injectBridge } from "./html-inject"
 import { runnerHeaders, type RunnerAddress } from "./ws-tunnel"
 import { capabilityCookieName } from "./prototype-capability-path"
+import { sendPrototypePage, type PrototypePage } from "./prototype-page"
 
 /**
  * Forwards one request to a server prototype's process and relays the
@@ -275,8 +276,10 @@ function setOwnHeaders(res: Response, csp: string | null): void {
   if (csp !== null) res.setHeader("Content-Security-Policy", csp)
 }
 
-const NOT_ANSWERING_PAGE =
-  "<!doctype html><title>Prototype unavailable</title><p>The prototype's server is not answering. Reload in a moment; if this keeps happening, rebuild the prototype.</p>"
+const NOT_ANSWERING: PrototypePage = {
+  title: "Prototype unavailable",
+  text: "The prototype's server is not answering. Reload in a moment. If this keeps happening, rebuild the prototype.",
+}
 
 /**
  * Forwards `req` to the child on `opts.port` and relays its answer onto
@@ -550,9 +553,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         res.destroy()
         return
       }
-      res.status(502)
-      setOwnHeaders(res, opts.csp)
-      res.type("text/html").send(NOT_ANSWERING_PAGE)
+      sendPrototypePage(res, 502, NOT_ANSWERING, opts.csp)
     })
     req.pipe(upstream)
   })

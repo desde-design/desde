@@ -27,6 +27,7 @@ import { allowPrototypeCors } from "./prototype-cors"
 import { PROTOTYPE_NOT_FOUND_BODY, type PrototypeOriginHostRequest } from "./prototype-host-scope"
 import { resolveIsolatedOriginCsp, resolveIsolatedOriginServerCsp, type SubdomainRequest } from "./subdomain"
 import { memoryWaitPage } from "./memory-wait"
+import { sendPrototypePage, type PrototypePage } from "./prototype-page"
 import { isCss, isHtml } from "./mime"
 import { PrototypeProcessError, type PrototypeProcesses } from "./prototype-processes"
 import { proxyToProcess } from "./proxy-to-process"
@@ -136,16 +137,6 @@ export function childPathFor(originalUrl: string): string {
   })
   if (kept.length === segments.length) return originalUrl
   return kept.length === 0 ? originalUrl.slice(0, mark) : `${originalUrl.slice(0, mark)}?${kept.join("&")}`
-}
-
-/** Minimal HTML escaping for the two refusal pages below. */
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
 }
 
 /**
@@ -878,17 +869,12 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       // see the "applies to EVERY response" note where `csp` is resolved.
       // `proxyToProcess` sets both itself on the paths it owns, including its
       // own 502.
-      const refuse = (status: number, body: string): void => {
-        res.status(status).type("text/html")
-        res.setHeader("X-Content-Type-Options", "nosniff")
-        if (csp !== null) res.setHeader("Content-Security-Policy", csp)
-        res.send(body)
-      }
+      const refuse = (status: number, page: PrototypePage): void => sendPrototypePage(res, status, page, csp)
       if (!servesAtRoot) {
-        refuse(
-          409,
-          "<!doctype html><title>Prototype needs an origin</title><p>This prototype runs as a server and needs an origin of its own. Open the viewer on localhost, or set VIEWER_SERVE_DOMAIN.</p>",
-        )
+        refuse(409, {
+          title: "Prototype needs an origin",
+          text: "This prototype runs as a server and needs an origin of its own. Open Desde on localhost, or set VIEWER_SERVE_DOMAIN.",
+        })
         return
       }
       // Taken BEFORE the cold start, not after (codex round 11, Fix 1), and
@@ -1011,13 +997,15 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         // reader reloaded the whole review (codex round 26). A meta refresh
         // needs no script, so the prototype CSP does not block it.
         const retryAfter = error instanceof PrototypeProcessError ? error.retryAfterSeconds : undefined
-        if (retryAfter !== undefined) res.setHeader("Retry-After", String(retryAfter))
         if (error instanceof PrototypeProcessError && error.memory) {
           refuse(503, memoryWaitPage(error.memory, retryAfter ?? 5))
           return
         }
-        const refreshTag = retryAfter !== undefined ? `<meta http-equiv="refresh" content="${retryAfter}">` : ""
-        refuse(503, `<!doctype html>${refreshTag}<title>Prototype unavailable</title><p>${escapeHtml(message)}</p>`)
+        refuse(503, {
+          title: "Prototype unavailable",
+          text: message,
+          ...(retryAfter === undefined ? {} : { retrySeconds: retryAfter }),
+        })
       }
       return
     }

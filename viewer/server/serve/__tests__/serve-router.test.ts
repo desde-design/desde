@@ -2153,6 +2153,7 @@ describe("createServeRouter", () => {
 
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(409)
+      expect(res.text).toContain("<h1>Prototype needs an origin</h1>")
       expect(res.text).toContain("origin of its own")
       // The refusal lands before the process manager is asked for anything —
       // nothing is ever proxied on the shell's own origin.
@@ -2204,6 +2205,7 @@ describe("createServeRouter", () => {
 
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(503)
+      expect(res.text).toContain("<h1>Prototype unavailable</h1>")
       expect(res.text).toContain("kept exiting")
       expect(res.headers["content-security-policy"]).toContain("connect-src")
       expect(res.headers["x-content-type-options"]).toBe("nosniff")

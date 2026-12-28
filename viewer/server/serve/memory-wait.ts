@@ -1,3 +1,5 @@
+import type { PrototypePage } from "./prototype-page"
+
 const GB = 1024 * 1024 * 1024
 /** A short address on purpose: the review frame blocks links that open a new tab, so people copy it. */
 const HELP = "desde.design/docs/viewer/deploy/memory"
@@ -23,15 +25,12 @@ export function memoryUse(wait: MemoryWait): string {
 }
 
 /** Shown in the prototype's place. It asks again on its own. It never names another prototype. */
-export function memoryWaitPage(wait: MemoryWait, refreshSeconds: number): string {
+export function memoryWaitPage(wait: MemoryWait, retrySeconds: number): PrototypePage {
   const time = minutes(wait.inUseMs)
   const goes = time === "minute" ? "a minute" : time
-  return [
-    `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="${refreshSeconds}"><title>Waiting for memory</title>`,
-    `<h1>Waiting for memory</h1>`,
-    `<p>This prototype will start on its own. You can leave this page open.</p>`,
-    `<p>Desde has no memory left for another prototype: ${memoryUse(wait)}. All of them were used in the last ${time}. When one goes ${goes} without use, it is paused and this one starts.</p>`,
-    `<h2>Seeing this often?</h2>`,
-    `<p>Desde may need more memory. Send this page to an Admin. How to add memory: ${HELP}</p>`,
-  ].join("")
+  return {
+    title: "Waiting for memory",
+    text: `This prototype will start on its own. Desde has no memory left for another prototype: ${memoryUse(wait)}. All of them were used in the last ${time}. When one goes ${goes} without use, it is paused and this one starts. Seeing this often? Send this page to an Admin. How to add memory: ${HELP}`,
+    retrySeconds,
+  }
 }
