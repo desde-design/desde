@@ -3,14 +3,6 @@
 import { useEffect, useState } from "react"
 import { CommandChip, ProjectLoader } from "@/components/blocks"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { failureMessage, fetchJson } from "../api-client"
 import { LoadFailure } from "../load-failure"
 import { ONLY_EDITORS_CAN_SYNC, type Account } from "./connect-card"
@@ -87,29 +79,5 @@ export function ConnectSteps() {
       </ol>
       <p>Your other repos connect by themselves when you start Claude Code in them.</p>
     </div>
-  )
-}
-
-export interface ConnectDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}
-
-export function ConnectDialog({ open, onOpenChange }: ConnectDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {/* No description: what the first paragraph says depends on the person's role. */}
-      <DialogContent size="lg" aria-describedby={undefined}>
-        <DialogHeader>
-          <DialogTitle>Connect Claude Code</DialogTitle>
-        </DialogHeader>
-        <ConnectSteps />
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button variant="outline">Close</Button>
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }

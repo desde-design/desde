@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
@@ -138,38 +138,23 @@ describe("the branch menu", () => {
   })
 })
 
-describe("Connect Claude Code in the menu", () => {
-  function Menu({ versions, unavailable = null }: { versions: WorkingVersionSummary[]; unavailable?: string | null }) {
-    useFetchOverride(routeTable({ "GET /api/v1/connect/account": ok({ name: "Sam", canSync: true }) }))
-    return <VersionMenu slug="demo" list={{ ...LIST, versions, unavailable }} current={null} />
-  }
-  const second = { ...version, id: "bbbbbbbbbbbbbbbb", branch: "new-menu" }
-
-  it.each([
-    ["no versions", []],
-    ["two versions", [version, second]],
-  ])("is the last item with %s, and opens the steps after the menu closes", async (_name, versions) => {
-    render(<Menu versions={versions} />)
+describe("the end of the menu", () => {
+  it("is the last branch: connecting Claude Code is in Settings", async () => {
+    render(<VersionMenu slug="demo" list={{ ...LIST, versions: [version] }} current={null} />)
     openMenu()
     const items = await screen.findAllByRole("menuitem")
-    expect(items).toHaveLength(versions.length + 2)
-    expect(items.at(-1)?.textContent).toBe("Connect Claude Code")
-
-    fireEvent.click(items.at(-1)!)
-    const dialog = await screen.findByRole("dialog", { name: "Connect Claude Code" })
-    expect(await within(dialog).findByText("/desde:connect http://localhost:3000")).toBeTruthy()
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
-    expect(screen.getByRole("dialog", { name: "Connect Claude Code" })).toBeTruthy()
+    expect(items.map((item) => item.getAttribute("href"))).toEqual(["/project/demo", "/project/demo/feature-x"])
+    expect(screen.queryByRole("separator")).toBeNull()
   })
 
   it.each([
     ["no versions", []],
     ["a version from before", [version]],
-  ])("is replaced by the reason when the project can't show unfinished work: %s", async (_name, versions) => {
-    render(<Menu versions={versions} unavailable="Uploaded projects have no repo." />)
+  ])("is the reason when the project can't show unfinished work: %s", async (_name, versions) => {
+    render(<VersionMenu slug="demo" list={{ ...LIST, versions, unavailable: "Uploaded projects have no repo." }} current={null} />)
     openMenu()
     expect(await screen.findByText("Uploaded projects have no repo.")).toBeTruthy()
-    expect(screen.queryByRole("menuitem", { name: "Connect Claude Code" })).toBeNull()
+    expect(screen.getByRole("separator")).toBeTruthy()
   })
 })
 
@@ -193,7 +178,14 @@ describe("the page of a project without a build", () => {
     // The list needs a connection only while the menu is open.
     expect(openEventSources("/working-versions/stream")).toHaveLength(0)
     openMenu()
-    expect(await screen.findByRole("menuitem", { name: "Connect Claude Code" })).toBeTruthy()
+    expect(await screen.findByRole("menuitem", { name: /^main/ })).toBeTruthy()
+  })
+
+  it.each(["admin", "editor", "viewer"])("has the settings menu, which leads to the steps to connect Claude Code, for the %s role", async (role) => {
+    render(<Page role={role} />)
+    fireEvent.keyDown(await screen.findByTestId("account-menu"), { key: "Enter" })
+    const item = await screen.findByRole("menuitem", { name: "Claude Code" })
+    expect(item.getAttribute("href")).toBe("/settings?section=claude-code")
   })
 
   it("has no menu for someone who is signed out, because they see no branches", async () => {

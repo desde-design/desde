@@ -1,8 +1,8 @@
 "use client"
 
 import { ConnectCard } from "../../app/connect/connect-card"
-import { ConnectDialog } from "../../app/connect/connect-steps"
-import { Scenario } from "../harness/scenario"
+import { ConnectSteps } from "../../app/connect/connect-steps"
+import { PanelFrame, Scenario } from "../harness/scenario"
 import { fail, ok, type FetchOverrideResult } from "@/components/gallery/fetch-override"
 import type { SurfaceRenderContext, SurfaceEntry } from "@/components/gallery/types"
 
@@ -45,36 +45,38 @@ export const CONNECT_SURFACE: SurfaceEntry = {
   ],
 }
 
-function StepsFixture({ account, log }: { account: FetchOverrideResult; log: SurfaceRenderContext["log"] }) {
+function StepsFixture({ account }: { account: FetchOverrideResult }) {
   return (
     <Scenario routes={{ "/api/v1/connect/account": account }}>
-      <ConnectDialog open onOpenChange={(open) => log("onOpenChange", open)} />
+      <PanelFrame>
+        <ConnectSteps />
+      </PanelFrame>
     </Scenario>
   )
 }
 
 export const CONNECT_STEPS_SURFACE: SurfaceEntry = {
   id: "connect-steps",
-  title: "Connect Claude Code",
-  kind: "modal",
+  title: "The steps to connect Claude Code",
+  kind: "inline",
   sourceFile: "viewer/app/connect/connect-steps.tsx",
   states: [
     {
       id: "connect-steps/editor",
       label: "Editor or admin: the steps",
       readyWhen: '[data-testid="command-chip-copy"]',
-      render: ({ log }) => <StepsFixture log={log} account={SAM} />,
+      render: () => <StepsFixture account={SAM} />,
     },
     {
       id: "connect-steps/viewer-role",
       label: "Viewer role: who can sync",
-      render: ({ log }) => <StepsFixture log={log} account={ok({ name: "Sam Rivera", canSync: false })} />,
+      render: () => <StepsFixture account={ok({ name: "Sam Rivera", canSync: false })} />,
     },
     {
       id: "connect-steps/load-failed",
       label: "The account couldn't be loaded",
       readyWhen: '[data-tone="failure"]',
-      render: ({ log }) => <StepsFixture log={log} account={fail(500)} />,
+      render: () => <StepsFixture account={fail(500)} />,
     },
   ],
 }

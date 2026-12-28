@@ -1,6 +1,5 @@
 "use client"
 
-import { useState } from "react"
 import Link from "next/link"
 import { ChevronDown } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -12,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { branchHref } from "../../server/serve/branch-link"
-import { ConnectDialog } from "../connect/connect-steps"
 import { pushedText, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "./working-versions"
 
 export interface VersionMenuProps {
@@ -80,37 +78,32 @@ const UPLOAD = "Latest upload"
 
 /** Menu items are `Link`s: a plain link loads the whole page, which forgets the screen the reader is on (X32). */
 export function VersionMenu({ slug, list, current, onOpenChange }: VersionMenuProps) {
-  const [connecting, setConnecting] = useState(false)
   return (
-    <>
-      <DropdownMenu onOpenChange={onOpenChange}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="xs" className="min-w-0" aria-label="Choose a branch">
-            <span className="truncate">{current ?? list.main.branch ?? UPLOAD}</span>
-            <ChevronDown />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-72">
-          {linesOf(slug, list, current).map((line) => (
-            <DropdownMenuItem key={line.href} asChild>
-              <Link href={line.href} prefetch={false} aria-current={line.isOpen ? "page" : undefined}>
-                <span className="min-w-0">
-                  <span className="block truncate">{line.name}</span>
-                  <span className="block text-xs text-muted-foreground">{line.says}</span>
-                </span>
-              </Link>
-            </DropdownMenuItem>
-          ))}
-          <DropdownMenuSeparator />
-          {list.unavailable === null ? (
-            <DropdownMenuItem onSelect={() => setConnecting(true)}>Connect Claude Code</DropdownMenuItem>
-          ) : (
+    <DropdownMenu onOpenChange={onOpenChange}>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="xs" className="min-w-0" aria-label="Choose a branch">
+          <span className="truncate">{current ?? list.main.branch ?? UPLOAD}</span>
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        {linesOf(slug, list, current).map((line) => (
+          <DropdownMenuItem key={line.href} asChild>
+            <Link href={line.href} prefetch={false} aria-current={line.isOpen ? "page" : undefined}>
+              <span className="min-w-0">
+                <span className="block truncate">{line.name}</span>
+                <span className="block text-xs text-muted-foreground">{line.says}</span>
+              </span>
+            </Link>
+          </DropdownMenuItem>
+        ))}
+        {list.unavailable === null ? null : (
+          <>
+            <DropdownMenuSeparator />
             <p className="px-2 py-1.5 text-xs text-muted-foreground">{list.unavailable}</p>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {/* Outside the menu, which closes when an item is chosen. */}
-      <ConnectDialog open={connecting} onOpenChange={setConnecting} />
-    </>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }

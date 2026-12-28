@@ -47,8 +47,8 @@ export const SURFACE_REGISTRY: readonly SurfaceEntry[] = [
   // Dialogs the review screen opens.
   PROJECT_ACCESS_SURFACE,
   PROJECT_REPO_PANEL_SURFACE,
-  CONNECT_STEPS_SURFACE,
   // Panels that live inside a screen or a dialog.
+  CONNECT_STEPS_SURFACE,
   ACCOUNT_MENU_SURFACE,
   BUILD_PANEL_SURFACE,
   MEMBERS_PANEL_SURFACE,

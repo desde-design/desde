@@ -321,3 +321,12 @@ describe("the popup that points at the branch menu", () => {
     expect(announced.textContent).toBe("")
   })
 })
+
+it("the settings menu beside the branch menu leads to the steps to connect Claude Code", async () => {
+  render(link("feature-x"))
+  sendBranches()
+  expect(screen.getByRole("button", { name: "Choose a branch" })).toBeTruthy()
+  fireEvent.keyDown(await screen.findByTestId("account-menu"), { key: "Enter" })
+  const item = await screen.findByRole("menuitem", { name: "Claude Code" })
+  expect(item.getAttribute("href")).toBe("/settings?section=claude-code")
+})
