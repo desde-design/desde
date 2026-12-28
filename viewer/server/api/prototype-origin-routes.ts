@@ -6,16 +6,13 @@ import {
   resolveProjectReadAccess,
   type ProjectReadPolicy,
 } from "../auth/authorize"
-import { effectiveServeDomain } from "../config"
-import { buildHostAllowlist, isAllowedHost, type HostAllowlist } from "../serve/host-allowlist"
 import { LoopbackPortsExhaustedError } from "../serve/loopback-listeners"
 import {
   loopbackBindHostFor,
-  pairedLoopbackHost,
   prototypeAnonymouslyReadable,
-  resolveOrigins,
   type PrototypeOriginResponse,
   type PrototypeProcessStatus,
+  type ResolvedOrigins,
 } from "../serve/prototype-origin-resolve"
 import type { ProcessStatus } from "../serve/prototype-processes"
 import { bridgeAssetRelPath } from "../serve/serve-router"
@@ -63,15 +60,12 @@ import { loadDeploymentFailure } from "./deployment-failure-view"
  * is then one of at most four fixed strings, none of which a request can
  * invent.
  *
- * ## The header can never change the MODE
+ * ## The header can't turn a deployed server into a local one
  *
- * The mode comes from `resolveOrigins`, which carries the task 4b rule: a
- * deployed instance reached on its own loopback address is still the
- * deployed shell, and must not flip into loopback mode. The header is
- * consulted ONLY inside the loopback branch, and only to choose among the
- * three loopback spellings. In subdomain and fallback mode the shell origin
- * plays no part in the response at all, so an accepted header there has
- * nothing to change.
+ * The header stands in for the request's own `Host` (`createRequestAddress`),
+ * so `desde.localhost` and `localhost` each get their own kind of address. But
+ * `resolveOrigins` reads the host only when the configured public URL is local:
+ * a deployed server that is asked on its own loopback address stays deployed.
  */
 
 /** Refusals are constants. Neither ever echoes what was rejected. */
@@ -133,12 +127,11 @@ export type PrototypeOriginResult =
 
 interface BuildPrototypeOriginBodyParams {
   deps: AppDeps
-  allowlist: HostAllowlist
   bridgeAssetPath: string
   project: Project
   policy: ProjectReadPolicy
-  requestHost: string | undefined
-  statedOrigin: string | null
+  /** For the address the person opened Desde at. See `createRequestAddress`. */
+  address: ResolvedOrigins
   /**
    * Re-runs the caller's read gate AFTER a loopback listener has been
    * opened (codex round 48). The gate ran before the open, and a rotation
@@ -176,7 +169,7 @@ export class AccessRevokedDuringOpen extends Error {
  * `process` field into the body already in hand instead.
  */
 async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams): Promise<PrototypeOriginResult> {
-  const { deps, allowlist, bridgeAssetPath, project, policy, requestHost, statedOrigin, stillReadable } = params
+  const { deps, bridgeAssetPath, project, policy, address, stillReadable } = params
 
   // Loaded ONCE, before any mode branch, so EVERY mode's answer can state
   // `serve` correctly — subdomain, prototype-origin and fallback used to
@@ -196,33 +189,11 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     deployment && deployment.serve === "server" ? deps.prototypeProcesses.status(deployment.id) : undefined
   const deploymentId = deployment?.id ?? null
 
-  const resolved = resolveOrigins({
-    requestHost,
-    hostAllowed: isAllowedHost(allowlist, requestHost, effectiveServeDomain(deps.config)),
-    // A prototype host never reaches this route: `create-app.ts` mounts the
-    // prototype-host scope and its API fence ahead of the API router, so a
-    // request on a prototype origin is refused before routing. Stated as
-    // `false` rather than recomputed, because there is nothing left here to
-    // compute it from that the fences have not already answered.
-    hostIsPrototype: false,
-    publicUrl: deps.config.publicUrl,
-    serveDomain: deps.config.serveDomain,
-    localServeDomain: deps.config.localServeDomain,
-    loopbackAvailable: deps.config.loopbackAvailable,
-    prototypeOrigin: deps.config.prototypeOrigin,
-    // Read for one thing only: a genuinely detected container binds the
-    // listener to the IPv4 wildcard, so the pairing must not choose
-    // `[::1]`. NOT the same as "a port range is configured" — an operator
-    // can set that by hand on a laptop, where the bind stays loopback and
-    // `[::1]` is fine. See `pairedLoopbackHost`.
-    loopbackBindAllInterfaces: deps.config.loopbackBindAllInterfaces,
-  })
-
   // The resolver reports the serve domain that MADE the mode "subdomain":
   // the configured one, or the local one derived for a `.localhost` shell.
   // Building the origin from it is what lets both share this one branch.
-  const serveDomain = resolved.serveDomain
-  if (resolved.mode === "subdomain" && serveDomain) {
+  const serveDomain = address.serveDomain
+  if (address.mode === "subdomain" && serveDomain) {
     return {
       status: 200,
       deploymentId,
@@ -247,16 +218,16 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   // rule as subdomain: the session cookie is host-only and never reaches the
   // prototype origin, so a private prototype's subresources need a minted
   // capability, carried in the URL PATH (a `dsv_cap` cookie on the shared host
-  // would leak between prototypes). `resolved.prototypeOrigin` is non-null
+  // would leak between prototypes). `address.prototypeOrigin` is non-null
   // exactly when the mode is prototype-origin; the guard states it for the
   // type checker and, defensively, keeps a null from ever building a body.
-  if (resolved.mode === "prototype-origin" && resolved.prototypeOrigin) {
+  if (address.mode === "prototype-origin" && address.prototypeOrigin) {
     return {
       status: 200,
       deploymentId,
       body: {
         mode: "prototype-origin",
-        origin: resolved.prototypeOrigin,
+        origin: address.prototypeOrigin,
         ...(deploymentId ? { deploymentId } : {}),
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
         serve,
@@ -265,32 +236,12 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     }
   }
 
-  // The stated origin and the host paired with it are taken TOGETHER or not
-  // at all. They are two halves of one decision — which loopback spelling
-  // the shell is on, and therefore which one the prototype must not be on —
-  // and a mismatched pair is precisely what would put the prototype back on
-  // the shell's own origin.
-  let shellOrigin = resolved.shellOrigin
-  let prototypeHost = resolved.prototypeHost
-  if (statedOrigin !== null) {
-    // Same bind-all-interfaces fact as the `resolveOrigins` call above, for
-    // the same reason: the shell's stated origin decides the pairing here,
-    // and the pairing must not name `[::1]` when the listener binds the
-    // wildcard.
-    const paired = pairedLoopbackHost(new URL(statedOrigin).hostname, {
-      bindAllInterfaces: deps.config.loopbackBindAllInterfaces,
-    })
-    if (paired !== null) {
-      shellOrigin = statedOrigin
-      prototypeHost = paired
-    }
-  }
-
-  // `resolved.prototypeHost` is non-null exactly when the mode is
+  const { shellOrigin, prototypeHost } = address
+  // `address.prototypeHost` is non-null exactly when the mode is
   // "loopback", so this branch is "fallback" plus the states that cannot
   // occur. Answering "fallback" for those is the safe direction: no
   // listener, no origin, and the shell keeps its path prefix.
-  if (resolved.mode !== "loopback" || prototypeHost === null) {
+  if (address.mode !== "loopback" || prototypeHost === null) {
     return {
       status: 200,
       deploymentId,
@@ -433,12 +384,6 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
 export function createPrototypeOriginRoutes(deps: AppDeps): Router {
   const router = Router()
 
-  // The same two inputs `create-app.ts` builds its allowlist from, so the
-  // verdict this route hands `resolveOrigins` agrees with the middleware that
-  // already admitted the request. Built once, not per request.
-  const allowlist = buildHostAllowlist(deps.config, {
-    allowAnyLoopbackPort: deps.allowAnyLoopbackPort,
-  })
   const acceptableOrigins = acceptableShellOrigins(deps.config)
   const addressFor = createRequestAddress(deps)
   const shown = createShown(deps)
@@ -487,12 +432,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     try {
       result = await buildPrototypeOriginBody({
         deps,
-        allowlist,
         bridgeAssetPath,
         project,
         policy,
-        requestHost: req.headers.host,
-        statedOrigin: stated.origin,
+        address: addressFor(req),
         stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id, branch)).ok,
       })
     } catch (error) {
@@ -625,7 +568,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     }
 
     lookAtGitHub(project.id)
-    const requestHost = req.headers.host
+    const address = addressFor(req)
 
     res.status(200)
     res.setHeader("Content-Type", "text/event-stream")
@@ -672,12 +615,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     try {
       current = await buildPrototypeOriginBody({
         deps,
-        allowlist,
         bridgeAssetPath,
         project,
         policy,
-        requestHost,
-        statedOrigin: stated.origin,
+        address,
         stillReadable: stillReadableAtConnect,
       })
     } catch (error) {
@@ -757,12 +698,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       try {
         current = await buildPrototypeOriginBody({
           deps,
-          allowlist,
           bridgeAssetPath,
           project: freshProject,
           policy,
-          requestHost,
-          statedOrigin: stated.origin,
+          address,
           stillReadable,
         })
       } catch (error) {
@@ -905,12 +844,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       try {
         next = await buildPrototypeOriginBody({
           deps,
-          allowlist,
           bridgeAssetPath,
           project: freshProject,
           policy,
-          requestHost,
-          statedOrigin: stated.origin,
+          address,
           stillReadable,
         })
       } catch (error) {

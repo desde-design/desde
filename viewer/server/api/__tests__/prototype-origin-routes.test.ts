@@ -734,6 +734,25 @@ describe("GET /projects/:id/prototype-origin", () => {
       expect(onLoopback.body.mode).toBe("loopback")
     })
 
+    it("goes by the address the person opened, when the project page asks from inside as 127.0.0.1", async () => {
+      const ctx = setup({ config: localSubdomainConfig })
+      const project = await seedProject(ctx.storage, { access: "all-members" })
+      const askedFor = (shell: string) =>
+        request(ctx.app)
+          .get(`/api/v1/projects/${project.id}/prototype-origin`)
+          .set(auth)
+          .set("Host", "127.0.0.1:3100")
+          .set(SHELL_ORIGIN_HEADER, shell)
+          .expect(200)
+
+      const named = await askedFor("http://desde.localhost:3100")
+      expect(named.body).toMatchObject({ mode: "subdomain", origin: "http://acme.apps.desde.localhost:3100", capabilityRequired: true })
+
+      const safari = await askedFor("http://localhost:3100")
+      expect(safari.body.mode).toBe("loopback")
+      expect(safari.body.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    })
+
     /**
      * Final review, P2. A `.localhost` public URL WITHOUT a port is admitted by
      * the Host allowlist on the config port, so the shell origin the page
