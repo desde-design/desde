@@ -6,8 +6,8 @@ import type { Project, StorageAdapter, StoredComment } from "../storage/types"
 const MAX_BRANCH_CHARS = 250
 
 /**
- * Whether a comment shows on the main branch, and so on every branch. A comment
- * from a deleted branch does. So does each one in a project without a repo,
+ * Whether a comment shows on the main branch. A comment from a deleted branch
+ * does, so that it isn't lost. So does each one in a project without a repo,
  * which has no other place to show it.
  */
 export function showsOnMain(comment: Pick<StoredComment, "branch" | "isBranchDeleted">, project: Project): boolean {
@@ -22,7 +22,7 @@ export interface CommentAccess {
    */
   openBranch(branch: string | undefined): Promise<string | null | undefined>
   mayRead(comment: StoredComment): Promise<boolean>
-  /** The comments on a page that has `branch` open, as `openBranch` answered it. */
+  /** The comments made on `branch`, as `openBranch` answered it. Every branch has its own, and the main one too. */
   list(branch: string | null): Promise<StoredComment[]>
 }
 
@@ -68,7 +68,9 @@ export async function commentAccess(
       return ctx.user !== null || (await isPushed(branch)) ? branch : undefined
     },
     async list(branch) {
-      const here = (await storage.listComments(project.id)).filter((c) => showsOnMain(c, project) || c.branch === branch)
+      const here = (await storage.listComments(project.id)).filter((c) =>
+        branch === null ? showsOnMain(c, project) : c.branch === branch,
+      )
       const readable = await Promise.all(here.map(mayRead))
       return here.filter((_, i) => readable[i])
     },

@@ -124,12 +124,12 @@ describe("comments belong to a branch", () => {
       expect(await seen(asBob, "develop")).toEqual(["on main"])
     })
 
-    it("a branch shows its own comments and those of the main branch, and the main branch only its own", async () => {
+    it("every branch shows only its own comments, and the main branch is one of them", async () => {
       await threeComments()
       expect(await seen(asAnn)).toEqual(["on main"])
       expect(await seen(asAnn, "main")).toEqual(["on main"])
-      expect(await seen(asAnn, "pushed")).toEqual(["on main", "on pushed"])
-      expect(await seen(asAnn, "local")).toEqual(["on main", "on local"])
+      expect(await seen(asAnn, "pushed")).toEqual(["on pushed"])
+      expect(await seen(asAnn, "local")).toEqual(["on local"])
     })
 
     it("a reply, an edit and a resolve leave the comment on its branch", async () => {
@@ -161,15 +161,15 @@ describe("comments belong to a branch", () => {
     })
 
     it("only the author reads the comment, also when somebody else has a branch with the same name", async () => {
-      expect(await seen(asBob, "local")).toEqual(["on main"])
+      expect(await seen(asBob, "local")).toEqual([])
       expect(await seen(publicLink, "local")).toBe(404)
       expect(await seen(admin, "local")).toBe(404)
     })
 
     it("everyone who can open the branch reads it after the first push", async () => {
       await storage.addProjectBranch(projectId, "local")
-      expect(await seen(asBob, "local")).toEqual(["on main", "on local"])
-      expect(await seen(admin, "local")).toEqual(["on main", "on local"])
+      expect(await seen(asBob, "local")).toEqual(["on local"])
+      expect(await seen(admin, "local")).toEqual(["on local"])
       expect(await seen(publicLink, "local")).toBe(404)
     })
   })
@@ -238,7 +238,7 @@ describe("comments belong to a branch", () => {
       await storage.addProjectMember({ projectId, userId: ann.id })
       await threeComments()
       const { id } = await only("on local")
-      expect(await seen(asAnn, "local")).toEqual(["on main", "on local"])
+      expect(await seen(asAnn, "local")).toEqual(["on local"])
       await request(stable.app).post(url(`/${id}/replies`)).set(asAnn).send({ body: "r" }).expect(200)
       await request(stable.app).patch(url(`/${id}`)).set(asAnn).send({ resolved: true, body: "changed" }).expect(200)
       await request(stable.app).delete(url(`/${id}`)).set(asAnn).expect(204)
@@ -262,10 +262,10 @@ describe("comments belong to a branch", () => {
       await storage.removeProjectBranch(projectId, "pushed")
     })
 
-    it("its comments show on the main branch and on every other one, and not through the public link", async () => {
+    it("its comments show on the main branch, on no other one, and not through the public link", async () => {
       expect(await seen(asBob)).toEqual(["on main", "on pushed"])
       await storage.addProjectBranch(projectId, "other")
-      expect(await seen(asBob, "other")).toEqual(["on main", "on pushed"])
+      expect(await seen(asBob, "other")).toEqual([])
       expect(await seen(publicLink)).toEqual(["on main"])
       const { id } = await only("on pushed")
       await request(stable.app).patch(url(`/${id}`)).send({ resolved: true }).expect(404)
@@ -274,8 +274,8 @@ describe("comments belong to a branch", () => {
 
     it("a new comment by somebody whose laptop is still on it is theirs again until a push", async () => {
       await post(asAnn, "still here", "pushed")
-      expect(await seen(asAnn, "pushed")).toEqual(["on main", "on pushed", "still here"])
-      expect(await seen(asBob, "pushed")).toEqual(["on main", "on pushed"])
+      expect(await seen(asAnn, "pushed")).toEqual(["on pushed", "still here"])
+      expect(await seen(asBob, "pushed")).toEqual(["on pushed"])
       expect(await seen(asBob)).toEqual(["on main", "on pushed"])
     })
   })
@@ -345,8 +345,9 @@ describe("comments belong to a branch", () => {
       expect(await listen(asBob, "local", writeLocal)).toBe(0)
     })
 
-    it("a comment on the main branch is news on every branch", async () => {
-      expect(await listen(asBob, "pushed", () => post(asAnn, "x"))).toBe(1)
+    it("a comment on the main branch is news there, and not on another branch", async () => {
+      expect(await listen(asBob, "pushed", () => post(asAnn, "x"))).toBe(0)
+      expect(await listen(asBob, undefined, () => post(asAnn, "x"))).toBe(1)
       expect(await listen(publicLink, undefined, () => post(asAnn, "x"))).toBe(1)
     })
 
