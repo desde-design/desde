@@ -166,6 +166,20 @@ describe("a working version on the project page", () => {
     expect(notice()).toBeNull()
   })
 
+  it("never says that it is paused when the reader has just opened or reloaded the page, because that starts it", () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send({ state: "stopped" }, { pausedFor: "memory" })
+    expect(screen.queryByTestId("version-notice")).toBeNull()
+  })
+
+  it("says that it is paused, also when the prototype loaded before the page knew that it runs", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    fireEvent.load(container.querySelector("iframe")!)
+    send(RUNNING)
+    send({ state: "stopped" })
+    expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+  })
+
   it("says that it starts while the frame still says why it couldn't run", () => {
     const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     const before = container.querySelector("iframe")

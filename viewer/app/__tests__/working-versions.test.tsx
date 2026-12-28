@@ -255,8 +255,10 @@ it("leaves starting to the page that says it, and still says what else is wrong"
   const problems = [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }]
   expect(versionNotice({ ...starting, problems }, time, { frameSaysStarting: true })).toMatchObject({ heading: "Sync conflict" })
   expect(versionNotice({ ...starting, installFailed: { showing: "" } }, time, { frameSaysStarting: true })).toContain("Couldn't install")
-  // Only starting: a paused one keeps its older copy on screen.
-  expect(versionNotice({ ...version, process: { state: "stopped" } }, time, { frameSaysStarting: true })).toBe("Paused. Reload to start.")
+  // The page that says it is what starts a paused one, so that one is about to start.
+  const paused = { ...version, process: { state: "stopped" }, pausedFor: "memory" } as const
+  expect(versionNotice(paused, time, { frameSaysStarting: true })).toBeNull()
+  expect(versionNotice(paused, time)).toContain("Paused")
 })
 
 describe("the note about a sync problem", () => {

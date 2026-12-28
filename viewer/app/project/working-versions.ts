@@ -92,7 +92,8 @@ export function versionNotice(
     if (version.installFailed) {
       return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
     }
-    if (version.process.state === "stopped") return pausedText(version.pausedFor)
+    // The page that says it is also what starts a paused one.
+    if (version.process.state === "stopped" && !frameSaysStarting) return pausedText(version.pausedFor)
     if (version.process.state === "starting" && !frameSaysStarting) return "Starting"
     if (version.process.state === "crashed") return "This version isn't running."
   }

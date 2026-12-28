@@ -244,6 +244,12 @@ const versionProject = (version: Partial<WorkingVersionSummary> = {}): ReviewShe
   version: { ...SAMPLE_VERSION, ...version },
 })
 
+/** It ran when the page opened, so its older copy is still on screen. Opening the page of a paused one starts it. */
+const pausedProject = (pausedFor: WorkingVersionSummary["pausedFor"]): ReviewShellProject => ({
+  ...versionProject({ process: { state: "stopped" }, pausedFor }),
+  process: { state: "running", port: 4321, since: "2026-12-22T09:14:00.000Z", generation: 1 },
+})
+
 const VERSION_PATH = `/api/v1/working-versions/${SAMPLE_VERSION.id}`
 /** Sends the versions once the screen is listening, then opens the menu when asked to. */
 async function showVersions(list: WorkingVersionList, open: boolean, cancelled: () => boolean): Promise<void> {
@@ -1555,31 +1561,19 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     {
       id: "review/version-paused",
       label: "Unpushed work: paused, and the server doesn't know why",
-      render: () => (
-        <ReviewShellFixture project={versionProject({ process: { state: "stopped" } })} routes={VERSION_ROUTES} />
-      ),
+      render: () => <ReviewShellFixture project={pausedProject(null)} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
     },
     {
       id: "review/version-paused-unused",
       label: "Unpushed work: paused after 30 minutes",
-      render: () => (
-        <ReviewShellFixture
-          project={versionProject({ process: { state: "stopped" }, pausedFor: { unusedMs: 30 * 60_000 } })}
-          routes={VERSION_ROUTES}
-        />
-      ),
+      render: () => <ReviewShellFixture project={pausedProject({ unusedMs: 30 * 60_000 })} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
     },
     {
       id: "review/version-paused-memory",
       label: "Unpushed work: paused for another prototype",
-      render: () => (
-        <ReviewShellFixture
-          project={versionProject({ process: { state: "stopped" }, pausedFor: "memory" })}
-          routes={VERSION_ROUTES}
-        />
-      ),
+      render: () => <ReviewShellFixture project={pausedProject("memory")} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
     },
     {

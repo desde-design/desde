@@ -701,6 +701,8 @@ export function ReviewShell({
    * paused prototype.
    */
   const [startingPageIn, setStartingPageIn] = useState<BridgeGeneration | null>(null)
+  // Once it runs, that page goes on to the prototype by itself.
+  if (startingPageIn !== null && liveProcess?.state === "running") setStartingPageIn(null)
   /**
    * The overlay clears on EITHER the iframe's own load event or the bridge
    * handshake, because the load event alone loses a race it cannot recover
