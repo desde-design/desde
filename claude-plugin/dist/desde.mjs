@@ -1203,8 +1203,8 @@ ${written(problem2)}${url}`;
     return `${connected} This branch syncs by itself ${whenDone}.${url}`;
   }
   const version = (await readBranchLink(repo, checkout.branch))?.link.versionId;
-  const changed = version && await changedSince(repo, version) || 0;
-  const rest = changed === 0 ? "New work syncs by itself after each turn." : `${changed === 1 ? "1 file" : `${changed} files`} changed since then. ${changed === 1 ? "It syncs" : "They sync"} ${whenDone}.`;
+  const changed = version ? await changedSince(repo, version) : null;
+  const rest = !changed ? `${changed === 0 ? "Nothing is waiting to sync. " : ""}New work syncs by itself after each turn.` : `${changed === 1 ? "1 file" : `${changed} files`} changed since then. ${changed === 1 ? "It syncs" : "They sync"} ${whenDone}.`;
   return `${connected} Last synced ${when(last.at, now)}. ${rest}${url}`;
 }
 
@@ -1257,7 +1257,7 @@ async function main() {
         case "connected": {
           console.log(`Connected to ${result.name}.`);
           const last = await runSync({ repo: cwd, kind: "hand", inTurn: true });
-          console.log(last ? messageFor(last) ?? "Synced. From now on, your work syncs by itself after each turn." : "Another sync is running.");
+          console.log(last ? messageFor(last) ?? "Synced. From now on, your work syncs by itself after each turn, on new branches too." : "Another sync is running.");
           const address = last ? await newAddressLine(cwd, last) : null;
           if (address) console.log(address);
           return;

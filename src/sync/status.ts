@@ -94,10 +94,10 @@ export async function describeStatus(cwd: string, now = new Date()): Promise<str
   }
 
   const version = (await readBranchLink(repo, checkout.branch))?.link.versionId
-  const changed = (version && (await changedSince(repo, version))) || 0
+  const changed = version ? await changedSince(repo, version) : null
   const rest =
-    changed === 0
-      ? "New work syncs by itself after each turn."
+    !changed
+      ? `${changed === 0 ? "Nothing is waiting to sync. " : ""}New work syncs by itself after each turn.`
       : `${changed === 1 ? "1 file" : `${changed} files`} changed since then. ${changed === 1 ? "It syncs" : "They sync"} ${whenDone}.`
   return `${connected} Last synced ${when(last.at, now)}. ${rest}${url}`
 }

@@ -47,7 +47,7 @@ const FINE = "Connected to By hand, on main. Last synced at 5:26 PM."
 
 it("says that all is well, with the link", async () => {
   await last(synced)
-  expect(await say()).toBe(`${FINE} New work syncs by itself after each turn.\n${URL}`)
+  expect(await say()).toBe(`${FINE} Nothing is waiting to sync. New work syncs by itself after each turn.\n${URL}`)
 })
 
 it("gives the day too when that wasn't today", async () => {
@@ -58,7 +58,7 @@ it("gives the day too when that wasn't today", async () => {
 it("counts what changed since: changed, new and deleted files, and not what never syncs", async () => {
   await last(synced)
   await writeFile(join(repo, ".env"), "KEY=1")
-  expect(await say()).toBe(`${FINE} New work syncs by itself after each turn.\n${URL}`)
+  expect(await say()).toBe(`${FINE} Nothing is waiting to sync. New work syncs by itself after each turn.\n${URL}`)
   await writeFile(join(repo, "a.txt"), "two")
   expect(await say()).toBe(`${FINE} 1 file changed since then. It syncs when this turn ends.\n${URL}`)
   await rm(join(repo, "a.txt"))

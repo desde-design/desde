@@ -1,5 +1,5 @@
 ---
-description: Settle a paused sync with Desde. New work syncs by itself after each turn
+description: Settle a paused sync with Desde. New work and new branches sync by themselves after each turn
 allowed-tools: Bash(node:*), Bash(git show:*), Bash(git diff:*), Bash(git for-each-ref:*), Read, Edit
 ---
 
@@ -16,7 +16,7 @@ Run each command here exactly as it is written, from the folder you are in. In a
 - Bring the older work in: run the same command with `--bring-in`.
 - Start from this laptop's files: run it with `--start-from-laptop`. The older work stays in Desde's history.
 
-**`conflict`:** the same place changed here and in Desde. Name the files in `files`, and ask the user which one they want. Offer all three:
+**`conflict`:** the same place changed here and in Desde. Name the files in `files`, and ask the user which one they want. Offer all three, with exactly the names below, and recommend none:
 
 - **Combine both.** For each file in `files`, read the version in Desde with `git show <theirs>:<file>`, where `<theirs>` is in the JSON. Edit the laptop's file so it holds both changes. Then run the command with `--keep-laptop`.
 - **Keep this computer's version** of those files: run the command with `--keep-laptop`.

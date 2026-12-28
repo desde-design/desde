@@ -34,7 +34,7 @@ it("runs on every moment that can start or end a turn", async () => {
 // It used to say "sync now", and Claude told people to run it after each change.
 it("tells Claude that new work syncs by itself", async () => {
   const command = await readFile("claude-plugin/commands/sync.md", "utf8")
-  expect(/^description: (.*)$/m.exec(command)?.[1]).toBe("Settle a paused sync with Desde. New work syncs by itself after each turn")
+  expect(/^description: (.*)$/m.exec(command)?.[1]).toBe("Settle a paused sync with Desde. New work and new branches sync by themselves after each turn")
 })
 
 it("takes only one side of a conflict, and says so before it does anything", async () => {
