@@ -80,11 +80,12 @@ import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useFollowLink } from "../use-follow-link"
+import { useOpenFromList } from "../use-open-from-list"
 import { useLastScreen } from "../last-screen"
 import { useRouterRefresh, useRouterReplace } from "../use-router-refresh"
 import { branchHref } from "../../../server/serve/branch-link"
 import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey, saysStarting } from "../frame-key"
-import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../page-path"
+import { addressOfPage, framePrefix, pageKeyInProject, pageKeyOf, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
@@ -491,7 +492,6 @@ export function ReviewShell({
     bridgeReadyEpoch,
     bridgeReadyGeneration,
     pinClick,
-    clearPinClick,
     draft,
     clearDraft,
     syncComments,
@@ -500,6 +500,7 @@ export function ReviewShell({
     setShowResolved: bridgeSetShowResolved,
     setPinsHidden: bridgeSetPinsHidden,
     highlightComment,
+    navigate,
     page,
     pageBackground,
     inspection,
@@ -997,6 +998,8 @@ export function ReviewShell({
    * re-render.
    */
   const [rowAnchorRect, setRowAnchorRect] = useState<DOMRectJSON | null>(null)
+  /** Where the open comment's pin was when it opened, or null when it has none. */
+  const [pinRect, setPinRect] = useState<DOMRectJSON | null>(null)
 
   // Identity resolution: `resolveAuthor` prefers the signed-in user (Phase
   // 3) over the self-declared, localStorage-backed identity (Phase 2) —
@@ -1105,61 +1108,38 @@ export function ReviewShell({
     else exitCommentMode()
   }, [bridgeReadyEpoch, commentMode, enterCommentMode, exitCommentMode])
 
-  /**
-   * Comments this shell asked the bridge to highlight, awaiting their echo.
-   *
-   * Selecting a rail row posts `HIGHLIGHT_COMMENT`, and the bridge answers
-   * with a `COMMENT_PIN_CLICKED` carrying the pin's rect — after a 350ms
-   * settle for its smooth scroll (`comment-pins.ts`, `highlightComment`). The
-   * shell cannot tell that echo from a real click on a pin by its payload:
-   * they are the same message.
-   *
-   * Left unfiltered it produced a visible jump (Mo, 2026-09-01: "the comment
-   * appears next to the rail and then moves to the right position"). The
-   * popup anchored to the rail row immediately, then a third of a second
-   * later the echo's `pinRect` won the precedence below and moved it to the
-   * pin. Two anchors for one selection, applied in sequence.
-   *
-   * So the origin decides the anchor, once: a selection made in the rail
-   * stays anchored to its row, and a selection made on a pin anchors to the
-   * pin. A ref rather than state because nothing renders from it, and a SET
-   * rather than one id because two rail clicks in quick succession have two
-   * echoes in flight and the second must not consume the first's.
-   */
-  const awaitingHighlightEcho = useRef<Set<string>>(new Set())
-
-  // A pin click closes any in-progress new-comment draft and opens that
-  // comment's thread card.
-  //
-  // `useLayoutEffect`, not `useEffect`: it has to consume the echo BEFORE the
-  // browser paints, or the frame that set `pinClick` is the frame that shows
-  // the popup in the wrong place — which is the whole defect.
-  useLayoutEffect(() => {
-    if (!pinClick) return
-    if (awaitingHighlightEcho.current.delete(pinClick.commentId)) {
-      // Our own highlight coming back. The row is already selected and
-      // already anchored; drop the rect so it cannot re-anchor.
-      clearPinClick()
-      return
-    }
-    clearDraft()
-    setActiveCommentId(pinClick.commentId)
-  }, [pinClick, clearDraft, clearPinClick])
+  /** Opens a comment. It hangs off the pin that was clicked, or else off its row in the list. */
+  const showComment = useCallback(
+    (id: string, pin: DOMRectJSON | null) => {
+      clearDraft()
+      setActiveCommentId(id)
+      setPinRect(pin)
+    },
+    [clearDraft],
+  )
+  const { openingId, open: openFromList } = useOpenFromList({
+    isReady: bridgeReadyGeneration === frameGeneration,
+    framePage: page && pageKeyOf(page.url),
+    pinClick,
+    navigate,
+    highlightComment,
+    show: showComment,
+  })
 
   // A new-comment placement closes any open thread card.
   useEffect(() => {
     if (draft) {
-      clearPinClick()
+      setPinRect(null)
       setActiveCommentId(null)
     }
-  }, [draft, clearPinClick])
+  }, [draft])
 
   const closePopup = useCallback(() => {
-    clearPinClick()
+    setPinRect(null)
     clearDraft()
     setActiveCommentId(null)
     setPendingReplyBody(null)
-  }, [clearPinClick, clearDraft])
+  }, [clearDraft])
 
   // Bridge sync for both of these now lives entirely in the resync effects
   // above (same "ready OR changed" pattern the comment list uses) — that's
@@ -1261,16 +1241,10 @@ export function ReviewShell({
 
   const handleRowClick = useCallback(
     (id: string) => {
-      clearDraft()
-      setActiveCommentId(id)
-      setPendingReplyBody(null)
-      // Record it BEFORE asking, so the echo cannot arrive first. It cannot
-      // today (the bridge waits 350ms), but a shell that depends on the
-      // network being slow is a shell with a race in it.
-      awaitingHighlightEcho.current.add(id)
-      highlightComment(id)
+      closePopup()
+      openFromList(id, commentsInFrame.find((c) => c.id === id)?.position.page)
     },
-    [clearDraft, highlightComment],
+    [closePopup, openFromList, commentsInFrame],
   )
 
   const activeComment = comments.find((c) => c.id === activeCommentId) ?? null
@@ -1408,8 +1382,8 @@ export function ReviewShell({
    * iframe's document, so its rects need `iframeOffset` added; a rail row is
    * measured in this window and must not be offset at all.
    */
-  const popupAnchor = pinClick?.pinRect
-    ? { rect: pinClick.pinRect, inIframe: true }
+  const popupAnchor = pinRect
+    ? { rect: pinRect, inIframe: true }
     : draft?.pinRect || draft?.elementRect
       ? // The PIN first: a click-placed pin sits where the reviewer clicked,
         // and anchoring the composer to the whole element instead would open
@@ -2320,7 +2294,7 @@ export function ReviewShell({
                     <li key={c.id} className="border-b border-border last:border-b-0">
                       <CommentRow
                         comment={c}
-                        selected={c.id === activeCommentId}
+                        selected={c.id === (openingId ?? activeCommentId)}
                         replies={replies}
                         onClick={() => handleRowClick(c.id)}
                       />

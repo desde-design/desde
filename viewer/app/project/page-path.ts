@@ -51,6 +51,13 @@ export function pageKeyInProject(key: string, first: string): string {
   return isShared(first) ? key.replace(SHARED_PREFIX, "") || "/" : key
 }
 
+/** The page at an address of the frame, the way the bridge names it on a comment (`currentPageKey`). */
+export function pageKeyOf(address: string): string | null {
+  if (!URL.canParse(address)) return null
+  const { pathname, hash } = new URL(address)
+  return `${pathname}${hash}`
+}
+
 /** What the bridge puts before such a page in this frame. `address` is where the frame is now. */
 export function framePrefix(address: string, first: string): string {
   if (!isShared(first)) return ""
