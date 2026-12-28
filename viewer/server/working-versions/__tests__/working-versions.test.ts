@@ -68,6 +68,7 @@ describe("working versions", () => {
   let buildQueue: BuildQueue | undefined
   const bus = createBuildChangeBus()
   let minutesLater: number
+  let stopping: AbortController
   const closers: (() => void)[] = []
 
   beforeEach(async () => {
@@ -134,7 +135,8 @@ describe("working versions", () => {
       now: () => Date.now() + minutesLater * 60_000,
     })
     versions = workingVersions
-    const deps = { storage, assets: {} as AssetStore, config, bridgeScript: "/* bridge */", github, workingVersions, runnerLauncher: launcher, buildChangeBus: bus, prototypeOriginStreamPingMs: 100 }
+    stopping = new AbortController()
+    const deps = { stopping: stopping.signal, storage, assets: {} as AssetStore, config, bridgeScript: "/* bridge */", github, workingVersions, runnerLauncher: launcher, buildChangeBus: bus, prototypeOriginStreamPingMs: 100 }
     shell = new EventEmitter()
     // desde-allow-own-server: live reload is an upgrade on a real server, which supertest cannot make.
     const app: Express = createApp(deps)
@@ -199,8 +201,8 @@ describe("working versions", () => {
   }
 
   /** Opens a stream the way a page does. `events` is what it has sent so far. */
-  const follow = async (user: User, path: string) => {
-    const headers = { host: "desde.test", ...(await session(user)) }
+  const follow = async (user: User, path: string, sent: Record<string, string> = {}) => {
+    const headers = { host: "desde.test", ...(await session(user)), ...sent }
     let text = ""
     let ended = false
     const req = request({ host: "127.0.0.1", port, path: `/api/v1${path}`, headers }, (res) => {
@@ -214,10 +216,12 @@ describe("working versions", () => {
       [...text.matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1] ?? "") as T).filter((sent) => sent !== null)
     const named = (name: string): number => text.split(`event: ${name}\n`).length - 1
     await waitFor(() => expect(events().length).toBeGreaterThan(0))
-    return { events, named, ended: () => ended, close: () => req.destroy() }
+    /** What a browser sends back when it connects again. */
+    const mark = () => ({ "last-event-id": [...text.matchAll(/^id: (.*)$/gm)].at(-1)?.[1] ?? "" })
+    return { events, named, mark, ended: () => ended, close: () => req.destroy() }
   }
   /** The owner's page in Desde, which holds the version's stream. */
-  const openPage = (id: string, user = people.mo) => follow(user, `/working-versions/${id}/stream`)
+  const openPage = (id: string, user = people.mo, sent = {}) => follow(user, `/working-versions/${id}/stream`, sent)
   /** One sync, and the server has done everything it does after one. */
   const counted = async (id: string, sync: () => Promise<SyncOutcome>): Promise<void> => {
     const before = vi.mocked(launcher.filesChanged).mock.calls.length
@@ -657,6 +661,64 @@ describe("working versions", () => {
       await openPage(id)
       await new Promise((done) => setTimeout(done, 50))
       expect(opened).toEqual([id])
+    })
+  })
+
+  describe("an open page after the server restarts", () => {
+    const ENV = { VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" }
+    const settled = () => new Promise((done) => setTimeout(done, 50))
+    let id: string
+    beforeEach(async () => {
+      id = (await syncedVersion(people.mo)).id
+      at = { host: "127.0.0.1", port: 1, secret: "x" }
+    })
+
+    it("starts its prototype again by itself, once", async () => {
+      const page = await openPage(id)
+      await startServer(ENV)
+      at = null
+      const back = await openPage(id, people.mo, page.mark())
+      await waitFor(() => expect(opened).toEqual([id]))
+      await openPage(id, people.mo, back.mark())
+      await settled()
+      expect(opened).toEqual([id])
+    })
+
+    it("starts one that was waiting for memory", async () => {
+      at = null
+      launcher.waitingForMemory = () => true
+      const page = await openPage(id)
+      await startServer(ENV)
+      await openPage(id, people.mo, page.mark())
+      await waitFor(() => expect(opened).toEqual([id]))
+    })
+
+    it("leaves one paused that was paused before", async () => {
+      at = null
+      const page = await openPage(id)
+      await startServer(ENV)
+      await openPage(id, people.mo, page.mark())
+      await settled()
+      expect(opened).toEqual([])
+    })
+
+    it("leaves one paused that this server paused while the page was away", async () => {
+      const page = await openPage(id)
+      at = null
+      await openPage(id, people.mo, page.mark())
+      await settled()
+      expect(opened).toEqual([])
+    })
+
+    it("doesn't take the server's own stop for a pause", async () => {
+      const page = await openPage(id)
+      const before = page.mark()
+      stopping.abort()
+      at = null
+      bus.emitBuilds(project.id)
+      await settled()
+      expect(page.mark()).toEqual(before)
+      expect(page.events()).toHaveLength(1)
     })
   })
 

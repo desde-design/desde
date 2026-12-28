@@ -186,6 +186,8 @@ export interface AppDeps {
   prototypeProcesses: PrototypeProcesses
   workingVersions: WorkingVersions
   runnerLauncher: RunnerLauncher
+  /** Aborted when the server begins to stop, before it stops the prototypes. */
+  stopping: AbortSignal
   /**
    * The boot-time local sign-in token, when one was generated. Absent means
    * `GET /auth/local` 404s — which is also what it does, at request time,

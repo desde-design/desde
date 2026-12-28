@@ -27,11 +27,12 @@ import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototy
  * with `createTestPrototypeListeners` and pass it here, so it can close the
  * listeners it opened.
  */
-export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "workingVersions" | "runnerLauncher"> & {
+export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "workingVersions" | "runnerLauncher" | "stopping"> & {
   prototypeListeners?: LoopbackListenerRegistry
   prototypeProcesses?: PrototypeProcesses
   workingVersions?: WorkingVersions
   runnerLauncher?: RunnerLauncher
+  stopping?: AbortSignal
 }
 
 /**
@@ -105,7 +106,7 @@ export function createTestPrototypeListeners(
 /** Working versions over a git store that is never written to, unless a test passes its own. */
 export function idleWorkingVersions(
   deps: Pick<AppDeps, "storage" | "github">,
-): Pick<RealAppDeps, "workingVersions" | "runnerLauncher"> {
+): Pick<RealAppDeps, "workingVersions" | "runnerLauncher" | "stopping"> {
   const root = join(tmpdir(), "desde-test-unused")
   const runnerLauncher = createLocalRunnerLauncher({
     processes: nullPrototypeProcesses(),
@@ -114,6 +115,7 @@ export function idleWorkingVersions(
   })
   const store = createGitStore(root)
   return {
+    stopping: new AbortController().signal,
     runnerLauncher,
     workingVersions: createWorkingVersions({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
   }

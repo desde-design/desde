@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { Router, type Request, type Response } from "express"
 import type { AppDeps } from "../create-app"
 import {
@@ -33,6 +34,24 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
   const addressFor = createRequestAddress(deps)
   const shown = createShown(deps)
   const slots = createConcurrencyLimiter({ max: MAX_CONCURRENT_STREAMS_PER_CLIENT })
+
+  /**
+   * Goes with every message to a version's open page. The browser sends the last
+   * one back when it connects again, also to a server that has restarted.
+   */
+  const run = randomUUID()
+  const markOf = (versionId: string): string => {
+    const paused = launcher.status(versionId).state === "stopped" && !launcher.waitingForMemory(versionId)
+    return `${run} ${paused ? "paused" : "open"}`
+  }
+  /**
+   * The page was open before this server started, and its version wasn't paused
+   * then. A version that this server paused itself stays paused.
+   */
+  const lostItsServer = (req: Request): boolean => {
+    const [before, state] = (req.get("last-event-id") ?? "").split(" ")
+    return state === "open" && before !== run
+  }
 
   const person = async (req: Request, res: Response): Promise<User | null> => {
     const ctx = await resolveReadContext(deps, req)
@@ -105,6 +124,8 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     body: () => Promise<unknown | null>,
     /** Called once the page is connected. What it returns is called when the page closes. */
     connected: () => () => void = () => () => undefined,
+    /** What the browser sends back when it connects again. */
+    mark: () => string | null = () => null,
   ): Promise<void> => {
     // The page may have closed already, and then no "close" comes any more.
     if (res.destroyed) return
@@ -122,10 +143,15 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
       queue = queue
         .then(async () => {
           const value = await body()
+          // The server is stopping its prototypes to stop itself. That is no news about them.
+          if (deps.stopping.aborted) return
           if (value === null) return void res.end()
           if (buildsChanged && !res.writableEnded) res.write("event: builds\ndata: null\n\n")
           const next = JSON.stringify(value)
-          if (next !== last && !res.writableEnded) res.write(`event: ${event}\ndata: ${next}\n\n`)
+          const id = mark()
+          if (next !== last && !res.writableEnded) {
+            res.write(`event: ${event}\n${id === null ? "" : `id: ${id}\n`}data: ${next}\n\n`)
+          }
           last = next
         })
         .catch((error: unknown) => {
@@ -230,7 +256,9 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
         laptop: await versions.laptop(ctx.user, now.project.id, now.version.branch),
       }
     }
-    await stream(req, res, found.project.id, "origin", body, () => versions.pageOpened(found.version, found.project))
+    const { version, project } = found
+    const connected = () => versions.pageOpened(version, project, lostItsServer(req))
+    await stream(req, res, project.id, "origin", body, connected, () => markOf(version.id))
   })
 
   router.get("/working-versions/:versionId/log", async (req, res) => {
