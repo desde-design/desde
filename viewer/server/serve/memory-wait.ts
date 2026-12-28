@@ -26,7 +26,7 @@ export function memoryUse(wait: MemoryWait): string {
 export function memoryWaitPage(wait: MemoryWait, retrySeconds: number): PrototypePage {
   return {
     title: "Waiting for memory",
-    text: `Desde can't run another prototype right now. This one starts when another one hasn't been used for ${duration(wait.inUseMs)}.`,
+    text: `Other projects are using all the memory. Close one you don't need, or wait. This one starts when another project has been idle for ${duration(wait.inUseMs)}.`,
     retry: { seconds: retrySeconds, countdown: true },
   }
 }

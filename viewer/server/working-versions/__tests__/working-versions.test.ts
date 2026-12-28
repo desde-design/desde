@@ -608,7 +608,7 @@ describe("working versions", () => {
       refusal = new PrototypeProcessError({ state: "stopped" }, "busy", 5, { used: 7.6 * GB, budget: 8 * GB, inUseMs: 120_000 })
       const page = await call("GET", `/?~c=${key(people.mo)}`, { host, "sec-fetch-dest": "iframe" })
       expect(page.status).toBe(503)
-      expect(page.body).toContain("This one starts when another one hasn't been used for 2 minutes.")
+      expect(page.body).toContain("This one starts when another project has been idle for 2 minutes.")
       expect(page.body).toContain("Retrying in 5 seconds")
       expect(page.headers["content-security-policy"]).toContain("script-src 'self' 'unsafe-inline'")
       // The page asks by itself, and that counts as a page that is open.

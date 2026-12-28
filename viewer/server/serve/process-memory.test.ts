@@ -85,11 +85,11 @@ describe("one memory budget for every prototype", () => {
     const page = memoryWaitPage({ used: 7.6 * 1024 * MB, budget: 8 * 1024 * MB, inUseMs: 120_000 }, 5)
     expect(page).toEqual({
       title: "Waiting for memory",
-      text: "Desde can't run another prototype right now. This one starts when another one hasn't been used for 2 minutes.",
+      text: "Other projects are using all the memory. Close one you don't need, or wait. This one starts when another project has been idle for 2 minutes.",
       retry: { seconds: 5, countdown: true },
     })
     const after = (inUseMs: number, seconds = 5) => memoryWaitPage({ used: 1, budget: 2, inUseMs }, seconds)
-    expect(after(60_000).text).toContain("hasn't been used for 1 minute.")
+    expect(after(60_000).text).toContain("has been idle for 1 minute.")
     expect(after(20_000, 9)).toMatchObject({ text: expect.stringContaining("for 20 seconds."), retry: { seconds: 9 } })
   })
 
