@@ -78,15 +78,17 @@ const never = (): (() => void) => () => undefined
 
 export interface VersionNoticeProps {
   version: WorkingVersionSummary
+  /** The page in the prototype's place says that it starts. */
+  frameSaysStarting?: boolean
   className?: string
 }
 
-export function VersionNotice({ version, className }: VersionNoticeProps) {
+export function VersionNotice({ version, frameSaysStarting, className }: VersionNoticeProps) {
   const [log, setLog] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The server doesn't know the reader's time zone, so only the browser writes a time.
   const inBrowser = useSyncExternalStore(never, () => true, () => false)
-  const notice = inBrowser ? versionNotice(version, clock) : null
+  const notice = inBrowser ? versionNotice(version, clock, frameSaysStarting) : null
 
   async function loadLog(open: boolean): Promise<void> {
     if (!open) return

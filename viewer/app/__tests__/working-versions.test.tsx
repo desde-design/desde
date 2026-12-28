@@ -237,6 +237,18 @@ it("leaves waiting for memory to the page that shows it, and still says what is 
   }
 })
 
+it("leaves starting to the page that says it, and still says what else is wrong", () => {
+  const time = () => "14:32"
+  const starting = { ...version, process: { state: "starting" } }
+  expect(versionNotice(starting, time)).toBe("Starting")
+  expect(versionNotice(starting, time, true)).toBeNull()
+  const problem = { state: "conflict", files: ["a.tsx"], detail: "" }
+  expect(versionNotice({ ...starting, problem }, time, true)).toMatchObject({ heading: "Sync conflict" })
+  expect(versionNotice({ ...starting, installFailed: { showing: "" } }, time, true)).toContain("Couldn't install")
+  // Only starting: a paused one keeps its older copy on screen.
+  expect(versionNotice({ ...version, process: { state: "stopped" } }, time, true)).toBe("Paused. Reload to start.")
+})
+
 describe("the note about a sync problem", () => {
   const show = (files: string[], state = "conflict") => {
     render(<VersionNotice version={{ ...version, problem: { state, files, detail: "" } }} />)

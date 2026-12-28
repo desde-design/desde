@@ -123,8 +123,9 @@ describe("a working version on the project page", () => {
 
   it("follows its own stream, so it stays current after everything is on GitHub and it leaves the list", () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
     sendList([])
+    send(CRASHED, { uncommittedFiles: 0 })
+    expect(screen.getByTestId("version-notice").textContent).toContain("This version isn't running.")
     send(RUNNING, { uncommittedFiles: 0 })
     expect(screen.queryByTestId("version-notice")).toBeNull()
   })
@@ -148,6 +149,20 @@ describe("a working version on the project page", () => {
     expect(container.querySelector("iframe")).toBe(before)
     send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
     expect(container.querySelector("iframe")).not.toBe(before)
+  })
+
+  it("says that it starts only while an older copy is on screen, because otherwise the frame says it", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    const STARTING = { state: "starting", generation: 2 }
+    const notice = () => screen.queryByTestId("version-notice")?.textContent ?? null
+    expect(notice()).toBeNull()
+    send(RUNNING)
+    send({ state: "stopped" })
+    send(STARTING)
+    expect(notice()).toBe("Starting")
+    // The reader opened another page in the paused prototype, so the frame now has the page that says it.
+    fireEvent.load(container.querySelector("iframe")!)
+    expect(notice()).toBeNull()
   })
 
   it("shows the page that waits for memory in place of old work, and no notice", () => {

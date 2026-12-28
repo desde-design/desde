@@ -142,3 +142,12 @@ export function nextVersionFrameKey(
   const own = previous.since === null || previous.retrying
   return { key: own ? previous.key : status.since, since: status.since, retrying: false }
 }
+
+/**
+ * Whether the frame has the page that says "Starting" when the version starts.
+ * That page answers a request of the frame's own. In every other case the
+ * frame still holds what it had: an older copy, or why the version stopped.
+ */
+export function saysStarting(state: VersionFrameKeyState): boolean {
+  return state.since === null || state.retrying
+}

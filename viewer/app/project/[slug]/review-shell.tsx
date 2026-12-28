@@ -83,7 +83,7 @@ import { useFollowLink } from "../use-follow-link"
 import { useLastScreen } from "../last-screen"
 import { useRouterRefresh, useRouterReplace } from "../use-router-refresh"
 import { branchHref } from "../../../server/serve/branch-link"
-import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
+import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey, saysStarting } from "../frame-key"
 import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
@@ -695,6 +695,12 @@ export function ReviewShell({
    */
   const [loadedGeneration, setLoadedGeneration] = useState<BridgeGeneration | null>(null)
   const prototypeLoaded = loadedGeneration === frameGeneration
+  /**
+   * The frame that loaded a page while its version was paused or starting. Only
+   * Desde's own page can answer then, for example after a click on a link in a
+   * paused prototype.
+   */
+  const [startingPageIn, setStartingPageIn] = useState<BridgeGeneration | null>(null)
   /**
    * The overlay clears on EITHER the iframe's own load event or the bridge
    * handshake, because the load event alone loses a race it cannot recover
@@ -1517,7 +1523,11 @@ export function ReviewShell({
               {...iframeProps}
               src={frameSrc}
               className="h-full w-full border-0"
-              onLoad={() => setLoadedGeneration(frameGeneration)}
+              onLoad={() => {
+                setLoadedGeneration(frameGeneration)
+                const isDown = liveProcess?.state === "stopped" || liveProcess?.state === "starting"
+                setStartingPageIn(isDown ? frameGeneration : null)
+              }}
             />
 
             {/* Over the iframe, not in place of it: the frame has to be in the DOM
@@ -1963,6 +1973,7 @@ export function ReviewShell({
         {openVersion ? (
           <VersionNotice
             version={openVersion}
+            frameSaysStarting={saysStarting(nextVersionKey) || startingPageIn === frameGeneration}
             className="flex-none shadow-xs"
           />
         ) : null}

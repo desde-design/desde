@@ -62,14 +62,19 @@ export function pushedText({ branch, state, pushedAt }: PushedLine): string {
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
-export function versionNotice(version: WorkingVersionSummary, time: (iso: string) => string): string | SyncProblemText | null {
+export function versionNotice(
+  version: WorkingVersionSummary,
+  time: (iso: string) => string,
+  /** The page in the prototype's place says that it starts. */
+  frameSaysStarting = false,
+): string | SyncProblemText | null {
   // The page in the prototype's place says that it waits for memory, and counts down to the next try.
   if (!version.waitingForMemory) {
     if (version.installFailed) {
       return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
     }
     if (version.process.state === "stopped") return "Paused. Reload to start."
-    if (version.process.state === "starting") return "Starting"
+    if (version.process.state === "starting" && !frameSaysStarting) return "Starting"
     if (version.process.state === "crashed") return "This version isn't running."
   }
   return version.problem && syncProblemText(version.problem, "page")
