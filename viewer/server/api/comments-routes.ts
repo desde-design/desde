@@ -685,7 +685,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
         .catch((error: unknown) => console.error(`[viewer] comment stream, project ${project.id}:`, error))
     }
     unsubscribe.push(deps.changeBus.subscribe(project.id, look))
-    // A deleted branch brings its comments to the main one.
+    // The first push of a branch opens its comments to everyone who can open it.
     if (deps.buildChangeBus) unsubscribe.push(deps.buildChangeBus.subscribeBuilds(project.id, look))
     heartbeat = setInterval(() => res.write(`: ping\n\n`), 25_000)
   })

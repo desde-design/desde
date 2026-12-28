@@ -262,21 +262,23 @@ describe("comments belong to a branch", () => {
       await storage.removeProjectBranch(projectId, "pushed")
     })
 
-    it("its comments show on the main branch, on no other one, and not through the public link", async () => {
-      expect(await seen(asBob)).toEqual(["on main", "on pushed"])
+    it("its comments show on no other branch, also not on the main one", async () => {
       await storage.addProjectBranch(projectId, "other")
+      for (const as of [asAnn, asBob, publicLink]) expect(await seen(as)).toEqual(["on main"])
       expect(await seen(asBob, "other")).toEqual([])
+    })
+
+    it("they are kept, and are back when the branch is pushed again", async () => {
+      await storage.addProjectBranch(projectId, "pushed")
+      expect(await seen(asBob, "pushed")).toEqual(["on pushed"])
       expect(await seen(publicLink)).toEqual(["on main"])
-      const { id } = await only("on pushed")
-      await request(stable.app).patch(url(`/${id}`)).send({ resolved: true }).expect(404)
-      await request(stable.app).patch(url(`/${id}`)).set(asBob).send({ resolved: true }).expect(200)
     })
 
     it("a new comment by somebody whose laptop is still on it is theirs again until a push", async () => {
       await post(asAnn, "still here", "pushed")
       expect(await seen(asAnn, "pushed")).toEqual(["on pushed", "still here"])
       expect(await seen(asBob, "pushed")).toEqual(["on pushed"])
-      expect(await seen(asBob)).toEqual(["on main", "on pushed"])
+      expect(await seen(asBob)).toEqual(["on main"])
     })
   })
 
@@ -351,16 +353,22 @@ describe("comments belong to a branch", () => {
       expect(await listen(publicLink, undefined, () => post(asAnn, "x"))).toBe(1)
     })
 
-    it("says so when a deleted branch brings its comments to the main one, but not to a public link", async () => {
+    it("says so when a first push opens a branch's comments to somebody else", async () => {
+      await post(asAnn, "x", "local")
+      const push = async () => {
+        await storage.addProjectBranch(projectId, "local")
+        buildChangeBus.emitBuilds(projectId)
+      }
+      expect(await listen(asBob, "local", push)).toBe(1)
+    })
+
+    it("a deleted branch is no news on the main one", async () => {
+      await post(asAnn, "x", "pushed")
       const remove = async () => {
         await storage.removeProjectBranch(projectId, "pushed")
         buildChangeBus.emitBuilds(projectId)
       }
-      await post(asAnn, "x", "pushed")
-      expect(await listen(publicLink, undefined, remove)).toBe(0)
-      await storage.addProjectBranch(projectId, "pushed")
-      await post(asAnn, "y", "pushed")
-      expect(await listen(asBob, undefined, remove)).toBe(1)
+      expect(await listen(asBob, undefined, remove)).toBe(0)
     })
 
     it("a build without news for the comments says nothing", async () => {

@@ -6,13 +6,12 @@ import type { Project, StorageAdapter, StoredComment } from "../storage/types"
 const MAX_BRANCH_CHARS = 250
 
 /**
- * Whether a comment shows on the main branch. A comment from a deleted branch
- * does, so that it isn't lost. So does each one in a project without a repo,
- * which has no other place to show it.
+ * Whether a comment shows on the main branch: only one that was made there. A
+ * project without a repo has one page, so that one shows them all.
  */
-export function showsOnMain(comment: Pick<StoredComment, "branch" | "isBranchDeleted">, project: Project): boolean {
+export function showsOnMain(comment: Pick<StoredComment, "branch">, project: Project): boolean {
   const main = project.repoConfig?.branch
-  return comment.branch === null || comment.isBranchDeleted || main === undefined || comment.branch === main
+  return comment.branch === null || main === undefined || comment.branch === main
 }
 
 export interface CommentAccess {

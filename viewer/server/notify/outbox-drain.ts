@@ -105,7 +105,8 @@ function buildProcessIntentDeps(
         // slug there means the CTA link 404s, same as `projectName`
         // rendering a UUID would have, but never something worse.
         projectSlug: project?.slug ?? projectId,
-        branch: project === null || showsOnMain(comment, project) ? null : comment.branch,
+        // A deleted branch has no page left, so the link opens the project.
+        branch: project === null || comment.isBranchDeleted || showsOnMain(comment, project) ? null : comment.branch,
       }
     },
     getRecipients: (ids) => getRecipients(storage, ids),
