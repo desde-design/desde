@@ -64,7 +64,7 @@ export const hasAgents = async (session: string): Promise<boolean> => ((await re
 
 /**
  * `/clear` and `/resume` end a conversation, and not the agents it left running.
- * Claude Code reports those in the next conversation, so that one waits for them.
+ * Claude Code reports those in the next conversation, so that one takes them over.
  *
  * One Claude Code has one conversation at a time. So this needs no word from the
  * old one, whose `SessionEnd` can be stopped at its time limit.
