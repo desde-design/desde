@@ -54,8 +54,8 @@ export async function git(cwd: string, args: string[], opts: GitOptions = {}): P
 }
 
 /** The commit a ref points at, or null when the ref does not exist. */
-export async function readRef(cwd: string, ref: string): Promise<string | null> {
-  const result = await tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])
+export async function readRef(cwd: string, ref: string, opts?: GitOptions): Promise<string | null> {
+  const result = await tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], opts)
   return result.code === 0 ? result.stdout.trim() : null
 }
 

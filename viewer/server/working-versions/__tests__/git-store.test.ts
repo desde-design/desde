@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { git } from "../../../../src/sync/git"
 import { takeSnapshot } from "../../../../src/sync/snapshot"
 import { createGitStore, type GitStore } from "../git-store"
@@ -40,6 +40,10 @@ describe("the git store", () => {
     await refresh()
   })
 
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it("counts files that are not committed and commits that are not on GitHub", async () => {
     await git(laptop, ["switch", "-qc", "feature-x"])
     await writeFile(join(laptop, "b.txt"), "b\n")
@@ -49,6 +53,25 @@ describe("the git store", () => {
     await writeFile(join(laptop, "d.txt"), "d\n")
     await push()
     expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 2, unpushedCommits: 1 })
+  })
+
+  it("works where git only opens a bare repo that is named", async () => {
+    await git(laptop, ["switch", "-qc", "feature-x"])
+    await writeFile(join(laptop, "a.txt"), "b\n")
+    await push()
+    // Some people and companies set this for safety, and so does the terminal in the Claude app.
+    vi.stubEnv("GIT_CONFIG_PARAMETERS", "'safe.bareRepository=explicit'")
+    await store.ensure("p2")
+    await refresh()
+    expect((await store.branches("p1")).map((b) => b.branch)).toEqual(["main"])
+    const facts = await store.facts("p1", ref, "main")
+    expect(facts).toMatchObject({ uncommittedFiles: 1, unpushedCommits: 0 })
+    const [entry] = await store.entries("p1", ref, null)
+    expect(entry).toMatchObject({ files: ["a.txt"] })
+    expect(await store.isIn("p1", ref, facts!.head)).toBe(false)
+    expect(await store.behind("p1", ref, "main")).toBe(0)
+    const { base, commit, files } = entry!
+    expect((await store.lines("p1", { base, commit, files })).files).toHaveLength(1)
   })
 
   it("counts commits a teammate pushed", async () => {

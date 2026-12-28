@@ -1,4 +1,5 @@
-import { git, splitNul } from "../../../src/sync/git"
+import { splitNul } from "../../../src/sync/git"
+import { git } from "./bare-git"
 
 export interface ChangedLine {
   kind: "same" | "added" | "removed"

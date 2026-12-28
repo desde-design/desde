@@ -1,10 +1,11 @@
 import { chmod, mkdir, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { git, readRef, splitNul, tryGit } from "../../../src/sync/git"
+import { splitNul } from "../../../src/sync/git"
 import { tidySentence } from "../../../src/sync/said"
 import type { EntryKind } from "../../../src/sync/snapshot"
 import { UPDATE_HOOK } from "../git-store/update-hook"
+import { createRepo, git, readRef, tryGit } from "./bare-git"
 import { changedLines, type ChangedLines } from "./changed-lines"
 
 export interface StoredEntry {
@@ -84,8 +85,8 @@ export function createGitStore(root: string): GitStore {
       const dir = dirFor(projectId)
       const hook = join(dir, "hooks", "update")
       if (!existsSync(join(dir, "HEAD"))) {
-        await mkdir(root, { recursive: true })
-        await git(root, ["init", "-q", "--bare", dir])
+        await mkdir(dir, { recursive: true })
+        await createRepo(dir)
       }
       await mkdir(join(dir, "hooks"), { recursive: true })
       await writeFile(hook, UPDATE_HOOK)

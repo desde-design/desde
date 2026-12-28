@@ -137,8 +137,8 @@ async function git(cwd, args, opts = {}) {
   if (result.code !== 0) throw new GitError(args, result);
   return result.stdout.replace(/\n$/, "");
 }
-async function readRef(cwd, ref) {
-  const result = await tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+async function readRef(cwd, ref, opts) {
+  const result = await tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], opts);
   return result.code === 0 ? result.stdout.trim() : null;
 }
 async function treeOf(cwd, commit) {
