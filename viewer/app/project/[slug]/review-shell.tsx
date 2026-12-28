@@ -696,14 +696,11 @@ export function ReviewShell({
   const [loadedGeneration, setLoadedGeneration] = useState<BridgeGeneration | null>(null)
   const prototypeLoaded = loadedGeneration === frameGeneration
   /**
-   * The state of the version when the frame last loaded a page. While it isn't
-   * running, only a page of Desde's own can answer: that it starts, for example
-   * after a click on a link in a paused prototype, or why it can't run.
+   * The frame that loaded a page while its version was paused or starting. Only
+   * Desde's own page can answer then, for example after a click on a link in a
+   * paused prototype.
    */
-  const [loadedWhile, setLoadedWhile] = useState<{ frame: BridgeGeneration; state: string | undefined } | null>(null)
-  const stateAtLoad = loadedWhile?.frame === frameGeneration ? loadedWhile.state : undefined
-  const frameSaysStarting =
-    stateAtLoad === "stopped" || stateAtLoad === "starting" || (stateAtLoad !== "crashed" && saysStarting(nextVersionKey))
+  const [startingPageIn, setStartingPageIn] = useState<BridgeGeneration | null>(null)
   /**
    * The overlay clears on EITHER the iframe's own load event or the bridge
    * handshake, because the load event alone loses a race it cannot recover
@@ -1528,7 +1525,8 @@ export function ReviewShell({
               className="h-full w-full border-0"
               onLoad={() => {
                 setLoadedGeneration(frameGeneration)
-                setLoadedWhile({ frame: frameGeneration, state: liveProcess?.state })
+                const isDown = liveProcess?.state === "stopped" || liveProcess?.state === "starting"
+                setStartingPageIn(isDown ? frameGeneration : null)
               }}
             />
 
@@ -1976,7 +1974,7 @@ export function ReviewShell({
           <VersionNotice
             key={openVersion.id}
             version={openVersion}
-            frameSaysStarting={frameSaysStarting}
+            frameSaysStarting={saysStarting(nextVersionKey) || startingPageIn === frameGeneration}
             className="flex-none shadow-xs"
           />
         ) : null}

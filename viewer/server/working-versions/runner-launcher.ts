@@ -8,6 +8,7 @@ import type { RunnerStatus } from "../../runner/updater"
 import type { PausedFor } from "../serve/process-state"
 import type { ProcessStatus, PrototypeProcesses } from "../serve/prototype-processes"
 import { RUNNER_SECRET_HEADER, type RunnerAddress } from "../serve/ws-tunnel"
+import { unsupportedReason } from "./unsupported"
 import { isVersionId } from "./version-id"
 
 export interface RunnerSpec {
@@ -149,6 +150,8 @@ export function createLocalRunnerLauncher(deps: {
     status(versionId) {
       const status = processes.status(versionId)
       const since = restarted.get(versionId)
+      // A page load gets the reason and starts nothing. Only new files can help.
+      if (status.state === "crashed" && unsupportedReason(processes.serverLog(versionId)) !== null) return { ...status, retryable: false }
       // The runner goes on, but the pages come from a new dev server.
       return status.state === "running" && since !== undefined ? { ...status, since } : status
     },

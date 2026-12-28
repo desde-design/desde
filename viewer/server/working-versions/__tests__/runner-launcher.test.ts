@@ -7,12 +7,14 @@ import { beforeEach, describe, expect, it } from "vitest"
 import type { RunnerStatus } from "../../../runner/updater"
 import type { ProcessLaunch, ProcessStatus, PrototypeProcesses } from "../../serve/prototype-processes"
 import { createLocalRunnerLauncher, type RunnerLauncher } from "../runner-launcher"
+import { UNSUPPORTED } from "../unsupported"
 import { newVersionId } from "../version-id"
 
 describe("the local runner launcher", () => {
   const id = newVersionId()
   let root: string
   let status: ProcessStatus
+  let log: string
   let started: ProcessLaunch[]
   let tell: (status: ProcessStatus) => void
   let launcher: RunnerLauncher
@@ -21,6 +23,7 @@ describe("the local runner launcher", () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "desde-live-"))
     status = { state: "stopped" }
+    log = ""
     started = []
     const processes = {
       ensure: async (target: { launch: ProcessLaunch }) => {
@@ -29,6 +32,7 @@ describe("the local runner launcher", () => {
         return { port: 4000 }
       },
       status: () => status,
+      serverLog: () => log,
       subscribe: (_id: string, listener: (status: ProcessStatus) => void) => {
         tell = (next) => {
           status = next
@@ -59,6 +63,13 @@ describe("the local runner launcher", () => {
     await launcher.open(spec)
     expect(started).toHaveLength(1)
     await expect(launcher.open({ ...spec, versionId: "../../etc" })).rejects.toThrow("Refusing")
+  })
+
+  it("says that a page load won't start one that can't run live", () => {
+    status = { state: "crashed", exitCode: 1, restarts: 1, reason: "It stopped.", retryable: true, generation: 1 }
+    expect(launcher.status(id)).toEqual(status)
+    log = `installing\n${UNSUPPORTED} It uses nothing we know.\n`
+    expect(launcher.status(id)).toEqual({ ...status, retryable: false })
   })
 
   it("counts from the dev server's own start once that was replaced, and only in this runner", async () => {

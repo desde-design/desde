@@ -168,10 +168,12 @@ describe("a working version on the project page", () => {
 
   it("says that it starts while the frame still says why it couldn't run", () => {
     const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    send({ ...CRASHED, retryable: true })
-    fireEvent.load(container.querySelector("iframe")!)
+    const before = container.querySelector("iframe")
+    send(CRASHED)
     send({ state: "starting", generation: 2 })
     expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
+    send({ ...RUNNING, generation: 2 })
+    expect(container.querySelector("iframe")).not.toBe(before)
   })
 
   it("shows the page that waits for memory in place of old work, and no notice", () => {
