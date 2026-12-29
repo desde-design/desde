@@ -75,7 +75,7 @@ beforeEach(() => {
   installFakeEventSource()
   asked = []
   router.refresh.mockClear()
-  window.history.replaceState(null, "", "/project/checkout")
+  window.history.replaceState(null, "", "/projects/checkout")
 })
 afterEach(() => {
   cleanup()
@@ -168,7 +168,7 @@ describe("for editors and admins", () => {
 describe("where unpushed work can't be shown", () => {
   it("opens the build after the push by itself", () => {
     const { rerender } = render(<NoLiveAddress projectId="p1" slug="checkout" />)
-    expect(screen.getByRole("link", { name: "Open the project" }).getAttribute("href")).toBe("/project/checkout")
+    expect(screen.getByRole("link", { name: "Open the project" }).getAttribute("href")).toBe("/projects/checkout")
     expect(router.refresh).not.toHaveBeenCalled()
     // The branch has no stream before its first build. The reader's own list has one.
     const news = openEventSources("/api/v1/projects/p1/live/branches")

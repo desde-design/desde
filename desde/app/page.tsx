@@ -12,7 +12,7 @@ import { ProjectsList } from "./projects-list"
  * `VIEWER_SERVE_DOMAIN` in its runtime environment would then still render
  * `/p/{slug}/` links, silently reproducing the exact defect (an inert serve
  * domain, security audit finding S8) this page was changed to fix. The
- * sibling `project/[slug]/page.tsx` needs no such marker — it calls
+ * sibling `projects/[slug]/page.tsx` needs no such marker — it calls
  * `headers()`, which makes it dynamic already.
  */
 export const dynamic = "force-dynamic"

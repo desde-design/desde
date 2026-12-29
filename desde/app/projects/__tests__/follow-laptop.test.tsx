@@ -120,13 +120,13 @@ describe("a page goes where the laptop changes something", () => {
     expect(says()).toBeUndefined()
     hear("laptop", changed("feature-x", "feat/a b", 1))
     hear("laptop", changed("feature-x", "feat/a b", 1))
-    expect(router.replace.mock.calls).toEqual([["/project/demo/feat/a%20b"]])
+    expect(router.replace.mock.calls).toEqual([["/projects/demo/feat/a%20b"]])
     // Not the note: this page is on its way.
     expect(says()).toBeUndefined()
 
     rerender(link("feat/a b"))
     expect(says()).toBe(WENT("feat/a b", "feature-x"))
-    expect(goesTo("Back to feature-x")).toBe("/project/demo/feature-x")
+    expect(goesTo("Back to feature-x")).toBe("/projects/demo/feature-x")
     hear("laptop", changed("feat/a b", "feat/a b", 2))
     expect(says()).toBe(WENT("feat/a b", "feature-x"))
     expect(router.replace).toHaveBeenCalledTimes(1)
@@ -139,10 +139,10 @@ describe("a page goes where the laptop changes something", () => {
     hear("laptop", changed("main", "feature-x", 1))
     expect(router.replace).not.toHaveBeenCalled()
     hear("laptop", changed("main", "feature-x", 2))
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-x")
+    expect(router.replace).toHaveBeenCalledWith("/projects/demo/feature-x")
     rerender(link("feature-x"))
     expect(says()).toBe(WENT("feature-x", "main"))
-    expect(goesTo("Back to main")).toBe("/project/demo")
+    expect(goesTo("Back to main")).toBe("/projects/demo")
   })
 
   it("stays after the reader went back, until the next change", () => {
@@ -172,7 +172,7 @@ describe("a page goes where the laptop changes something", () => {
     hear("laptop", changed("feature-x", "feature-x", 1))
     rerender(link())
     hear("laptop", changed("main", "feature-x", 2))
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-x")
+    expect(router.replace).toHaveBeenCalledWith("/projects/demo/feature-x")
   })
 
   it("works while the reader's unpushed work is on screen", () => {
@@ -194,7 +194,7 @@ describe("a page goes where the laptop changes something", () => {
       })
     send(laptop("feature-x", true))
     send(changed("feature-x", "feature-y", 1))
-    expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
+    expect(router.replace.mock.calls).toEqual([["/projects/demo/feature-y"]])
   })
 
   it("works while the branch waits for its first build, and says it there too", async () => {
@@ -206,7 +206,7 @@ describe("a page goes where the laptop changes something", () => {
     const { rerender } = render(page("feature-x"))
     hear("laptop", laptop("feature-x", true))
     hear("laptop", changed("feature-x", "feature-y", 1))
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
+    expect(router.replace).toHaveBeenCalledWith("/projects/demo/feature-y")
     rerender(page("feature-y"))
     // It points at the branch menu, which waits for the list and for who is reading.
     await screen.findByTestId("account-menu")
@@ -223,7 +223,7 @@ describe("a page goes where the laptop changes something", () => {
       </Page>,
     )
     hear("laptop", changed("feature-x", "feature-y", 1))
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feature-y")
+    expect(router.replace).toHaveBeenCalledWith("/projects/demo/feature-y")
   })
 })
 
@@ -247,7 +247,7 @@ describe("while a comment is open", () => {
     hear("laptop", changed("feature-x", "feature-y", 1))
     expect(router.replace).not.toHaveBeenCalled()
     expect(says()).toBe(WORKS_ON)
-    expect(goesTo("Open feature-y")).toBe("/project/demo/feature-y")
+    expect(goesTo("Open feature-y")).toBe("/projects/demo/feature-y")
     // A new build of the same branch makes the page anew.
     rerender(
       <Page>
@@ -267,7 +267,7 @@ describe("while a comment is open", () => {
     hear("laptop", changed("feature-x", "feature-y", 1))
     closeComment()
     hear("laptop", changed("feature-x", "feature-y", 2))
-    expect(router.replace.mock.calls).toEqual([["/project/demo/feature-y"]])
+    expect(router.replace.mock.calls).toEqual([["/projects/demo/feature-y"]])
   })
 
   it("the note goes away when the laptop works on this branch again", async () => {
@@ -308,7 +308,7 @@ describe("the note about the laptop's branch", () => {
     render(link("feature-x"))
     hear("laptop", laptop("feature-x", false, "feature-y"))
     expect(says()).toBe(IS_ON("feature-y"))
-    expect(goesTo("Open feature-y")).toBe("/project/demo/feature-y")
+    expect(goesTo("Open feature-y")).toBe("/projects/demo/feature-y")
     expect(router.replace).not.toHaveBeenCalled()
   })
 

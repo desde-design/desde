@@ -60,7 +60,7 @@ function versionLine(input: DeploymentFailedEmailInput): string | null {
 
 export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subject: string; html: string } {
   const own = input.branch !== null && input.branch !== input.mainBranch ? input.branch : null
-  const path = own ? branchHref(input.projectSlug, own) : `/project/${encodeURIComponent(input.projectSlug)}`
+  const path = own ? branchHref(input.projectSlug, own) : `/projects/${encodeURIComponent(input.projectSlug)}`
   const url = `${input.baseUrl}${path}?deployment=${encodeURIComponent(input.deploymentId)}`
   const lines = [
     whatFailed(input.failedStep, input.failureReason),

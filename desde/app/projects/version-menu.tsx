@@ -66,7 +66,7 @@ function linesOf(slug: string, { main, versions, branches }: WorkingVersionList,
     {
       name: main.branch ?? UPLOAD,
       says: pushedText(main),
-      href: `/project/${encodeURIComponent(slug)}`,
+      href: `/projects/${encodeURIComponent(slug)}`,
       isOpen: current === null || (current === main.branch && !isOwn(current)),
     },
     ...own.filter((version) => version.branch === main.branch).map(ownLine),

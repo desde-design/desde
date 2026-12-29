@@ -334,7 +334,7 @@ export function createApp(deps: AppDeps): express.Express {
    * `host-allowlist.ts`'s `portSuffixesFor`), so more than four combinations
    * can be admitted. What stays true regardless of the count is the shape —
    * the request's `Host` only ever SELECTS among that closed set; it is
-   * never emitted verbatim. Contrast this with `app/project/[slug]/page.tsx`'s
+   * never emitted verbatim. Contrast this with `app/projects/[slug]/page.tsx`'s
    * `internalApiBaseUrl` comment, which explains a case where trusting the
    * request Host for a DIFFERENT purpose (an internal fetch target) would
    * have been a mistake — the two do not generalize to the same rule, and

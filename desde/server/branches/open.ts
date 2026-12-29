@@ -39,7 +39,7 @@ import { loadDeploymentFailure } from "../builds"
  *
  * ## Why the caller sends its shell origin in a header
  *
- * The review page (`app/project/[slug]/page.tsx`) is a Next Server Component.
+ * The review page (`app/projects/[slug]/page.tsx`) is a Next Server Component.
  * It cannot call the listener registry directly — under the custom server,
  * `app/**` is compiled by Next into its own module graph, so a singleton
  * imported from `server/**` there is a DIFFERENT instance from the one

@@ -1,12 +1,12 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { FollowLaptopProvider } from "../../app/project/follow-laptop"
-import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
+import { FollowLaptopProvider } from "../../app/projects/follow-laptop"
+import { ReviewShell, type ReviewShellProject } from "../../app/projects/[slug]/review-shell"
 import type { SyncProblem } from "@/lib/sync-problem"
-import type { WorkingVersionList, WorkingVersionSummary } from "../../app/project/working-versions"
+import type { WorkingVersionList, WorkingVersionSummary } from "../../app/projects/working-versions"
 import type { LaptopState } from "../../server/drafts/service"
-import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
+import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/projects/reviewer-identity"
 import {
   ME_SIGNED_OUT,
   SAMPLE_COMMENTS,
@@ -895,7 +895,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
   id: "review",
   title: "Review screen",
   kind: "page",
-  sourceFile: "desde/app/project/[slug]/review-shell.tsx",
+  sourceFile: "desde/app/projects/[slug]/review-shell.tsx",
   states: [
     {
       id: "review/rail-loading",

@@ -3,7 +3,7 @@
  * containment.
  *
  * Both product surfaces that reach a prototype — the review page's iframe
- * (`project/[slug]/review-shell.tsx`) and the dashboard's "Open" link
+ * (`projects/[slug]/review-shell.tsx`) and the dashboard's "Open" link
  * (`projects-list.tsx`) — resolve their URL here, so there is exactly one
  * place that decides "same origin or isolated", and it is the same place
  * that decides the sandbox path mode needs.
@@ -61,7 +61,7 @@
  * prototype-capability.ts` does that: a short-lived HMAC over the slug, the
  * deployment id and an expiry, keyed by `VIEWER_SESSION_SECRET`, carried as
  * a path segment (`/p/{slug}/~c/{token}/`) that every relative subresource
- * inherits for free. `app/project/[slug]/page.tsx` mints one for a project
+ * inherits for free. `app/projects/[slug]/page.tsx` mints one for a project
  * the caller has ALREADY been admitted to, and passes it here.
  *
  * With a capability in hand, `anonymouslyReadable` stops gating the

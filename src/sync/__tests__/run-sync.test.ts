@@ -253,9 +253,9 @@ describe("when somebody else is working on the branch", () => {
   })
 
   describe("the branch's link", () => {
-    const at = (branch: string) => `Desde: ${branch} is at ${url}/project/demo/${branch}`
+    const at = (branch: string) => `Desde: ${branch} is at ${url}/projects/demo/${branch}`
     beforeEach(() => {
-      links = { [VERSION.versionId]: "/project/demo/main", [OWN]: "/project/demo/mine" }
+      links = { [VERSION.versionId]: "/projects/demo/main", [OWN]: "/projects/demo/mine" }
       others = {}
     })
 
@@ -303,7 +303,7 @@ describe("when somebody else is working on the branch", () => {
       await sync()
       await turn()
       await git(repo, ["branch", "-m", "main", "card"])
-      links = { [VERSION.versionId]: "/project/demo/card" }
+      links = { [VERSION.versionId]: "/projects/demo/card" }
       await sync()
       expect([await turn(), await turn()]).toEqual([at("card"), null])
     })

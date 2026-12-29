@@ -110,21 +110,21 @@ describe("runOutboxDrainTick", () => {
     expect((await storage.getNotification(notification.id))?.status).toBe("error")
   })
 
-  it("the 'View comment' CTA deep-links to /project/<slug>?commentId=<id> — not the bare origin (Fix 2, phase-2b-2 review)", async () => {
+  it("the 'View comment' CTA deep-links to /projects/<slug>?commentId=<id> — not the bare origin (Fix 2, phase-2b-2 review)", async () => {
     const storage = new InMemoryStorage()
     const email = createRecordingEmailProvider()
     // A BARE origin — the shape `config.publicUrl` actually has in
     // production. Passing it straight through as the CTA link (pre-fix
     // behavior) sends every recipient to the project-list home page instead
     // of their comment, because nothing reads a `commentId` query param
-    // there; the review surface lives at `/project/<slug>`.
+    // there; the review surface lives at `/projects/<slug>`.
     const config = loadConfig({ VIEWER_ADMIN_TOKEN: "secret", VIEWER_PUBLIC_URL: "https://viewer.example.com", VIEWER_DATA_DIR: tmpViewerDataDir() })
     const { project, comment } = await seed(storage)
 
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(1)
     expect(email.calls[0].html).toContain(
-      `https://viewer.example.com/project/${project.slug}?commentId=${comment.id}`,
+      `https://viewer.example.com/projects/${project.slug}?commentId=${comment.id}`,
     )
   })
 
@@ -142,15 +142,15 @@ describe("runOutboxDrainTick", () => {
       await runOutboxDrainTick({ storage, email, config })
       return /href="([^"?]+)\?commentId/.exec(email.calls[0].html)?.[1]
     }
-    expect(await linkIn((s, id) => s.addProjectBranch(id, "feat/card"))).toBe("https://viewer.example.com/project/acme/feat/card")
+    expect(await linkIn((s, id) => s.addProjectBranch(id, "feat/card"))).toBe("https://viewer.example.com/projects/acme/feat/card")
     // Never pushed: the email goes out at once, and the link works after the first push.
-    expect(await linkIn(async () => {})).toBe("https://viewer.example.com/project/acme/feat/card")
+    expect(await linkIn(async () => {})).toBe("https://viewer.example.com/projects/acme/feat/card")
     expect(
       await linkIn(async (s, id) => {
         await s.addProjectBranch(id, "feat/card")
         await s.removeProjectBranch(id, "feat/card")
       }),
-    ).toBe("https://viewer.example.com/project/acme")
+    ).toBe("https://viewer.example.com/projects/acme")
   })
 
   it("a storage failure while listing/claiming pending notifications doesn't reject the tick — it logs, and the next tick (once storage recovers) still sends (Fix 1, phase-2b-2 review)", async () => {
@@ -243,7 +243,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect(call.html).toContain("The install step failed.")
     expect(call.html).toContain("Add payment step")
     expect(call.html).toContain("Nothing is built yet.")
-    expect(call.html).toContain(`https://viewer.example.com/project/acme?deployment=${deployment.id}`)
+    expect(call.html).toContain(`https://viewer.example.com/projects/acme?deployment=${deployment.id}`)
     expect(call.html).not.toContain("MARKER_FROM_THE_LOG")
     expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })

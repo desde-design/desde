@@ -6,7 +6,7 @@ import {
   nextVersionFrameKey,
   saysStarting,
   type FrameKeyState,
-} from "../project/frame-key"
+} from "../projects/frame-key"
 import type { ProcessStatus } from "../../server/serve/prototype-processes"
 
 const running = (generation: number): ProcessStatus => ({

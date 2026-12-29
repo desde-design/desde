@@ -29,7 +29,7 @@ export function NoLiveAddress({ projectId, slug }: { projectId: string; slug: st
         description="It needs an address of its own, and every prototype on this server shares one. The build opens here after a push. An admin can set VIEWER_SERVE_DOMAIN to give each prototype its own address."
       >
         <Button asChild variant="outline">
-          <Link href={`/project/${encodeURIComponent(slug)}`} prefetch={false}>
+          <Link href={`/projects/${encodeURIComponent(slug)}`} prefetch={false}>
             Open the project
           </Link>
         </Button>

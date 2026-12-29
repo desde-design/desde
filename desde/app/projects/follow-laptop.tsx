@@ -188,7 +188,7 @@ export function useFollowLaptop(
       setMissed(next)
       return
     }
-    const href = branch === undefined ? `/project/${encodeURIComponent(slug)}` : branchHref(slug, branch)
+    const href = branch === undefined ? `/projects/${encodeURIComponent(slug)}` : branchHref(slug, branch)
     setMove({ from: { branch: page, href }, to: next.branch })
     replace(branchHref(slug, next.branch))
   }, [slug, branch, laptop, isCommentOpen, lastSeen, setMove, setMissed, setIsPicked, replace])

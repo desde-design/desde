@@ -332,7 +332,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
   id: "build-panel",
   title: "Build panel",
   kind: "inline",
-  sourceFile: "desde/app/project/deployments-panel.tsx",
+  sourceFile: "desde/app/projects/deployments-panel.tsx",
   states: [
     {
       // The upload ROW survives only here: an upload-based project with

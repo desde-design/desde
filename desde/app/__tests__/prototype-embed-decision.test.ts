@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { decidePrototypeEmbed } from "../project/[slug]/prototype-embed-decision"
+import { decidePrototypeEmbed } from "../projects/[slug]/prototype-embed-decision"
 
 describe("decidePrototypeEmbed", () => {
   it("embeds a static prototype in every mode", () => {

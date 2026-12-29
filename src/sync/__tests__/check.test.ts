@@ -18,7 +18,7 @@ import { makeRepo, makeWorld, sync, type World } from "./helpers"
 /** `/desde:check` sends the work in the middle of a turn, so that Claude can look at it. Rules R3, R5 and R6. */
 
 const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
-const PAGE = "/project/shop/main"
+const PAGE = "/projects/shop/main"
 const PROTOTYPE = "http://wv-abc.apps.desde.localhost:3100"
 const NO_AGENTS = { background_tasks: [] }
 

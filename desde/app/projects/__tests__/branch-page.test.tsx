@@ -235,7 +235,7 @@ describe("an open page", () => {
       shown: "version",
       version: { ...VERSION, branch: "feat/card" },
     })
-    expect(router.replace).toHaveBeenCalledWith("/project/demo/feat/card")
+    expect(router.replace).toHaveBeenCalledWith("/projects/demo/feat/card")
     expect(commentsAsked()).toEqual([BRANCH, "feat/card"])
     expect(openEventSources("/live/comments").map((s) => branchIn(s.url))).toEqual(["feat/card"])
   })

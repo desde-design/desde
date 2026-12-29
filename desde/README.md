@@ -1047,7 +1047,7 @@ The main branch keeps its last 5 builds, or its last 2 if the prototype needs a
 server of its own. Every other branch keeps its last build, and loses it when
 the branch is deleted on GitHub. Files of older builds are removed.
 
-Each branch has one link, `/project/{slug}/{branch}`. `/project/{slug}` is the
+Each branch has one link, `/projects/{slug}/{branch}`. `/projects/{slug}` is the
 main branch. A public link opens the main branch, every pushed branch, and the
 comments on them, without signing in. It never opens unpushed work.
 

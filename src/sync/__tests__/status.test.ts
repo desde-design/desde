@@ -17,7 +17,7 @@ const SERVER = "https://desde.test"
 const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 const NOW = new Date(2026, 11, 27, 18, 0)
 const AT = new Date(2026, 11, 27, 17, 26).toISOString()
-const URL = `${SERVER}/project/by-hand/main`
+const URL = `${SERVER}/projects/by-hand/main`
 const synced = { state: "synced", commit: "", written: [], sent: true, skipped: [] } as LastSync["outcome"]
 
 let repo: string

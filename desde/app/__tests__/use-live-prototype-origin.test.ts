@@ -20,13 +20,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, renderHook } from "@testing-library/react"
-import { useLivePrototypeOrigin } from "../project/use-live-prototype-origin"
-import type { ReviewEmbedOrigin } from "../project/[slug]/prototype-origin-response"
+import { useLivePrototypeOrigin } from "../projects/use-live-prototype-origin"
+import type { ReviewEmbedOrigin } from "../projects/[slug]/prototype-origin-response"
 import {
   installFakeEventSource,
   latestEventSource,
   openEventSources,
-} from "../project/__tests__/fake-event-source"
+} from "../projects/__tests__/fake-event-source"
 
 const PROJECT_ID = "proj-live"
 

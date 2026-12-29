@@ -83,7 +83,7 @@ export interface MentionComment {
   projectName: string
   /**
    * The project's URL-safe slug — used (not `projectId`) to build the "View
-   * comment" CTA's deep link to the review surface at `/project/<slug>`.
+   * comment" CTA's deep link to the review surface at `/projects/<slug>`.
    * Callers populate this the same way as `projectName` (falls back to the
    * raw id if the project record is somehow gone).
    */
@@ -125,13 +125,13 @@ export function mentionEmail(
   const subject = `You were mentioned on ${headerSafe(comment.projectName)}`
 
   // `baseUrl` is the bare public origin (`config.publicUrl` — no path, no
-  // query); the review surface lives at `/project/<slug>`, so the CTA has to
+  // query); the review surface lives at `/projects/<slug>`, so the CTA has to
   // route there explicitly rather than just appending `?commentId=` to the
   // origin — otherwise every recipient lands on the project-list home page
   // instead of their comment (Fix 2, phase-2b-2 review).
   const path =
     comment.branch === null
-      ? `/project/${encodeURIComponent(comment.projectSlug)}`
+      ? `/projects/${encodeURIComponent(comment.projectSlug)}`
       : branchHref(comment.projectSlug, comment.branch)
   const link = baseUrl ? `${baseUrl}${path}?commentId=${encodeURIComponent(comment.id)}` : ""
   /*

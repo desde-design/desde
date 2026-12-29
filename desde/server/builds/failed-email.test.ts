@@ -77,14 +77,14 @@ describe("deploymentFailedEmail", () => {
 
   it("links to that deployment's details", () => {
     const { html } = deploymentFailedEmail(input({ projectSlug: "a b", deploymentId: "d&1" }))
-    expect(html).toContain('href="https://viewer.example.com/project/a%20b?deployment=d%261"')
+    expect(html).toContain('href="https://viewer.example.com/projects/a%20b?deployment=d%261"')
     expect(text(html)).toContain("See the log")
   })
 
   it("links to the page of the branch that failed, and to the project for its main branch", () => {
     const link = (branch: string) => deploymentFailedEmail(input({ projectSlug: "shop", branch, mainBranch: "main", deploymentId: "d1" })).html
-    expect(link("feat/new cart")).toContain('href="https://viewer.example.com/project/shop/feat/new%20cart?deployment=d1"')
-    expect(link("main")).toContain('href="https://viewer.example.com/project/shop?deployment=d1"')
+    expect(link("feat/new cart")).toContain('href="https://viewer.example.com/projects/shop/feat/new%20cart?deployment=d1"')
+    expect(link("main")).toContain('href="https://viewer.example.com/projects/shop?deployment=d1"')
   })
 
   it("escapes every value it is given", () => {

@@ -460,7 +460,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
                        Without a slug there is nowhere to go, so close and
                        refresh the list instead. */
                     if (slug) {
-                      window.location.assign(`/project/${encodeURIComponent(slug)}`)
+                      window.location.assign(`/projects/${encodeURIComponent(slug)}`)
                       return
                     }
                     closeConnecting()
@@ -644,7 +644,7 @@ function ProjectCard({
           It used to open the prototype, with a comment icon in the corner as
           the way through to review. That icon is gone (Mo, 2026-08-25:
           "Remove all extraneous badges or statuses"), and it was the ONLY
-          link to `/project/:slug` anywhere in the viewer — so leaving the card
+          link to `/projects/:slug` anywhere in the viewer — so leaving the card
           pointed at the prototype would have stranded the review screen
           behind a hand-typed URL.
 
@@ -658,7 +658,7 @@ function ProjectCard({
           settings form with nothing left to connect. */}
       {deployed || project.repoConfig ? (
         <Button asChild variant="outline" className={cn(cardBase, cardInteractive)}>
-          <a href={`/project/${project.slug}`} data-testid={`project-open-${project.slug}`}>
+          <a href={`/projects/${project.slug}`} data-testid={`project-open-${project.slug}`}>
             {body}
           </a>
         </Button>
@@ -667,7 +667,7 @@ function ProjectCard({
            resumes the Add wizard at its source step (Mo, 2026-08-30) — the
            project exists from step 1, so this is the flow they left, not
            a new one. Review stays deployment-only (`resolveReviewProject`),
-           which is why this can't be a `/project/…` link. */
+           which is why this can't be a `/projects/…` link. */
         <Button
           variant="outline"
           onClick={onSetUp}
@@ -684,7 +684,7 @@ function ProjectCard({
            an honest empty state for the second, so this is an ordinary link,
            identical to the deployed branch. */
         <Button asChild variant="outline" className={cn(cardBase, cardInteractive)}>
-          <a href={`/project/${project.slug}`} data-testid={`project-open-${project.slug}`}>
+          <a href={`/projects/${project.slug}`} data-testid={`project-open-${project.slug}`}>
             {body}
           </a>
         </Button>

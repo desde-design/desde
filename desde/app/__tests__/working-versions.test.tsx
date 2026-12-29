@@ -3,12 +3,12 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
-import { FirstBuild } from "../project/[slug]/first-build"
-import { installFakeEventSource, openEventSources } from "../project/__tests__/fake-event-source"
+import { FirstBuild } from "../projects/[slug]/first-build"
+import { installFakeEventSource, openEventSources } from "../projects/__tests__/fake-event-source"
 import type { PushedLine } from "../../server/branches/pushed"
-import { VersionMenu } from "../project/version-menu"
-import { VersionNotice } from "../project/version-notice"
-import { describeChanges, versionNotice, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "../project/working-versions"
+import { VersionMenu } from "../projects/version-menu"
+import { VersionNotice } from "../projects/version-notice"
+import { describeChanges, versionNotice, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "../projects/working-versions"
 
 // A plain link loads the whole page. This marks the ones that go through Next's router.
 vi.mock("next/link", () => ({
@@ -61,11 +61,11 @@ describe("the branch menu", () => {
     render(<VersionMenu slug="demo" current="feature-x" list={{ ...LIST, versions: [clean, own, onMain], branches }} />)
     openMenu()
     expect(await lines()).toEqual([
-      "main | Pushed 2 hours ago /project/demo",
-      "main | Your work · 1 uncommitted file /project/demo/main",
-      "feature-x | Your work · 3 uncommitted files /project/demo/feature-x *",
-      "feat/a b | Pushed 5 hours ago /project/demo/feat/a%20b",
-      "done | Pushed 2 days ago /project/demo/done",
+      "main | Pushed 2 hours ago /projects/demo",
+      "main | Your work · 1 uncommitted file /projects/demo/main",
+      "feature-x | Your work · 3 uncommitted files /projects/demo/feature-x *",
+      "feat/a b | Pushed 5 hours ago /projects/demo/feat/a%20b",
+      "done | Pushed 2 days ago /projects/demo/done",
     ])
     expect(screen.queryByText("Not pushed")).toBeNull()
     expect(screen.queryByText("Pushed")).toBeNull()
@@ -86,15 +86,15 @@ describe("the branch menu", () => {
       />,
     )
     openMenu()
-    expect(await lines()).toEqual([`main | ${text} /project/demo *`, `new | ${text} /project/demo/new`])
+    expect(await lines()).toEqual([`main | ${text} /projects/demo *`, `new | ${text} /projects/demo/new`])
   })
 
   it("keeps work without changes in it while its branch isn't on GitHub", async () => {
     render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [{ ...version, uncommittedFiles: 0 }] }} />)
     openMenu()
     expect(await lines()).toEqual([
-      "main | Pushed 2 hours ago /project/demo *",
-      "feature-x | Your work · No changes yet /project/demo/feature-x",
+      "main | Pushed 2 hours ago /projects/demo *",
+      "feature-x | Your work · No changes yet /projects/demo/feature-x",
     ])
   })
 
@@ -102,7 +102,7 @@ describe("the branch menu", () => {
     const stuck = { ...version, problems: [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }] }
     render(<VersionMenu slug="demo" current={null} list={{ ...LIST, versions: [stuck] }} />)
     openMenu()
-    expect((await lines())[1]).toBe("feature-x | Your work · Sync is paused /project/demo/feature-x")
+    expect((await lines())[1]).toBe("feature-x | Your work · Sync is paused /projects/demo/feature-x")
   })
 
   it.each([
@@ -121,8 +121,8 @@ describe("the branch menu", () => {
     render(<VersionMenu slug="demo" current="main" list={{ ...LIST, versions: [{ ...version, branch: "main" }] }} />)
     openMenu()
     expect(await lines()).toEqual([
-      "main | Pushed 2 hours ago /project/demo",
-      "main | Your work · 3 uncommitted files /project/demo/main *",
+      "main | Pushed 2 hours ago /projects/demo",
+      "main | Your work · 3 uncommitted files /projects/demo/main *",
     ])
   })
 
@@ -140,7 +140,7 @@ describe("the branch menu", () => {
     const uploaded = { ...LIST, main: { ...main, branch: null }, unavailable: "Uploaded projects have no repo." }
     render(<VersionMenu slug="demo" list={uploaded} current={null} />)
     openMenu()
-    expect(await lines()).toEqual(["Latest upload | Uploaded 2 hours ago /project/demo *"])
+    expect(await lines()).toEqual(["Latest upload | Uploaded 2 hours ago /projects/demo *"])
     expect(await screen.findByText("Uploaded projects have no repo.")).toBeTruthy()
   })
 
@@ -157,7 +157,7 @@ describe("the end of the menu", () => {
     render(<VersionMenu slug="demo" list={{ ...LIST, versions: [version] }} current={null} />)
     openMenu()
     const items = await screen.findAllByRole("menuitem")
-    expect(items.map((item) => item.getAttribute("href"))).toEqual(["/project/demo", "/project/demo/feature-x"])
+    expect(items.map((item) => item.getAttribute("href"))).toEqual(["/projects/demo", "/projects/demo/feature-x"])
     expect(screen.queryByRole("separator")).toBeNull()
   })
 

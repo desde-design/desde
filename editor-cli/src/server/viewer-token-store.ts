@@ -68,7 +68,7 @@ export function viewerTokenFilePath(home = homedir()): string {
 
 /**
  * Reduces a base URL to a bare origin so the same viewer is one key however
- * it was typed: `https://v.example.com/`, `https://v.example.com/project/x`
+ * it was typed: `https://v.example.com/`, `https://v.example.com/projects/x`
  * and `https://V.Example.com` are the same server. Without this, a trailing
  * slash silently creates a second entry and the user is asked to log in
  * again for a viewer they already have a token for.

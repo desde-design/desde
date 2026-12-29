@@ -292,7 +292,7 @@ function toCommentView(comment: Comment, includeEmails: boolean): CommentView {
  *
  * This is the enforcement boundary for "the `mentions` array is opaque
  * participant ids, never emails." The client-side picker
- * (`desde/app/project/[slug]/review-shell.tsx`) only ever inserts real
+ * (`desde/app/projects/[slug]/review-shell.tsx`) only ever inserts real
  * participant ids, but both textareas are freely editable — a hand-typed or
  * pasted `@[Bob](bob@example.com)` would otherwise submit `mentions:
  * ["bob@example.com"]` verbatim. `validateMentions` above is only a shape

@@ -31,7 +31,7 @@ import type { Project, User } from "../../shared/storage/types"
 import { createGitStore } from "../git-store"
 import type { RunnerLauncher } from "../runner-launcher"
 import { attachWorkingVersionUpgrades } from "../serve"
-import type { WorkingVersionList } from "../../../app/project/working-versions"
+import type { WorkingVersionList } from "../../../app/projects/working-versions"
 import { createWorkingVersions, type WorkingVersions, type WorkingVersionView } from "../service"
 import { versionLabel } from "../version-id"
 import { mintVersionKey, VERSION_KEY_TTL_MS } from "../version-key"
@@ -1011,7 +1011,7 @@ describe("working versions", () => {
       const mo = await syncedVersion(people.mo)
       await call("PUT", `/api/v1/plugin/drafts/${mo.id}/branch`, mo.auth, { branch: "feat/new card" })
       const got = await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, mo.auth, { left: null })
-      expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card`, project: "Demo" })
+      expect(JSON.parse(got.body)).toEqual({ others: [], link: `/projects/${project.slug}/feat/new%20card`, project: "Demo" })
     })
 
     describe("the prototype's own address, which a check asks for", () => {

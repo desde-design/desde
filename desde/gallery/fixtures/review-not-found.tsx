@@ -1,4 +1,4 @@
-import ReviewNotFound from "../../app/project/[slug]/not-found"
+import ReviewNotFound from "../../app/projects/[slug]/not-found"
 import { setGalleryConfig } from "../harness/shims/server-config"
 import type { SurfaceEntry } from "@/components/gallery/types"
 
@@ -27,7 +27,7 @@ export const REVIEW_NOT_FOUND_SURFACE: SurfaceEntry = {
   id: "review-not-found",
   title: "Review — not found",
   kind: "page",
-  sourceFile: "desde/app/project/[slug]/not-found.tsx",
+  sourceFile: "desde/app/projects/[slug]/not-found.tsx",
   states: [
     {
       id: "review-not-found/auth-configured",

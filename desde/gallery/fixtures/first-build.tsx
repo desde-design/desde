@@ -1,8 +1,8 @@
 import { useEffect } from "react"
 import { emitNamedEvent } from "../harness/fake-event-source"
-import type { WorkingVersionList } from "../../app/project/working-versions"
-import { FirstBuild } from "../../app/project/[slug]/first-build"
-import type { ProjectSummary } from "../../app/project/[slug]/project-request"
+import type { WorkingVersionList } from "../../app/projects/working-versions"
+import { FirstBuild } from "../../app/projects/[slug]/first-build"
+import type { ProjectSummary } from "../../app/projects/[slug]/project-request"
 import type { PushedState } from "../../server/branches/pushed"
 import type { FirstBuildState } from "../../server/branches/shown-key"
 import type { LaptopState } from "../../server/drafts/service"
@@ -157,7 +157,7 @@ export const FIRST_BUILD_SURFACE: SurfaceEntry = {
   id: "first-build",
   title: "Review: no finished build yet",
   kind: "page",
-  sourceFile: "desde/app/project/[slug]/first-build.tsx",
+  sourceFile: "desde/app/projects/[slug]/first-build.tsx",
   states: [
     { id: "first-build/reader-waiting", label: "Reader: the first build waits for its turn", render: () => page("waiting", READER_ROUTES) },
     { id: "first-build/reader-building", label: "Reader: the first build is running", render: () => page("building", READER_ROUTES) },

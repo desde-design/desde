@@ -183,7 +183,7 @@ export function buildHostAllowlist(
 
   // The process's own loopback address, always accepted (task 4b).
   //
-  // `desde/app/project/[slug]/page.tsx` makes an internal fetch to
+  // `desde/app/projects/[slug]/page.tsx` makes an internal fetch to
   // `http://127.0.0.1:<config.port>` to read the project list, forwarding
   // the reviewer's session cookie. That request must succeed on EVERY
   // deployment shape, including a deployed instance whose `publicUrl` is a

@@ -157,7 +157,7 @@ export interface MintCapabilityArgs {
  * members with no GitHub App configured at all.
  *
  * The CALLER is responsible for only minting for a caller that may read the
- * project. `app/project/[slug]/page.tsx` mints after `GET /api/v1/projects`
+ * project. `app/projects/[slug]/page.tsx` mints after `GET /api/v1/projects`
  * has already filtered to readable projects — this function deliberately
  * takes no request and performs no authorization of its own, so that it
  * cannot be mistaken for the gate.
