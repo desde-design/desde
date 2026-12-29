@@ -1060,7 +1060,8 @@ project page shows the steps. See
 [Work with Claude Code](https://desde.design/docs/viewer/drafts).
 
 It needs prototypes to have addresses of their own (see "Subdomain serving"
-below), and a proxy that passes WebSockets and uploads of up to 200 MB.
+below), and a proxy that passes WebSockets, uploads of up to 200 MB, and
+`%2F` in an address, which is the slash in a branch name like `feat/card`.
 
 Unset ⇒ the route answers **503**. It never processes an unverified payload:
 GitHub is not a user and carries no session, so the signature is the entire

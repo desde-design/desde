@@ -17,8 +17,7 @@ import { getGitStatus, GitError, type GetGitStatusOptions } from "./git-ops.js"
  * always reports `"unknown"` — there is no platform API this handler can
  * call to learn what's deployed. A prior attempt
  * (`desde-api-client.ts`, deleted 2026-08-08 as dead code) built a
- * client against `https://app.desde.dev/api/projects/{slug}/deployments/latest`,
- * a URL shape nothing has ever served; the real (self-hosted) viewer API
+ * client against an address that nothing has ever served; the real (self-hosted) viewer API
  * is `GET /api/v1/projects/{id}/builds`, keyed by project id (not
  * slug), not filterable by branch, and authenticated with a viewer
  * personal-access-token (`viewer-token-store.ts`) rather than a CLI
