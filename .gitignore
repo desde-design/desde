@@ -147,3 +147,7 @@ website/
 .claude/
 CLAUDE.md
 src/editor/CLAUDE.md
+
+# The server's folder is called desde/ now. A checkout that ran it before can still
+# have the old one, with its database and the GitHub App's private key.
+/viewer/
