@@ -311,8 +311,8 @@ export default function List() {
 /**
  * Cross-file iteration data — the loop lives in `overview.tsx`, the array
  * lives in `data.ts`, and they are joined by ONE relative import hop. This
- * mirrors `viewer/fixtures/demo-react/src/pages/overview.tsx` +
- * `viewer/fixtures/demo-react/src/data.ts`, where `METRICS` shipped broken
+ * mirrors `desde/fixtures/demo-react/src/pages/overview.tsx` +
+ * `desde/fixtures/demo-react/src/data.ts`, where `METRICS` shipped broken
  * before 2026-09-08: the same-file resolver never looked past the loop file,
  * so an imported array's data could never be edited this way.
  *

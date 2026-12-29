@@ -149,7 +149,7 @@ export function devPathsFrom(modulePath: string): {
     stampersDir: resolvePath(repoRoot, "src", "dev-host", "attach", "stampers"),
     editorCliPackageJson: resolvePath(repoRoot, "editor-cli", "package.json"),
     iconPreviewDir: resolvePath(repoRoot, "src", "editor", "icon-preview"),
-    demoFixtureDir: resolvePath(repoRoot, "viewer", "fixtures", "demo-react"),
+    demoFixtureDir: resolvePath(repoRoot, "desde", "fixtures", "demo-react"),
   }
 }
 
@@ -232,7 +232,7 @@ export function resolveIconPreviewDir(): string {
 }
 
 /**
- * `<payload>/demo`, or `<repo>/viewer/fixtures/demo-react` in a checkout.
+ * `<payload>/demo`, or `<repo>/desde/fixtures/demo-react` in a checkout.
  *
  * The bundled demo prototype: a standalone Vite + React app the launcher copies
  * to `~/Documents/Desde Demo/` on first launch. It is the SAME app the viewer seeds and

@@ -8,7 +8,7 @@ export default defineConfig({
     /*
       MEASURED 2026-08-24 on an otherwise idle machine. This suite had NO
       `testTimeout`, so it ran on vitest's 5s default while `editor-cli` sets
-      30s and `viewer` sets 20s. Nothing chose 5s for it; it was the value
+      30s and `desde` sets 20s. Nothing chose 5s for it; it was the value
       nobody set.
 
       5s is not enough. Running this suite while the other two run — routine,
@@ -59,7 +59,7 @@ export default defineConfig({
       "**/.next/**",
       "**/editor-cli/**",
       "src/dev-host/**",
-      "**/viewer/**",
+      "**/desde/**",
       // desktop/ is a sibling package with its own vitest config
       // (desktop/vitest.config.mts) — same reasoning as editor-cli/ above.
       "**/desktop/**",

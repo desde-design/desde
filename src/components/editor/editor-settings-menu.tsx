@@ -203,7 +203,7 @@ export function EditorSettingsMenu({
               what this menu is.
             */}
             {/* `SlidersHorizontal`, matching the Viewer's settings control
-                (`viewer/app/account-menu.tsx`) — Mo, 2026-09-02: "The Editor is
+                (`desde/app/account-menu.tsx`) — Mo, 2026-09-02: "The Editor is
                 using a different settings icon (gear) it should match the
                 viewer settings icon". It was lucide's `Settings` gear. Two
                 surfaces of one product opening the same kind of panel behind

@@ -242,7 +242,7 @@ export function bridgeAssetsPlugin(opts: BridgeAssetsPluginOptions): BridgeAsset
  * bridge reads the shell origin to validate inbound `postMessage` origins and to
  * address outbound posts (see "postMessage origin discipline" in
  * `src/bridge/comment-bridge.ts`). This mirrors the viewer's serve layer
- * (`viewer/server/serve/html-inject.ts`) and, for the hosts that cannot use this
+ * (`desde/server/serve/html-inject.ts`) and, for the hosts that cannot use this
  * hook at all, `../attach/bridge-tags.ts`.
  *
  * **The attribute is authoritative, not the inline tag.** A prototype serving

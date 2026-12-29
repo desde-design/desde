@@ -27,7 +27,7 @@ not committed:
 ```bash
 npm install
 npm --prefix editor-cli install
-npm --prefix viewer install
+npm --prefix desde install
 npm --prefix editor-cli run build:ui
 ```
 
@@ -40,10 +40,10 @@ your shell, or add it from the settings menu in the app.
 To run the Viewer locally, no configuration is needed:
 
 ```bash
-cd viewer && npm run dev
+cd desde && npm run dev
 ```
 
-To configure it, copy `viewer/.env.example` to `viewer/.env.local` and run
+To configure it, copy `desde/.env.example` to `desde/.env.local` and run
 `npm run dev:local` instead. Full detail, including why not to use
 `start:local`, is in `README.md`.
 
@@ -95,16 +95,16 @@ thing this repo has to one command that catches most problems.
   ```bash
   cd editor-cli && npm run typecheck
   ```
-- Anything in `viewer/`. `npm run verify` does not run the Viewer's tests
-  or typecheck at all. If you touched `viewer/`, run:
+- Anything in `desde/`. `npm run verify` does not run the Viewer's tests
+  or typecheck at all. If you touched `desde/`, run:
   ```bash
-  cd viewer && npx vitest run && npx tsc --noEmit -p tsconfig.json
+  cd desde && npx vitest run && npx tsc --noEmit -p tsconfig.json
   ```
 
 **Extra steps for specific changes:**
 
 - Changed a route or layout in the Viewer's Next.js app? Run
-  `cd viewer && npm run build`. Changed one in the website? Run
+  `cd desde && npm run build`. Changed one in the website? Run
   `cd website && npm run build`. Either catches a Server/Client Component
   boundary problem that typecheck alone will not. There is no Next.js app
   at the repo root to build; the root `package.json` has no `build`
@@ -157,7 +157,7 @@ promote a rule to `error` just to get around this.
 ## Where the pieces live
 
 The layout is mostly self-describing. Run `ls src/`, `ls editor-cli/src/`,
-and `ls viewer/` rather than trusting a stale directory map in a doc. A few
+and `ls desde/` rather than trusting a stale directory map in a doc. A few
 things worth knowing up front:
 
 - `src/editor/core/` and `src/types/` are framework-neutral. They must

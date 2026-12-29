@@ -130,7 +130,7 @@ import { join, relative, sep } from "node:path"
  *     version by reading the actual installed package on disk at build
  *     time, which is the only accurate source for that question and is not
  *     cheaply fingerprintable without hashing `node_modules` itself.
- *   - Anything outside the paths listed above — `docs/`, `viewer/`,
+ *   - Anything outside the paths listed above — `docs/`, `desde/`,
  *     `mcp-server/`, `desktop/` itself, an unrelated submodule, a root
  *     scratch file. A change there cannot affect a single byte of what
  *     ends up inside the payload, so it must never affect this fingerprint

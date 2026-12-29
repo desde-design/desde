@@ -1,7 +1,7 @@
 # Context-root ignore list for the Viewer image build.
 #
-# BuildKit does NOT read this file for viewer/Dockerfile: it prefers
-# viewer/Dockerfile.dockerignore, which REPLACES this one (see the notes in
+# BuildKit does NOT read this file for desde/Dockerfile: it prefers
+# desde/Dockerfile.dockerignore, which REPLACES this one (see the notes in
 # there, they are the authoritative list). The classic builder, which is
 # what `docker build` still is on a stock Debian docker.io install without
 # the buildx plugin, ignores that per-Dockerfile file and reads THIS one.
@@ -12,7 +12,7 @@
 #
 # Every pattern that must catch a nested path is `**/`-prefixed: Docker
 # matches against the path relative to the context root, so a bare `.env*`
-# would exclude only /.env* and leave viewer/.env.local in. `dist` is
+# would exclude only /.env* and leave desde/.env.local in. `dist` is
 # deliberately NOT here: dist/bridge-bundle.js must reach the image.
 .git
 **/node_modules

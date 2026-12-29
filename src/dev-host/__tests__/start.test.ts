@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { CONFIG_FILENAME } from "../../editor/core/read-roots.js"
 import { startPrototype, type StartResult } from "../start.js"
 
-const DEMO = fileURLToPath(new URL("../../../viewer/fixtures/demo-react", import.meta.url))
+const DEMO = fileURLToPath(new URL("../../../desde/fixtures/demo-react", import.meta.url))
 const home = process.cwd()
 let running: StartResult | null = null
 

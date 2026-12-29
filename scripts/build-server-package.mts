@@ -307,7 +307,7 @@ async function copyArtifacts(out: string): Promise<CopyResult> {
   await copyDir(join(EDITOR_CLI_ROOT, "ui-src", "dist"), join(out, "ui"))
 
   // The bundled demo prototype — SOURCE only, and the same app the viewer
-  // seeds (`viewer/fixtures/demo-react`; see `resolveDemoFixtureDir` in
+  // seeds (`desde/fixtures/demo-react`; see `resolveDemoFixtureDir` in
   // payload-paths.ts for why there is one copy). Its own node_modules are
   // installed into the staged copy below rather than copied, so a native
   // binary in its tree can never be the host's. `resolveDemoFixtureDir`
@@ -316,7 +316,7 @@ async function copyArtifacts(out: string): Promise<CopyResult> {
   // node_modules and dist are removed after the copy rather than filtered
   // during it: the viewer tracks `dist/` (it is what the viewer serves) and a
   // checkout where the demo has been run locally has node_modules too.
-  await copyDir(join(REPO_ROOT, "viewer", "fixtures", "demo-react"), join(out, "demo"))
+  await copyDir(join(REPO_ROOT, "desde", "fixtures", "demo-react"), join(out, "demo"))
   await fs.rm(join(out, "demo", "node_modules"), { recursive: true, force: true })
   await fs.rm(join(out, "demo", "dist"), { recursive: true, force: true })
   // `.desde/config.json` MUST ship — it is the pre-filled viewer link, and the
@@ -646,7 +646,7 @@ function runNpmInstall(out: string): void {
  * `dependencies` alone (React). `vite` stays a devDependency and is
  * deliberately absent, because the Editor supplies its own — which is why that
  * config must not import `defineConfig` (see
- * viewer/fixtures/demo-react/vite.config.ts).
+ * desde/fixtures/demo-react/vite.config.ts).
  */
 function runDemoNpmInstall(out: string): void {
   const demoDir = join(out, "demo")

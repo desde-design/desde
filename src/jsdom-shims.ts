@@ -2,7 +2,7 @@
  * jsdom gap-fillers, shared by every suite in the repo that renders React.
  *
  * Split out of `./test-setup.ts` so the VIEWER's surface-gallery sweep can
- * reuse them. That suite runs under `viewer/vitest.config.ts`, which does not
+ * reuse them. That suite runs under `desde/vitest.config.ts`, which does not
  * set `globals: true` — and `@testing-library/jest-dom`, which `test-setup`
  * imports on the line above these, reads a global `expect` at import time and
  * throws without one. The shims themselves need no globals.

@@ -13,7 +13,7 @@ const AI_SDK_DYNAMIC_IMPORT = {
     "Import the AI SDK only from src/editor/llm-providers/ai-sdk-*.ts. A dynamic import() is still an import. Elsewhere, depend on the vendor-neutral LLMProvider in src/editor/llm-providers/types.ts.",
 };
 const RUNNER_MESSAGE =
-  "The server's own process must not load dev servers or edit code. Put it in viewer/runner/, which runs as a separate process.";
+  "The server's own process must not load dev servers or edit code. Put it in desde/runner/, which runs as a separate process.";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -78,10 +78,10 @@ const eslintConfig = defineConfig([
     files: [
       "src/components/**/*.tsx",
       "src/editor-ui/**/*.tsx",
-      "viewer/app/**/*.tsx",
+      "desde/app/**/*.tsx",
       // The viewer's surface gallery is UI that gets looked at while judging
       // the UI beside it, so it is held to the same bar as the app itself.
-      "viewer/gallery/**/*.tsx",
+      "desde/gallery/**/*.tsx",
     ],
     ignores: ["src/components/ui/**"],
     rules: {
@@ -164,20 +164,20 @@ const eslintConfig = defineConfig([
   //
   // It is also unactionable rather than deferred: the root stopped being a
   // Next app when `src/app/` and `next.config.ts` were deleted 2026-08-08, and
-  // the one surviving Next app (`viewer/app`) is app-router. There is no pages
+  // the one surviving Next app (`desde/app`) is app-router. There is no pages
   // directory anywhere in the repo to point the rule at, and the rule only
   // governs `<a>` vs `<Link>` for pages-router routes.
   //
   // Deleting eslint-config-next wholesale would be wrong — its react-hooks and
-  // app-router rules still cover viewer/app and every React component here.
+  // app-router rules still cover desde/app and every React component here.
   {
     rules: { "@next/next/no-html-link-for-pages": "off" },
   },
   // The server's process holds the database and the keys. The code that runs a
   // prototype loads the project's own config file, so it runs in a process of
-  // its own. viewer/runner/** is the only folder here that may import it.
+  // its own. desde/runner/** is the only folder here that may import it.
   {
-    files: ["viewer/server/**/*.ts", "viewer/app/**/*.{ts,tsx}"],
+    files: ["desde/server/**/*.ts", "desde/app/**/*.{ts,tsx}"],
     ignores: ["**/__tests__/**"],
     rules: {
       "no-restricted-imports": [
@@ -196,7 +196,7 @@ const eslintConfig = defineConfig([
   // The same boundary for `import()`. The .tsx files are left out: the house
   // style block above already sets this rule for them, and this would replace it.
   {
-    files: ["viewer/server/**/*.ts", "viewer/app/**/*.ts"],
+    files: ["desde/server/**/*.ts", "desde/app/**/*.ts"],
     ignores: ["**/__tests__/**"],
     rules: {
       "no-restricted-syntax": [
@@ -267,7 +267,7 @@ const eslintConfig = defineConfig([
     // ProtoTools → Desde rename still has this directory sitting on disk,
     // full of the same multi-MB minified bundles, and the rename only
     // updated the name above — so the gate started failing on a directory
-    // that had been correctly ignored the day before. `viewer/.gitignore`
+    // that had been correctly ignored the day before. `desde/.gitignore`
     // lists both names for exactly this reason; this is the lint half of
     // that same pairing.
     "**/.prototools-viewer/**",

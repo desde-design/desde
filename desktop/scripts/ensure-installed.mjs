@@ -2,7 +2,7 @@
 // Preflight for every desktop/ script that eventually shells out to
 // desktop/node_modules/.bin/electron directly (the root "desktop" script,
 // and desktop/package.json's own "dev"/"start"). desktop/ is a SEPARATE
-// package — like editor-cli/ and viewer/, root's `npm install` does not
+// package — like editor-cli/ and desde/, root's `npm install` does not
 // cascade into it (no npm workspaces are configured) — so a truly fresh
 // checkout's root install alone leaves desktop/node_modules missing
 // entirely. Without this check, that surfaces as an opaque ENOENT on the

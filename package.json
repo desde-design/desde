@@ -16,7 +16,7 @@
     "desktop": "npm run build:desktop && desktop/node_modules/.bin/electron desktop",
     "package:desktop": "tsx scripts/build-desktop-app.mts",
     "gallery": "editor-cli/node_modules/.bin/vite --config editor-cli/self-host/vite.config.ts --port 5273 --strictPort",
-    "gallery:viewer": "node_modules/.bin/vite --config viewer/gallery/vite.config.ts",
+    "gallery:viewer": "node_modules/.bin/vite --config desde/gallery/vite.config.ts",
     "lint": "eslint --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

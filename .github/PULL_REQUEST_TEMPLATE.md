@@ -12,9 +12,9 @@
 
 - [ ] `npm run verify`
 - [ ] `cd editor-cli && npm run typecheck` (touched `editor-cli/`)
-- [ ] `cd viewer && npx vitest run && npx tsc --noEmit -p tsconfig.json` (touched `viewer/`)
+- [ ] `cd desde && npx vitest run && npx tsc --noEmit -p tsconfig.json` (touched `desde/`)
 - [ ] `npm run build:bridge`, `BRIDGE_VERSION` bumped, and the rebuilt bundle committed (touched `src/bridge/`)
-- [ ] `cd viewer && npm run build` or `cd website && npm run build` (changed a route or layout in one of those)
+- [ ] `cd desde && npm run build` or `cd website && npm run build` (changed a route or layout in one of those)
 - [ ] First pull request to this repo? A bot will ask you to sign the Contributor License Agreement (`CLA.md`) on this PR.
 
 ## Anything reviewers should know

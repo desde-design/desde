@@ -263,7 +263,7 @@ export function LauncherPage({
               same kind of screen. A soft fill still reads as a button without
               competing with the project cards below, which are the thing you
               came to this page for. The Viewer's reasoning is written out at
-              its own call site in `viewer/app/projects-list.tsx`.
+              its own call site in `desde/app/projects-list.tsx`.
             */
             variant="secondary"
             onClick={() => openDialog(null)}

@@ -33,13 +33,13 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             editor-cli/package-lock.json
-            viewer/package-lock.json
+            desde/package-lock.json
 
-      - name: Install (root, editor-cli, viewer)
+      - name: Install (root, editor-cli, desde)
         run: |
           npm ci
           npm --prefix editor-cli ci
-          npm --prefix viewer ci
+          npm --prefix desde ci
 
       - name: Build the Editor UI bundle
         # A clone has no ui-src/dist; the editor-cli boot tests refuse to
@@ -62,7 +62,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Viewer typecheck and tests
-        working-directory: viewer
+        working-directory: desde
         run: |
           npx tsc --noEmit -p tsconfig.json
           npx vitest run

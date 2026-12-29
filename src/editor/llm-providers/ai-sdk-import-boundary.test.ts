@@ -38,7 +38,7 @@ async function walk(dir: string): Promise<string[]> {
 
 describe('AI SDK import boundary', () => {
   it('only src/editor/llm-providers/ai-sdk-*.ts may import `ai` or `@ai-sdk/*`', async () => {
-    const roots = ['src', 'editor-cli/src', 'desktop', 'viewer/server']
+    const roots = ['src', 'editor-cli/src', 'desktop', 'desde/server']
     const offenders: string[] = []
     for (const root of roots) {
       for (const file of await walk(root)) {
