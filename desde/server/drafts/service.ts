@@ -91,7 +91,7 @@ export interface WorkingVersions {
    */
   checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
   /** Null for somebody who has not synced this project. Without `branch`, the page shows the main one. */
-  laptop(user: User | null, projectId: string, branch?: string): Promise<LaptopState | null>
+  localState(user: User | null, projectId: string, branch?: string): Promise<LaptopState | null>
   /** What one clone of the repo says after a sync. Only that clone can say that its problem is over. */
   report(versionId: string, clone: string, problem: WorkingVersionProblem | null): Promise<void>
   /**
@@ -461,7 +461,7 @@ export function createWorkingVersions(deps: {
       }
       return [...others.values()]
     },
-    async laptop(user, projectId, branch) {
+    async localState(user, projectId, branch) {
       const page = branch ?? (await storage.getProject(projectId))?.repoConfig?.branch
       if (user === null || page === undefined) return null
       const versions = (await versionsOf(projectId)).filter((v) => v.userId === user.id)

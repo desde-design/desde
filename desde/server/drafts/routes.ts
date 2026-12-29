@@ -80,7 +80,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
         ...(await originOf(req, now.version)),
         version: await versions.view(now.version),
         shown: shownKey(what),
-        laptop: await versions.laptop(ctx.user, now.project.id, now.version.branch),
+        laptop: await versions.localState(ctx.user, now.project.id, now.version.branch),
         history: await versions.historyMark(ctx.user, now.project.id, now.version.branch),
       }
     }

@@ -1648,7 +1648,7 @@ describe("working versions", () => {
       await useRepo("another")
       expect(await listed()).toEqual([])
       expect(await shown()).toBe(404)
-      expect(await versions.laptop(people.mo, project.id, "feature-x")).toBeNull()
+      expect(await versions.localState(people.mo, project.id, "feature-x")).toBeNull()
       expect((await call("GET", `/api/v1/drafts/${old.id}`, await session(people.mo))).status).toBe(404)
       expect((await old.sync()).state).toBe("offline")
       expect(await storage.getWorkingVersion(old.id)).toMatchObject({ uncommittedFiles: 1 })

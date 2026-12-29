@@ -1023,7 +1023,7 @@ export function createOpenHandlers(deps: AppDeps) {
       if (closed || !versionsCanRun(addressFor(req))) return
       const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) return
-      const laptop = JSON.stringify(await deps.workingVersions.laptop(outcome.access.ctx.user, project.id, branch))
+      const laptop = JSON.stringify(await deps.workingVersions.localState(outcome.access.ctx.user, project.id, branch))
       if (closed || laptop === sentLaptop) return
       sentLaptop = laptop
       res.write(`event: laptop\ndata: ${laptop}\n\n`)
