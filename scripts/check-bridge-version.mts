@@ -69,7 +69,7 @@ const changed = git("diff", "--name-only", base, "--", BRIDGE_SRC)
   .split("\n")
   .filter(Boolean)
   // Tests are not shipped in the bundle, so editing one changes no served byte.
-  .filter((f) => !f.endsWith(".test.ts"))
+  .filter((f) => !/\.test\.tsx?$/.test(f))
 
 if (changed.length === 0) pass("no non-test change under src/bridge/ on this branch")
 
