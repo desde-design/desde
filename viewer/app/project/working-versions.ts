@@ -1,6 +1,14 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { formatRelativeTime } from "@/lib/relative-time"
+import { syncProblemText, type SyncProblem, type SyncProblemText } from "@/lib/sync-problem"
+import type { PushedLine } from "../../server/serve/branch-address"
+import { duration } from "../../server/serve/memory-wait"
+import type { PausedFor } from "../../server/serve/process-state"
+
+/** The id stays the same while a computer goes on reporting the same problem. */
+export type VersionProblem = SyncProblem & { id: string }
 
 /** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
 export interface WorkingVersionSummary {
@@ -11,9 +19,12 @@ export interface WorkingVersionSummary {
   unpushedCommits: number
   commitsToPull: number
   updatedAt: string
-  problem: { state: string; files: string[]; detail: string } | null
+  /** One for each computer whose sync has a problem, the newest first. */
+  problems: VersionProblem[]
   process: { state: string }
   waitingForMemory: boolean
+  /** Null when it isn't paused, and when the server doesn't know why. */
+  pausedFor: PausedFor | null
   installFailed: { showing: string } | null
 }
 
@@ -24,50 +35,85 @@ export function describeChanges(version: Pick<WorkingVersionSummary, "uncommitte
   if (version.uncommittedFiles > 0) parts.push(count(version.uncommittedFiles, "uncommitted file"))
   if (version.unpushedCommits > 0) parts.push(count(version.unpushedCommits, "unpushed commit"))
   if (version.commitsToPull > 0) parts.push(`${count(version.commitsToPull, "commit")} to pull`)
-  return parts.length > 0 ? parts.join(", ") : "Everything is on GitHub"
+  return parts.join(", ")
 }
 
-const PROBLEMS: Record<string, string> = {
-  conflict: "Sync is paused: the same place changed on both sides",
-  "needs-choice": "Sync is paused: waiting for a choice in Claude Code",
-  paused: "Sync is paused: a git step is half done on the laptop",
+/** For the menu, which has room for a few words. The note on the page has the rest. */
+const SHORT_PROBLEMS: Record<string, string> = {
+  conflict: "Sync is paused",
+  "needs-choice": "Sync is paused",
+  paused: "Sync is paused",
   refused: "The last sync was refused",
-  busy: "The last sync did not finish",
-  crashed: "The last sync failed on the owner's computer",
+  busy: "The last sync didn't finish",
 }
 
-const problemText = (state: string): string => PROBLEMS[state] ?? "The last sync did not finish"
-
-/** The menu's second line: what is wrong with the sync, or what is not on GitHub yet. */
+/** What the menu says about the reader's own work: what is wrong with the sync, or what is not on GitHub yet. */
 export function versionSummary(version: WorkingVersionSummary): string {
-  return version.problem ? problemText(version.problem.state).replace(/:.*/, "") : describeChanges(version)
+  const [newest] = version.problems
+  if (newest) return SHORT_PROBLEMS[newest.state] ?? "The last sync failed"
+  return describeChanges(version) || "No changes yet"
+}
+
+/** What the menu says about the last push of a branch, or about the last upload. */
+export function pushedText({ branch, state, pushedAt }: PushedLine): string {
+  switch (state) {
+    case "building":
+      return "Building now"
+    case "waiting":
+      return "Waiting for its turn to build"
+    case "failed":
+      return "The build failed"
+    case "none":
+      return "Not built yet"
+    case "built":
+      return `${branch === null ? "Uploaded" : "Pushed"} ${formatRelativeTime(pushedAt ?? "")}`.trimEnd()
+  }
+}
+
+function pausedText(pausedFor: PausedFor | null): string {
+  if (pausedFor === null) return "Paused. Reload to start."
+  const why = pausedFor === "memory" ? "another prototype needed the memory" : `nobody used it for ${duration(pausedFor.unusedMs)}`
+  return `Paused, because ${why}. Reload to start it again.`
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
-export function versionNotice(version: WorkingVersionSummary, time: (iso: string) => string): string | null {
-  if (version.installFailed) {
-    return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
+export function versionNotice(
+  version: WorkingVersionSummary,
+  time: (iso: string) => string,
+  { frameSaysStarting = false, closed = [] }: {
+    /** The page in the prototype's place says that it starts. */
+    frameSaysStarting?: boolean
+    /** The ids of the problems whose note the reader closed. */
+    closed?: readonly string[]
+  } = {},
+): string | (SyncProblemText & { id: string }) | null {
+  // The page in the prototype's place says that it waits for memory, and counts down to the next try.
+  if (!version.waitingForMemory) {
+    if (version.installFailed) {
+      return `Couldn't install the latest packages. Showing the version from ${time(version.installFailed.showing)}.`
+    }
+    // The page that says it is also what starts a paused one.
+    if (version.process.state === "stopped" && !frameSaysStarting) return pausedText(version.pausedFor)
+    if (version.process.state === "starting" && !frameSaysStarting) return "Starting"
+    if (version.process.state === "crashed") return "This version isn't running."
   }
-  if (version.waitingForMemory) return "Waiting for memory. It starts on its own."
-  if (version.process.state === "stopped") return "Paused. Reload to start."
-  if (version.process.state === "starting") return "Starting"
-  if (version.process.state === "crashed") return "This version isn't running."
-  if (version.problem) {
-    const files = version.problem.files.slice(0, 3).join(", ")
-    return `${problemText(version.problem.state)}${files ? ` (${files})` : ""}.`
-  }
-  return null
+  const problem = version.problems.find(({ id }) => !closed.includes(id))
+  return problem ? { id: problem.id, ...syncProblemText(problem, "page") } : null
 }
 
 export interface WorkingVersionList {
   versions: WorkingVersionSummary[]
   /** Why this project can't have any here, in the server's words. */
   unavailable: string | null
+  /** What the project's own link shows. */
+  main: PushedLine
+  /** The other pushed branches this person can open. */
+  branches: (PushedLine & { branch: string })[]
 }
 
 /**
- * The project's versions. Null until the first answer, and for people who
- * can't see them.
+ * The reader's own versions in this project. Null until the first answer, and
+ * for people who can't open the project.
  *
  * With `follow` off it asks once and hangs up. Over plain HTTP a browser
  * allows about six open connections to one address, all tabs together, and the

@@ -6,6 +6,7 @@ import { Router } from "express"
 import type { AppDeps } from "../create-app"
 import { getRequestContext, requireProjectManage, requireProjectManageRead } from "../auth/authorize"
 import { BuildInProgressError, BuildQueueFullError } from "../build/build-queue"
+import { projectAtBranch } from "../serve/branch-address"
 
 export function createBuildRoutes(deps: AppDeps): Router {
   const router = Router()
@@ -27,7 +28,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
     // mark the deployment failed under a caller that was just told 202.
     const buildQueue = deps.github.buildQueue
     if (!buildQueue) {
-      res.status(503).json({ error: "Builds are not enabled on this deployment" })
+      res.status(503).json({ error: "Builds are not set up on this server" })
       return
     }
     if (!project.repoConfig) {
@@ -44,9 +45,20 @@ export function createBuildRoutes(deps: AppDeps): Router {
       return
     }
     const commitSha = typeof raw === "string" ? raw : null
+    const branch = body.branch ?? project.repoConfig.branch
+    if (typeof branch !== "string") {
+      res.status(400).json({ error: "branch must be the name of a branch" })
+      return
+    }
+    // Only a branch GitHub has told the server about. The name reaches `git clone`.
+    if (!(await projectAtBranch(deps.storage, project, branch))) {
+      res.status(404).json({ error: "Branch not found" })
+      return
+    }
 
     try {
       const deploymentId = await buildQueue.start(project.id, {
+        branch,
         commitSha,
         startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })

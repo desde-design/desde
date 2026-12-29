@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { createServer, type RequestListener, type Server } from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { currentBranch } from "../../../../src/editor/worktree/git-branches"
 import { handleViewerProxy, isAllowedProjectPath, proxyTargetPath } from "../viewer-proxy"
+import { writeViewerToken } from "../viewer-token-store"
 
 /**
  * The Editor's @-mention directory is fetched through this proxy
@@ -125,6 +132,7 @@ describe("handleViewerProxy refusal contract", () => {
         { url, method: "GET", headers: {} } as unknown as import("node:http").IncomingMessage,
         res,
         cfg,
+        async () => null,
       )
       expect(handled, url).toBe(false)
       expect(state.ended, `${url} must not write a response`).toBe(false)
@@ -143,6 +151,7 @@ describe("handleViewerProxy refusal contract", () => {
       } as unknown as import("node:http").IncomingMessage,
       res,
       cfg,
+      async () => null,
     )
     expect(handled).toBe(true)
     expect(state.head).toBe(403)
@@ -200,5 +209,73 @@ describe("proxyTargetPath rejects encoded dot segments", () => {
     const wouldHaveBeen = new URL(`http://viewer.example${`/api/v1/projects/${CONFIGURED}/%2e%2e/proj-other/comments`}`)
     expect(wouldHaveBeen.pathname).toBe("/api/v1/projects/proj-other/comments")
     expect(isAllowedProjectPath(wouldHaveBeen.pathname, CONFIGURED)).toBe(false)
+  })
+})
+
+/** A comment belongs to the branch that is checked out, which can change at any moment. */
+describe("the checked-out branch goes along with comments", () => {
+  const servers: Server[] = []
+  let home: string
+  let asked: string[]
+  let editor: string
+
+  const listen = async (handler: RequestListener) => {
+    const server = createServer(handler)
+    servers.push(server)
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+    return `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  }
+  const git = (...args: string[]) => execFileSync("git", ["-C", home, ...args])
+  const ask = (path: string, method = "GET") =>
+    fetch(`${editor}/api/editor/viewer/api/v1/projects/p1/${path}`, { method, ...(method === "GET" ? {} : { body: "{}" }) })
+
+  beforeEach(async () => {
+    home = mkdtempSync(join(tmpdir(), "viewer-proxy-"))
+    vi.stubEnv("HOME", home)
+    vi.stubEnv("XDG_CONFIG_HOME", join(home, ".config"))
+    git("init", "-q", "-b", "feat/a&b")
+    asked = []
+    const server = await listen((req, res) => {
+      asked.push(`${req.method} ${req.url}`)
+      res.end("{}")
+    })
+    await writeViewerToken(server, "dsv_abc_def")
+    editor = await listen((req, res) => {
+      void handleViewerProxy(req, res, { baseUrl: server, projectId: "p1" }, () => currentBranch(home))
+    })
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    for (const server of servers.splice(0)) server.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+
+  it("on each request, so another checkout needs no news", async () => {
+    await ask("comments")
+    git("checkout", "-q", "-b", "other")
+    await ask("comments")
+    await ask("comments", "POST")
+    expect(asked).toEqual([
+      "GET /api/v1/projects/p1/comments?branch=feat%2Fa%26b",
+      "GET /api/v1/projects/p1/comments?branch=other",
+      "POST /api/v1/projects/p1/comments?branch=other",
+    ])
+  })
+
+  it("is the checkout's, whatever the page asks for", async () => {
+    await ask("comments?branch=main&x=1")
+    expect(asked).toEqual(["GET /api/v1/projects/p1/comments?branch=feat%2Fa%26b&x=1"])
+  })
+
+  it("is left out when no branch is checked out, which means the main branch", async () => {
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+    git("checkout", "-q", "--detach")
+    await ask("comments")
+    expect(asked).toEqual(["GET /api/v1/projects/p1/comments"])
+  })
+
+  it("does not go along with anything else", async () => {
+    await ask("participants")
+    expect(asked).toEqual(["GET /api/v1/projects/p1/participants"])
   })
 })

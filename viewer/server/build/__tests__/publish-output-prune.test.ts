@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
+import type { RetentionStorage } from "../retention"
 import { pruneSupersededDeploymentAssets } from "../publish-output"
+
+/** A project with no repo that opens `d-active`. `listed` is what the listing answers. */
+const storageWith = (listed: Promise<unknown>) =>
+  ({
+    listDeployments: () => listed,
+    getProject: async () => ({ activeDeploymentId: "d-active", repoConfig: null }),
+    listProjectBranches: async () => [],
+  }) as unknown as RetentionStorage
+const row = (id: string, over: object = {}) => ({ id, branch: null, status: "deployed", activatedAt: "2026-09-12T00:00:00.000Z", ...over })
 
 describe("pruneSupersededDeploymentAssets", () => {
   /**
@@ -9,14 +19,14 @@ describe("pruneSupersededDeploymentAssets", () => {
    */
   it("awaits beforeRemove for each stale deployment before deleting its assets", async () => {
     const ids = ["d-active", "d2", "d3", "d4", "d5", "d-stale-a", "d-stale-b"]
-    const storage = { listDeployments: vi.fn().mockResolvedValue(ids.map((id) => ({ id }))) }
+    const storage = storageWith(Promise.resolve(ids.map((id) => row(id))))
     const calls: string[] = []
     const assets = {
       deleteDeployment: vi.fn(async (id: string) => {
         calls.push(`delete:${id}`)
       }),
     }
-    await pruneSupersededDeploymentAssets(storage, assets, "p1", "d-active", async (id) => {
+    await pruneSupersededDeploymentAssets(storage, assets, "p1", async (id) => {
       calls.push(`before:${id}`)
     })
     expect(calls).toEqual(["before:d-stale-a", "delete:d-stale-a", "before:d-stale-b", "delete:d-stale-b"])
@@ -24,20 +34,16 @@ describe("pruneSupersededDeploymentAssets", () => {
 
   it("leaves a building row alone, however far past the retention window it sits (codex round 54)", async () => {
     const rows = [
-      { id: "d-active", status: "deployed" },
-      { id: "d2", status: "deployed" },
-      { id: "d3", status: "deployed" },
-      { id: "d4", status: "deployed" },
-      { id: "d5", status: "deployed" },
-      { id: "d-building", status: "building" },
+      ...["d-active", "d2", "d3", "d4", "d5"].map((id) => row(id)),
+      row("d-building", { status: "building", activatedAt: null }),
       // Marked deployed but not yet activated: the same build one write later (codex round 55).
-      { id: "d-activating", status: "deployed", activatedAt: null },
-      { id: "d-stale", status: "deployed", activatedAt: "2026-09-12T00:00:00.000Z" },
+      row("d-activating", { activatedAt: null }),
+      row("d-stale"),
     ]
-    const storage = { listDeployments: vi.fn().mockResolvedValue(rows) }
+    const storage = storageWith(Promise.resolve(rows))
     const before: string[] = []
     const assets = { deleteDeployment: vi.fn().mockResolvedValue(undefined) }
-    await pruneSupersededDeploymentAssets(storage, assets, "p1", "d-active", async (id) => {
+    await pruneSupersededDeploymentAssets(storage, assets, "p1", async (id) => {
       before.push(id)
     })
     expect(before).toEqual(["d-stale"])
@@ -46,11 +52,11 @@ describe("pruneSupersededDeploymentAssets", () => {
 
   it("a rejecting beforeRemove skips that deployment's delete and continues the sweep", async () => {
     const ids = ["d-active", "d2", "d3", "d4", "d5", "d-stale-a", "d-stale-b"]
-    const storage = { listDeployments: vi.fn().mockResolvedValue(ids.map((id) => ({ id }))) }
+    const storage = storageWith(Promise.resolve(ids.map((id) => row(id))))
     const assets = { deleteDeployment: vi.fn().mockResolvedValue(undefined) }
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
-      await pruneSupersededDeploymentAssets(storage, assets, "p1", "d-active", async (id) => {
+      await pruneSupersededDeploymentAssets(storage, assets, "p1", async (id) => {
         if (id === "d-stale-a") throw new Error("listener would not close")
       })
       expect(assets.deleteDeployment.mock.calls.map(([id]) => id)).toEqual(["d-stale-b"])
@@ -64,11 +70,11 @@ describe("pruneSupersededDeploymentAssets", () => {
     // Codex round 11. Both callers run this after the deployment is marked
     // active; a rejection here used to fail the activation they had just
     // recorded.
-    const storage = { listDeployments: vi.fn().mockRejectedValue(new Error("db locked")) }
+    const storage = storageWith(Promise.reject(new Error("db locked")))
     const assets = { deleteDeployment: vi.fn().mockResolvedValue(undefined) }
     const error = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
-      await expect(pruneSupersededDeploymentAssets(storage, assets, "p1", "d-active")).resolves.toBeUndefined()
+      await expect(pruneSupersededDeploymentAssets(storage, assets, "p1")).resolves.toBeUndefined()
       expect(assets.deleteDeployment).not.toHaveBeenCalled()
       expect(error).toHaveBeenCalledTimes(1)
     } finally {

@@ -25,7 +25,8 @@
 import { promises as fs } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
 import type { AssetStore } from "../assets/types"
-import type { Deployment, StorageAdapter } from "../storage/types"
+import type { Deployment } from "../storage/types"
+import { supersededDeployments, type RetentionStorage } from "./retention"
 
 /** Thrown when the output directory escapes, or an entry inside it does. */
 export class UnsafeOutputError extends Error {
@@ -153,82 +154,40 @@ export async function publishOutputDir(
 }
 
 /**
- * How many of a project's most-recent deployments (any status) keep their
- * asset directory once a NEW deployment has activated. S5: before this,
- * nothing ever reclaimed a superseded deployment's assets — every upload and
- * every build left a full, permanent copy on disk, forever. 5 keeps a short
- * rollback/compare window ("what did we ship last time") while turning
- * unbounded growth into a small fixed multiple of one deployment's size
- * instead of one-per-deploy-ever.
+ * How many builds of the main branch keep their files, counting the one the
+ * project opens. Before this nothing reclaimed them, and every build left a
+ * full copy on disk for good (S5).
  */
 export const DEPLOYMENT_RETENTION_COUNT = 5
 
 /**
- * Reclaims the asset directories of a project's deployments beyond the
- * `DEPLOYMENT_RETENTION_COUNT` most recent, run right after a new deployment
- * activates. `keepActiveId` is always kept regardless of its position in the
- * list, so re-activating an OLD deployment (a future rollback feature) can
- * never have its own assets swept out from under it by the very activation
- * that keeps it alive.
+ * Deletes the files of builds nobody can open any more. See
+ * `supersededDeployments` for which those are. Runs after a deployment goes
+ * live and after a branch is deleted.
  *
- * Best-effort and asset-only: a single directory's cleanup failure is
- * logged and does not fail (or partially fail) the deploy that triggered
- * it, and one failure does not stop the rest of the sweep — the
- * alternative (a garbage-collection hiccup turning an otherwise-successful
- * deploy into a 5xx) is worse than a directory that gets swept again next
- * time. This reclaims the ASSET DIRECTORY only, not the deployment ROW —
- * the row (status, commitSha, a length-bounded build log) is a few KB,
- * orders of magnitude smaller than the disk/inode cost this closes (S5's
- * headline number: a single upload alone produced 100k+ files/inodes). Row
- * pruning needs its own `StorageAdapter.deleteDeployment`, which does not
- * exist yet — a natural follow-up, not a blocker to closing the dominant
- * disk-growth path.
+ * Best effort: both callers run it when the real change is already stored, so
+ * a failure here is logged and must not turn that change into an error (codex
+ * round 11). One failure does not stop the rest, and the next run tries it
+ * again. The deployment's row stays, with its log.
  */
 export async function pruneSupersededDeploymentAssets(
-  storage: Pick<StorageAdapter, "listDeployments">,
+  storage: RetentionStorage,
   assets: Pick<AssetStore, "deleteDeployment">,
   projectId: string,
-  keepActiveId: string,
   /**
-   * Awaited before each stale deployment's assets are deleted; `server/index.ts`
-   * passes the listener registry's `closeForDeployment` (codex round 32).
-   * A loopback listener pinned to a superseded deployment used to outlive
-   * its assets until the idle reap, and in a container each one holds one
-   * of the fixed range's ports, so enough rapid deployments left the
-   * current one with `ports-exhausted`. A rejection here skips that one
-   * deployment's delete (the next activation revisits it) and never stops
-   * the sweep.
+   * Awaited before each deletion. `server/index.ts` closes the deployment's
+   * loopback listener here, which would otherwise hold one of a container's
+   * fixed ports until the idle reap (codex round 32).
    */
   beforeRemove?: (deploymentId: string) => Promise<void>,
 ): Promise<void> {
-  // Documented newest-first — see `StorageAdapter.listDeployments`.
-  //
-  // Inside the best-effort boundary, like the removals below (codex round
-  // 11, the checkout sibling had the same gap): both callers run this AFTER
-  // the deployment is marked deployed and active, so a rejected listing
-  // here used to rewrite a successful activation as failed.
-  let deployments: Pick<Deployment, "id" | "status" | "activatedAt">[]
+  let stale: Deployment[]
   try {
-    deployments = await storage.listDeployments(projectId)
+    stale = await supersededDeployments(storage, projectId, DEPLOYMENT_RETENTION_COUNT)
   } catch (error) {
     console.error(`[viewer] failed to prune superseded deployments for project ${projectId}:`, error)
     return
   }
-  // A build in flight owns nothing here yet and must not be swept (codex
-  // round 54): enough uploads during a long build pushed its row past the
-  // retention window, and the hook wired to this sweep closes a deployment
-  // for GOOD, so the build could finish and go live with every listener
-  // open refused. The checkout sweep has skipped `building` rows since
-  // round 21 for the same reason. A `deployed` row that has not been
-  // activated yet is the same build one write later (codex round 55): the
-  // queue marks it deployed, then activates it, and an upload's sweep in
-  // that gap must leave it alone too. Bounded: a row left that way by a
-  // crash is marked failed at the next boot (`reconcileActivations`), and
-  // every row from before the stamp existed was stamped by migration 11.
-  const rest = deployments.filter(
-    (d) => d.id !== keepActiveId && d.status !== "building" && !(d.status === "deployed" && d.activatedAt === null),
-  )
-  const stale = rest.slice(DEPLOYMENT_RETENTION_COUNT - 1)
   for (const d of stale) {
     try {
       await beforeRemove?.(d.id)

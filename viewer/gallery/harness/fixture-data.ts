@@ -271,7 +271,6 @@ export const SAMPLE_REPO_CONFIG = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 /** `GithubInstallationView` — one org, one personal account. */

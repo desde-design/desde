@@ -7,19 +7,12 @@
  * with no webhook whatsoever, and nothing about a push can ever reach it.
  *
  * Its own leaf module, rather than a private function in `api/setup-routes.ts`
- * where it started, because the answer is needed in two places that must not
+ * where it started, because the answer is needed in places that must not
  * disagree:
  *
  *  - `setup-routes.ts` decides whether to ask GitHub for a webhook at all.
- *  - `projects-routes.ts` reports it to the dashboard, so a project's
- *    "Auto-deploy: On" row can stop promising a rebuild that cannot happen.
- *
- * The second one is the whole reason this moved. The panel read `autoDeploy`
- * out of storage and printed "On", which was true about the stored setting and
- * false about the world: on a laptop the flag is on, the webhook does not
- * exist, and a push produces nothing with no explanation anywhere. Computing
- * the answer here, from the same fact the manifest used, is what keeps the two
- * ends from drifting into that gap again.
+ *  - `projects-routes.ts` reports it, so the Builds tab can say when a push
+ *    is found.
  *
  * No Node imports, so a browser bundle could carry it if the client ever needs
  * the predicate directly. Today it does not: the server sends the answer.

@@ -17,6 +17,8 @@ function input(over: Partial<DeploymentFailedEmailInput> = {}): DeploymentFailed
     failureReason: "Install failed",
     commitMessage: "Add payment step",
     commitSha: "0123456789abcdef",
+    branch: null,
+    mainBranch: "main",
     hasLiveVersion: true,
     baseUrl: "https://viewer.example.com",
     ...over,
@@ -30,12 +32,12 @@ function text(html: string): string {
 
 describe("deploymentFailedEmail", () => {
   it("names the project in the subject", () => {
-    expect(deploymentFailedEmail(input()).subject).toBe("Deployment failed: Checkout redesign")
+    expect(deploymentFailedEmail(input()).subject).toBe("Build failed: Checkout redesign")
   })
 
   it("strips control characters from the subject", () => {
     const { subject } = deploymentFailedEmail(input({ projectName: "A\r\nBcc: x@y.com\u0007" }))
-    expect(subject).toBe("Deployment failed: A Bcc: x@y.com")
+    expect(subject).toBe("Build failed: A Bcc: x@y.com")
   })
 
   it.each([
@@ -51,7 +53,7 @@ describe("deploymentFailedEmail", () => {
     // Already a sentence: no second period.
     ["Publish", "This build needs a server. Add one.", "The publish step failed. This build needs a server. Add one."],
     [null, "Build failed unexpectedly", "Build failed unexpectedly."],
-    [null, null, "The deployment failed."],
+    [null, null, "The build failed."],
   ])("says what failed: step %s, reason %s", (failedStep, failureReason, expected) => {
     const body = text(deploymentFailedEmail(input({ failedStep, failureReason })).html)
     expect(body.startsWith(`${expected} Version:`)).toBe(true)
@@ -63,15 +65,26 @@ describe("deploymentFailedEmail", () => {
     expect(text(deploymentFailedEmail(input({ commitMessage: null, commitSha: null })).html)).not.toContain("Version:")
   })
 
+  it("names the branch, and leaves the line out for an upload", () => {
+    expect(text(deploymentFailedEmail(input({ branch: "a<b" })).html)).toContain("Branch: a&lt;b")
+    expect(text(deploymentFailedEmail(input()).html)).not.toContain("Branch:")
+  })
+
   it("says what is live", () => {
-    expect(text(deploymentFailedEmail(input()).html)).toContain("The previous version is still live.")
-    expect(text(deploymentFailedEmail(input({ hasLiveVersion: false })).html)).toContain("Nothing is live yet.")
+    expect(text(deploymentFailedEmail(input()).html)).toContain("The last build that worked is still shown.")
+    expect(text(deploymentFailedEmail(input({ hasLiveVersion: false })).html)).toContain("Nothing is built yet.")
   })
 
   it("links to that deployment's details", () => {
     const { html } = deploymentFailedEmail(input({ projectSlug: "a b", deploymentId: "d&1" }))
     expect(html).toContain('href="https://viewer.example.com/project/a%20b?deployment=d%261"')
     expect(text(html)).toContain("See the log")
+  })
+
+  it("links to the page of the branch that failed, and to the project for its main branch", () => {
+    const link = (branch: string) => deploymentFailedEmail(input({ projectSlug: "shop", branch, mainBranch: "main", deploymentId: "d1" })).html
+    expect(link("feat/new cart")).toContain('href="https://viewer.example.com/project/shop/feat/new%20cart?deployment=d1"')
+    expect(link("main")).toContain('href="https://viewer.example.com/project/shop?deployment=d1"')
   })
 
   it("escapes every value it is given", () => {

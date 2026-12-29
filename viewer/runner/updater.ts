@@ -20,6 +20,8 @@ export interface RunnerStatus {
   shown: string | null
   /** When that commit was made. */
   shownAt: string | null
+  /** When the dev server was last replaced, or null while it is the first one of this runner. */
+  restartedAt: string | null
   installing: boolean
   /** A newer version whose packages could not be installed. */
   failed: { commit: string; log: string } | null
@@ -42,8 +44,9 @@ export function changesPackages(files: string[]): boolean {
 
 export function createUpdater(deps: UpdaterDeps): Updater {
   const { files } = deps
-  let status: RunnerStatus = { shown: null, shownAt: null, installing: false, failed: null }
+  let status: RunnerStatus = { shown: null, shownAt: null, restartedAt: null, installing: false, failed: null }
   let serving = false
+  let hasStarted = false
   let running: Promise<void> | null = null
   let waiting: Promise<void> | null = null
 
@@ -89,6 +92,8 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     if (!serving) {
       await deps.startServer()
       serving = true
+      if (hasStarted) status = { ...status, restartedAt: new Date().toISOString() }
+      hasStarted = true
     }
   }
 

@@ -10,6 +10,8 @@
  * up by one tick is invisible to the next.
  */
 
+import { showsOnMain } from "../comments/branch-comments"
+import { projectAtBranch } from "../serve/branch-address"
 import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../config"
@@ -103,6 +105,8 @@ function buildProcessIntentDeps(
         // slug there means the CTA link 404s, same as `projectName`
         // rendering a UUID would have, but never something worse.
         projectSlug: project?.slug ?? projectId,
+        // A deleted branch has no page left, so the link opens the project.
+        branch: project === null || comment.isBranchDeleted || showsOnMain(comment, project) ? null : comment.branch,
       }
     },
     getRecipients: (ids) => getRecipients(storage, ids),
@@ -134,6 +138,7 @@ async function processDeploymentFailure(
     await storage.setNotificationStatus(notification.id, "error")
     return
   }
+  const shown = deployment.branch === null ? project : await projectAtBranch(storage, project, deployment.branch)
   const { subject, html } = deploymentFailedEmail({
     deploymentId: deployment.id,
     projectName: resolveProjectName(project, project.id),
@@ -142,7 +147,9 @@ async function processDeploymentFailure(
     failureReason: deployment.failureReason,
     commitMessage: deployment.commitMessage,
     commitSha: deployment.commitSha,
-    hasLiveVersion: project.activeDeploymentId !== null,
+    branch: deployment.branch,
+    mainBranch: project.repoConfig?.branch ?? null,
+    hasLiveVersion: Boolean(shown?.activeDeploymentId),
     baseUrl: config.publicUrl,
   })
   const user = await deploymentFailureRecipient(storage, deployment, project)

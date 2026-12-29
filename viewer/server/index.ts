@@ -184,7 +184,7 @@ async function main(): Promise<void> {
     // makes the SSE stream live rather than polled.
     onBuildChange: (deploymentId) => buildChangeBus.emit(deploymentId),
     // Tells open review pages that the latest deployment failed, or no longer has.
-    onBuildSettled: (projectId) => buildChangeBus.emitSettled(projectId),
+    onBuilds: (projectId) => buildChangeBus.emitBuilds(projectId),
     emailConfigured: () => email.isConfigured(),
     // A superseded deployment's checkout is deleted after a successful build.
     // `retire`, not `stop`: stop alone would leave the entry `stopped`,
@@ -281,6 +281,7 @@ async function main(): Promise<void> {
     }
   }
 
+  const stopping = new AbortController()
   const appDeps: AppDeps = {
     storage,
     assets,
@@ -294,6 +295,7 @@ async function main(): Promise<void> {
     prototypeProcesses,
     workingVersions,
     runnerLauncher,
+    stopping: stopping.signal,
     buildChangeBus,
     localOperatorToken,
     email,
@@ -399,6 +401,8 @@ async function main(): Promise<void> {
   attachWorkingVersionUpgrades(server, shellUpgrades, workingVersionServeDeps(appDeps, () => ""))
 
   const shutdown = async (): Promise<void> => {
+    // Before the prototypes stop, or open pages would take that for a pause.
+    stopping.abort()
     stopOutboxDrain()
     stopSessionSweep()
     stopListenerReaper()

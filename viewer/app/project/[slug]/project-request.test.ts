@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest"
 import { SHELL_ORIGIN_HEADER } from "../../../server/serve/prototype-origin-resolve"
 import {
+  findProject,
   internalApiBaseUrl,
   internalProjectsFetchInit,
   internalPrototypeOriginFetchInit,
   projectTitle,
-  readPrototypeOrigin,
-  resolveReviewProject,
   reviewOriginResolution,
   reviewShellOrigin,
   type ProjectSummary,
-} from "./page"
+} from "./project-request"
+import { readPrototypeOrigin } from "./prototype-origin-response"
 
 describe("internalApiBaseUrl", () => {
   // Fix round 1 (Phase 3b-1 Task 3 review): the base URL used to be built
@@ -456,66 +456,27 @@ describe("readPrototypeOrigin", () => {
   })
 })
 
-describe("resolveReviewProject", () => {
-  const deployed: ProjectSummary = {
-    id: "p1",
-    slug: "acme",
-    name: "Acme",
-    activeDeploymentId: "d1",
-    access: "public-link",
-  }
-  const undeployed: ProjectSummary = {
-    id: "p2",
-    slug: "no-deploy",
-    name: "NoDeploy",
-    activeDeploymentId: null,
-    access: "public-link",
-  }
+describe("findProject", () => {
+  const project: ProjectSummary = { id: "p1", slug: "acme", name: "Acme", activeDeploymentId: null, access: "public-link" }
 
-  it("finds a readable, deployed project by slug", () => {
-    expect(resolveReviewProject([deployed], "acme")).toEqual({ kind: "ok", project: deployed })
+  it("finds a readable project, also one without a build", () => {
+    expect(findProject([project], "acme")).toBe(project)
   })
 
-  it("reports not-found for a slug absent from the (already access-filtered) list — the unreadable/nonexistent case", () => {
-    // `GET /api/v1/projects` filters out unreadable projects server-side
-    // (see projects-routes.ts), so from this function's perspective an
-    // `invited` project the caller can't read is indistinguishable from
-    // one that never existed — both are simply absent from `projects`.
-    expect(resolveReviewProject([deployed], "locked")).toEqual({ kind: "not-found" })
-  })
-
-  it("reports no-deployment, NOT not-found, for a readable project nobody has built", () => {
-    // This is the change of 2026-09-01. It used to collapse into the same
-    // null as the unreadable case, so a project you were entitled to see
-    // 404'd because nobody had built it, and the dashboard had to render its
-    // card disabled. A disabled control says "you are not allowed"; the truth
-    // was "there is nothing here yet".
-    expect(resolveReviewProject([undeployed], "no-deploy")).toEqual({
-      kind: "no-deployment",
-      project: undeployed,
-    })
-  })
-
-  it("never reports no-deployment for a slug that is not in the list", () => {
-    // The security guard, and the reason this function checks absence FIRST.
-    // An undeployed project sitting in the list must not tempt a future
-    // refactor into answering "no-deployment" for some OTHER slug: that would
-    // confirm the existence of a project the caller was never shown, which is
-    // exactly what the byte-identical 404 exists to prevent.
-    expect(resolveReviewProject([undeployed], "locked")).toEqual({ kind: "not-found" })
-    expect(resolveReviewProject([], "no-deploy")).toEqual({ kind: "not-found" })
+  it("answers nothing for a project outside the list, which is also what one looks like that this person can't read", () => {
+    expect(findProject([project], "locked")).toBeNull()
   })
 })
 
 describe("projectTitle", () => {
   const project: ProjectSummary = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" }
 
-  it("names the project, and the person and branch of a working version", () => {
-    expect(projectTitle({ kind: "ok", project })).toEqual({ title: "Checkout" })
-    expect(projectTitle({ kind: "no-deployment", project }, { owner: "Mo", branch: "feature-x" })).toEqual({ title: "Checkout · Mo · feature-x" })
+  it("names the project, and the branch when its link is open", () => {
+    expect(projectTitle(project)).toEqual({ title: "Checkout" })
+    expect(projectTitle(project, "feature-x")).toEqual({ title: "Checkout · feature-x" })
   })
 
-  it("says nothing about a project this person can't open", () => {
-    expect(projectTitle({ kind: "not-found" })).toEqual({})
+  it("says nothing about a link this person can't open", () => {
+    expect(projectTitle(null, "feature-x")).toEqual({})
   })
 })

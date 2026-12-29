@@ -108,6 +108,8 @@ export async function handleViewerProxy(
   req: IncomingMessage,
   res: ServerResponse,
   config: ViewerProxyConfig,
+  /** The branch that is checked out, or null when none is. */
+  openBranch: () => Promise<string | null>,
 ): Promise<boolean> {
   const apiPath = proxyTargetPath(req.url ?? "")
   if (apiPath === null) return false
@@ -161,6 +163,15 @@ export async function handleViewerProxy(
     res.writeHead(403, { "Content-Type": "application/json" })
     res.end(JSON.stringify({ error: "This proxy only forwards requests for the configured project" }))
     return true
+  }
+
+  // A comment belongs to the branch that is open, and here that is the one that
+  // is checked out. Asked on each request, because a checkout can come from a
+  // terminal at any moment and the page's next poll must already know.
+  if (target.pathname.split("/")[5] === "comments") {
+    const branch = await openBranch()
+    if (branch === null) target.searchParams.delete("branch")
+    else target.searchParams.set("branch", branch)
   }
 
   const headers: Record<string, string> = {

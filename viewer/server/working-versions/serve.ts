@@ -8,6 +8,7 @@ import { effectiveServeDomain, type ViewerConfig } from "../config"
 import { memoryWaitPage } from "../serve/memory-wait"
 import { PrototypeProcessError } from "../serve/prototype-processes"
 import { CAPABILITY_SEGMENT, capabilityCookieName } from "../serve/prototype-capability-path"
+import { answerReady, isAsking, sendPrototypePage, type PrototypePage } from "../serve/prototype-page"
 import { proxyToProcess } from "../serve/proxy-to-process"
 import { bridgeAssetRelPath, childPathFor } from "../serve/serve-router"
 import { resolveIsolatedOriginServerCsp, slugFromHost } from "../serve/subdomain"
@@ -45,9 +46,10 @@ async function openAs(deps: WorkingVersionServeDeps, req: IncomingMessage, versi
   const secret = deps.config.sessionSecret
   const { key, fromAddress } = pageKey(req, isSecurePublicUrl(deps.config.publicUrl))
   const opener = secret && key ? readVersionKey({ secret, versionId, key }) : null
-  if (opener?.expired) return "expired"
   const user = opener === null ? null : await deps.storage.getUser(opener.userId)
   const found = await deps.versions.readable(user, versionId)
+  // An old key says "reload" only to a person for whom that helps.
+  if (found && opener?.expired) return "expired"
   return found ? { ...found, setCookie: fromAddress ? key : null } : null
 }
 
@@ -59,13 +61,16 @@ export function workingVersionCsp(prototypeCsp: string | null, shellOrigin: stri
     : base
 }
 
-function page(title: string, text: string, again: boolean): string {
-  const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-  return `<!doctype html><meta charset="utf-8">${again ? '<meta http-equiv="refresh" content="2">' : ""}<title>${title}</title><p>${escaped}</p>`
+const EXPIRED: PrototypePage = {
+  title: "Reload needed",
+  text: "This page has been open for 12 hours. Reload the project page.",
 }
-
-const EXPIRED = "This page has been open for 12 hours. Reload the project page."
-const STARTING = "Starting. The first start also installs packages, which can take a few minutes."
+const STARTING: PrototypePage = {
+  title: "Starting",
+  text: "The first start also installs packages, which can take a few minutes.",
+  retry: { seconds: 2 },
+  isLoading: true,
+}
 
 function isPageLoad(req: Request): boolean {
   const dest = req.get("sec-fetch-dest")
@@ -91,8 +96,10 @@ export async function serveWorkingVersion(
     if (csp !== null) res.setHeader("Content-Security-Policy", csp)
     res.send(body)
   }
+  const sendPage = (status: number, page: PrototypePage): void => 
+    sendPrototypePage(res, status, page, { csp, ownPolicy: deps.config.prototypeCsp })
   const found = opts.local ? await deps.versions.local(versionId) : await openAs(deps, req, versionId)
-  if (found === "expired") return send(401, "text/html", page("Reload needed", EXPIRED, false))
+  if (found === "expired") return sendPage(401, EXPIRED)
   if (!found) return send(404, "text/plain", "Prototype not found")
   if (req.path === `/${bridgeAssetRelPath(deps.bridgeVersion)}`) return send(200, "application/javascript", deps.bridgeScript)
 
@@ -105,14 +112,14 @@ export async function serveWorkingVersion(
   const { launcher } = deps
   const status = launcher.status(versionId)
   if (status.state !== "running") {
-    // Only opening the page starts it. A forgotten tab that checks for its server must not.
-    if (!isPageLoad(req)) return send(503, "text/plain", "Paused")
+    // Only opening the page starts it, and a page that waits. A forgotten tab that checks for its server must not.
+    if (!isPageLoad(req) && !isAsking(req)) return send(503, "text/plain", "Paused")
     if (setCookie) res.append("Set-Cookie", setCookie)
     const unsupported = status.state === "crashed" ? unsupportedReason(launcher.log(versionId)) : null
     if (unsupported !== null) {
-      return send(200, "text/html", page("Not available", `This prototype can't run live yet. ${unsupported}`, false))
+      return sendPage(200, { title: "Not available", text: `This prototype can't run live yet. ${unsupported}` })
     }
-    if (status.state === "crashed" && !status.retryable) return send(503, "text/html", page("Stopped", status.reason, false))
+    if (status.state === "crashed" && !status.retryable) return sendPage(503, { title: "Stopped", text: status.reason })
     if (status.state !== "starting") {
       const refused = await Promise.race([
         deps.versions.start(found.version, found.project).then(
@@ -121,12 +128,13 @@ export async function serveWorkingVersion(
         ),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
       ])
-      if (refused?.memory) return send(503, "text/html", memoryWaitPage(refused.memory, refused.retryAfterSeconds ?? 5))
+      if (refused?.memory) return sendPage(503, memoryWaitPage(refused.memory, refused.retryAfterSeconds ?? 5))
     }
-    return send(503, "text/html", page("Starting", STARTING, true))
+    return sendPage(503, STARTING)
   }
   const runner = launcher.address(versionId)
-  if (!runner) return send(503, "text/html", page("Starting", STARTING, true))
+  if (!runner) return sendPage(503, STARTING)
+  if (isAsking(req)) return answerReady(res)
   if (isPageLoad(req)) launcher.touch(versionId)
   await launcher.withLease(versionId, () =>
     proxyToProcess(req, res, {

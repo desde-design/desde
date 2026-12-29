@@ -14,6 +14,7 @@ import {
 } from "../auth/authorize"
 import { isLocalOperatorUser } from "../auth/local-operator"
 import type { Deployment, Project, StorageAdapter, User } from "../storage/types"
+import { branchHref } from "../serve/branch-link"
 import { BODY_TEXT, ctaButton, emailShell, escapeHtml } from "./auth-email"
 import { headerSafe } from "./mention-email"
 
@@ -26,7 +27,11 @@ export interface DeploymentFailedEmailInput {
   failureReason: string | null
   commitMessage: string | null
   commitSha: string | null
-  /** Whether an earlier version is still being served. */
+  /** `null` for an uploaded build. */
+  branch: string | null
+  /** The branch the project's own link shows. */
+  mainBranch: string | null
+  /** Whether an earlier version of the same branch is still being served. */
   hasLiveVersion: boolean
   /** The Viewer's own origin, with no path. */
   baseUrl: string
@@ -38,7 +43,7 @@ function asSentence(text: string): string {
 
 /** "The install step failed.", plus the reason when it says more than that. */
 function whatFailed(step: string | null, reason: string | null): string {
-  if (!step) return asSentence(reason ?? "The deployment failed")
+  if (!step) return asSentence(reason ?? "The build failed")
   const stepFailed = `The ${step.toLowerCase()} step failed.`
   if (!reason || reason.toLowerCase() === `${step.toLowerCase()} failed`) return stepFailed
   return `${stepFailed} ${asSentence(reason)}`
@@ -51,11 +56,14 @@ function versionLine(input: DeploymentFailedEmailInput): string | null {
 }
 
 export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subject: string; html: string } {
-  const url = `${input.baseUrl}/project/${encodeURIComponent(input.projectSlug)}?deployment=${encodeURIComponent(input.deploymentId)}`
+  const own = input.branch !== null && input.branch !== input.mainBranch ? input.branch : null
+  const path = own ? branchHref(input.projectSlug, own) : `/project/${encodeURIComponent(input.projectSlug)}`
+  const url = `${input.baseUrl}${path}?deployment=${encodeURIComponent(input.deploymentId)}`
   const lines = [
     whatFailed(input.failedStep, input.failureReason),
+    input.branch ? `Branch: ${input.branch}` : null,
     versionLine(input),
-    input.hasLiveVersion ? "The previous version is still live." : "Nothing is live yet.",
+    input.hasLiveVersion ? "The last build that worked is still shown." : "Nothing is built yet.",
   ].filter((line) => line !== null)
 
   const body = lines
@@ -63,7 +71,7 @@ export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subj
     .join("\n    ")
 
   return {
-    subject: `Deployment failed: ${headerSafe(input.projectName)}`,
+    subject: `Build failed: ${headerSafe(input.projectName)}`,
     html: emailShell(`${body}\n    ${ctaButton(escapeHtml(url), "See the log")}`, url),
   }
 }
@@ -74,7 +82,7 @@ export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subj
  *
  * They get it only if they can act on it: an active Admin or Editor who can
  * open the project. There is no fallback to anyone else, because the failure
- * already shows on the review page, the project card and the Deployments tab.
+ * already shows on the review page, the project card and the Builds tab.
  * The built-in local account gets none, because its address cannot receive mail.
  */
 export async function deploymentFailureRecipient(

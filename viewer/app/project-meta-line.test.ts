@@ -7,9 +7,9 @@ const live = { status: "deployed" as const, createdAt: hoursAgo(3) }
 describe("projectMetaLine", () => {
   it("is what it always was when no deployment has failed", () => {
     for (const latestFailure of [undefined, null]) {
-      expect(projectMetaLine({ activeDeployment: live, latestFailure })).toBe("Deployed 3h ago")
-      expect(projectMetaLine({ activeDeployment: null, latestFailure })).toBe("Never deployed")
-      expect(projectMetaLine({ latestFailure })).toBe("Never deployed")
+      expect(projectMetaLine({ activeDeployment: live, latestFailure })).toBe("Built 3h ago")
+      expect(projectMetaLine({ activeDeployment: null, latestFailure })).toBe("Not built yet")
+      expect(projectMetaLine({ latestFailure })).toBe("Not built yet")
       expect(
         projectMetaLine({ activeDeployment: { status: "building", createdAt: hoursAgo(0) }, latestFailure }),
       ).toBe("Building now")
@@ -25,7 +25,7 @@ describe("projectMetaLine", () => {
         activeDeployment: live,
         latestFailure: { deploymentId: "d2", liveVersionCreatedAt: live.createdAt },
       }),
-    ).toBe("Latest deployment failed")
+    ).toBe("Latest build failed")
   })
 
   it("says the first one failed when nothing is live", () => {
@@ -34,6 +34,6 @@ describe("projectMetaLine", () => {
         activeDeployment: null,
         latestFailure: { deploymentId: "d1", liveVersionCreatedAt: null },
       }),
-    ).toBe("First deployment failed")
+    ).toBe("First build failed")
   })
 })

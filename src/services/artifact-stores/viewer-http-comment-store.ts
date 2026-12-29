@@ -34,6 +34,8 @@ export interface EventSourceLike {
 export interface ViewerHttpCommentStoreOptions {
   baseUrl: string
   projectId: string
+  /** The open branch: whose comments to list, and where a new one goes. The main branch when left out. */
+  branch?: string
   fetchImpl?: typeof fetch
   eventSourceFactory?: (url: string) => EventSourceLike
   pollIntervalMs?: number
@@ -123,7 +125,7 @@ export function attachBearer(
 export function createViewerHttpCommentStore(
   options: ViewerHttpCommentStoreOptions,
 ): CommentStore {
-  const { baseUrl, projectId, authToken, streamRequiresAuth } = options
+  const { baseUrl, projectId, branch, authToken, streamRequiresAuth } = options
   const fetchImpl = options.fetchImpl ?? fetch
   const eventSourceFactory: (url: string) => EventSourceLike =
     options.eventSourceFactory ??
@@ -132,7 +134,9 @@ export function createViewerHttpCommentStore(
 
   const commentsUrl = `${baseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/comments`
   const commentUrl = (id: string) => `${commentsUrl}/${encodeURIComponent(id)}`
-  const streamUrl = `${commentsUrl}/stream`
+  const onBranch = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
+  const listUrl = `${commentsUrl}${onBranch}`
+  const streamUrl = `${commentsUrl}/stream${onBranch}`
 
   // See `attachBearer` above — kept as a one-line closure so the single
   // fetch call site below reads the same as it always did.
@@ -180,7 +184,7 @@ export function createViewerHttpCommentStore(
 
   const store: CommentStore = {
     async list() {
-      const resp = await request<{ comments: unknown }>(commentsUrl)
+      const resp = await request<{ comments: unknown }>(listUrl)
       const comments = resp?.comments
       if (!isCommentArray(comments)) {
         throw new Error("Comment API GET: response missing 'comments' array")
@@ -192,7 +196,7 @@ export function createViewerHttpCommentStore(
       return list.find((c) => c.id === id) ?? null
     },
     async create(input: CommentCreateInput) {
-      return requestJson<Comment>(commentsUrl, "POST", input)
+      return requestJson<Comment>(listUrl, "POST", input)
     },
     async update(id: string, patch: CommentUpdatePatch) {
       return requestJson<Comment>(commentUrl(id), "PATCH", patch)

@@ -28,6 +28,12 @@ describe("access copy tables", () => {
   })
 })
 
+it("says before you choose a public link that it opens every branch and its comments", () => {
+  expect(ACCESS_DESCRIPTIONS["public-link"]).toBe(
+    "Anyone with the link can open every pushed branch and read its comments. No sign-in needed.",
+  )
+})
+
 describe("accessSummary", () => {
   it("returns the plain description for every value while public links are on", () => {
     for (const access of ALL) {

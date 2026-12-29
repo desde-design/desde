@@ -20,42 +20,52 @@ import type { Repo } from "../github/types"
 import { NotFoundError } from "../storage/errors"
 import { readIdentityFromConfig } from "../../../src/core/project-identity"
 import type { ProjectRepoConfig } from "../storage/types"
-import { BuildInProgressError, BuildQueueFullError } from "../build/build-queue"
+import { sameRepo } from "../build/pushed-work"
 
-/** What a first connect says about the build it tried to start. */
-type FirstBuildResult = { deploymentId: string } | { error: string }
+/** What connecting a repo says about the build it asked for. */
+type FirstBuildResult = { deploymentId: string } | { waiting: true } | { error: string }
 
 /**
- * Starts the build a first connect owes the reader (Mo, 2026-09-10).
- *
- * Before this, connecting only saved settings, and nothing in the product
- * could start a first build: Deploy lives on the review screen, and the
- * review screen needs a finished build to open. The connect route is the one
- * place every first connect passes through, so the rule lives here rather
- * than in whichever dialog happens to call it.
+ * Builds the main branch as soon as it is chosen, so connecting a repo is all
+ * it takes (Mo, 2026-09-10 and D19). It waits its turn like a push does: a
+ * busy server must not leave a new project with nothing to open.
  *
  * Never throws. The repository IS connected by the time this runs, so a build
- * that cannot start is reported next to the connect, the same way
- * `identityConflict` is, rather than failing it. The messages match
- * `build-routes.ts`, which answers the same three cases for the Deploy button.
+ * that can't start is reported next to the connect, the same way
+ * `identityConflict` is, rather than failing it.
  */
-async function startFirstBuild(
+async function buildMainBranch(
   deps: AppDeps,
   projectId: string,
+  repo: ProjectRepoConfig,
   startedByUserId: string | null,
 ): Promise<FirstBuildResult> {
   // Read into a local before the await, for the reason `build-routes.ts`
   // gives: the queue is a mutable field on the runtime.
   const buildQueue = deps.github.buildQueue
-  if (!buildQueue) return { error: "Builds are not enabled on this deployment" }
-  try {
-    return { deploymentId: await buildQueue.start(projectId, { commitSha: null, startedByUserId }) }
-  } catch (error) {
-    // Already building: hand back that build, so the reader watches it.
-    if (error instanceof BuildInProgressError) return { deploymentId: error.deploymentId }
-    if (error instanceof BuildQueueFullError) return { error: error.message }
-    console.error(`[viewer] could not start the first build for project ${projectId}:`, error)
-    return { error: "Could not start the build" }
+  if (!buildQueue) return { error: "Builds are not set up on this server" }
+  const { branch } = repo
+  const outcome = await buildQueue.startFromPush(projectId, {
+    branch,
+    commitSha: null,
+    startedByUserId,
+    stillWanted: (p) => sameRepo(p, repo) && p.repoConfig?.branch === branch,
+  })
+  // Asked first: what runs on this branch can still be a build of the repo from before.
+  if (outcome === "waiting") return { waiting: true }
+  const deploymentId = buildQueue.activeDeploymentFor(projectId, branch)
+  return deploymentId === undefined ? { error: "Could not start the build" } : { deploymentId }
+}
+
+/**
+ * Forgets the branch builds of the repo that was connected before, and their
+ * files. What the project opens stays until the new main branch is built.
+ */
+async function forgetBranches(deps: AppDeps, projectId: string): Promise<void> {
+  for (const { branch } of await deps.storage.listProjectBranches(projectId)) {
+    // The queue keeps the main branch's build, and here only its files should stay.
+    const removed = await deps.github.buildQueue?.removeBranch(projectId, branch)
+    if (!removed) await deps.storage.removeProjectBranch(projectId, branch)
   }
 }
 
@@ -166,11 +176,6 @@ function validateOutputDir(v: unknown): string | null {
   return null
 }
 
-function validateAutoDeploy(v: unknown): string | null {
-  if (typeof v !== "boolean") return "autoDeploy must be a boolean"
-  return null
-}
-
 export function createProjectRepoRoutes(deps: AppDeps): Router {
   const router = Router()
 
@@ -183,13 +188,6 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
     // someone who hasn't cleared authorization yet.
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "connect a repository")
     if (!project) return
-    // A first connect on a prototype with nothing deployed, as opposed to a
-    // settings save. Only that starts a build: see `startFirstBuild`. The
-    // deployment check matters on its own: an upload-backed prototype has a
-    // build and no repository, and a connect there must not replace what is
-    // being served with a build nobody asked for (codex review, 2026-09-10).
-    const isFirstConnect = project.repoConfig === null && project.activeDeploymentId === null
-
     // Read into a local before this handler's next `await`. The App client is
     // a mutable field on the runtime now (`github-runtime.ts`) — narrowing on
     // `deps.github.appClient` would not survive the awaits below, and a
@@ -202,7 +200,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
     }
 
     const body = (req.body ?? {}) as Record<string, unknown>
-    const { installationId, owner, name, branch, installCommand, buildCommand, outputDir, autoDeploy } = body
+    const { installationId, owner, name, branch, installCommand, buildCommand, outputDir } = body
 
     const validationError =
       validateInstallationId(installationId) ??
@@ -211,8 +209,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       validateBranch(branch) ??
       validateCommand(installCommand, "installCommand") ??
       validateCommand(buildCommand, "buildCommand") ??
-      validateOutputDir(outputDir) ??
-      validateAutoDeploy(autoDeploy)
+      validateOutputDir(outputDir)
     if (validationError) {
       res.status(400).json({ error: validationError })
       return
@@ -332,7 +329,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
 
     // Reconstructed field by field — GitHub's response supplies
     // owner/name/defaultBranch, the validated request body supplies
-    // branch/commands/outputDir/autoDeploy. Never a spread of the raw
+    // branch/commands/outputDir. Never a spread of the raw
     // request body (mass-assignment protection, same discipline
     // `tokens-routes.ts`'s `createMachineToken` call and
     // `comments-routes.ts`'s sanitizers use).
@@ -345,11 +342,24 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       installCommand: (installCommand as string).trim(),
       buildCommand: (buildCommand as string).trim(),
       outputDir: (outputDir as string).trim(),
-      autoDeploy: autoDeploy as boolean,
     }
 
     try {
-      const updated = await deps.storage.setProjectRepoConfig(project.id, config)
+      const connecting = !sameRepo(project, config)
+      const newMain = connecting || project.repoConfig?.branch !== config.branch
+      let updated = await deps.storage.setProjectRepoConfig(project.id, config)
+      if (connecting) {
+        await deps.workingVersions.repoChanged(project.id)
+        await forgetBranches(deps, project.id)
+      }
+      // Another branch of the same repo may have been built already.
+      const known = newMain
+        ? (await deps.storage.listProjectBranches(project.id)).find((b) => b.branch === config.branch)?.activeDeploymentId
+        : undefined
+      if (known) {
+        await deps.storage.activateDeployment(project.id, known)
+        updated = { ...updated, activeDeploymentId: known }
+      }
 
       // C3 -- adopt the identity the repo already carries, at CONNECT time
       // rather than at first build, so the project shows its real name
@@ -391,9 +401,16 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
 
       // After the identity read, so a build never clones a repo whose
       // connect is still being settled.
-      const build = isFirstConnect
-        ? await startFirstBuild(deps, project.id, getRequestContext(res)?.user?.id ?? null)
-        : undefined
+      const build =
+        newMain && !known
+          ? await buildMainBranch(deps, project.id, config, getRequestContext(res)?.user?.id ?? null)
+          : undefined
+      if (connecting) {
+        // Notes which branches the repo already has, so that only a later push builds them.
+        void deps.workingVersions
+          .refresh(project2, true)
+          .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+      }
 
       res.json({
         ...project2,
@@ -425,6 +442,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       // `activeDeploymentId`") — so nothing else needs to be done here to
       // uphold that.
       await deps.storage.clearProjectRepoConfig(project.id)
+      await deps.workingVersions.repoChanged(project.id)
     } catch (error) {
       if (error instanceof NotFoundError) {
         res.status(404).json({ error: error.message })

@@ -124,6 +124,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     ensure: () =>
       Promise.reject(new PrototypeProcessError({ state: "stopped" }, "No process manager in this test.")),
     touch: () => {},
+    setPageOpen: () => {},
     withLease: (_id, fn) => fn(),
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),
@@ -134,6 +135,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     subscribe: () => () => {},
     serverLog: () => "",
     waitingForMemory: () => false,
+    pausedFor: () => null,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),
@@ -2153,6 +2155,7 @@ describe("createServeRouter", () => {
 
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(409)
+      expect(res.text).toContain("<h1>Prototype needs an origin</h1>")
       expect(res.text).toContain("origin of its own")
       // The refusal lands before the process manager is asked for anything —
       // nothing is ever proxied on the shell's own origin.
@@ -2204,6 +2207,7 @@ describe("createServeRouter", () => {
 
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(503)
+      expect(res.text).toContain("<h1>Prototype unavailable</h1>")
       expect(res.text).toContain("kept exiting")
       expect(res.headers["content-security-policy"]).toContain("connect-src")
       expect(res.headers["x-content-type-options"]).toBe("nosniff")
@@ -2231,8 +2235,13 @@ describe("createServeRouter", () => {
       const res = await request(app).get("/p/srv/")
       expect(res.status).toBe(503)
       expect(res.headers["retry-after"]).toBe("5")
-      expect(res.text).toContain('<meta http-equiv="refresh" content="5">')
-      expect(res.text).toContain("running ones use 7.6 GB of the 8 GB they may use")
+      expect(res.text).toContain("<h1>Waiting for memory</h1>")
+      expect(res.text).toContain("Retrying in 5 seconds")
+    })
+
+    it("tells a page that waits when the prototype runs, without asking the prototype", async () => {
+      const { app } = await loopbackAppWith({ prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port: 1 }) }) })
+      await request(app).get("/p/srv/").set("x-desde-ask", "1").expect(204)
     })
 
     it("still serves a static deployment from the asset store", async () => {

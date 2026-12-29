@@ -1,6 +1,6 @@
 import { readdir, mkdir, rm } from "node:fs/promises"
 import { join } from "node:path"
-import { alive, clearTurn, ownerOf, readJson, setTurn, turnFile, userDir, writeJson, type Owner } from "./state"
+import { alive, clearTurn, ownerOf, readJson, readTurn, setTurn, turnFile, userDir, writeJson, type Owner, type Turn } from "./state"
 
 /**
  * The folders a session's turn works in. Claude can begin a turn in one repo
@@ -44,12 +44,27 @@ export function withFolder(folders: TurnFolder[], folder: TurnFolder | null): Tu
   return folder && !folders.some((known) => known.repo === folder.repo) ? [...folders, folder] : folders
 }
 
+/**
+ * The turn that is going on in this conversation, or null. A turn can come to
+ * another folder after it began. Its mark there is made now, and goes when it ends.
+ */
+export async function turnHere(folder: TurnFolder, session: string | undefined): Promise<Turn | null> {
+  if (!session) return null
+  const known = await readTurn(folder.dir, session)
+  if (known?.running) return known
+  const saved = await read(session)
+  if (!saved || saved.agents > 0 || !(await alive(saved))) return null
+  await setTurn(folder.dir, session, saved.pid, true)
+  await saveTurnFolders(session, saved.pid, withFolder(saved.folders, folder))
+  return readTurn(folder.dir, session)
+}
+
 /** True when the last turn of this conversation left agents running. */
 export const hasAgents = async (session: string): Promise<boolean> => ((await read(session))?.agents ?? 0) > 0
 
 /**
  * `/clear` and `/resume` end a conversation, and not the agents it left running.
- * Claude Code reports those in the next conversation, so that one waits for them.
+ * Claude Code reports those in the next conversation, so that one takes them over.
  *
  * One Claude Code has one conversation at a time. So this needs no word from the
  * old one, whose `SessionEnd` can be stopped at its time limit.
@@ -65,7 +80,7 @@ export async function takeOverAgents(session: string, pid: number): Promise<void
     await saveTurnFolders(session, pid, saved.folders, saved.agents)
     for (const { dir } of saved.folders) {
       // The new mark first, so the folder is never free in between. It may be gone by now.
-      await setTurn(dir, session, pid, false, saved.agents).catch(() => undefined)
+      await setTurn(dir, session, pid, false, saved.agents, await readTurn(dir, before)).catch(() => undefined)
       if (before !== session) await clearTurn(dir, before)
     }
     if (before !== session) await forgetTurnFolders(before)

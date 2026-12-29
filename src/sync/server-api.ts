@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import type { BranchLink } from "./link"
-import { userDir, type LastSync } from "./state"
+import { userDir, type AlsoWorking, type LastSync, type PrototypeAddress } from "./state"
 
 const connectionsFile = (): string => join(userDir(), "connections.json")
 
@@ -95,7 +95,23 @@ export function renameVersion(server: string, token: string, id: string, branch:
   return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token)
 }
 
-/** What the server should show about a sync that did not finish. Null clears it. */
+/**
+ * Says which version this checkout is on now, and which one it left. Returns
+ * who else is working on the branch, the path of the branch's page, and the
+ * project's name.
+ */
+export function tellCheckout(
+  server: string,
+  token: string,
+  id: string,
+  left: string | null,
+  /** Also ask for the prototype's own address. */
+  prototype = false,
+): Promise<{ others: AlsoWorking[]; link?: string; project?: string; prototype?: PrototypeAddress }> {
+  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left, ...(prototype ? { prototype } : {}) }, token)
+}
+
+/** What the server should show about a sync that did not finish. Null clears what this clone said before. */
 export function problemOf(outcome: LastSync["outcome"]): { state: string; files: string[]; detail: string } | null {
   switch (outcome.state) {
     case "conflict":
@@ -115,6 +131,7 @@ export function problemOf(outcome: LastSync["outcome"]): { state: string; files:
   }
 }
 
-export function reportProblem(server: string, token: string, id: string, outcome: LastSync["outcome"]): Promise<void> {
-  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { problem: problemOf(outcome) }, token)
+/** `clone` is the one that synced. The server keeps the problems of the other ones. */
+export function reportProblem(server: string, token: string, id: string, clone: string, outcome: LastSync["outcome"]): Promise<void> {
+  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { clone, problem: problemOf(outcome) }, token)
 }

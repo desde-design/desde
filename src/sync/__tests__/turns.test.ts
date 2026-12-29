@@ -21,7 +21,7 @@ const send = (event: string, cwd: string, more: Partial<HookInput> = {}, claudeP
   handleHook(
     { hook_event_name: event, session_id: "s1", cwd, ...more },
     { claudePid, startSync: (folder, kind) => started.push(`${kind} ${folder}`) },
-  )
+  ).then((answer) => answer.person)
 /** Read from the marks themselves, so a folder that is gone still counts. */
 const marksIn = async (dir: string): Promise<string[]> =>
   existsSync(join(dir, "turns")) ? (await readdir(join(dir, "turns"))).filter((name) => name.endsWith(".json")) : []

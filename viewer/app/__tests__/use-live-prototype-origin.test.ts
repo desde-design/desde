@@ -60,13 +60,29 @@ describe("useLivePrototypeOrigin", () => {
 
   it("follows the working version's own stream when one is on screen", () => {
     installFakeEventSource()
-    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, "abcdefghijkmnpqr"))
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { versionId: "abcdefghijkmnpqr" }))
     expect(latestEventSource()?.url).toBe("/api/v1/working-versions/abcdefghijkmnpqr/stream")
     expect(result.current.version).toBeNull()
 
     const version = { id: "abcdefghijkmnpqr", branch: "feature-x" }
     act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), version }))
     expect(result.current.version).toEqual(version)
+  })
+
+  it("follows a branch's build, and hears what its link shows now", () => {
+    installFakeEventSource()
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { branch: "feat/a b" }))
+    expect(latestEventSource()?.url).toBe(`/api/v1/projects/${PROJECT_ID}/prototype-origin/stream?branch=feat%2Fa%20b`)
+    expect(result.current.shown).toBeNull()
+    act(() => latestEventSource()?.dispatch("shown", "version"))
+    expect(result.current.shown).toBe("version")
+  })
+
+  it("hears on a working version's stream that the link shows the build now", () => {
+    installFakeEventSource()
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { versionId: "abcdefghijkmnpqr" }))
+    act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), shown: "build" }))
+    expect(result.current.shown).toBe("build")
   })
 
   it("does nothing at all when the environment has no EventSource", () => {

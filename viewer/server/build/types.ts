@@ -22,7 +22,7 @@ export interface BuildRequest {
   project: Project
   repo: ProjectRepoConfig
   deployment: Deployment
-  /** Explicit commit to build. When absent, the tip of `repo.branch`. */
+  /** Explicit commit to build. When absent, the newest one of the deployment's branch. */
   commitSha?: string | null
   onLog: (chunk: BuildLogChunk) => void
   /**

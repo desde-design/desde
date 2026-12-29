@@ -55,8 +55,6 @@ export interface ProjectRepoConfig {
   installCommand: string
   buildCommand: string
   outputDir: string
-  /** Whether a push to `branch` should trigger a rebuild. Consumed starting Phase 3c-3; stored now. */
-  autoDeploy: boolean
 }
 
 export interface Project {
@@ -173,6 +171,8 @@ export type DeploymentServe = "static" | "server"
 export interface Deployment {
   id: string
   projectId: string
+  /** The branch that was built, or `null` for an uploaded one. */
+  branch: string | null
   status: DeploymentStatus
   commitSha: string | null
   /**
@@ -251,8 +251,25 @@ export interface Deployment {
   createdAt: string
 }
 
+/** One branch of a project's repo: its current build, and what was last pushed to it. */
+export interface ProjectBranch {
+  /** Names the branch in addresses. Kept from one build to the next. */
+  id: string
+  projectId: string
+  branch: string
+  /** The build people see. `null` until one succeeds. */
+  activeDeploymentId: string | null
+  /**
+   * The newest push the server has dealt with: the last one it built or tried
+   * to build, or where the branch was when the repo was connected. A branch
+   * that is somewhere else on GitHub has been pushed to since.
+   */
+  lastPushSha: string | null
+}
+
 export interface DeploymentCreateInput {
   projectId: string
+  branch?: string | null
   status?: DeploymentStatus
   commitSha?: string | null
   startedByUserId?: string | null
@@ -289,8 +306,20 @@ export interface DeploymentUpdatePatch {
   failureReason?: string | null
 }
 
+/** A comment, and the branch it was made on. `comments/branch-comments.ts` decides who reads it, and where it shows. */
+export interface StoredComment extends Comment {
+  /** `null` is the project's main branch, whatever its name is. */
+  branch: string | null
+  /**
+   * The branch was there and is gone. Without this it would look like a branch
+   * that was never pushed, whose comments only their author reads.
+   */
+  isBranchDeleted: boolean
+}
+
 /** Input for creating a comment. The author snapshot is denormalized — no user table exists until Phase 3. */
 export interface StoredCommentInput {
+  branch?: string | null
   position: CommentPosition
   body: string
   author: CommentAuthor
@@ -592,12 +621,19 @@ export interface DomainRule {
 }
 
 
-/** Why a working version is not up to date, in the laptop's own words. Null when it is. */
+/** Why a clone of the repo and its working version differ, in the laptop's own words. */
 export interface WorkingVersionProblem {
   state: "conflict" | "paused" | "needs-choice" | "refused" | "busy" | "crashed"
   /** The files both sides changed, or a short reason. Never file contents. */
   files: string[]
   detail: string
+}
+
+/** One of a person's clones can have a problem while another one goes on syncing. */
+export interface CloneProblem extends WorkingVersionProblem {
+  /** Stays the same while the clone goes on reporting the same problem. */
+  id: string
+  clone: string
 }
 
 /** One person's current files on one branch. */
@@ -612,7 +648,14 @@ export interface WorkingVersion {
   commitSha: string | null
   uncommittedFiles: number
   unpushedCommits: number
-  problem: WorkingVersionProblem | null
+  /** At most one for each clone, the newest first. */
+  problems: CloneProblem[]
+  /** False once the checkout it was synced from has moved to another branch. */
+  checkedOut: boolean
+  /** When a checkout on this branch last synced, also if nothing had changed. */
+  syncedAt: string | null
+  /** The repo it was made from, as `repoKey` writes it. It never moves to another one. */
+  repo: string | null
 }
 
 export interface WorkingVersionPatch {
@@ -621,16 +664,28 @@ export interface WorkingVersionPatch {
   commitSha?: string
   uncommittedFiles?: number
   unpushedCommits?: number
-  problem?: WorkingVersionProblem | null
+  problems?: CloneProblem[]
+  checkedOut?: boolean
+  syncedAt?: string
 }
 
-/** One saved step in a working version's history. */
+/** One saved step in a working version's history. A whole Claude turn is one, however often it synced. */
 export interface WorkingVersionEntry {
   versionId: string
+  /** Stays the same while its turn goes on. For anything else it is the commit. */
+  id: string
+  /** The last commit that belongs to it. */
   commitSha: string
-  kind: "claude" | "hand" | "combined"
+  /** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
+  kind: "claude" | "hand" | "hand-or-claude" | "combined"
   createdAt: string
   files: string[]
+  /** The commit its changes are counted from. Null for one from before this was kept: then it is the commit before it. */
+  baseSha: string | null
+  /** The first sentence of Claude's answer. Only for the owner of the version. */
+  said: string | null
+  /** The turn ended before Claude was done. */
+  isStopped: boolean
 }
 export interface StorageAdapter {
   createProject(input: ProjectCreateInput): Promise<Project>
@@ -645,8 +700,11 @@ export interface StorageAdapter {
   listProjects(): Promise<Project[]>
   updateProject(id: string, patch: ProjectUpdatePatch): Promise<Project>
   /**
-   * Makes a deployment its project's active one and stamps the deployment's
-   * `activatedAt`, as ONE change (codex round 49): the two used to be
+   * Makes a deployment the current one of its branch, and stamps its
+   * `activatedAt`. It also becomes what the project opens when its branch is
+   * the one chosen in the settings, or when it was uploaded.
+   *
+   * All of it is ONE change (codex round 49): the two used to be
    * separate writes, and a failure or a kill between them left a project
    * pointing at a row boot would later treat as never activated. Throws
    * `NotFoundError` for an unknown project or deployment, and refuses a
@@ -660,7 +718,7 @@ export interface StorageAdapter {
    * `participants`, `notification_outbox`, `notification_optouts`,
    * `project_members` (the access list), `project_repo_configs` (the
    * GitHub App connection), and `project_embedded_ids` (the Editor join
-   * key), before the `projects` row itself.
+   * key) and `project_branches`, before the `projects` row itself.
    */
   deleteProject(id: string): Promise<void>
 
@@ -716,6 +774,25 @@ export interface StorageAdapter {
    */
   clearProjectRepoConfig(projectId: string): Promise<Project>
 
+  /** A project's branches, by name. */
+  listProjectBranches(projectId: string): Promise<ProjectBranch[]>
+  getProjectBranch(id: string): Promise<ProjectBranch | null>
+  /** Sets `ProjectBranch.lastPushSha`, adding the branch when it is new. */
+  setBranchPush(projectId: string, branch: string, sha: string): Promise<void>
+  /** Adds a branch that is on GitHub before anything else is known about it. Does nothing when it is there. */
+  addProjectBranch(projectId: string, branch: string): Promise<void>
+  /**
+   * Forgets a branch, and notes that on its comments. Its deployments stay in
+   * the history. Changes nothing when the branch isn't there.
+   */
+  removeProjectBranch(projectId: string, branch: string): Promise<void>
+  /**
+   * The branches a repo already had when it was connected, so that only a
+   * later push builds them. Asked again when another repo is connected.
+   */
+  hasStartingBranches(projectId: string): Promise<boolean>
+  recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void>
+
   createDeployment(input: DeploymentCreateInput): Promise<Deployment>
   getDeployment(id: string): Promise<Deployment | null>
   /**
@@ -728,9 +805,10 @@ export interface StorageAdapter {
   listDeployments(projectId: string): Promise<Deployment[]>
   /**
    * The newest deployment that is not still building, or `null`. Same
-   * ordering and tie-break as `listDeployments`.
+   * ordering and tie-break as `listDeployments`. Without `branch` it looks at
+   * what the project itself opens: uploads, and the branch chosen in the settings.
    */
-  getLatestFinishedDeployment(projectId: string): Promise<Deployment | null>
+  getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null>
   updateDeployment(id: string, patch: DeploymentUpdatePatch): Promise<Deployment>
   /**
    * Marks a deployment failed, stores the reason and, when `notify` is true,
@@ -781,14 +859,19 @@ export interface StorageAdapter {
   markInterruptedBuildsFailed(): Promise<number>
 
   /** Oldest-first by per-project sequential `number`. */
-  listComments(projectId: string): Promise<Comment[]>
-  getComment(commentId: string): Promise<Comment | null>
+  listComments(projectId: string): Promise<StoredComment[]>
+  getComment(commentId: string): Promise<StoredComment | null>
   /** Assigns the next per-project `number` (starting at 1). */
-  createComment(projectId: string, input: StoredCommentInput): Promise<Comment>
+  createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment>
   /** Throws NotFoundError on a missing id. `undefined` patch fields never overwrite. */
-  updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment>
-  addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment>
+  updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment>
+  addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment>
   deleteComment(commentId: string): Promise<void>
+  /**
+   * Moves one person's comments to another branch. Those of a deleted branch
+   * that had the same name stay.
+   */
+  moveComments(projectId: string, move: { authorUid: string; from: string; to: string }): Promise<void>
 
   /** List participants for a project, oldest-first by `createdAt` (creation-order tie-break). */
   listParticipants(projectId: string): Promise<Participant[]>
@@ -1277,16 +1360,21 @@ export interface StorageAdapter {
   /** Set (create or replace) an instance setting's value. */
   setInstanceSetting(key: string, value: string): Promise<void>
 
-  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion>
+  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion>
   getWorkingVersion(id: string): Promise<WorkingVersion | null>
   /** Most recently changed first. */
   listWorkingVersions(projectId: string): Promise<WorkingVersion[]>
   /** Throws `NotFoundError` on an unknown id. */
   updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion>
-  /** Adding the same commit twice keeps the first. */
-  addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void>
+  /**
+   * Adds entries, the newest one last, and removes the ones with an id in
+   * `gone`. An entry takes the place of an earlier one with its id, as the
+   * newest. All of it is one change.
+   */
+  saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void>
   /** Newest first. */
   listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
+  getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>

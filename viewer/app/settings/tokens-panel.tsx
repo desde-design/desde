@@ -34,7 +34,7 @@ import {
 
 const SCOPE_LABELS: Record<MachineTokenScope, string> = {
   read: "Read: Access projects",
-  write: "Write: Create projects and deployments",
+  write: "Write: Create projects and builds",
   sync: "Sync from Claude Code",
 }
 

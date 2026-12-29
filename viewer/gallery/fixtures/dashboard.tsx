@@ -79,7 +79,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
     },
     {
       id: "dashboard/latest-deployment-failed",
-      label: "Latest and first deployments failed: managers only",
+      label: "Latest and first builds failed: managers only",
       render: () => {
         setGalleryConfig({})
         return (

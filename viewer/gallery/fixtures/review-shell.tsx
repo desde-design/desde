@@ -1,8 +1,11 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
+import { FollowLaptopProvider } from "../../app/project/follow-laptop"
 import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
+import type { SyncProblem } from "@/lib/sync-problem"
 import type { WorkingVersionList, WorkingVersionSummary } from "../../app/project/working-versions"
+import type { LaptopState } from "../../server/working-versions/service"
 import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
 import {
   ME_SIGNED_OUT,
@@ -173,9 +176,10 @@ const SAMPLE_VERSION: WorkingVersionSummary = {
   unpushedCommits: 1,
   commitsToPull: 0,
   updatedAt: "2026-12-22T09:14:00.000Z",
-  problem: null,
+  problems: [],
   process: { state: "running" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 
@@ -184,16 +188,66 @@ const OTHER_VERSIONS: WorkingVersionSummary[] = [
     ...SAMPLE_VERSION,
     id: "bcdefghijkmnpqrs",
     branch: "checkout-redesign-with-a-long-branch-name",
-    owner: { id: "u-ana", name: "Ana Castellanos" },
-    problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
+    problems: [{ id: "p1", state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
   },
-  { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", owner: { id: "u-lee", name: "Lee" }, commitsToPull: 2 },
+  { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", commitsToPull: 2 },
 ]
+
+const SYNC_PROBLEMS: [id: string, label: string, problem: SyncProblem][] = [
+  ["conflict", "a sync conflict in one file", { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
+  [
+    "conflict-files",
+    "a sync conflict in many files",
+    {
+      state: "conflict",
+      files: [
+        "src/pages/Checkout.tsx",
+        "src/pages/Cart.tsx",
+        "src/components/checkout/shipping/InternationalShippingAddressForm.tsx",
+        "src/components/Price.tsx",
+        "src/lib/totals.ts",
+        "src/styles/checkout.css",
+        "package.json",
+      ],
+      detail: "",
+    },
+  ],
+  ["needs-choice", "sync waits for a choice", { state: "needs-choice", files: ["src/pages/Checkout.tsx"], detail: "" }],
+  ["git-step", "sync is paused by a merge", { state: "paused", files: [], detail: "merge" }],
+  ["too-large", "the last sync was too large", { state: "refused", files: [], detail: "remote: fatal: pack exceeds maximum allowed size" }],
+  ["refused", "the last sync was refused for another reason", { state: "refused", files: [], detail: "remote: error: object 1a2b3c: badName" }],
+  ["busy", "the last sync didn't finish", { state: "busy", files: [], detail: "" }],
+  ["crashed", "the last sync failed", { state: "crashed", files: [], detail: "" }],
+]
+
+const hoursAgo = (hours: number): string => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString()
+
+const VERSIONS: WorkingVersionList = {
+  versions: [SAMPLE_VERSION, ...OTHER_VERSIONS],
+  unavailable: null,
+  main: { branch: "main", state: "built", pushedAt: hoursAgo(2) },
+  branches: [
+    { branch: "feature-x", state: "built", pushedAt: hoursAgo(5) },
+    { branch: "new-footer", state: "built", pushedAt: hoursAgo(26) },
+    { branch: "pricing-table", state: "building", pushedAt: hoursAgo(27) },
+    { branch: "dark-header", state: "failed", pushedAt: hoursAgo(50) },
+  ],
+}
+
+/** A pushed branch's page. The gallery's stand-in page takes the build's place. */
+const BRANCH_PROJECT: ReviewShellProject = { ...REVIEW_PROJECT, branch: "new-footer" }
 
 /** The project page with Sam's version in the frame. The gallery's stand-in page takes the version's place. */
 const versionProject = (version: Partial<WorkingVersionSummary> = {}): ReviewShellProject => ({
   ...REVIEW_PROJECT,
+  branch: SAMPLE_VERSION.branch,
   version: { ...SAMPLE_VERSION, ...version },
+})
+
+/** It ran when the page opened, so its older copy is still on screen. Opening the page of a paused one starts it. */
+const pausedProject = (pausedFor: WorkingVersionSummary["pausedFor"]): ReviewShellProject => ({
+  ...versionProject({ process: { state: "stopped" }, pausedFor }),
+  process: { state: "running", port: 4321, since: "2026-12-22T09:14:00.000Z", generation: 1 },
 })
 
 const VERSION_PATH = `/api/v1/working-versions/${SAMPLE_VERSION.id}`
@@ -209,7 +263,7 @@ async function showVersions(list: WorkingVersionList, open: boolean, cancelled: 
   await send()
   if (!open) return
   const button = await waitForElement(
-    () => document.querySelector<HTMLElement>('[aria-label="Choose a version"]'),
+    () => document.querySelector<HTMLElement>('[aria-label="Choose a branch"]'),
     { isCancelled: cancelled },
   )
   if (!button || cancelled()) return
@@ -217,6 +271,53 @@ async function showVersions(list: WorkingVersionList, open: boolean, cancelled: 
   button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   // The open menu asks again, to stay current.
   await send()
+}
+
+/** Sends where the reader's laptop is, the way the project's stream does. */
+async function sendLaptop(laptop: LaptopState, cancelled: () => boolean): Promise<void> {
+  const streaming = await waitForElement(() => (hasOpenStream(PROTOTYPE_ORIGIN_STREAM) ? document.body : null), {
+    isCancelled: cancelled,
+  })
+  if (streaming && !cancelled()) emitNamedEvent(PROTOTYPE_ORIGIN_STREAM, "laptop", laptop)
+}
+
+/** The gallery has no router, so this opens the other branch when the page asks for it. */
+function FollowedLaptop() {
+  const [branch, setBranch] = useState("feature-x")
+  return (
+    <FollowLaptopProvider>
+      <ReviewShellFixture
+        project={{ ...REVIEW_PROJECT, branch }}
+        routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+        run={async (cancelled) => {
+          await showVersions(VERSIONS, false, cancelled)
+          await sendLaptop({ page: "feature-x", isCheckedOut: true, on: "feature-x", changed: null, since: "" }, cancelled)
+          await new Promise((done) => setTimeout(done, 50))
+          await sendLaptop({ page: "feature-x", isCheckedOut: false, on: "new-footer", changed: { branch: "new-footer", at: 1 }, since: "" }, cancelled)
+          setBranch("new-footer")
+        }}
+      />
+    </FollowLaptopProvider>
+  )
+}
+
+function LaptopElsewhere({ isCollapsed = false }: { isCollapsed?: boolean }) {
+  return (
+    <ReviewShellFixture
+      project={BRANCH_PROJECT}
+      routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+      run={async (cancelled) => {
+        await showVersions(VERSIONS, false, cancelled)
+        await sendLaptop(
+          { page: "new-footer", isCheckedOut: false, on: "checkout-redesign-with-a-long-branch-name", changed: null, since: "" },
+          cancelled,
+        )
+        if (!isCollapsed) return
+        const collapse = await waitForElement(() => document.querySelector<HTMLElement>('[data-testid="collapse-rail"]'))
+        if (collapse && !cancelled()) clickLikeUser(collapse)
+      }}
+    />
+  )
 }
 
 /** Clicks a button by its text once it is there. */
@@ -246,12 +347,70 @@ const SAMPLE_VERSION_LOG = [
 const VERSION_ROUTES = {
   [COMMENTS_PATH]: COMMENTS_OK,
   [`${VERSION_PATH}/log`]: ok({ log: SAMPLE_VERSION_LOG }),
-  [VERSION_PATH]: ok({
-    history: [
-      { commitSha: "c3", kind: "claude", createdAt: "2026-12-22T09:14:00.000Z", files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx"] },
-      { commitSha: "c2", kind: "hand", createdAt: "2026-12-22T09:02:00.000Z", files: ["src/styles/theme.css"] },
-      { commitSha: "c1", kind: "combined", createdAt: "2026-12-21T16:40:00.000Z", files: ["package.json", "package-lock.json"] },
+}
+
+const HISTORY_PATH = `/api/v1/projects/${PROJECT_ID}/history`
+const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
+const MANY_FILES = Array.from({ length: 62 }, (_, i) => `src/components/checkout/fields/AddressField${i + 1}.tsx`)
+/** One of each kind, with the longest sentence there can be. */
+const HISTORY = {
+  versionId: SAMPLE_VERSION.id,
+  entries: [
+    { id: "c7", commitSha: "c7", kind: "claude", createdAt: minutesAgo(3), files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx", "public/visa.png"], said: "The order summary now stays in view while the form scrolls.", isStopped: false },
+    { id: "c6", commitSha: "c6", kind: "claude", createdAt: minutesAgo(16), files: ["src/pages/Checkout.tsx"], said: null, isStopped: true },
+    { id: "c5", commitSha: "c5", kind: "hand", createdAt: minutesAgo(48), files: ["src/styles/theme.css"], said: null, isStopped: false },
+    { id: "c4", commitSha: "c4", kind: "claude", createdAt: minutesAgo(95), files: MANY_FILES, said: "I moved every address field into a component of its own, gave each one the same label, hint and error text, and changed the checkout, the account page and the address book so that all of them use the…", isStopped: false },
+    { id: "c3", commitSha: "c3", kind: "hand-or-claude", createdAt: minutesAgo(180), files: ["src/lib/format-money.ts", "src/lib/format-date.ts"], said: null, isStopped: false },
+    { id: "c2", commitSha: "c2", kind: "claude", createdAt: minutesAgo(1500), files: ["src/App.tsx"], said: null, isStopped: false },
+    { id: "c1", commitSha: "c1", kind: "combined", createdAt: minutesAgo(2900), files: ["package.json", "package-lock.json", "src/App.tsx", "src/main.tsx", "vite.config.ts"], said: null, isStopped: false },
+  ],
+}
+const line = (kind: "same" | "added" | "removed", text: string) => ({ kind, text })
+const HISTORY_ROUTES = {
+  ...VERSION_ROUTES,
+  [HISTORY_PATH]: ok(HISTORY),
+  [`${VERSION_PATH}/history/c7`]: ok({
+    moreFiles: 0,
+    files: [
+      {
+        ...{ path: "src/pages/Checkout.tsx", change: "changed", hidden: null },
+        places: [
+          {
+            line: 18,
+            lines: [
+              line("same", "  return ("),
+              line("same", '    <main className="checkout">'),
+              line("removed", "      <OrderSummary items={items} />"),
+              line("added", '      <OrderSummary items={items} isSticky className="checkout__summary" />'),
+              line("same", "      <AddressForm />"),
+              line("same", "      <PaymentForm />"),
+            ],
+          },
+          { line: 64, lines: [line("same", "}"), line("removed", ""), line("same", "export default Checkout")] },
+        ],
+      },
+      {
+        ...{ path: "src/components/OrderSummary.tsx", change: "added", hidden: null },
+        places: [
+          {
+            line: 1,
+            lines: [
+              line("added", "export function OrderSummary({ items, isSticky }: Props) {"),
+              line("added", '  return <aside data-sticky={isSticky}>{items.length} items</aside>'),
+              line("added", "}"),
+            ],
+          },
+        ],
+      },
+      { path: "public/visa.png", change: "deleted", hidden: "binary", places: [] },
     ],
+  }),
+  [`${VERSION_PATH}/history/c4`]: ok({
+    moreFiles: 12,
+    files: MANY_FILES.slice(0, 50).map((path, i) => ({
+      ...{ path, change: "added", hidden: i === 1 ? "cut" : i === 2 ? "too-large" : null },
+      places: i === 2 ? [] : [{ line: 1, lines: Array.from({ length: i === 1 ? 60 : 3 }, (_, n) => line("added", `  <input name="address-${i + 1}-${n + 1}" />`)) }],
+    })),
   }),
 }
 
@@ -344,7 +503,7 @@ async function clickCommentMode(cancelled: () => boolean): Promise<void> {
   clickLikeUser(button)
 }
 
-/** Clicks one of the rail's three tabs by its visible label. */
+/** Clicks one of the rail's tabs by its visible label. */
 async function clickTab(cancelled: () => boolean, label: RegExp): Promise<void> {
   const tab = await waitForElement(() =>
     findByText<HTMLButtonElement>('[role="tab"]', label),
@@ -518,12 +677,12 @@ async function collapseThenExpandRail(cancelled: () => boolean): Promise<void> {
 
 export async function openDeploymentsTab(cancelled: () => boolean): Promise<void> {
   // The route arrives from `ReviewShellFixture`'s own default now.
-  await clickTab(cancelled, /^Deployments$/)
+  await clickTab(cancelled, /^Builds$/)
 }
 
-/** Open the Deployments tab, then click a row to open its detail dialog. */
+/** Open the Builds tab, then click a row to open its detail dialog. */
 async function openDeploymentDetail(cancelled: () => boolean): Promise<void> {
-  await clickTab(cancelled, /^Deployments$/)
+  await clickTab(cancelled, /^Builds$/)
   if (cancelled()) return
   const row = await waitForElement(() =>
     document.querySelector<HTMLButtonElement>('[data-testid^="deployment-dep"]'),
@@ -689,6 +848,22 @@ export function ReviewShellFixture({
     <Scenario routes={routes}>
       <ReviewShell project={project} />
     </Scenario>
+  )
+}
+
+/** The History tab, with the lines of the entry at `entry` open. */
+function HistoryTab({ entry }: { entry?: number }) {
+  return (
+    <ReviewShellFixture
+      project={versionProject()}
+      routes={HISTORY_ROUTES}
+      run={async (cancelled) => {
+        await clickTab(cancelled, /^History$/)
+        if (entry === undefined) return
+        const row = await waitForElement(() => document.querySelectorAll<HTMLButtonElement>('[data-testid="history-entry"]')[entry] ?? null)
+        if (row && !cancelled()) clickLikeUser(row)
+      }}
+    />
   )
 }
 
@@ -970,7 +1145,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/deployment-failed-banner",
-      label: "Failed-deployment banner",
+      label: "Failed-build banner",
       render: () => (
         <ReviewShellFixture routes={FAILED_DEPLOYMENT_ROUTES} run={(cancelled) => sendDeploymentFailure(cancelled)} />
       ),
@@ -979,7 +1154,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     {
       // The most this column can hold: every reader of both is an Admin.
       id: "review/deployment-failed-banner-stacked",
-      label: "Failed-deployment banner — under the public-link banner",
+      label: "Failed-build banner — under the public-link banner",
       render: () => (
         <ReviewShellFixture
           routes={FAILED_DEPLOYMENT_ROUTES}
@@ -1109,7 +1284,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       // now: the tab itself no longer shows one, because a log is what you
       // read when something went wrong, not the first thing on the panel.
       id: "review/deployment-detail",
-      label: "Deployment detail — opened from its row",
+      label: "Build detail — opened from its row",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
@@ -1118,13 +1293,13 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-detail"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // A build that DIED, opened from its row. The step list is what makes
       // "failed at Install" readable without opening the log.
       id: "review/deployment-detail-failed",
-      label: "Deployment detail — failed at Install",
+      label: "Build detail — failed at Install",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1145,14 +1320,14 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-steps"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // A build IN FLIGHT: two phases done, one spinning. The only state
       // where the running glyph shows, and the reason the step list is worth
       // having live rather than only after the fact.
       id: "review/deployment-detail-running",
-      label: "Deployment detail — a build still running",
+      label: "Build detail — a build still running",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1173,14 +1348,14 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-steps"] .animate-spin',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       // No steps at all: an uploaded bundle ran no phases, and neither did any
       // build from before the runner recorded them. The list is absent rather
       // than empty.
       id: "review/deployment-detail-no-steps",
-      label: "Deployment detail — an upload, so no phases to show",
+      label: "Build detail — an upload, so no phases to show",
       render: () => (
         <ReviewShellFixture
           routes={{
@@ -1194,11 +1369,11 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       ),
       readyWhen: '[data-testid="deployment-detail"]',
       needsBrowser:
-        "Reached by clicking a row on the Deployments tab, which needs the tab's own list to have loaded first.",
+        "Reached by clicking a row on the Builds tab, which needs the tab's own list to have loaded first.",
     },
     {
       id: "review/deployments-tab",
-      label: "Deployments tab — the build list, newest first",
+      label: "Builds tab — the build list, newest first",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
@@ -1269,37 +1444,48 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/versions-menu",
-      label: "Version menu open",
+      label: "Branch menu open: several branches, and main twice",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
-            showVersions({ versions: [SAMPLE_VERSION, ...OTHER_VERSIONS], unavailable: null }, true, cancelled)
+            showVersions(VERSIONS, true, cancelled)
           }
         />
       ),
       readyWhen: '[role="menu"]',
     },
     {
-      id: "review/versions-none",
-      label: "Version menu open: nobody has one yet",
+      id: "review/versions-one",
+      label: "Branch menu open: one branch",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
-          run={(cancelled) => showVersions({ versions: [], unavailable: null }, true, cancelled)}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [SAMPLE_VERSION], branches: [] }, true, cancelled)}
+        />
+      ),
+      readyWhen: '[role="menu"]',
+    },
+    {
+      id: "review/versions-none",
+      label: "Branch menu open: only the main branch",
+      render: () => (
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [], branches: [] }, true, cancelled)}
         />
       ),
       readyWhen: '[role="menu"]',
     },
     {
       id: "review/versions-unavailable",
-      label: "Version menu open: this project can't have any",
+      label: "Branch menu open: an uploaded project",
       render: () => (
         <ReviewShellFixture
           routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
           run={(cancelled) =>
             showVersions(
-              { versions: [], unavailable: "Uploaded projects have no repo, so they have no working versions." },
+              { versions: [], unavailable: "This project was uploaded, so it has no branches.", main: { branch: null, state: "built", pushedAt: hoursAgo(2) }, branches: [] },
               true,
               cancelled,
             )
@@ -1309,51 +1495,111 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       readyWhen: '[role="menu"]',
     },
     {
+      id: "review/branch-open",
+      label: "A pushed branch's page: its last build",
+      render: () => (
+        <ReviewShellFixture
+          project={BRANCH_PROJECT}
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) => showVersions({ ...VERSIONS, versions: [] }, false, cancelled)}
+        />
+      ),
+      readyWhen: '[aria-label="Choose a branch"]',
+    },
+    {
+      id: "review/laptop-followed",
+      label: "The page went along with the laptop to another branch",
+      render: () => <FollowedLaptop />,
+      readyWhen: '[data-testid="laptop-notice"]',
+    },
+    {
+      id: "review/laptop-note",
+      label: "The laptop is on another branch than the page",
+      render: () => <LaptopElsewhere />,
+      readyWhen: '[data-testid="laptop-notice"]',
+    },
+    {
+      id: "review/laptop-note-collapsed",
+      label: "The laptop is on another branch, and the panel is collapsed",
+      render: () => <LaptopElsewhere isCollapsed />,
+      readyWhen: '[data-testid="laptop-notice"]',
+    },
+    {
       id: "review/version-open",
-      label: "Working version on screen",
+      label: "Unpushed work on screen",
       render: () => <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} />,
     },
     {
-      id: "review/version-history",
-      label: "Working version: history open",
+      id: "review/history-tab",
+      label: "History tab: one entry of each kind",
+      render: () => <HistoryTab />,
+      readyWhen: '[data-testid="history-entry"]',
+    },
+    {
+      id: "review/history-lines",
+      label: "History tab: the changed lines of an entry",
+      render: () => <HistoryTab entry={0} />,
+      readyWhen: '[data-testid="history-lines"] section',
+    },
+    {
+      id: "review/history-many-files",
+      label: "History tab: a long sentence and more files than it shows",
+      render: () => <HistoryTab entry={3} />,
+      readyWhen: '[data-testid="history-lines"] section',
+    },
+    {
+      id: "review/history-empty",
+      label: "History tab: no own changes on this branch",
       render: () => (
-        <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} run={(cancelled) => press(cancelled, /^History$/)} />
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK, [HISTORY_PATH]: ok({ versionId: null, entries: [] }) }}
+          run={(cancelled) => clickTab(cancelled, /^History$/)}
+        />
       ),
-      readyWhen: '[role="dialog"] li',
+      readyWhen: '[data-slot="empty-state"]',
     },
     {
       id: "review/version-paused",
-      label: "Working version: paused after 30 minutes",
-      render: () => (
-        <ReviewShellFixture project={versionProject({ process: { state: "stopped" } })} routes={VERSION_ROUTES} />
-      ),
+      label: "Unpushed work: paused, and the server doesn't know why",
+      render: () => <ReviewShellFixture project={pausedProject(null)} routes={VERSION_ROUTES} />,
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-paused-unused",
+      label: "Unpushed work: paused after 30 minutes",
+      render: () => <ReviewShellFixture project={pausedProject({ unusedMs: 30 * 60_000 })} routes={VERSION_ROUTES} />,
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-paused-memory",
+      label: "Unpushed work: paused for another prototype",
+      render: () => <ReviewShellFixture project={pausedProject("memory")} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
     },
     {
       id: "review/version-waiting",
-      label: "Working version: waiting for memory",
+      label: "Unpushed work: waiting for memory, while sync is paused",
       render: () => (
         <ReviewShellFixture
-          project={versionProject({ process: { state: "stopped" }, waitingForMemory: true })}
+          project={versionProject({
+            process: { state: "stopped" },
+            waitingForMemory: true,
+            problems: [{ id: "p1", state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" }],
+          })}
           routes={VERSION_ROUTES}
         />
       ),
       readyWhen: '[data-testid="version-notice"]',
     },
-    {
-      id: "review/version-conflict",
-      label: "Working version: sync is paused by a conflict",
-      render: () => (
-        <ReviewShellFixture
-          project={versionProject({ problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" } })}
-          routes={VERSION_ROUTES}
-        />
-      ),
+    ...SYNC_PROBLEMS.map(([id, label, problem]) => ({
+      id: `review/version-${id}`,
+      label: `Unpushed work: ${label}`,
+      render: () => <ReviewShellFixture project={versionProject({ problems: [{ id, ...problem }] })} routes={VERSION_ROUTES} />,
       readyWhen: '[data-testid="version-notice"]',
-    },
+    })),
     {
       id: "review/version-install-failed",
-      label: "Working version: the last install failed",
+      label: "Unpushed work: the last install failed",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ installFailed: { showing: "2026-12-21T14:32:00.000Z" } })}
@@ -1364,7 +1610,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
     },
     {
       id: "review/version-log",
-      label: "Working version: it isn't running, log open",
+      label: "Unpushed work: it isn't running, log open",
       render: () => (
         <ReviewShellFixture
           project={versionProject({ process: { state: "crashed" } })}

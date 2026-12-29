@@ -50,16 +50,15 @@ async function setup(
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: false,
   })
-  const settledProjects: string[] = []
+  const toldAbout: string[] = []
   const queue = createBuildQueue({
     storage,
     assets: nullAssets,
     checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
     emailConfigured: () => emailConfigured,
-    onSettled: (projectId) => {
-      settledProjects.push(projectId)
+    onBuilds: (projectId) => {
+      toldAbout.push(projectId)
     },
     runner,
     beforeAssetsRemove,
@@ -72,23 +71,23 @@ async function setup(
       expect(queue.activeDeploymentFor(project.id)).toBeUndefined()
       return d!
     })
-  return { storage, project, queue, start, settled, settledProjects }
+  return { storage, project, queue, start, settled, toldAbout }
 }
 
-describe("when a deployment finishes", () => {
+describe("open pages of a project", () => {
   it.each([
     ["fails", failure()],
     ["succeeds", failure({ ok: true, failureReason: undefined })],
-  ])("open review pages are told once when it %s", async (_name, result) => {
-    const { project, start, settled, settledProjects } = await setup({ run: async () => result })
+  ])("are told once when a build starts and once when it %s", async (_name, result) => {
+    const { project, start, settled, toldAbout } = await setup({ run: async () => result })
     await settled(await start())
-    expect(settledProjects).toEqual([project.id])
+    expect(toldAbout).toEqual([project.id, project.id])
   })
 
-  it("open review pages are told of a success as soon as it is live, not after the old version is cleaned up", async () => {
+  it("are told of a success as soon as it is live, not after the old version is cleaned up", async () => {
     let cleaned = () => {}
     let cleaning = false
-    const { project, queue, start, settled, settledProjects } = await setup(
+    const { project, queue, start, settled, toldAbout } = await setup(
       { run: async () => failure({ ok: true, failureReason: undefined }) },
       true,
       () => {
@@ -98,13 +97,14 @@ describe("when a deployment finishes", () => {
     )
     // Enough finished versions that the next one has an old one to clean up.
     for (let i = 0; i < DEPLOYMENT_RETENTION_COUNT; i++) await settled(await start())
-    settledProjects.length = 0
+    toldAbout.length = 0
     await start()
     await vi.waitFor(() => expect(cleaning).toBe(true))
-    expect(settledProjects).toEqual([project.id])
+    const [started, live] = [project.id, project.id]
+    expect(toldAbout).toEqual([started, live])
     cleaned()
     await vi.waitFor(() => expect(queue.activeDeploymentFor(project.id)).toBeUndefined())
-    expect(settledProjects).toEqual([project.id])
+    expect(toldAbout).toEqual([started, live])
   })
 })
 

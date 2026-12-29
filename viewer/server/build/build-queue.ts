@@ -1,19 +1,19 @@
 /**
  * Serializes builds and owns a build's lifecycle against storage.
  *
- * Why serialize at all: two concurrent builds of the same project race on
- * `activeDeploymentId`, and the loser silently becomes the live deployment
- * depending on which finishes second. Beyond correctness, an unbounded fleet
- * of `npm ci` processes is the easiest way to take the host down.
+ * Each branch of a project builds one commit at a time. Two builds of one
+ * branch would race, and whichever ended last would be the one people see.
+ * Different branches can build together, up to `maxBuilds` for the server.
  *
- * A person is REFUSED while a build runs (`start`): someone who clicks twice
- * wants one build, not two sequential ones, and the in-flight deployment id
- * in the refusal lets them watch the build that already exists.
+ * A person is REFUSED while their branch builds (`start`): someone who clicks
+ * twice wants one build, not two, and the refusal names the build that already
+ * runs, so they can watch it.
  *
- * A push WAITS (`startFromPush`), because there is nobody to tell. Refusing it
- * left the project behind its branch, with nothing on screen to say so. Only
- * the newest push per project waits, so a run of pushes does not build every
- * commit on the way to the last. Waiting lives in memory: a restart forgets it.
+ * A push WAITS (`startFromPush`), because there is nobody to tell. Only the
+ * newest push of a branch waits, so a run of pushes does not build every commit
+ * on the way to the last. The main branch goes first, then the others in push
+ * order. Waiting lives in memory: a restart forgets it, and the next time
+ * somebody opens the project the push is found again (`pushed-work.ts`).
  */
 import { rm, stat } from "node:fs/promises"
 import type { Project, StorageAdapter } from "../storage/types"
@@ -22,6 +22,8 @@ import { INTERRUPTED_DEPLOYMENT_REASON, MAX_BUILD_LOG_BYTES } from "../storage/l
 import { withProjectLock } from "../project-locks"
 import { checkoutDirFor, pruneSupersededCheckouts } from "./checkouts"
 import { pruneSupersededDeploymentAssets } from "./publish-output"
+import { sameRepo } from "./pushed-work"
+import { serverMemory } from "../serve/process-memory"
 import type { BuildResult, BuildRunner } from "./types"
 
 // Re-exported for this module's own callers — see `log-append.ts` for why
@@ -29,34 +31,47 @@ import type { BuildResult, BuildRunner } from "./types"
 export { MAX_BUILD_LOG_BYTES }
 
 /**
- * Hard cap on TOTAL concurrent builds across every project, not just this
- * one (K01). The per-project check below (`inFlight.get(projectId)`) stops
- * the SAME project from racing itself, but nothing stopped a webhook push to
- * a repo wired to a dozen projects — or a dozen owners clicking "Build"
- * within the same minute — from spawning a `git clone` + `npm ci` + bundler
- * child PER PROJECT, all at once, in this single Node process that is also
- * serving the API and every SSE stream on the same event loop. 2 is
- * deliberately small: a real `npm ci && vite build` can spike well past a
- * few hundred MB of RSS on its own, so even two concurrent worst-case builds
- * is already a meaningful resource commitment — this buys "my build and
- * someone else's don't have to fully serialize," not headroom for a fleet.
+ * How many builds run at once, for the whole server and every project in it
+ * (K01). An install and a build can take well over a gigabyte together, in the
+ * same machine that answers every request, so a server with less than 8 GB
+ * runs one at a time.
+ *
+ * 8 GB as a server is sold: one of "8 GB" reports a little less than 8 GiB,
+ * because its kernel keeps some.
  */
+export function maxBuildsAtOnce(): number {
+  return serverMemory() < 8_000_000_000 ? 1 : MAX_GLOBAL_CONCURRENT_BUILDS
+}
+
 export const MAX_GLOBAL_CONCURRENT_BUILDS = 2
+
+/** `Deployment.failureReason` of a build that was stopped because its branch went away. */
+const BRANCH_DELETED_REASON = "The branch was deleted on GitHub before this build finished."
+
+/** The same, for a project that got another repo, or none, while its build ran. */
+const REPO_REPLACED_REASON = "The project stopped using this repository before this build finished."
+
+/** A branch name can't hold a space. */
+const branchKey = (projectId: string, branch: string): string => `${projectId} ${branch}`
 
 /** For a failure with no reason of its own. The detail is in the server log. */
 const UNEXPECTED_FAILURE_REASON = "Build failed unexpectedly"
 
 export class BuildInProgressError extends Error {
   constructor(public readonly deploymentId: string) {
-    super("A build is already running for this project")
+    super("A build is already running for this branch")
     this.name = "BuildInProgressError"
   }
 }
 
-/** Thrown by `start()` when `MAX_GLOBAL_CONCURRENT_BUILDS` are already running, regardless of project. */
+/** Thrown by `start()` when the server already runs as many builds as it can. */
 export class BuildQueueFullError extends Error {
-  constructor() {
-    super(`No more than ${MAX_GLOBAL_CONCURRENT_BUILDS} builds may run at once. Try again shortly.`)
+  constructor(maxBuilds: number = MAX_GLOBAL_CONCURRENT_BUILDS) {
+    super(
+      maxBuilds === 1
+        ? "Another build is running. Try again shortly."
+        : `No more than ${maxBuilds} builds may run at once. Try again shortly.`,
+    )
     this.name = "BuildQueueFullError"
   }
 }
@@ -89,27 +104,32 @@ export interface BuildQueueDeps {
    */
   beforeAssetsRemove?: (deploymentId: string) => Promise<void>
   onChange?: (deploymentId: string) => void
-  /** Called once per build, after its success or failure is stored. */
-  onSettled?: (projectId: string) => void
+  /** Called when a push starts to wait, when a build starts, and once its success or failure is stored. */
+  onBuilds?: (projectId: string) => void
   /**
    * Whether email can be sent right now. Asked when a build fails, because
    * SMTP can be turned on while the Viewer runs. While it is off, a failure
    * queues nothing: turning email on weeks later must not send the backlog.
    */
   emailConfigured: () => boolean
+  /** Builds at once, for the whole server. See `maxBuildsAtOnce`. */
+  maxBuilds?: number
 }
 
 export interface BuildStartOptions {
-  /** The commit to build, or `null` for the tip of the connected branch. */
+  /** The commit to build, or `null` for the newest one of the branch. */
   commitSha: string | null
   /** Who asked for this build. `null` when nobody could be matched. */
   startedByUserId: string | null
+  /** The project's main branch when left out. */
+  branch?: string
 }
 
 export interface PushStartOptions extends BuildStartOptions {
+  branch: string
   /**
    * Asked again when the build is about to start, because a push can wait for
-   * minutes: auto-deploy may be off by then, or another branch connected.
+   * minutes: another repo may be connected by then.
    */
   stillWanted: (project: Project) => boolean
 }
@@ -122,22 +142,47 @@ export interface BuildQueue {
   start(projectId: string, opts: BuildStartOptions): Promise<string>
   /** Starts a build for a push, or keeps it until one can start. Never throws. */
   startFromPush(projectId: string, opts: PushStartOptions): Promise<PushOutcome>
-  activeDeploymentFor(projectId: string): string | undefined
+  /** The build running for one branch, or for any branch of the project. */
+  activeDeploymentFor(projectId: string, branch?: string): string | undefined
+  /** Whether a push to this branch waits for its build to start. */
+  isWaiting(projectId: string, branch: string): boolean
+  /**
+   * The commit each waiting push of a project asks for, by branch. `null` is
+   * the newest one, also while a build that asked for it runs: which commit
+   * that is, is known when it ends.
+   */
+  pendingCommits(projectId: string): Map<string, string | null>
+  /**
+   * For a branch that is gone from GitHub: stops its build, and removes what
+   * was built. Answers false for the main branch, which always stays.
+   */
+  removeBranch(projectId: string, branch: string): Promise<boolean>
   /** Aborts every in-flight build and marks its deployment failed. */
   shutdown(): Promise<void>
 }
 
 export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
-  const inFlight = new Map<string, { deploymentId: string; controller: AbortController; done: Promise<void> }>()
-  /** Projects whose build is being set up. They hold a slot before they are in `inFlight`. */
+  const maxBuilds = deps.maxBuilds ?? MAX_GLOBAL_CONCURRENT_BUILDS
+  /** One entry for each branch, under `branchKey`. So are the two below. */
+  const inFlight = new Map<
+    string,
+    { projectId: string; branch: string; commitSha: string | null; deploymentId: string; controller: AbortController; done: Promise<void> }
+  >()
+  /** Branches whose build is being set up. They hold a slot before they are in `inFlight`. */
   const starting = new Set<string>()
   /** The same set-ups as promises, so a shutdown can wait for them. */
   const settingUp = new Set<Promise<string | null>>()
-  /** The newest push per project that could not start yet, oldest project first. */
-  const waiting = new Map<string, PushStartOptions & { outcome: PushOutcome }>()
+  /** The newest push of each branch that could not start yet, oldest branch first. */
+  const waiting = new Map<string, PushStartOptions & { projectId: string; main: boolean; outcome: PushOutcome }>()
   let closed = false
 
   const slotsTaken = () => new Set([...inFlight.keys(), ...starting]).size
+
+  /** The next push that could start: a main branch's before any other. */
+  function nextWaiting() {
+    const ready = [...waiting].filter(([key]) => !inFlight.has(key) && !starting.has(key))
+    return ready.find(([, push]) => push.main) ?? ready[0]
+  }
 
   /**
    * Starts whatever can start now. Runs after a push is added and after every
@@ -145,19 +190,20 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
    * ending build can miss it.
    */
   async function startWaiting(): Promise<void> {
-    for (const [projectId, push] of waiting) {
-      if (closed) return
-      if (inFlight.has(projectId) || starting.has(projectId)) continue
-      if (slotsTaken() >= MAX_GLOBAL_CONCURRENT_BUILDS) return
+    while (!closed && slotsTaken() < maxBuilds) {
+      const next = nextWaiting()
+      if (!next) return
+      const [key, push] = next
       try {
-        push.outcome = (await begin(projectId, push, push.stillWanted)) ? "started" : "dropped"
+        push.outcome = (await begin(push.projectId, push.branch, push, push.stillWanted)) ? "started" : "dropped"
       } catch (err) {
+        // Somebody took the slot or the branch first, and this push waits on.
         if (err instanceof BuildInProgressError || err instanceof BuildQueueFullError) continue
         push.outcome = "dropped"
-        console.error(`[viewer] could not start the build a push asked for, project ${projectId}:`, err)
+        console.error(`[viewer] could not start the build a push asked for, project ${push.projectId}:`, err)
       }
       // A newer push may have taken this one's place meanwhile. It stays.
-      if (waiting.get(projectId) === push) waiting.delete(projectId)
+      if (waiting.get(key) === push) waiting.delete(key)
     }
   }
 
@@ -173,8 +219,9 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   async function recordFailure(
     projectId: string,
     deploymentId: string,
-    input: { reason: string; interrupted: boolean; tailLog?: string; result?: BuildResult },
+    input: { reason: string; interrupted: AbortSignal; tailLog?: string; result?: BuildResult },
   ): Promise<void> {
+    const stopped = input.interrupted.aborted
     if (input.tailLog) {
       await deps.storage.appendDeploymentLog(deploymentId, input.tailLog, MAX_BUILD_LOG_BYTES).catch(() => {})
     }
@@ -188,14 +235,14 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     }
     await deps.storage
       .failDeployment(deploymentId, {
-        reason: input.interrupted ? INTERRUPTED_DEPLOYMENT_REASON : input.reason,
-        notify: !input.interrupted && deps.emailConfigured(),
+        reason: stopped ? String(input.interrupted.reason) : input.reason,
+        notify: !stopped && deps.emailConfigured(),
       })
       .catch((err) => {
         console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
       })
     deps.onChange?.(deploymentId)
-    deps.onSettled?.(projectId)
+    deps.onBuilds?.(projectId)
   }
 
   /** The RESOLVED commit, not the requested one: a branch build creates its deployment before the clone knows what it is. */
@@ -243,6 +290,18 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     }
   }
 
+  /** Asset files first, then checkouts. Both are best effort. */
+  async function prune(projectId: string): Promise<void> {
+    await pruneSupersededDeploymentAssets(deps.storage, deps.assets, projectId, deps.beforeAssetsRemove)
+    await pruneSupersededCheckouts(
+      deps.storage,
+      deps.checkoutsRoot,
+      projectId,
+      deps.beforeCheckoutRemove,
+      deps.afterCheckoutRemove,
+    )
+  }
+
   function begin(...args: Parameters<typeof setUpAndRun>): Promise<string | null> {
     const setUp = setUpAndRun(...args)
     settingUp.add(setUp)
@@ -252,15 +311,17 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   /** Resolves to the deployment id once it is running, or `null` when `stillWanted` says no. */
   async function setUpAndRun(
     projectId: string,
+    branch: string,
     { commitSha, startedByUserId }: BuildStartOptions,
     stillWanted?: (project: Project) => boolean,
   ): Promise<string | null> {
-    const existing = inFlight.get(projectId)
+    const key = branchKey(projectId, branch)
+    const existing = inFlight.get(key)
     if (existing) throw new BuildInProgressError(existing.deploymentId)
     // Checked BEFORE any storage write (K01): a rejected build must never
     // create a deployment row — under a webhook fan-out to many projects,
     // that would itself grow storage unboundedly for builds that never ran.
-    if (!starting.has(projectId) && slotsTaken() >= MAX_GLOBAL_CONCURRENT_BUILDS) throw new BuildQueueFullError()
+    if (!starting.has(key) && slotsTaken() >= maxBuilds) throw new BuildQueueFullError(maxBuilds)
 
     // Fix wave 10, item 2: only this "does the project still exist, create
     // a deployment row" start is serialized against a concurrent project
@@ -268,12 +329,12 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     // OUTSIDE the lock, because it can take minutes and nothing else
     // (including a delete waiting behind it) should have to block for the
     // whole build just because it briefly shared this project's lock.
-    starting.add(projectId)
+    starting.add(key)
     const begun = await withProjectLock(projectId, async () => {
       // Again, now that nobody else can be here: two starts at the same
       // moment both pass the check above, and the second waited for the lock
       // while the first one's build began.
-      const running = inFlight.get(projectId)
+      const running = inFlight.get(key)
       if (running) throw new BuildInProgressError(running.deploymentId)
       const project = await deps.storage.getProject(projectId)
       if (!project) throw new Error("Project not found")
@@ -284,14 +345,18 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       if (closed) throw new Error("The build queue is shutting down")
       const deployment = await deps.storage.createDeployment({
         projectId,
+        branch,
         status: "building",
         commitSha,
         startedByUserId,
       })
-      const entry = { deploymentId: deployment.id, controller: new AbortController(), done: Promise.resolve() }
-      inFlight.set(projectId, entry)
+      // From here on this push has been dealt with, however its build ends.
+      if (stillWanted && commitSha) await deps.storage.setBranchPush(projectId, branch, commitSha)
+      const entry = { projectId, branch, commitSha, deploymentId: deployment.id, controller: new AbortController(), done: Promise.resolve() }
+      inFlight.set(key, entry)
+      deps.onBuilds?.(projectId)
       return { project, repo, deployment, entry }
-    }).finally(() => starting.delete(projectId))
+    }).finally(() => starting.delete(key))
     if (!begun) return null
     const { project, repo, deployment, entry } = begun
     const { controller } = entry
@@ -349,7 +414,14 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         flush()
         await flushing
         await stepWrites
-        if (result.ok) {
+        // Its files are not this project's any more, whichever way it ended.
+        const isReplaced = !sameRepo(await deps.storage.getProject(projectId), repo)
+        if (isReplaced) controller.abort(REPO_REPLACED_REASON)
+        // The newest commit was asked for, and this is the one it was.
+        if (!commitSha && result.commitSha && !controller.signal.aborted) {
+          await deps.storage.setBranchPush(projectId, branch, result.commitSha)
+        }
+        if (result.ok && !isReplaced) {
           await deps.storage.updateDeployment(deployment.id, {
             status: "deployed",
             ...resolvedCommit(result),
@@ -369,33 +441,16 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // Here, not after the cleanup below: that can wait on a running
           // prototype to stop, with open pages still showing the failure
           // this deployment just fixed.
-          deps.onSettled?.(projectId)
-          // S5: the build lane leaked identically to the upload lane —
-          // every push-triggered rebuild strands the previous deployment's
-          // assets forever. Same asset-only, best-effort sweep as the
-          // upload route.
-          await pruneSupersededDeploymentAssets(
-            deps.storage,
-            deps.assets,
-            projectId,
-            deployment.id,
-            deps.beforeAssetsRemove,
-          )
-          await pruneSupersededCheckouts(
-            deps.storage,
-            deps.checkoutsRoot,
-            projectId,
-            deployment.id,
-            deps.beforeCheckoutRemove,
-            deps.afterCheckoutRemove,
-          )
+          deps.onBuilds?.(projectId)
+          await prune(projectId)
           deps.onChange?.(deployment.id)
         } else {
           await recordFailure(projectId, deployment.id, {
             reason: result.failureReason ?? UNEXPECTED_FAILURE_REASON,
-            interrupted: controller.signal.aborted,
+            interrupted: controller.signal,
             result,
           })
+          if (isReplaced) await discardCheckout(deployment.id)
         }
       } catch (err) {
         // A throw here is a runner BUG (its contract is to return a failed
@@ -414,7 +469,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         try {
           await recordFailure(projectId, deployment.id, {
             reason: UNEXPECTED_FAILURE_REASON,
-            interrupted: controller.signal.aborted,
+            interrupted: controller.signal,
             tailLog: `\n${UNEXPECTED_FAILURE_REASON}\n`,
           })
         } finally {
@@ -422,9 +477,9 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         }
       } finally {
         clearInterval(timer)
-        inFlight.delete(projectId)
-        // A build of the branch tip can turn out to be the waiting push.
-        if (builtCommit && waiting.get(projectId)?.commitSha === builtCommit) waiting.delete(projectId)
+        inFlight.delete(key)
+        // A build of the newest commit can turn out to be the waiting push.
+        if (builtCommit && waiting.get(key)?.commitSha === builtCommit) waiting.delete(key)
         void startWaiting()
       }
     })()
@@ -435,8 +490,12 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   return {
     async start(projectId, opts) {
       try {
+        const project = await deps.storage.getProject(projectId)
+        if (!project) throw new Error("Project not found")
+        const branch = opts.branch ?? project.repoConfig?.branch
+        if (branch === undefined) throw new Error("Project has no connected repository")
         // Never null: only a push passes `stillWanted`.
-        return (await begin(projectId, opts)) as string
+        return (await begin(projectId, branch, opts)) as string
       } catch (err) {
         // It may have held a slot that a waiting push was refused.
         void startWaiting()
@@ -445,15 +504,49 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     },
 
     async startFromPush(projectId, opts) {
+      const main = (await deps.storage.getProject(projectId).catch(() => null))?.repoConfig?.branch === opts.branch
       if (closed) return "dropped"
-      const push = { ...opts, outcome: "waiting" as PushOutcome }
-      waiting.set(projectId, push)
+      const push = { ...opts, projectId, main, outcome: "waiting" as PushOutcome }
+      waiting.set(branchKey(projectId, opts.branch), push)
       await startWaiting()
+      if (push.outcome === "waiting") {
+        // It has been pushed, so it can be opened. Its page says that it waits.
+        await deps.storage
+          .addProjectBranch(projectId, opts.branch)
+          .catch((err) => console.error(`[viewer] could not note a waiting branch, project ${projectId}:`, err))
+        deps.onBuilds?.(projectId)
+      }
       return push.outcome
     },
 
-    activeDeploymentFor(projectId) {
-      return inFlight.get(projectId)?.deploymentId
+    activeDeploymentFor(projectId, branch) {
+      if (branch !== undefined) return inFlight.get(branchKey(projectId, branch))?.deploymentId
+      return [...inFlight.values()].find((e) => e.projectId === projectId)?.deploymentId
+    },
+
+    isWaiting: (projectId, branch) => waiting.has(branchKey(projectId, branch)),
+
+    pendingCommits(projectId) {
+      const running = [...inFlight.values()].filter((build) => build.commitSha === null)
+      // A push that waits is newer than the build that runs.
+      const pushes = [...running, ...waiting.values()].filter((push) => push.projectId === projectId)
+      return new Map(pushes.map((push) => [push.branch, push.commitSha]))
+    },
+
+    async removeBranch(projectId, branch) {
+      const project = await deps.storage.getProject(projectId)
+      if (project?.repoConfig?.branch === branch) return false
+      const key = branchKey(projectId, branch)
+      waiting.delete(key)
+      // A build being set up is not in `inFlight` yet.
+      if (starting.has(key)) await Promise.allSettled(settingUp)
+      const running = inFlight.get(key)
+      running?.controller.abort(BRANCH_DELETED_REASON)
+      await running?.done
+      await deps.storage.removeProjectBranch(projectId, branch)
+      deps.onBuilds?.(projectId)
+      await prune(projectId)
+      return true
     },
 
     async shutdown() {
@@ -466,7 +559,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       // A build being set up is in nobody's list yet, so it would be missed.
       await Promise.allSettled(settingUp)
       const entries = [...inFlight.values()]
-      for (const e of entries) e.controller.abort()
+      for (const e of entries) e.controller.abort(INTERRUPTED_DEPLOYMENT_REASON)
       await Promise.allSettled(entries.map((e) => e.done))
     },
   }

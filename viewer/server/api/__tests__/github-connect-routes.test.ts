@@ -25,7 +25,8 @@ import type { MachineTokenScope, User, UserInstallationEntry } from "../../stora
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { InstanceRole } from "../../storage/types"
-import { BuildQueueFullError, createBuildQueue, type BuildQueue } from "../../build/build-queue"
+import type { WorkingVersions } from "../../working-versions/service"
+import { createBuildQueue, type BuildQueue } from "../../build/build-queue"
 
 const nullAssets: AssetStore = {
   async put() {},
@@ -83,7 +84,6 @@ const VALID_REPO_BODY = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "dist",
-  autoDeploy: true,
 }
 
 describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
@@ -169,7 +169,11 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
     return `Bearer ${gen.token}`
   }
 
-  function appWithGithub(filesByRepo?: Record<string, string | null>, buildQueue?: BuildQueue) {
+  function appWithGithub(
+    filesByRepo?: Record<string, string | null>,
+    buildQueue?: BuildQueue,
+    workingVersions?: WorkingVersions,
+  ) {
     const githubApp = createFakeGitHubAppClient({
       installations: [INSTALLATION, FOREIGN_INSTALLATION],
       reposByInstallation: {
@@ -198,6 +202,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         github: testGithubRuntime({
           overrides: { appClient: githubApp, ...(buildQueue ? { buildQueue } : {}) },
         }),
+        ...(workingVersions ? { workingVersions } : {}),
       }),
     )
     return stable.app
@@ -707,21 +712,98 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         expect(await storage.listDeployments(project.id)).toHaveLength(1)
       })
 
-      it("starts nothing on an upload-backed prototype, which already has a build to protect", async () => {
+      it("builds the main branch of a project that had an uploaded build, which stays until that is done", async () => {
         const { project, ownerCookie } = await seedOwnedProject()
-        const uploaded = await storage.createDeployment({
-          projectId: project.id,
-          status: "deployed",
-          commitSha: null,
-        })
-        await storage.updateProject(project.id, { activeDeploymentId: uploaded.id })
-        const res = await request(appWithGithub(undefined, hangingQueue()))
+        const uploaded = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        await storage.activateDeployment(project.id, uploaded.id)
+        await request(appWithGithub(undefined, hangingQueue()))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
           .expect(200)
+        expect((await storage.listDeployments(project.id)).map((d) => d.branch)).toEqual(["main", null])
+        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(uploaded.id)
+      })
+
+      it("waits its turn when the server is busy, instead of never being built", async () => {
+        const { project, ownerCookie } = await seedOwnedProject()
+        const queue = hangingQueue()
+        for (const branch of ["a", "b"]) {
+          const { project: busy } = await seedOwnedProject()
+          await storage.setProjectRepoConfig(busy.id, { ...VALID_REPO_BODY, defaultBranch: "main" })
+          await queue.start(busy.id, { commitSha: null, startedByUserId: null, branch })
+        }
+        const res = await request(appWithGithub(undefined, queue))
+          .put(`/api/v1/projects/${project.id}/repo`)
+          .set("Cookie", ownerCookie)
+          .send(VALID_REPO_BODY)
+          .expect(200)
+        expect(res.body.build).toEqual({ waiting: true })
+        expect(queue.pendingCommits(project.id)).toEqual(new Map([["main", null]]))
+      })
+
+      it("looks at the repo's branches, so later pushes to them can be told apart", async () => {
+        const { project, ownerCookie } = await seedOwnedProject()
+        const refresh = vi.fn(async () => undefined)
+        const repoChanged = vi.fn(async () => undefined)
+        await request(appWithGithub(undefined, hangingQueue(), { refresh, repoChanged } as unknown as WorkingVersions))
+          .put(`/api/v1/projects/${project.id}/repo`)
+          .set("Cookie", ownerCookie)
+          .send(VALID_REPO_BODY)
+          .expect(200)
+        expect(refresh.mock.calls).toEqual([[expect.objectContaining({ id: project.id, repoConfig: expect.anything() }), true]])
+        expect(repoChanged.mock.calls).toEqual([[project.id]])
+      })
+
+      /** A project connected to `main`, with these branches built. */
+      async function connectedWith(...branches: string[]) {
+        const { project, ownerCookie } = await seedOwnedProject()
+        await storage.setProjectRepoConfig(project.id, { ...VALID_REPO_BODY, defaultBranch: "main" })
+        const built: Record<string, string> = {}
+        for (const branch of branches) {
+          const d = await storage.createDeployment({ projectId: project.id, branch, status: "deployed" })
+          await storage.activateDeployment(project.id, d.id)
+          built[branch] = d.id
+        }
+        const save = (body: object) =>
+          request(appWithGithub(undefined, hangingQueue()))
+            .put(`/api/v1/projects/${project.id}/repo`)
+            .set("Cookie", ownerCookie)
+            .send({ ...VALID_REPO_BODY, ...body })
+            .expect(200)
+        return { project, built, save }
+      }
+
+      it("choosing another main branch opens that branch's build at once", async () => {
+        const { project, built, save } = await connectedWith("main", "develop")
+        const res = await save({ branch: "develop" })
+        expect(res.body.activeDeploymentId).toBe(built.develop)
+        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.develop)
         expect(res.body.build).toBeUndefined()
-        expect(await storage.listDeployments(project.id)).toHaveLength(1)
+      })
+
+      it("choosing a main branch that was never built builds it", async () => {
+        const { project, built, save } = await connectedWith("main")
+        await save({ branch: "develop" })
+        expect((await storage.listDeployments(project.id))[0]).toMatchObject({ branch: "develop", status: "building" })
+        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.main)
+      })
+
+      it("connecting forgets the branches of the repo before it, and keeps what the project opens", async () => {
+        const { project, built, save } = await connectedWith("main", "feature")
+        const { id: commentId } = await storage.createComment(project.id, {
+          position: { anchorSelector: "h1", page: "/" },
+          body: "On feature",
+          author: { uid: "user:1", displayName: "Ada", photoURL: "", email: "ada@example.com" },
+          branch: "feature",
+        })
+        await storage.clearProjectRepoConfig(project.id)
+        await save({})
+        expect(await storage.listProjectBranches(project.id)).toEqual([])
+        // Nobody can open the old branch any more, so its comments go to the main one.
+        expect(await storage.getComment(commentId)).toMatchObject({ branch: "feature", isBranchDeleted: true })
+        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.main)
+        expect((await storage.listDeployments(project.id))[0]).toMatchObject({ branch: "main", status: "building" })
       })
 
       it("keeps the connect when builds are not enabled, and says why nothing built", async () => {
@@ -732,27 +814,21 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           .send(VALID_REPO_BODY)
           .expect(200)
         expect(res.body.repoConfig).not.toBeNull()
-        expect(res.body.build).toEqual({ error: "Builds are not enabled on this deployment" })
+        expect(res.body.build).toEqual({ error: "Builds are not set up on this server" })
         expect(await storage.listDeployments(project.id)).toHaveLength(0)
       })
 
-      it("keeps the connect when the build cannot start, and reports the reason", async () => {
+      it("keeps the connect when the build cannot start, and says so", async () => {
         const { project, ownerCookie } = await seedOwnedProject()
-        const full: BuildQueue = {
-          async start() {
-            throw new BuildQueueFullError()
-          },
-          startFromPush: async () => "dropped",
-          activeDeploymentFor: () => undefined,
-          async shutdown() {},
-        }
-        const res = await request(appWithGithub(undefined, full))
+        const queue = hangingQueue()
+        await queue.shutdown()
+        const res = await request(appWithGithub(undefined, queue))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
           .expect(200)
         expect(res.body.repoConfig).not.toBeNull()
-        expect(res.body.build).toEqual({ error: new BuildQueueFullError().message })
+        expect(res.body.build).toEqual({ error: "Could not start the build" })
       })
     })
 
@@ -854,7 +930,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
 
       const stored = await storage.getProject(project.id)
@@ -1151,11 +1226,6 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         expect((await storage.getProject(project.id))?.repoConfig).toMatchObject({ installCommand: "", buildCommand: "" })
       })
 
-      it("rejects a non-boolean autoDeploy", async () => {
-        await expectRejected({ autoDeploy: "true" })
-        await expectRejected({ autoDeploy: undefined })
-      })
-
       describe("outputDir — repo-relative path, no traversal", () => {
         it("stores empty, which means the build finds it", async () => {
           const built = appWithGithub()
@@ -1284,10 +1354,20 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
       return { project, owner, ownerCookie }
     }
+
+    it("says that the project has no repo any more, so its unpushed work is hidden", async () => {
+      const { project, ownerCookie } = await seedConnectedProject()
+      const had: unknown[] = []
+      const repoChanged = async (id: string) => void had.push(id, (await storage.getProject(id))?.repoConfig)
+      await request(appWithGithub(undefined, undefined, { repoChanged } as unknown as WorkingVersions))
+        .delete(`/api/v1/projects/${project.id}/repo`)
+        .set("Cookie", ownerCookie)
+        .expect(204)
+      expect(had).toEqual([project.id, null])
+    })
 
     it("401s a caller with an unrecognized (garbage) bearer", async () => {
       const { project } = await seedConnectedProject()

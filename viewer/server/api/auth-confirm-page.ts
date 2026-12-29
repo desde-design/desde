@@ -43,9 +43,10 @@
  * ## Why the design system is copied here rather than imported
  *
  * These pages are served by Express, not Next, so there is no Tailwind build
- * behind them and no theme token to reach for. Everything below is therefore
- * a hand-written copy of what the real sign-in page renders — same layout
- * (illustration, wordmark, card), same colours, same type ramp, same button.
+ * behind them and no theme token to reach for. The colours, the font and the
+ * sizes are in `../html-page.ts`, shared with the other pages the server
+ * writes. The illustration, the wordmark and the button are here, a
+ * hand-written copy of what the real sign-in page renders.
  * `viewer/app/signin/page.tsx` is the original; keep the two in step by eye.
  *
  * Two assets cannot be copied, only served, so they come from their own
@@ -54,57 +55,13 @@
  * that still reads correctly.
  */
 
+import { escapeHtml, htmlPage, tone } from "../html-page"
 import { CATS_SVG_URL, PORTAL_SVG_URL, WORDMARK_FONT_URL } from "./auth-page-assets"
 
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-}
-
-/**
- * The theme's light palette, as literals.
- *
- * Every value is the resolved sRGB of the token of the same name under
- * `[data-theme="teal"]` in `src/styles/globals.css` — the theme the shipped
- * app hard-codes. Each is declared twice at the point of use: hex first for
- * anything predating `oklch()`, then the oklch the token actually carries.
- * Dark mode is deliberately absent (it is not designed yet), so these pages
- * are light in both schemes, exactly like the app.
- */
-const PALETTE = {
-  background: ["#fbfaf7", "oklch(0.986 0.004 92)"],
-  foreground: ["#0c0a09", "oklch(0.147 0.004 49.25)"],
-  card: ["#fefefb", "oklch(0.996 0.003 92)"],
-  mutedForeground: ["#79716b", "oklch(0.553 0.013 58.071)"],
-  primary: ["#00918a", "oklch(0.575 0.135 190)"],
-  primaryForeground: ["#f7fdfd", "oklch(0.99 0.006 190)"],
-} as const
-
-/** `color: <hex>; color: <oklch>;` — the fallback pair, as a declaration. */
-function tone(property: string, token: keyof typeof PALETTE): string {
-  const [hex, oklch] = PALETTE[token]
-  return `${property}:${hex};${property}:${oklch};`
-}
-
-/**
- * The page stylesheet. Sizes come from the product's named type ramp, which
- * is anchored on 13px: `text-sm` is 12, `text-base` 13, `text-lg` 15,
- * `text-2xl` 19. The body weight of 300 and the card's `ring-1
- * ring-foreground/10` are both copied from the app rather than invented.
- */
-const STYLES = `
-@font-face{font-family:"Chillax";src:url("${WORDMARK_FONT_URL}") format("woff2");font-weight:200 700;font-style:normal;font-display:swap;}
-*{box-sizing:border-box;}
-body{margin:0;${tone("background", "background")}${tone("color", "foreground")}font-family:"DM Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-weight:300;-webkit-font-smoothing:antialiased;}
-main{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:32px 32px 96px;text-align:center;}
+/** What only these pages have: the illustration, the wordmark and the button. */
+const STYLES = `@font-face{font-family:"Chillax";src:url("${WORDMARK_FONT_URL}") format("woff2");font-weight:200 700;font-style:normal;font-display:swap;}
 .illustration{width:160px;height:160px;flex-shrink:0;}
 .wordmark{font-family:"Chillax","DM Sans",sans-serif;font-size:19px;font-weight:500;letter-spacing:-0.025em;${tone("color", "primary")}}
-.copy{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:384px;}
-h1{margin:0;font-size:15px;font-weight:400;line-height:1.4;}
-p{margin:0;font-size:13px;line-height:1.5;${tone("color", "mutedForeground")}}
 form{margin:8px 0 0;}
 button{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:1px solid transparent;border-radius:6px;font:inherit;font-size:12px;font-weight:400;${tone("background", "primary")}${tone("color", "primaryForeground")}cursor:pointer;transition:opacity .15s;}
 button:hover{opacity:.8;}
@@ -123,25 +80,17 @@ button:active{transform:translateY(1px);}
  * `noindex` because these URLs carry a credential in their path and must
  * never reach a search index; the route sends `Cache-Control: no-store`
  * alongside for the same reason.
- *
- * DM Sans comes from Google Fonts by `<link>`, which is exactly how the app
- * itself loads it (`viewer/app/layout.tsx` explains why `next/font` was
- * turned down). An instance with no outbound network falls through to the
- * system sans, same as the app.
  */
 function pageShell(title: string, illustrationUrl: string, bodyHtml: string): string {
-  return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,300..500&display=swap" rel="stylesheet">
-<style>${STYLES}</style></head>
-<body><main>
-<img class="illustration" src="${illustrationUrl}" alt="">
+  return htmlPage({
+    title,
+    head: `<meta name="robots" content="noindex">`,
+    styles: STYLES,
+    above: `<img class="illustration" src="${illustrationUrl}" alt="">
 <span class="wordmark">Desde</span>
-<div class="copy">
-${bodyHtml}
-</div>
-</main></body></html>`
+`,
+    copy: bodyHtml,
+  })
 }
 
 /**

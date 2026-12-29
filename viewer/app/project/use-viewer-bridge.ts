@@ -26,11 +26,8 @@
  *
  * Trimmed port of `src/hooks/useEditorCommentBridge.ts` (read first) —
  * same wire protocol (`ShellToBridgeMessage`/`BridgeToShellMessage` from
- * `src/types/bridge.ts`), dropped Editor's Zustand store coupling and
- * cross-page NAVIGATE/pending-highlight dance (the review page has no
- * multi-page flow model yet — highlighting a comment on a different page
- * is out of scope here, matches the brief).
-
+ * `src/types/bridge.ts`), dropped Editor's Zustand store coupling. Going to a
+ * comment's page before it is highlighted is in `use-open-from-list.ts`.
  *
  * ## Origin discipline
  *
@@ -169,7 +166,6 @@ export interface UseViewerBridgeResult {
   bridgeReadyGeneration: BridgeGeneration | undefined
   /** Set from the bridge's COMMENT_PIN_CLICKED. */
   pinClick: PinClick | null
-  clearPinClick: () => void
   /** Set from the bridge's NEW_COMMENT_POSITION. */
   draft: NewCommentDraft | null
   clearDraft: () => void
@@ -208,6 +204,8 @@ export interface UseViewerBridgeResult {
    */
   setPinsHidden: (hidden: boolean) => void
   highlightComment: (commentId: string) => void
+  /** Loads another page of the prototype. The bridge refuses one of another origin. */
+  navigate: (page: string) => void
 }
 
 export function useViewerBridge(
@@ -427,7 +425,6 @@ export function useViewerBridge(
     bridgeReadyGeneration,
     pageBackground,
     pinClick,
-    clearPinClick: useCallback(() => setPinClick(null), []),
     draft,
     clearDraft: useCallback(() => setDraft(null), []),
     syncComments: useCallback(
@@ -448,6 +445,7 @@ export function useViewerBridge(
       (commentId: string) => post({ type: "HIGHLIGHT_COMMENT", payload: { commentId } }),
       [post],
     ),
+    navigate: useCallback((target: string) => post({ type: "NAVIGATE", payload: { page: target } }), [post]),
     page,
     inspection,
     activateInspector: useCallback(() => post({ type: "ACTIVATE_INSPECTOR" }), [post]),

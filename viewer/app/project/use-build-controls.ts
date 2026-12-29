@@ -23,6 +23,8 @@ import {
  */
 export interface BuildControlsInput {
   projectId: string
+  /** The branch to follow and to build. Absent for the main branch. */
+  branch?: string
   /** A GitHub repo is connected, so there is something to build FROM. */
   hasRepo: boolean
   /** Whether the current caller can manage this project — an Editor or Admin who can read it. */
@@ -36,7 +38,7 @@ export interface BuildControls {
   /**
    * The first read of the list has answered. Needed because `deployment` is
    * null BOTH before that read and when there are no builds, and only the
-   * second is an answer (see `decideNeverDeployedView`).
+   * second is an answer (see `WatchedBuild` in `[slug]/first-build.tsx`).
    */
   loaded: boolean
   /** Its log, appended live while a build streams. */
@@ -56,6 +58,7 @@ export interface BuildControls {
 
 export function useBuildControls({
   projectId,
+  branch,
   hasRepo,
   canManage,
   buildsEnabled,
@@ -70,7 +73,9 @@ export function useBuildControls({
 
   const loadLatest = useCallback(async () => {
     try {
-      const res = await fetch(`/api/v1/projects/${projectId}/deployments`)
+      const res = await fetch(
+        `/api/v1/projects/${projectId}/deployments${branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`}`,
+      )
       if (!res.ok) return
       const body: unknown = await res.json()
       const list = (body as { deployments?: unknown }).deployments
@@ -88,7 +93,7 @@ export function useBuildControls({
       // Deploy that meets a running build gets its id back from the 409.
       setLoaded(true)
     }
-  }, [projectId])
+  }, [projectId, branch])
 
   useEffect(() => {
     void loadLatest()
@@ -159,7 +164,12 @@ export function useBuildControls({
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch(`/api/v1/projects/${projectId}/deployments/build`, { method: "POST" })
+      const res = await fetch(`/api/v1/projects/${projectId}/deployments/build`, {
+        method: "POST",
+        ...(branch === undefined
+          ? {}
+          : { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ branch }) }),
+      })
       const body: unknown = await res.json().catch(() => ({}))
       if (res.status === 409) {
         // The server hands back the id of the build already running, so the

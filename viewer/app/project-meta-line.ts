@@ -4,7 +4,7 @@ import { formatRelativeTimeShort } from "@/lib/relative-time"
 export interface ProjectDeploymentState {
   /**
    * Absent on an older server that predates the field; `null` when there is
-   * genuinely no active deployment. Both render as "never deployed", so the
+   * genuinely no active deployment. Both render as "Not built yet", so the
    * distinction does not reach the screen — but keep them distinct in the
    * type, because "the server didn't say" and "there isn't one" are not the
    * same claim and a future card may want to tell them apart.
@@ -46,12 +46,12 @@ export interface ProjectDeploymentState {
  */
 export function projectMetaLine(project: ProjectDeploymentState): string {
   if (project.latestFailure) {
-    return project.latestFailure.liveVersionCreatedAt ? "Latest deployment failed" : "First deployment failed"
+    return project.latestFailure.liveVersionCreatedAt ? "Latest build failed" : "First build failed"
   }
   const deployment = project.activeDeployment
-  if (!deployment) return "Never deployed"
+  if (!deployment) return "Not built yet"
   if (deployment.status === "building") return "Building now"
   const when = formatRelativeTimeShort(deployment.createdAt)
-  const verb = deployment.status === "failed" ? "Failed" : "Deployed"
+  const verb = deployment.status === "failed" ? "Failed" : "Built"
   return when ? `${verb} ${when}` : verb
 }

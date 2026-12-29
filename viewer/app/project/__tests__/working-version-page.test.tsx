@@ -22,9 +22,10 @@ const VERSION: WorkingVersionSummary = {
   unpushedCommits: 0,
   commitsToPull: 0,
   updatedAt: "2026-12-21T14:32:00Z",
-  problem: null,
+  problems: [],
   process: { state: "starting" },
   waitingForMemory: false,
+  pausedFor: null,
   installFailed: null,
 }
 const RUNNING = { state: "running", port: 4321, since: "2026-12-21T14:32:00Z", generation: 1 } as const
@@ -93,7 +94,7 @@ function goTo(iframe: HTMLIFrameElement | null, url: string): void {
 const sendList = (versions: WorkingVersionSummary[]): void =>
   act(() => {
     for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
-      source.dispatch("versions", { versions, unavailable: null })
+      source.dispatch("versions", { versions, unavailable: null, main: { branch: "main", state: "built", pushedAt: null }, branches: [] })
     }
   })
 
@@ -123,8 +124,9 @@ describe("a working version on the project page", () => {
 
   it("follows its own stream, so it stays current after everything is on GitHub and it leaves the list", () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
     sendList([])
+    send(CRASHED, { uncommittedFiles: 0 })
+    expect(screen.getByTestId("version-notice").textContent).toContain("This version isn't running.")
     send(RUNNING, { uncommittedFiles: 0 })
     expect(screen.queryByTestId("version-notice")).toBeNull()
   })
@@ -150,6 +152,56 @@ describe("a working version on the project page", () => {
     expect(container.querySelector("iframe")).not.toBe(before)
   })
 
+  it("says that it starts only while an older copy is on screen, because otherwise the frame says it", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    const STARTING = { state: "starting", generation: 2 }
+    const notice = () => screen.queryByTestId("version-notice")?.textContent ?? null
+    expect(notice()).toBeNull()
+    send(RUNNING)
+    send({ state: "stopped" })
+    send(STARTING)
+    expect(notice()).toBe("Starting")
+    // The reader opened another page in the paused prototype, so the frame now has the page that says it.
+    fireEvent.load(container.querySelector("iframe")!)
+    expect(notice()).toBeNull()
+  })
+
+  it("never says that it is paused when the reader has just opened or reloaded the page, because that starts it", () => {
+    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send({ state: "stopped" }, { pausedFor: "memory" })
+    expect(screen.queryByTestId("version-notice")).toBeNull()
+  })
+
+  it("says that it is paused, also when the prototype loaded before the page knew that it runs", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    fireEvent.load(container.querySelector("iframe")!)
+    send(RUNNING)
+    send({ state: "stopped" })
+    expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+  })
+
+  it("says that it starts while the frame still says why it couldn't run", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    const before = container.querySelector("iframe")
+    send(CRASHED)
+    send({ state: "starting", generation: 2 })
+    expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
+    send({ ...RUNNING, generation: 2 })
+    expect(container.querySelector("iframe")).not.toBe(before)
+  })
+
+  it("shows the page that waits for memory in place of old work, and no notice", () => {
+    const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
+    send(RUNNING)
+    const before = container.querySelector("iframe")
+    send({ state: "stopped" }, { waitingForMemory: true })
+    const waiting = container.querySelector("iframe")
+    expect(waiting).not.toBe(before)
+    expect(screen.queryByTestId("version-notice")).toBeNull()
+    send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
+    expect(container.querySelector("iframe")).toBe(waiting)
+  })
+
   it("stays on the reader's page when a paused version runs again", () => {
     const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     const frame = () => container.querySelector("iframe")
@@ -164,19 +216,10 @@ describe("a working version on the project page", () => {
     expect(frame()?.getAttribute("src")).toBe(`${ORIGIN}/workspaces?~c=the-key&tab=all`)
   })
 
-  it("offers the log only to people who may read it", async () => {
-    render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    send(CRASHED)
-    expect(screen.getByTestId("version-notice").textContent).toBe("This version isn't running.")
-    await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
-    expect(screen.queryByRole("button", { name: "View log" })).toBeNull()
-  })
-
   it("does not say that anyone with the link can view it", async () => {
     render(<Page user={{ id: "u-mo", role: "admin" }} />)
-    send(CRASHED)
-    // The log button shows once the page knows who is reading, which is also when the notice would.
-    await screen.findByRole("button", { name: "View log" })
+    // The account menu shows once the page knows who is reading, which is also when the notice would.
+    await waitFor(() => expect(screen.getByTestId("account-menu")).toBeTruthy())
     expect(screen.queryByTestId("public-notice")).toBeNull()
   })
 
@@ -186,8 +229,8 @@ describe("a working version on the project page", () => {
     expect(lists()).toBe(1)
     sendList([VERSION])
     expect(lists()).toBe(0)
-    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a version" }), { key: "Enter" })
-    await screen.findByRole("menuitem", { name: /Mo · feature-x/ })
+    fireEvent.keyDown(screen.getByRole("button", { name: "Choose a branch" }), { key: "Enter" })
+    await screen.findByRole("menuitem", { name: /feature-x/ })
     expect(lists()).toBe(1)
   })
 })

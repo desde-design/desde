@@ -76,6 +76,38 @@ describe("createViewerHttpCommentStore", () => {
     expect(String(postCall[0])).toBe("http://viewer.test/api/v1/projects/p1/comments")
   })
 
+  it("names the open branch where comments are listed, followed and made, and nowhere else", async () => {
+    const asked: string[] = []
+    const streams: string[] = []
+    const store = createViewerHttpCommentStore({
+      baseUrl: "http://viewer.test",
+      projectId: "p1",
+      branch: "feat/a&b",
+      fetchImpl: (async (url: string, init?: RequestInit) => {
+        asked.push(`${init?.method ?? "GET"} ${url}`)
+        return init?.method === "DELETE" ? new Response(null, { status: 204 }) : new Response('{"comments":[]}')
+      }) as typeof fetch,
+      eventSourceFactory: (url) => {
+        streams.push(url)
+        return { onmessage: null, onerror: null, close() {} }
+      },
+    })
+    await store.create({ position, body: "x", author })
+    await store.update("c1", { resolved: true })
+    await store.addReply("c1", { body: "x", author })
+    await store.delete("c1")
+    store.subscribe(() => {})()
+    const comments = "http://viewer.test/api/v1/projects/p1/comments"
+    expect(asked).toEqual([
+      `POST ${comments}?branch=feat%2Fa%26b`,
+      `PATCH ${comments}/c1`,
+      `POST ${comments}/c1/replies`,
+      `DELETE ${comments}/c1`,
+      `GET ${comments}?branch=feat%2Fa%26b`,
+    ])
+    expect(streams).toEqual([`${comments}/stream?branch=feat%2Fa%26b`])
+  })
+
   it("subscribe emits the current snapshot immediately, re-emits on SSE change, and stops after unsubscribe", async () => {
     const backend = makeFakeBackend()
     const store = makeStore(backend)

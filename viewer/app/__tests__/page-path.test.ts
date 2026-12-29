@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { addressOfPage, pagePath } from "../project/page-path"
+import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../project/page-path"
 
 describe("pagePath", () => {
   it("shows the path in the prototype, not its address", () => {
@@ -44,5 +44,33 @@ describe("addressOfPage", () => {
   it("never leaves the prototype's own address, whatever page it says it is on", () => {
     expect(new URL(addressOfPage(FIRST, "//evil.example/a")).host).toBe("wv-abc.apps.desde.localhost:3100")
     expect(new URL(addressOfPage(FIRST, "/@evil.example")).host).toBe("wv-abc.apps.desde.localhost:3100")
+  })
+  it("keeps the part of a shared address that belongs to Desde", () => {
+    expect(addressOfPage("https://desde.example.com/p/br-x/~c/the.key/", "/a/b?q=1#top")).toBe(
+      "https://desde.example.com/p/br-x/~c/the.key/a/b?q=1#top",
+    )
+    expect(addressOfPage("/p/demo/", "/a?q=1")).toBe("/p/demo/a?q=1")
+    expect(addressOfPage("/p/demo/", "/")).toBe("/p/demo/")
+  })
+  it("opens the first page when the page would be outside the prototype", () => {
+    expect(addressOfPage("/p/demo/", "/../other/a")).toBe("/p/demo/")
+    expect(addressOfPage("/p/demo/~c/the.key/", "/%2e%2e/%2e%2e/~c/x")).toBe("/p/demo/~c/the.key/")
+  })
+})
+
+describe("the page a comment is on", () => {
+  const SHARED = "https://desde.example.com/p/br-x/~c/the.key/a?q=1"
+  it("is the same page on every branch and in every build", () => {
+    expect(pageKeyInProject("/p/br-x/~c/the.key/a#top", "/p/br-x/~c/the.key/")).toBe("/a#top")
+    expect(pageKeyInProject("/p/demo", "/p/demo/")).toBe("/")
+    expect(framePrefix(SHARED, "/p/br-x/~c/the.key/")).toBe("/p/br-x/~c/the.key")
+    expect(framePrefix("https://desde.example.com/p/demo", "/p/demo/")).toBe("/p/demo")
+    // Before the frame said where it is.
+    expect(framePrefix("", "https://desde.example.com/p/demo/")).toBe("/p/demo")
+  })
+  it("is the path itself where the prototype has its own address", () => {
+    const first = "http://wv-abc.apps.desde.localhost:3100/?~c=the-key"
+    expect(pageKeyInProject("/p/shoes/red", first)).toBe("/p/shoes/red")
+    expect(framePrefix("http://wv-abc.apps.desde.localhost:3100/p/shoes/red", first)).toBe("")
   })
 })

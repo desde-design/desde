@@ -6,6 +6,7 @@ import {
   INTERRUPTED_BUILD_LOG_LINE,
   INTERRUPTED_DEPLOYMENT_REASON,
 } from "./log-append"
+import { newVersionId } from "../working-versions/version-id"
 import { omitUndefined } from "./patch-utils"
 import type {
   CreateUserInput,
@@ -22,6 +23,7 @@ import type {
   NotificationOutbox,
   Participant,
   Project,
+  ProjectBranch,
   ProjectCreateInput,
   ProjectMember,
   ProjectRepoConfig,
@@ -29,6 +31,7 @@ import type {
   Session,
   SignInToken,
   StorageAdapter,
+  StoredComment,
   StoredCommentInput,
   StoredCommentPatch,
   StoredCommentReplyInput,
@@ -41,7 +44,6 @@ import type {
   WorkingVersionEntry,
   WorkingVersionPatch,
 } from "./types"
-import type { Comment } from "@/types/bridge"
 
 /**
  * Reference StorageAdapter impl. Used by API tests (fast, no files) and
@@ -50,7 +52,10 @@ import type { Comment } from "@/types/bridge"
 export class InMemoryStorage implements StorageAdapter {
   private projects = new Map<string, Project>()
   private deployments = new Map<string, Deployment>()
-  private comments: Comment[] = []
+  private branches: ProjectBranch[] = []
+  /** Projects whose repo's branches were noted when it was connected. */
+  private startingBranches = new Set<string>()
+  private comments: StoredComment[] = []
   private participants: Participant[] = []
   private outbox: NotificationOutbox[] = []
   private optouts: { participantId: string; projectId: string | null }[] = []
@@ -74,7 +79,7 @@ export class InMemoryStorage implements StorageAdapter {
   }
 
   /** Deep-clone a Comment so returned values are detached from internal state. */
-  private cloneComment(c: Comment): Comment {
+  private cloneComment(c: StoredComment): StoredComment {
     return {
       ...c,
       position: { ...c.position },
@@ -195,13 +200,65 @@ export class InMemoryStorage implements StorageAdapter {
       throw new Error(`Deployment ${deploymentId} does not belong to project ${projectId}`)
     }
     const stamped: Deployment = { ...deployment, activatedAt: this.nextTimestamp() }
-    this.projects.set(projectId, { ...project, activeDeploymentId: deploymentId })
+    if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
+      this.projects.set(projectId, { ...project, activeDeploymentId: deploymentId })
+    }
+    if (deployment.branch !== null) {
+      this.patchBranch(projectId, deployment.branch, { activeDeploymentId: deploymentId })
+    }
     this.deployments.set(deploymentId, stamped)
     return { ...stamped }
   }
 
+  private patchBranch(projectId: string, branch: string, patch: Partial<ProjectBranch>): void {
+    const found = this.branches.find((b) => b.projectId === projectId && b.branch === branch)
+    if (found) Object.assign(found, patch)
+    else this.branches.push({ id: newVersionId(), projectId, branch, activeDeploymentId: null, lastPushSha: null, ...patch })
+  }
+
+  async listProjectBranches(projectId: string): Promise<ProjectBranch[]> {
+    return this.branches
+      .filter((b) => b.projectId === projectId)
+      // By code unit, like SQLite's default order.
+      .sort((a, b) => (a.branch < b.branch ? -1 : 1))
+      .map((b) => ({ ...b }))
+  }
+
+  async getProjectBranch(id: string): Promise<ProjectBranch | null> {
+    const found = this.branches.find((b) => b.id === id)
+    return found ? { ...found } : null
+  }
+
+  async setBranchPush(projectId: string, branch: string, sha: string): Promise<void> {
+    this.patchBranch(projectId, branch, { lastPushSha: sha })
+  }
+
+  async addProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.patchBranch(projectId, branch, {})
+  }
+
+  async removeProjectBranch(projectId: string, branch: string): Promise<void> {
+    const kept = this.branches.filter((b) => b.projectId !== projectId || b.branch !== branch)
+    if (kept.length === this.branches.length) return
+    this.branches = kept
+    for (const comment of this.comments) {
+      if (comment.projectId === projectId && comment.branch === branch) comment.isBranchDeleted = true
+    }
+  }
+
+  async hasStartingBranches(projectId: string): Promise<boolean> {
+    return this.startingBranches.has(projectId)
+  }
+
+  async recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void> {
+    for (const { branch, sha } of branches) this.patchBranch(projectId, branch, { lastPushSha: sha })
+    this.startingBranches.add(projectId)
+  }
+
   async deleteProject(id: string): Promise<void> {
     this.projects.delete(id)
+    this.branches = this.branches.filter((b) => b.projectId !== id)
+    this.startingBranches.delete(id)
     for (const [key, deployment] of this.deployments) {
       if (deployment.projectId === id) this.deployments.delete(key)
     }
@@ -218,6 +275,13 @@ export class InMemoryStorage implements StorageAdapter {
   async setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project> {
     const existing = this.projects.get(projectId)
     if (!existing) throw new NotFoundError("Project", projectId)
+    const before = existing.repoConfig
+    if (
+      before?.owner.toLowerCase() !== config.owner.toLowerCase() ||
+      before.name.toLowerCase() !== config.name.toLowerCase()
+    ) {
+      this.startingBranches.delete(projectId)
+    }
     const updated: Project = { ...existing, repoConfig: { ...config } }
     this.projects.set(projectId, updated)
     return this.cloneProject(updated)
@@ -226,6 +290,7 @@ export class InMemoryStorage implements StorageAdapter {
   async clearProjectRepoConfig(projectId: string): Promise<Project> {
     const existing = this.projects.get(projectId)
     if (!existing) throw new NotFoundError("Project", projectId)
+    this.startingBranches.delete(projectId)
     const updated: Project = { ...existing, repoConfig: null }
     this.projects.set(projectId, updated)
     return this.cloneProject(updated)
@@ -280,6 +345,7 @@ export class InMemoryStorage implements StorageAdapter {
     const deployment: Deployment = {
       id: randomUUID(),
       projectId: input.projectId,
+      branch: input.branch ?? null,
       status: input.status ?? "building",
       commitSha: input.commitSha ?? null,
       commitMessage: null,
@@ -312,8 +378,10 @@ export class InMemoryStorage implements StorageAdapter {
       .map((d) => ({ ...d }))
   }
 
-  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
-    return (await this.listDeployments(projectId)).find((d) => d.status !== "building") ?? null
+  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
+    const main = this.projects.get(projectId)?.repoConfig?.branch
+    const wanted = (d: Deployment) => (branch === undefined ? d.branch === null || d.branch === main : d.branch === branch)
+    return (await this.listDeployments(projectId)).find((d) => d.status !== "building" && wanted(d)) ?? null
   }
 
   async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {
@@ -374,22 +442,22 @@ export class InMemoryStorage implements StorageAdapter {
     return { ...failed }
   }
 
-  async listComments(projectId: string): Promise<Comment[]> {
+  async listComments(projectId: string): Promise<StoredComment[]> {
     return this.comments
       .filter((c) => c.projectId === projectId)
       .sort((a, b) => a.number - b.number)
       .map((c) => this.cloneComment(c))
   }
 
-  async getComment(commentId: string): Promise<Comment | null> {
+  async getComment(commentId: string): Promise<StoredComment | null> {
     const found = this.comments.find((c) => c.id === commentId)
     return found ? this.cloneComment(found) : null
   }
 
-  async createComment(projectId: string, input: StoredCommentInput): Promise<Comment> {
+  async createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment> {
     const number =
       this.comments.filter((c) => c.projectId === projectId).reduce((m, c) => Math.max(m, c.number), 0) + 1
-    const comment: Comment = {
+    const comment: StoredComment = {
       id: randomUUID(),
       number,
       position: { ...input.position },
@@ -401,12 +469,14 @@ export class InMemoryStorage implements StorageAdapter {
       mentions: [...(input.mentions ?? [])],
       participantEmails: input.author.email ? [input.author.email] : [],
       projectId,
+      branch: input.branch ?? null,
+      isBranchDeleted: false,
     }
     this.comments.push(comment)
     return this.cloneComment(comment)
   }
 
-  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment> {
+  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment> {
     const found = this.comments.find((c) => c.id === commentId)
     if (!found) throw new NotFoundError("Comment", commentId)
     const safePatch = omitUndefined({
@@ -418,7 +488,7 @@ export class InMemoryStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
-  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment> {
+  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment> {
     const found = this.comments.find((c) => c.id === commentId)
     if (!found) throw new NotFoundError("Comment", commentId)
     found.replies.push({
@@ -432,6 +502,13 @@ export class InMemoryStorage implements StorageAdapter {
       found.participantEmails.push(reply.author.email)
     }
     return (await this.getComment(commentId))!
+  }
+
+  async moveComments(projectId: string, { authorUid, from, to }: { authorUid: string; from: string; to: string }): Promise<void> {
+    for (const comment of this.comments) {
+      if (comment.projectId !== projectId || comment.branch !== from || comment.isBranchDeleted) continue
+      if (comment.author.uid === authorUid) comment.branch = to
+    }
   }
 
   async deleteComment(commentId: string): Promise<void> {
@@ -1086,7 +1163,7 @@ export class InMemoryStorage implements StorageAdapter {
   private workingVersions = new Map<string, WorkingVersion>()
   private workingVersionEntries: WorkingVersionEntry[] = []
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
     const now = this.nextTimestamp()
     const version: WorkingVersion = {
       ...input,
@@ -1095,7 +1172,9 @@ export class InMemoryStorage implements StorageAdapter {
       commitSha: null,
       uncommittedFiles: 0,
       unpushedCommits: 0,
-      problem: null,
+      problems: [],
+      checkedOut: false,
+      syncedAt: null,
     }
     this.workingVersions.set(input.id, version)
     return structuredClone(version)
@@ -1122,13 +1201,17 @@ export class InMemoryStorage implements StorageAdapter {
     return structuredClone(next)
   }
 
-  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
-    for (const entry of entries) {
-      const known = this.workingVersionEntries.some(
-        (e) => e.versionId === entry.versionId && e.commitSha === entry.commitSha,
-      )
-      if (!known) this.workingVersionEntries.push(structuredClone(entry))
-    }
+  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+    const replaced = new Set([...gone, ...entries.map((entry) => entry.id)])
+    this.workingVersionEntries = [
+      ...this.workingVersionEntries.filter((e) => e.versionId !== versionId || !replaced.has(e.id)),
+      ...structuredClone(entries),
+    ]
+  }
+
+  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
+    const found = this.workingVersionEntries.find((e) => e.versionId === versionId && e.id === id)
+    return found ? structuredClone(found) : null
   }
 
   async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {

@@ -21,8 +21,7 @@ import { fail, ok, PENDING } from "@/components/gallery/fetch-override"
 import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
- * The build panel — trigger a build, watch it stream, land on deployed or
- * failed.
+ * The Builds tab: every build of a branch, and Try again after a failed one.
  *
  * There is no `isLoading` prop anywhere on this component. The pre-fetch
  * mount, a resolved-empty list, and a silently-failed GET all render the
@@ -33,7 +32,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * ## Rendered in the real review chrome, not on a card
  *
  * Every state below mounts the whole review screen and clicks through to the
- * Deployments tab (Mo, 2026-08-21: "I rather the iframe area become thinner
+ * Builds tab (Mo, 2026-08-21: "I rather the iframe area become thinner
  * so that all the viewer chrome is showing"). The panel is reviewed where it
  * ships, at the width it ships, with the header and tabs above it.
  *
@@ -50,7 +49,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * real state and costs this surface nothing.
  *
  * Two internal `useState`s (`error`, `starting`) have no prop, so the only
- * honest way to reach them is to click the real "Deploy" button and
+ * honest way to reach them is to click the real "Try again" button and
  * control what the mocked `fetch` does next — same technique as
  * `new-project-page.tsx`. A third source of un-prop-able states is the SSE
  * log stream itself: `fake-event-source.ts` stands in for the browser's
@@ -93,19 +92,12 @@ function accessRoutes({
   canManage = true,
   buildsEnabled = true,
   hasRepo = true,
-  autoDeploy = true,
   webhooksReachable = true,
 }: {
   canManage?: boolean
   buildsEnabled?: boolean
   hasRepo?: boolean
-  /** The STORED setting. False is somebody's choice, and reversible. */
-  autoDeploy?: boolean
-  /**
-   * False on a deployment GitHub cannot reach, where `autoDeploy` stays true
-   * and means nothing. The two are independent on purpose: that combination
-   * is the whole point of the banner.
-   */
+  /** False where GitHub cannot reach the server. */
   webhooksReachable?: boolean
 } = {}) {
   return {
@@ -116,7 +108,7 @@ function accessRoutes({
     [`/api/v1/projects/${PROJECT_ID}`]: ok({
       ...SAMPLE_PROJECT,
       webhooksReachable,
-      ...(hasRepo ? { repoConfig: { ...SAMPLE_REPO_CONFIG, autoDeploy } } : {}),
+      ...(hasRepo ? { repoConfig: SAMPLE_REPO_CONFIG } : {}),
     }),
   }
 }
@@ -185,25 +177,20 @@ function ReadyMarker({ testId }: { testId: string }) {
   return <span data-testid={testId} hidden />
 }
 
+/** The newest build failed, over an older one that worked. */
+const FAILED_AGAIN = sampleDeployment({ id: "dep-430", status: "failed", buildLog: SAMPLE_FAILED_BUILD_LOG })
+
 /**
- * Open the Deployments tab, then click "Deploy", over an empty list.
- *
- * ONE driver, not two. These fixtures used to run their own `useEffect`
- * alongside the shell's, which raced: the effect looked for a Deploy button
- * while the tab it lives on was still closed, found nothing, and returned
- * silently. Everything a state needs now happens in `run`, in order.
- */
-/**
- * Wait for a prior build to actually load, THEN click "Deploy", so the busy
- * button sits over real old content rather than an empty panel that happened
- * to load late.
+ * Waits for the builds to load, THEN clicks "Try again", so the busy button
+ * sits over real old content. All in `run`, in order: a separate effect looked
+ * for the button while its tab was still closed.
  */
 function StartingFromPopulatedFixture() {
   return (
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }),
+        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
         [BUILD_PATH]: PENDING,
       }}
       run={async (cancelled) => {
@@ -225,14 +212,8 @@ function StartingFromPopulatedFixture() {
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
-        //
-        // Found by `data-testid`, not by text: Deploy became an icon button
-        // on 2026-08-28 and has no text to match. The registry test caught
-        // that — `findButtonByText(/^Deploy$/)` silently found nothing, so
-        // the build never started and the state never reached its
-        // `readyWhen`.
         const button = await waitForElement(() =>
-          document.querySelector<HTMLButtonElement>('[data-testid="deploy-button"]'),
+          document.querySelector<HTMLButtonElement>('[data-testid="try-again"]:not(:disabled)'),
         )
         if (cancelled() || !button) return
         clickLikeUser(button)
@@ -248,7 +229,7 @@ function ErrorOverPopulatedFixture() {
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }),
+        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
         /* Plain words, no status code (Mo, 2026-08-30) — the panel renders a
            server error's prose verbatim, so what this mock says is what the
            reviewer grades. */
@@ -270,14 +251,8 @@ function ErrorOverPopulatedFixture() {
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
-        //
-        // Found by `data-testid`, not by text: Deploy became an icon button
-        // on 2026-08-28 and has no text to match. The registry test caught
-        // that — `findButtonByText(/^Deploy$/)` silently found nothing, so
-        // the build never started and the state never reached its
-        // `readyWhen`.
         const button = await waitForElement(() =>
-          document.querySelector<HTMLButtonElement>('[data-testid="deploy-button"]'),
+          document.querySelector<HTMLButtonElement>('[data-testid="try-again"]:not(:disabled)'),
         )
         if (cancelled() || !button) return
         clickLikeUser(button)
@@ -290,7 +265,7 @@ function ErrorOverPopulatedFixture() {
 /**
  * The terminal transition Mo asked to see reviewed: a build already streaming
  * output receives `event: done` and flips live from "Building" (pulsing,
- * blocked-reason paragraph showing) to "Deployed" (steady, blocked-reason
+ * blocked-reason paragraph showing) to "Built" (steady, blocked-reason
  * gone, commit sha filled in). No `log` events are needed here — `done` only
  * touches `status`/`commitSha` — so the deployment loads with a partial log
  * already in place, as if the build had been running a while.
@@ -339,7 +314,7 @@ function LiveTransitionFixture() {
           // What proves the transition landed: no pill anywhere still says
           // Building — the `done` event flips the hook's status, the panel's
           // refresh effect refetches the list, and the row's own pill turns
-          // Deployed. (The live log block this also used to watch unmount is
+          // Built. (The live log block this also used to watch unmount is
           // gone — a running build is its card now.)
           const done = await waitForCondition(() => !pillText().includes("Building"))
           if (cancelled() || !done) return
@@ -365,7 +340,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       // first deployment the empty state above carries the one action
       // instead (Mo, 2026-08-30).
       id: "build-panel/no-repo-upload-history",
-      label: "No repo, uploads exist — Upload a build is the deploy control",
+      label: "No repo, uploads exist: Upload a build",
       readyWhen: '[data-testid="upload-a-build-button"]',
       render: () => (
         <ReviewShellFixture
@@ -376,54 +351,11 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      /*
-        The laptop case, and the reason the banner exists: `autoDeploy` is
-        stored as ON, and no push can arrive. Reading the stored flag alone
-        reports this deployment as healthy.
-      */
-      id: "build-panel/auto-deploy-unreachable",
-      label: "Local address — a push cannot arrive, so the banner offers Deploy",
-      readyWhen: '[data-testid="auto-deploy-banner"]',
+      id: "build-panel/pushes-found-when-opened",
+      label: "GitHub can't reach this server: when a push is found",
       render: () => (
         <ReviewShellFixture
-          routes={{
-            ...accessRoutes({ webhooksReachable: false }),
-            ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) },
-          }}
-          run={openDeploymentsTab}
-          route={null}
-        />
-      ),
-    },
-    {
-      id: "build-panel/auto-deploy-off",
-      label: "Auto-deploy switched off — a push will not rebuild",
-      readyWhen: '[data-testid="auto-deploy-banner"]',
-      render: () => (
-        <ReviewShellFixture
-          routes={{
-            ...accessRoutes({ autoDeploy: false }),
-            ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) },
-          }}
-          run={openDeploymentsTab}
-          route={null}
-        />
-      ),
-    },
-    {
-      /*
-        The same blocked deployment seen by someone who cannot act on it: the
-        explanation stays, the Deploy button does not.
-      */
-      id: "build-panel/auto-deploy-unreachable-read-only",
-      label: "Local address, read-only role — the reason without the button",
-      readyWhen: '[data-testid="auto-deploy-banner"]',
-      render: () => (
-        <ReviewShellFixture
-          routes={{
-            ...accessRoutes({ webhooksReachable: false, canManage: false }),
-            ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) },
-          }}
+          routes={{ ...accessRoutes({ webhooksReachable: false }), [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) }}
           run={openDeploymentsTab}
           route={null}
         />
@@ -431,7 +363,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
     },
     {
       id: "build-panel/blocked-cannot-manage",
-      label: "Blocked — the role can't manage this project",
+      label: "A reader: no button",
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes({ canManage: false }), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
@@ -463,13 +395,13 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
     },
     {
       id: "build-panel/live-transition-to-deployed",
-      label: "Live: \"done\" arrives mid-build, flips to Deployed",
+      label: "Live: \"done\" arrives mid-build, flips to Built",
       render: () => <LiveTransitionFixture />,
       readyWhen: '[data-testid="build-panel-live-transition-ready"]',
     },
     {
       id: "build-panel/deployed-success",
-      label: "Deployed — success pill, static log, commit shown",
+      label: "Built: success pill, commit shown",
       render: () => (
         // The common steady state: a project that has built before, loaded
         // on mount rather than arriving live.
@@ -482,7 +414,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
     },
     {
       id: "build-panel/failed-build",
-      label: "Failed — destructive pill, log ends on the error",
+      label: "Failed: Try again beside the branch",
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes(), ...{
@@ -510,7 +442,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       // HISTORY still stays visible to every project reader — only the LOG
       // content is raised to a manager.
       id: "build-panel/cannot-manage-no-log",
-      label: "Can't manage: a deployment exists, but its log is not theirs to see",
+      label: "Can't manage: a build exists, but its log is not theirs to see",
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes({ canManage: false }), ...{
@@ -557,7 +489,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
     },
     {
       id: "build-panel/starting-busy-from-populated",
-      label: "Deploying: busy button, over a prior deployed build",
+      label: "Try again was clicked: busy button",
       render: () => <StartingFromPopulatedFixture />,
       readyWhen: "button[aria-busy]",
     },

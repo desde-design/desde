@@ -5,8 +5,9 @@ a Next.js dashboard, a JSON API, and a prototype serve layer that injects
 the Desde bridge at request time.
 
 **Status:** projects + bundle upload + serving, comments + mentions (with
-email delivery once SMTP is configured), a GitHub build pipeline (manual
-and push-triggered), and real GitHub sign-in are all live today. The viewer
+email delivery once SMTP is configured), a build of every push to a connected
+GitHub repository, unpushed work from Claude Code, and real GitHub sign-in are
+all live today. The viewer
 also boots with zero configuration: it seeds a demo project on first run and
 prints a sign-in link, so there is something to click before you set
 anything up. See the sections below for each.
@@ -135,8 +136,8 @@ See "Who can sign in, and who gets an account" below.
 Open **Settings › GitHub** (or start connecting a repo from any project:
 the same setup card appears right in the dialog), pick whether the App lives
 on your personal account or an organization, and click **Create GitHub App**.
-Confirm the App on GitHub's own page, then install it on the repositories you
-want to deploy. Sign-in and repo connection are both live the moment you
+Confirm the App on GitHub's own page, then install it on the repositories
+your prototypes are in. Sign-in and repo connection are both live the moment you
 finish, no restart needed, because it's the same GitHub App that does both
 jobs.
 
@@ -160,9 +161,9 @@ below).
 - **Homepage URL**: `$VIEWER_PUBLIC_URL`
 - **Callback URL**: `${VIEWER_PUBLIC_URL}/api/v1/auth/github/callback`
 - **Request user authorization (OAuth) during installation**: optional, either way.
-- **Webhook**: optional, for push-triggered auto-deploy. Leave it inactive
+- **Webhook**: optional, so a push is built right away. Leave it inactive
   for now if you're not setting that up yet. You can activate it later by
-  following "Push-webhook auto-deploy" below, which needs the webhook
+  following "Building every push" below, which needs the webhook
   secret and URL configured together with the App's webhook settings. Doing
   that now instead is fine too; just make sure both sides (this step's App
   settings and that section's `VIEWER_GITHUB_APP_WEBHOOK_SECRET`) are set
@@ -172,7 +173,7 @@ below).
 
 Then generate a **private key** (bottom of the App's settings page) and note the **App ID**, the **App slug** (the last path segment of the App's public URL, `github.com/apps/<slug>`), and the App's own **Client ID** / **Client secret**. Those last two are on the same settings page, and they are what sign-in uses.
 
-Finally, **Install** the App (from its settings page → Install App) on the account or organization whose repositories you want to deploy, choosing either all repositories or a specific set.
+Finally, **Install** the App (from its settings page → Install App) on the account or organization whose repositories your prototypes are in, choosing either all repositories or a specific set.
 
 #### 2. Configure the viewer
 
@@ -190,7 +191,7 @@ Repositories: also all-or-nothing, and independent of the pair above (sign-in wo
 | `VIEWER_GITHUB_APP_ID` | unset | The App ID (a number, App settings page). |
 | `VIEWER_GITHUB_APP_PRIVATE_KEY` | unset | The generated private key: either the literal PEM or a base64 blob of it (multiline env vars are awkward in most process managers, so both are accepted and auto-detected). Validated at boot. |
 | `VIEWER_GITHUB_APP_SLUG` | unset | The App slug, used to build install links in the UI. |
-| `VIEWER_GITHUB_APP_WEBHOOK_SECRET` | unset | Optional, independent of the repositories trio above. Only needed for push-triggered auto-deploy. See "Push-webhook auto-deploy" below. Unset ⇒ `POST /api/v1/webhooks/github` answers 503. |
+| `VIEWER_GITHUB_APP_WEBHOOK_SECRET` | unset | Optional, independent of the repositories trio above. Only needed so GitHub can tell the server about a push. See "Building every push" below. Unset ⇒ `POST /api/v1/webhooks/github` answers 503. |
 
 GitHub Enterprise Server overrides: each optional and independent, defaulting to github.com. `VIEWER_GITHUB_API_BASE_URL` is shared by sign-in and the App client, since both point at the same host.
 
@@ -227,7 +228,7 @@ npm run dev
 | `VIEWER_ALLOWED_EMAIL_DOMAINS` | unset | Comma-separated list of domains, seeded once into stored domain rules at boot. See "Who can sign in, and who gets an account" below. The viewer is invite-only regardless of this variable. |
 | `VIEWER_SERVE_DOMAIN` | unset | `{slug}.{domain}` host-based subdomain routing (shipped, optional). See "Subdomain serving" below. |
 | `VIEWER_PROTOTYPE_ORIGIN` | unset | A single alternate origin (e.g. `https://prototypes.example.net`) that serves ALL prototypes, cross-origin from the shell but path-namespaced at `/p/{slug}/`. For a deployment that can add one DNS name and cert SAN but not a wildcard. Weaker than `VIEWER_SERVE_DOMAIN` (every prototype shares this one origin, so they share storage and can script each other). Prefer subdomain mode when wildcard DNS is available. See "How prototypes are isolated" below. |
-| `VIEWER_LOOPBACK_LISTENERS` | `auto` | Whether loopback origin mode is allowed to open a listener. `auto` opens one unless the process looks like it's running in a container (`/.dockerenv` or `/run/.containerenv` present); `off` never opens one; `on` always does. See "How prototypes are isolated" below. |
+| `VIEWER_LOOPBACK_LISTENERS` | `auto` | Whether loopback origin mode is allowed to open a listener. `auto` opens one. In a container (`/.dockerenv` or `/run/.containerenv` present) it uses the fixed `VIEWER_LOOPBACK_PORT_RANGE`, so the ports can be published; `off` never opens one; `on` always does. See "How prototypes are isolated" below. |
 | `VIEWER_DEV_BUNDLER` | `turbopack` | Dev-only Next.js bundler. Set to `webpack` if the dev server crashes with a Turbopack symlink error. The tell is your project's `node_modules` being a symlink that resolves outside the project root (e.g. a shared checkout). |
 | `VIEWER_TRUST_PROXY` | unset (trust nothing) | Reverse-proxy hops in front of this server (`1` for a single nginx/Caddy/load balancer), or a comma-separated list of proxy IPs/CIDRs. **Set this whenever you terminate TLS at a proxy**: rate limiting keys on the client address, and without it every request keys to the proxy's, collapsing the per-IP limits into one global bucket that a single abusive visitor can exhaust for everyone. `true` is refused and fails the boot, because it trusts a client-supplied `X-Forwarded-For` and so defeats rate limiting outright. |
 | `VIEWER_PROTOTYPE_MEMORY_MB` | half the memory | How much memory running prototypes may use together, in megabytes. The default is half of the machine's memory, or half of the container's limit. A whole number, 256 or more, or the boot fails. One prototype may always start when nothing else is running, even if it is larger. The limit is checked when a prototype starts, so one that is already running isn't paused for growing. |
@@ -669,7 +670,7 @@ Mention-comment notifications are enqueued to an outbox when reviewers are menti
 
 ## GitHub (sign-in and repositories)
 
-**One GitHub App does both jobs.** It signs people in, and (once installed on the repositories you want to deploy) it is what the viewer connects a project to and (from Phase 3c-2) clones with. There is no separate OAuth App; earlier versions of this document told you to create one, and that instruction is obsolete. See "Upgrading from a separate OAuth App" below if you followed it. To create the App itself, see "Connect a repository" near the top of this file.
+**One GitHub App does both jobs.** It signs people in, and (once installed on the repositories your prototypes are in) it is what the viewer connects a project to and (from Phase 3c-2) clones with. There is no separate OAuth App; earlier versions of this document told you to create one, and that instruction is obsolete. See "Upgrading from a separate OAuth App" below if you followed it. To create the App itself, see "Connect a repository" near the top of this file.
 
 All of this is **optional**, but not in the way earlier versions of this
 file meant. With none of it set, the viewer still has a sign-in affordance:
@@ -802,13 +803,14 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | GET | `/api/v1/projects/:id` | — | One project |
 | PATCH | `/api/v1/projects/:id` | editor or admin, project readable | Update name / repoUrl / access |
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `project-resolve.ts`. |
-| GET | `/api/v1/projects/:id/deployments` | — | Deployment history, newest first |
+| GET | `/api/v1/projects/:id/deployments` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
+| GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one |
 | POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
-| POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (manual lane; push-triggered is the webhook below) |
+| POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
-| GET | `/api/v1/projects/:id/comments` | — | List comments |
-| POST | `/api/v1/projects/:id/comments` | — | Create a comment: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
-| GET | `/api/v1/projects/:id/comments/stream` | — | SSE stream of comment change events (+ heartbeat) |
+| GET | `/api/v1/projects/:id/comments` | — | List the comments that show on a branch: `?branch=`, or none for the main branch. Each branch has its own comments, and so does the main branch. Only what the caller may read |
+| POST | `/api/v1/projects/:id/comments` | — | Create a comment on `?branch=`, or on the main branch: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
+| GET | `/api/v1/projects/:id/comments/stream` | — | SSE stream of changes to that list, also with `?branch=` (+ heartbeat) |
 | PATCH | `/api/v1/projects/:id/comments/:commentId` | — | Edit / resolve a comment (same public-write rule as create) |
 | POST | `/api/v1/projects/:id/comments/:commentId/replies` | — | Reply to a comment (same public-write rule) |
 | DELETE | `/api/v1/projects/:id/comments/:commentId` | — | Delete a comment (same public-write rule) |
@@ -819,7 +821,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | DELETE | `/api/v1/projects/:id/members/:userId` | editor or admin, project readable | Remove from the access list; idempotent; 400s on `access: "invited"` if it would remove the last remaining entry, unless the caller is an admin. See "Notes and current limits" below |
 | GET | `/api/v1/github/installations` | signed in | GitHub App installations **this caller** can see; `{ configured: false }` when the App isn't set up |
 | GET | `/api/v1/github/installations/:id/repos` | signed in | Repositories in that installation; 404 if the caller can't see it (identical to a nonexistent one) |
-| PUT | `/api/v1/projects/:id/repo` | editor or admin, project readable | Connect a repo: `{ installationId, owner, name, branch, installCommand, buildCommand, outputDir, autoDeploy }` |
+| PUT | `/api/v1/projects/:id/repo` | editor or admin, project readable | Connect a repo: `{ installationId, owner, name, branch, installCommand, buildCommand, outputDir }` |
 | DELETE | `/api/v1/projects/:id/repo` | editor or admin, project readable | Disconnect; leaves deployments untouched |
 | GET | `/api/v1/me` | — | Current signed-in user (carries their instance `role`), or `null`. Also carries `authEnabled` (whether GitHub sign-in is live on this deployment right now), `signInUrl`, `emailSignInEnabled` (whether `/signin` should offer the magic-link form), and `scopes` (the caller's PAT scopes, or `null` for a browser session). |
 | GET | `/api/v1/auth/github` | — | Start the GitHub OAuth sign-in flow |
@@ -851,7 +853,7 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | PATCH | `/api/v1/instance/settings` | admin | Update `{ allowPublicLinks }` |
 | GET | `/api/v1/unsubscribe` | None (signed token in the query string) | Mention-email unsubscribe link target; renders a confirmation page |
 | POST | `/api/v1/unsubscribe` | None (signed token) | RFC 8058 one-click unsubscribe (`List-Unsubscribe-Post`) |
-| POST | `/api/v1/webhooks/github` | None (GitHub webhook signature) | Push-triggered auto-deploy; 503 if `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is unset |
+| POST | `/api/v1/webhooks/github` | None (GitHub webhook signature) | Builds every push; 503 if `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is unset |
 
 "Auth" above is who may WRITE (a `—` GET row is still gated on the project's
 `access` where one applies: comments, participants, members, deployments,
@@ -914,7 +916,7 @@ The prototype is then served at `/p/{slug}/`.
   which a lazily-loaded chunk or preloaded stylesheet does not always
   send. The scan's result is recorded on the deployment (`warnings`,
   `GET /projects/:id/deployments`) whether or not it currently matters, and
-  the viewer shows a warning Callout in the Repo dialog's Build panel only
+  the project page shows a warning above the side panel only
   when the project's CURRENT access and serve mode make the failure real:
   path mode, and not a genuinely public-link project. The one-line fix is
   the same one named just above: build with a relative base (Vite:
@@ -927,8 +929,9 @@ The prototype is then served at `/p/{slug}/`.
   cookies. For hard isolation *with* storage, set `VIEWER_SERVE_DOMAIN`;
   both the review iframe and the dashboard's "Open" link follow it. See
   "Subdomain serving" below.
-- The build runner executes repository code. Deploy only repos you
-  trust; this is not a multi-tenant SaaS.
+- The build runner executes repository code, and it builds every push to a
+  connected repo, on any branch. Connect only repos you trust; this is not a
+  multi-tenant SaaS.
 - **Access is enforced on every read path.** The project list (filters,
   doesn't 404), project detail, deployment history, comments (including the
   SSE stream: checked at connection time only; an in-flight stream is never
@@ -950,7 +953,7 @@ The prototype is then served at `/p/{slug}/`.
   `visibility: "members"` migration rule that made a zero-member project
   world-readable was deleted along with `visibility` itself. None of this is
   rate-limited yet, and the build runner still executes repository code
-  untrusted, so keep deploying only where trusted people can reach the port
+  untrusted, so run the server only where trusted people can reach the port
   (e.g. behind a VPN or on a private network), not on the open internet.
 - **Managing a project needs Editor or Admin instance authority. There is
   no per-project ownership.** `POST /projects` needs that authority at the
@@ -1010,7 +1013,11 @@ The prototype is then served at `/p/{slug}/`.
   triggers, every route under `/api/v1/instance/**`, and every other read
   still have no rate limit.
 
-### Push-webhook auto-deploy (Phase 3c-3)
+### Building every push
+
+Every push to a connected repository is built, on any branch. There is no
+setting for it. When GitHub cannot reach the server, it looks for new pushes
+when somebody opens the project, at most once a minute.
 
 **If you created the App with the one-click setup card, and your
 `VIEWER_PUBLIC_URL` is a real public address (not `localhost` or another
@@ -1023,26 +1030,45 @@ development needs a tunnel" below). For a public `VIEWER_PUBLIC_URL`, the
 manifest that flow submits to GitHub asks for the webhook active and pointed
 at `{VIEWER_PUBLIC_URL}/api/v1/webhooks/github` from the start, and GitHub
 hands back a webhook secret as part of App creation, which the viewer stores
-for you. All that's left is turning `autoDeploy` on for a project (see
-`PUT /api/v1/projects/:id/repo` in the API table above).
+for you.
 
 Registering the App by hand needs one more step: set
 `VIEWER_GITHUB_APP_WEBHOOK_SECRET` to any long random string, then set the
 **same** value as the App's webhook secret and point the App's webhook URL at
-`{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`. A push to a project's configured
-branch builds it, if that project has `autoDeploy` on.
+`{VIEWER_PUBLIC_URL}/api/v1/webhooks/github`.
 
-A push that arrives while the project is already building, or while both build
-slots are taken, waits and builds afterwards. Only the newest push per project
-waits. The waiting list is in memory, so restarting the viewer forgets it.
+Each branch builds one push at a time, and the whole server builds two at a
+time. A server with less than 8 GB of memory builds one. Any other push waits,
+and pushes to a main branch go first. Only the newest push per branch waits.
+The waiting list is in memory, so a restart forgets it. The push is found again
+when somebody opens the project.
+
+The main branch keeps its last 5 builds, or its last 2 if the prototype needs a
+server of its own. Every other branch keeps its last build, and loses it when
+the branch is deleted on GitHub. Files of older builds are removed.
+
+Each branch has one link, `/project/{slug}/{branch}`. `/project/{slug}` is the
+main branch. A public link opens the main branch, every pushed branch, and the
+comments on them, without signing in. It never opens unpushed work.
+
+### Unpushed work from Claude Code
+
+An Editor or Admin can connect Claude Code on their laptop with the plugin in
+[`claude-plugin/`](../claude-plugin). Their work then goes to the server after
+each turn, and runs there. Only that person can open it. The branch menu on the
+project page shows the steps. See
+[Work with Claude Code](https://desde.design/docs/viewer/working-versions).
+
+It needs prototypes to have addresses of their own (see "Subdomain serving"
+below), and a proxy that passes WebSockets and uploads of up to 200 MB.
 
 Unset ⇒ the route answers **503**. It never processes an unverified payload:
 GitHub is not a user and carries no session, so the signature is the entire
 security boundary.
 
 **Local development needs a tunnel.** GitHub cannot reach `localhost`, so
-either leave the webhook off and use the manual **Build now** button, or proxy
-deliveries with GitHub's own [smee.io](https://smee.io) (no account required):
+either leave the webhook off (pushes are found when somebody opens the
+project), or proxy deliveries with GitHub's own [smee.io](https://smee.io) (no account required):
 
 ```bash
 npx smee-client --url https://smee.io/<your-channel> \

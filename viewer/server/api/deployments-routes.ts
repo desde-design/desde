@@ -9,6 +9,7 @@ import { createGunzip } from "node:zlib"
 import * as tar from "tar"
 import type { AppDeps } from "../create-app"
 import {
+  branchOf,
   getRequestContext,
   hasProjectManageAuthority,
   requireReadableProject,
@@ -275,7 +276,8 @@ export function createDeploymentsRoutes(
       res.status(401).json({ error: ctx.error })
       return
     }
-    const project = await requireReadableProject(deps, res, ctx, projectId)
+    const branch = branchOf(req)
+    const project = await requireReadableProject(deps, res, ctx, projectId, branch)
     if (!project) return
 
     // The same rule the log-STREAM route enforces with `requireProjectManage`
@@ -285,7 +287,17 @@ export function createDeploymentsRoutes(
     // precondition `hasProjectManageAuthority` cannot check for itself.
     const canManage = hasProjectManageAuthority(ctx)
 
-    const deployments = await deps.storage.listDeployments(project.id)
+    // The project's own builds are the main branch's and uploads. Any other
+    // branch is asked for by name, and `?deployment=` adds the one build that a
+    // link in an email is about.
+    const all = await deps.storage.listDeployments(project.id)
+    // Without a repo, the main branch is the one whose build the project still opens.
+    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeDeploymentId)?.branch
+    const deployments = all.filter((d) =>
+      branch !== undefined && branch !== main
+        ? d.branch === branch
+        : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === req.query.deployment,
+    )
     res.json({
       deployments: canManage ? deployments : deployments.map(toReaderDeployment),
     })
@@ -349,7 +361,7 @@ export function createDeploymentsRoutes(
         reason: message,
         notify: deps.email?.isConfigured() ?? false,
       })
-      deps.buildChangeBus?.emitSettled(project.id)
+      deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
@@ -488,7 +500,7 @@ export function createDeploymentsRoutes(
       // The pointer and the durable "went live" stamp, as one change (codex
       // rounds 48 and 49); the stamped row is what the response carries.
       const activated = await deps.storage.activateDeployment(project.id, deployment.id)
-      deps.buildChangeBus?.emitSettled(project.id)
+      deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
 
       // S5: this project just got a new active deployment — reclaim
@@ -500,7 +512,7 @@ export function createDeploymentsRoutes(
       // (codex round 32): it held one of the fixed range's ports until the
       // idle reap, and enough rapid uploads left the current deployment
       // with `ports-exhausted`.
-      await pruneSupersededDeploymentAssets(deps.storage, deps.assets, project.id, deployment.id, (id) =>
+      await pruneSupersededDeploymentAssets(deps.storage, deps.assets, project.id, (id) =>
         deps.prototypeListeners.closeForDeployment(id),
       )
       // Same follow-up the build-queue lane already makes (`build-queue.ts`):
@@ -513,7 +525,6 @@ export function createDeploymentsRoutes(
         deps.storage,
         join(deps.config.dataDir, "checkouts"),
         project.id,
-        deployment.id,
         async (id) => {
           await deps.prototypeListeners.closeForDeployment(id)
           await deps.prototypeProcesses.retire(id)

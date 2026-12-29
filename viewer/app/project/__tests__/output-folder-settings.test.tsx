@@ -2,7 +2,7 @@
 
 /**
  * The output folder is not asked for when a project is added, so a failed
- * deployment is how someone learns it needs setting. These follow that path:
+ * build is how someone learns it needs setting. These follow that path:
  * the reason is on screen, and the field it names is one click away.
  */
 
@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { DeploymentDetailDialog } from "../deployment-detail-dialog"
-import { NeverDeployed } from "../[slug]/never-deployed"
+import { FirstBuild } from "../[slug]/first-build"
 import { installFakeEventSource } from "./fake-event-source"
 
 const PROJECT = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" as const }
@@ -25,7 +25,6 @@ const REPO = {
   installCommand: "npm ci",
   buildCommand: "npm run build",
   outputDir: "",
-  autoDeploy: true,
 }
 const STEPS = [{ name: "Publish", status: "failed" as const, startedAt: new Date().toISOString() }]
 const FAILED = {
@@ -71,9 +70,9 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
-describe("the first deployment failed", () => {
+describe("the first build failed", () => {
   it("says why, and opens the settings with the output folder in them", async () => {
-    render(<Routes><NeverDeployed project={PROJECT} /></Routes>)
+    render(<Routes><FirstBuild project={PROJECT} state="failed" /></Routes>)
     expect(await screen.findByText(new RegExp(REASON.slice(0, 40)))).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", { name: "Repository settings" }))
@@ -83,14 +82,14 @@ describe("the first deployment failed", () => {
 
     fireEvent.change(field, { target: { value: "a" } })
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    // Closed, with Try again waiting: saving does not deploy.
+    // Closed, with Try again waiting: saving does not build.
     await waitFor(() => expect(screen.queryByLabelText("Output folder")).toBeNull())
     expect(saved).toHaveBeenCalledOnce()
-    expect(screen.getByTestId("first-deploy-button").textContent).toContain("Try again")
+    expect(screen.getByTestId("try-again").textContent).toContain("Try again")
   })
 })
 
-describe("a failed deployment's details", () => {
+describe("a failed build's details", () => {
   const open = vi.fn()
   const show = (over: Partial<typeof FAILED>, settings: (() => void) | undefined = open) =>
     render(

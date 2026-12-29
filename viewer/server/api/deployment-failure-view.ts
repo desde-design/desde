@@ -21,12 +21,15 @@ export interface DeploymentFailureView {
  *
  * "Latest" is the newest one that has FINISHED. A retry that is still
  * building has not fixed anything yet, so the failure stands until it does.
+ *
+ * With `branch`, `project` is that branch as `serve/branch-address.ts` shows it.
  */
 export async function loadDeploymentFailure(
   storage: StorageAdapter,
   project: { id: string; activeDeploymentId: string | null },
+  branch?: string,
 ): Promise<DeploymentFailureView | null> {
-  const latest = await storage.getLatestFinishedDeployment(project.id)
+  const latest = await storage.getLatestFinishedDeployment(project.id, branch)
   if (latest?.status !== "failed") return null
   const live = project.activeDeploymentId ? await storage.getDeployment(project.activeDeploymentId) : null
   return { deploymentId: latest.id, liveVersionCreatedAt: live?.createdAt ?? null }

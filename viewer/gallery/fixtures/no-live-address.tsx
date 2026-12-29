@@ -3,14 +3,14 @@ import type { SurfaceEntry } from "@/components/gallery/types"
 
 export const NO_LIVE_ADDRESS_SURFACE: SurfaceEntry = {
   id: "no-live-address",
-  title: "Working version: no address of its own",
+  title: "Unpushed work: no address of its own",
   kind: "page",
   sourceFile: "viewer/app/project/[slug]/no-live-address.tsx",
   states: [
     {
       id: "no-live-address/default",
       label: "Every prototype shares one address here",
-      render: () => <NoLiveAddress slug="ai-gateway" />,
+      render: () => <NoLiveAddress projectId="p1" slug="ai-gateway" />,
     },
   ],
 }

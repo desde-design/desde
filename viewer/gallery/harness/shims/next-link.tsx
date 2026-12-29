@@ -3,9 +3,7 @@ import type { AnchorHTMLAttributes, ReactNode } from "react"
 /**
  * Stands in for `next/link` inside the gallery (aliased in `vite.config.ts`).
  *
- * Three viewer files import it, all for ordinary in-app navigation
- * (`app/settings/page.tsx`, `app/project/[slug]/not-found.tsx`,
- * `app/project/[slug]/review-shell.tsx`). The gallery has no router, so a real
+ * The viewer imports it for ordinary in-app navigation. The gallery has no router, so a real
  * `next/link` would drag Next's whole client runtime in to render an anchor.
  *
  * Navigation is suppressed rather than followed: a click that left the page
@@ -15,10 +13,12 @@ import type { AnchorHTMLAttributes, ReactNode } from "react"
  */
 type LinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string
+  /** Next's own, and nothing a browser knows. */
+  prefetch?: boolean
   children?: ReactNode
 }
 
-export default function Link({ href, children, onClick, ...rest }: LinkProps) {
+export default function Link({ href, prefetch: _prefetch, children, onClick, ...rest }: LinkProps) {
   return (
     <a
       href={href}

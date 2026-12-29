@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { GitError, tryGit } from "./git"
 
 /**
@@ -43,6 +44,18 @@ export async function writeRepoLink(repo: string, link: RepoLink): Promise<void>
 }
 
 /**
+ * A name for this clone and its worktrees, made the first time. The server uses
+ * it to tell a person's clones apart, and it says nothing about the computer.
+ */
+export async function cloneId(repo: string): Promise<string> {
+  const known = await setting(repo, "desde.clone")
+  if (known) return known
+  const made = randomBytes(12).toString("base64url")
+  await saveSetting(repo, "desde.clone", made)
+  return made
+}
+
+/**
  * What keeps a repo from connecting by itself. "off": the person disconnected
  * it. "asked": several projects use it, and the person was told to choose.
  */
@@ -83,6 +96,16 @@ export async function readBranchLink(
   const link = { projectId, versionId, ref }
   if (!name || name === branch) return { link, renamed: false }
   return (await setting(repo, `branch.${name}.desde-version`)) === versionId ? null : { link, renamed: true }
+}
+
+/** True the first time a branch has this address. It is kept with the branch, so a renamed branch gets its new one. */
+export async function isNewAddress(repo: string, branch: string, url: string): Promise<boolean> {
+  // Renamed or deleted since the last sync, so nothing opens there any more.
+  if ((await setting(repo, `branch.${branch}.desde-version`)) === null) return false
+  const name = `branch.${branch}.desde-told`
+  if ((await setting(repo, name)) === url) return false
+  await saveSetting(repo, name, url)
+  return true
 }
 
 export async function writeBranchLink(repo: string, branch: string, link: BranchLink): Promise<void> {

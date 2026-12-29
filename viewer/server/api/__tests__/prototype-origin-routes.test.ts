@@ -206,6 +206,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
   return {
     ensure: () => Promise.reject(new Error("not used by this route")),
     touch: () => {},
+    setPageOpen: () => {},
     withLease: (_id, fn) => fn(),
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),
@@ -227,6 +228,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
     },
     serverLog: () => "",
     waitingForMemory: () => false,
+    pausedFor: () => null,
     startReaper: () => () => {},
     recordCount: () => 0,
     reapOrphans: () => Promise.resolve(0),
@@ -731,6 +733,25 @@ describe("GET /projects/:id/prototype-origin", () => {
         .expect(200)
 
       expect(onLoopback.body.mode).toBe("loopback")
+    })
+
+    it("goes by the address the person opened, when the project page asks from inside as 127.0.0.1", async () => {
+      const ctx = setup({ config: localSubdomainConfig })
+      const project = await seedProject(ctx.storage, { access: "all-members" })
+      const askedFor = (shell: string) =>
+        request(ctx.app)
+          .get(`/api/v1/projects/${project.id}/prototype-origin`)
+          .set(auth)
+          .set("Host", "127.0.0.1:3100")
+          .set(SHELL_ORIGIN_HEADER, shell)
+          .expect(200)
+
+      const named = await askedFor("http://desde.localhost:3100")
+      expect(named.body).toMatchObject({ mode: "subdomain", origin: "http://acme.apps.desde.localhost:3100", capabilityRequired: true })
+
+      const safari = await askedFor("http://localhost:3100")
+      expect(safari.body.mode).toBe("loopback")
+      expect(safari.body.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
     })
 
     /**
@@ -2115,7 +2136,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
         const d = await ctx.storage.createDeployment({ projectId: project.id, status: "building" })
         if (status === "failed") await ctx.storage.failDeployment(d.id, { reason: "Install failed", notify: false })
         else await ctx.storage.updateDeployment(d.id, { status: "deployed" })
-        buildChangeBus.emitSettled(project.id)
+        buildChangeBus.emitBuilds(project.id)
         return d.id
       }
       return { ...ctx, buildChangeBus, project, live: live!, settle }
@@ -2207,9 +2228,9 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
       const t = await seedStream()
       const { cookie } = await signInAs(t.storage, "editor")
       const { destroy } = await readUntil(t.app, t.project, (r) => failureFrames(r).length >= 1, { cookie })
-      expect(t.buildChangeBus.settledListenerCount(t.project.id)).toBe(1)
+      expect(t.buildChangeBus.buildsListenerCount(t.project.id)).toBe(1)
       destroy()
-      await vi.waitFor(() => expect(t.buildChangeBus.settledListenerCount(t.project.id)).toBe(0))
+      await vi.waitFor(() => expect(t.buildChangeBus.buildsListenerCount(t.project.id)).toBe(0))
     })
   })
 

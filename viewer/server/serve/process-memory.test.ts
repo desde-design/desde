@@ -47,6 +47,12 @@ describe("one memory budget for every prototype", () => {
     now += 5000
     await start("c")
     expect(["a", "b", "c"].map((id) => procs.status(id).state)).toEqual(["stopped", "running", "running"])
+    expect(["a", "b", "never started"].map((id) => procs.pausedFor(id))).toEqual(["memory", null, null])
+    // The review page of a built prototype gets the status, and it is the same as before.
+    expect(procs.status("a")).toEqual({ state: "stopped" })
+    now += 5000
+    await start("a")
+    expect(procs.pausedFor("a")).toBeNull()
   })
 
   it("never stops one in use, and says so instead", async () => {
@@ -55,6 +61,39 @@ describe("one memory budget for every prototype", () => {
     await start("b")
     await expect(start("c")).rejects.toMatchObject({ message: expect.stringContaining("in use"), retryAfterSeconds: 5 })
     expect(procs.status("a").state).toBe("running")
+  })
+
+  it("stops one that nobody has open before one that is open, but not after a reload", async () => {
+    let now = 1_000_000
+    const start = await setup({ memoryBudget: 2 * EXPECTED_BYTES, inUseMs: 60_000, now: () => now })
+    await start("a")
+    await start("b")
+    procs.setPageOpen("b", false)
+    now += 5000
+    procs.setPageOpen("b", true)
+    now += 20_000
+    await expect(start("c")).rejects.toThrow("in use")
+    procs.setPageOpen("b", false)
+    now += 9000
+    await expect(start("c")).rejects.toThrow("in use")
+    // A sync uses it, but nobody looks at it.
+    procs.touch("b")
+    now += 1000
+    await start("c")
+    expect(["a", "b", "c"].map((id) => procs.status(id).state)).toEqual(["running", "stopped", "running"])
+    expect(procs.pausedFor("b")).toBe("memory")
+  })
+
+  it("stops the one nobody has open, also when an open one was unused for longer", async () => {
+    let now = 1_000_000
+    const start = await setup({ memoryBudget: 2 * EXPECTED_BYTES, inUseMs: 60_000, now: () => now })
+    await start("a")
+    now += 100_000
+    await start("b")
+    procs.setPageOpen("b", false)
+    now += 10_000
+    await start("c")
+    expect(["a", "b"].map((id) => procs.status(id).state)).toEqual(["running", "stopped"])
   })
 
   it("says how much is in use, logs it once, and stops waiting when there is room", async () => {
@@ -77,11 +116,14 @@ describe("one memory budget for every prototype", () => {
 
   it("writes a page people can act on, and names no other prototype", () => {
     const page = memoryWaitPage({ used: 7.6 * 1024 * MB, budget: 8 * 1024 * MB, inUseMs: 120_000 }, 5)
-    expect(page).toContain("running ones use 7.6 GB of the 8 GB they may use. All of them were used in the last 2 minutes.")
-    expect(page).toContain("When one goes 2 minutes without use, it is paused and this one starts.")
-    expect(page).toContain('http-equiv="refresh" content="5"')
-    expect(page).toContain("<p>Desde has no memory left for another prototype: ")
-    expect(page).toContain("<p>Desde may need more memory. Send this page to an Admin.")
+    expect(page).toEqual({
+      title: "Waiting for memory",
+      text: "Other projects are using all the memory. Close one you don't need, or wait until one has been idle for 2 minutes. Then this one starts by itself.",
+      retry: { seconds: 5, countdown: true },
+    })
+    const after = (inUseMs: number, seconds = 5) => memoryWaitPage({ used: 1, budget: 2, inUseMs }, seconds)
+    expect(after(60_000).text).toContain("has been idle for 1 minute.")
+    expect(after(20_000, 9)).toMatchObject({ text: expect.stringContaining("for 20 seconds."), retry: { seconds: 9 } })
   })
 
   it("starts one that is too big when nothing else runs", async () => {

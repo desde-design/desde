@@ -6,8 +6,10 @@ import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
 import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_DEPLOYMENT_REASON } from "./log-append"
+import { newVersionId } from "../working-versions/version-id"
 import type {
   BuildStep,
+  CloneProblem,
   CreateUserInput,
   Deployment,
   DeploymentCreateInput,
@@ -25,6 +27,7 @@ import type {
   NotificationOutbox,
   Participant,
   Project,
+  ProjectBranch,
   ProjectAccess,
   ProjectCreateInput,
   ProjectMember,
@@ -33,6 +36,7 @@ import type {
   Session,
   SignInToken,
   StorageAdapter,
+  StoredComment,
   StoredCommentInput,
   StoredCommentPatch,
   StoredCommentReplyInput,
@@ -44,9 +48,8 @@ import type {
   WorkingVersion,
   WorkingVersionEntry,
   WorkingVersionPatch,
-  WorkingVersionProblem,
 } from "./types"
-import type { Comment, CommentAuthor, CommentReply } from "@/types/bridge"
+import type { CommentAuthor, CommentReply } from "@/types/bridge"
 
 interface WorkingVersionRow {
   id: string
@@ -58,16 +61,35 @@ interface WorkingVersionRow {
   commit_sha: string | null
   uncommitted_files: number
   unpushed_commits: number
-  problem: string | null
+  problems: string
+  checked_out: number
+  synced_at: string | null
+  repo: string | null
 }
 
 interface WorkingVersionEntryRow {
   version_id: string
+  id: string
   commit_sha: string
   kind: WorkingVersionEntry["kind"]
   created_at: string
   files: string
+  base_sha: string | null
+  said: string | null
+  is_stopped: number
 }
+
+const toWorkingVersionEntry = (row: WorkingVersionEntryRow): WorkingVersionEntry => ({
+  versionId: row.version_id,
+  id: row.id,
+  commitSha: row.commit_sha,
+  kind: row.kind,
+  createdAt: row.created_at,
+  files: JSON.parse(row.files) as string[],
+  baseSha: row.base_sha,
+  said: row.said,
+  isStopped: row.is_stopped === 1,
+})
 
 interface ProjectRow {
   id: string
@@ -82,6 +104,7 @@ interface ProjectRow {
 interface DeploymentRow {
   id: string
   project_id: string
+  branch: string | null
   status: string
   commit_sha: string | null
   commit_message: string | null
@@ -95,6 +118,14 @@ interface DeploymentRow {
   started_by_user_id: string | null
   failure_reason: string | null
   created_at: string
+}
+
+interface ProjectBranchRow {
+  id: string
+  project_id: string
+  branch: string
+  active_deployment_id: string | null
+  last_push_sha: string | null
 }
 
 interface ParticipantRow {
@@ -153,7 +184,6 @@ interface ProjectRepoConfigRow {
   install_command: string
   build_command: string
   output_dir: string
-  auto_deploy: number
 }
 
 interface MachineTokenRow {
@@ -599,7 +629,6 @@ export class SqliteStorage implements StorageAdapter {
       installCommand: row.install_command,
       buildCommand: row.build_command,
       outputDir: row.output_dir,
-      autoDeploy: row.auto_deploy === 1,
     }
   }
 
@@ -607,6 +636,7 @@ export class SqliteStorage implements StorageAdapter {
     return {
       id: row.id,
       projectId: row.project_id,
+      branch: row.branch,
       status: row.status as DeploymentStatus,
       commitSha: row.commit_sha,
       commitMessage: row.commit_message,
@@ -620,6 +650,16 @@ export class SqliteStorage implements StorageAdapter {
       startedByUserId: row.started_by_user_id,
       failureReason: row.failure_reason,
       createdAt: row.created_at,
+    }
+  }
+
+  private toProjectBranch(row: ProjectBranchRow): ProjectBranch {
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      branch: row.branch,
+      activeDeploymentId: row.active_deployment_id,
+      lastPushSha: row.last_push_sha,
     }
   }
 
@@ -831,7 +871,17 @@ export class SqliteStorage implements StorageAdapter {
     // the pointer and the stamp land together or not at all.
     this.db.exec("BEGIN IMMEDIATE")
     try {
-      this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(deploymentId, projectId)
+      if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
+        this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(deploymentId, projectId)
+      }
+      if (deployment.branch !== null) {
+        this.db
+          .prepare(
+            `INSERT INTO project_branches (id, project_id, branch, active_deployment_id) VALUES (?, ?, ?, ?)
+             ON CONFLICT (project_id, branch) DO UPDATE SET active_deployment_id = excluded.active_deployment_id`,
+          )
+          .run(newVersionId(), projectId, deployment.branch, deploymentId)
+      }
       this.db.prepare(`UPDATE deployments SET activated_at = ? WHERE id = ?`).run(activatedAt, deploymentId)
       this.db.exec("COMMIT")
     } catch (error) {
@@ -862,6 +912,7 @@ export class SqliteStorage implements StorageAdapter {
       this.db.prepare(`DELETE FROM project_members WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_repo_configs WHERE project_id = ?`).run(id)
       this.db.prepare(`DELETE FROM project_embedded_ids WHERE project_id = ?`).run(id)
+      this.db.prepare(`DELETE FROM project_branches WHERE project_id = ?`).run(id)
       this.db
         .prepare(`DELETE FROM working_version_entries WHERE version_id IN (SELECT id FROM working_versions WHERE project_id = ?)`)
         .run(id)
@@ -881,9 +932,12 @@ export class SqliteStorage implements StorageAdapter {
     const result = this.db
       .prepare(
         `INSERT INTO project_repo_configs
-           (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir, auto_deploy)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(project_id) DO UPDATE SET
+           starting_branches = CASE
+             WHEN lower(owner) = lower(excluded.owner) AND lower(name) = lower(excluded.name)
+             THEN starting_branches ELSE 0 END,
            installation_id = excluded.installation_id,
            owner = excluded.owner,
            name = excluded.name,
@@ -891,8 +945,7 @@ export class SqliteStorage implements StorageAdapter {
            branch = excluded.branch,
            install_command = excluded.install_command,
            build_command = excluded.build_command,
-           output_dir = excluded.output_dir,
-           auto_deploy = excluded.auto_deploy
+           output_dir = excluded.output_dir
          RETURNING *`,
       )
       .get(
@@ -905,7 +958,6 @@ export class SqliteStorage implements StorageAdapter {
         config.installCommand,
         config.buildCommand,
         config.outputDir,
-        config.autoDeploy ? 1 : 0,
       ) as ProjectRepoConfigRow | undefined
 
     // Fallback in case RETURNING isn't honored — same defensive pattern as
@@ -987,10 +1039,67 @@ export class SqliteStorage implements StorageAdapter {
     return found
   }
 
+  async listProjectBranches(projectId: string): Promise<ProjectBranch[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM project_branches WHERE project_id = ? ORDER BY branch`)
+      .all(projectId) as unknown as ProjectBranchRow[]
+    return rows.map((row) => this.toProjectBranch(row))
+  }
+
+  async getProjectBranch(id: string): Promise<ProjectBranch | null> {
+    const row = this.db.prepare(`SELECT * FROM project_branches WHERE id = ?`).get(id) as ProjectBranchRow | undefined
+    return row ? this.toProjectBranch(row) : null
+  }
+
+  async setBranchPush(projectId: string, branch: string, sha: string): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO project_branches (id, project_id, branch, last_push_sha) VALUES (?, ?, ?, ?)
+         ON CONFLICT (project_id, branch) DO UPDATE SET last_push_sha = excluded.last_push_sha`,
+      )
+      .run(newVersionId(), projectId, branch, sha)
+  }
+
+  async addProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.db
+      .prepare(`INSERT INTO project_branches (id, project_id, branch) VALUES (?, ?, ?) ON CONFLICT (project_id, branch) DO NOTHING`)
+      .run(newVersionId(), projectId, branch)
+  }
+
+  async removeProjectBranch(projectId: string, branch: string): Promise<void> {
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      const { changes } = this.db
+        .prepare(`DELETE FROM project_branches WHERE project_id = ? AND branch = ?`)
+        .run(projectId, branch)
+      if (changes > 0) {
+        this.db.prepare(`UPDATE comments SET is_branch_deleted = 1 WHERE project_id = ? AND branch = ?`).run(projectId, branch)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+  }
+
+  async hasStartingBranches(projectId: string): Promise<boolean> {
+    const row = this.db
+      .prepare(`SELECT starting_branches FROM project_repo_configs WHERE project_id = ?`)
+      .get(projectId) as { starting_branches: number } | undefined
+    return row?.starting_branches === 1
+  }
+
+  async recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void> {
+    for (const { branch, sha } of branches) await this.setBranchPush(projectId, branch, sha)
+    // Last, so a stop in the middle records them again.
+    this.db.prepare(`UPDATE project_repo_configs SET starting_branches = 1 WHERE project_id = ?`).run(projectId)
+  }
+
   async createDeployment(input: DeploymentCreateInput): Promise<Deployment> {
     const deployment: Deployment = {
       id: randomUUID(),
       projectId: input.projectId,
+      branch: input.branch ?? null,
       status: input.status ?? "building",
       commitSha: input.commitSha ?? null,
       commitMessage: null,
@@ -1010,12 +1119,13 @@ export class SqliteStorage implements StorageAdapter {
     this.db
       .prepare(
         `INSERT INTO deployments
-           (id, project_id, status, commit_sha, commit_message, build_log, warnings, started_by_user_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, project_id, branch, status, commit_sha, commit_message, build_log, warnings, started_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         deployment.id,
         deployment.projectId,
+        deployment.branch,
         deployment.status,
         deployment.commitSha,
         deployment.commitMessage,
@@ -1045,15 +1155,18 @@ export class SqliteStorage implements StorageAdapter {
     return rows.map((row) => this.toDeployment(row))
   }
 
-  async getLatestFinishedDeployment(projectId: string): Promise<Deployment | null> {
+  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
     const row = this.db
       .prepare(
         `SELECT * FROM deployments
-          WHERE project_id = ? AND status != 'building'
+          WHERE project_id = :projectId AND status != 'building'
+            AND CASE WHEN :branch IS NOT NULL THEN branch = :branch
+                ELSE branch IS NULL
+                  OR branch = (SELECT branch FROM project_repo_configs WHERE project_id = :projectId) END
           ORDER BY created_at DESC, rowid DESC
           LIMIT 1`,
       )
-      .get(projectId) as DeploymentRow | undefined
+      .get({ projectId, branch: branch ?? null }) as DeploymentRow | undefined
     return row ? this.toDeployment(row) : null
   }
 
@@ -1152,7 +1265,7 @@ export class SqliteStorage implements StorageAdapter {
     return deployment
   }
 
-  private toComment(row: Record<string, unknown>): Comment {
+  private toComment(row: Record<string, unknown>): StoredComment {
     const author = JSON.parse(row.author as string) as CommentAuthor
     const replies = JSON.parse(row.replies as string) as CommentReply[]
     const participantEmails: string[] = []
@@ -1171,24 +1284,26 @@ export class SqliteStorage implements StorageAdapter {
       mentions: JSON.parse(row.mentions as string),
       participantEmails,
       projectId: row.project_id as string,
+      branch: row.branch as string | null,
+      isBranchDeleted: row.is_branch_deleted === 1,
     }
   }
 
-  async listComments(projectId: string): Promise<Comment[]> {
+  async listComments(projectId: string): Promise<StoredComment[]> {
     const rows = this.db
       .prepare("SELECT * FROM comments WHERE project_id = ? ORDER BY number ASC")
       .all(projectId) as unknown as Record<string, unknown>[]
     return rows.map((r) => this.toComment(r))
   }
 
-  async getComment(commentId: string): Promise<Comment | null> {
+  async getComment(commentId: string): Promise<StoredComment | null> {
     const row = this.db.prepare("SELECT * FROM comments WHERE id = ?").get(commentId) as
       | Record<string, unknown>
       | undefined
     return row ? this.toComment(row) : null
   }
 
-  async createComment(projectId: string, input: StoredCommentInput): Promise<Comment> {
+  async createComment(projectId: string, input: StoredCommentInput): Promise<StoredComment> {
     const id = randomUUID()
     const createdAt = new Date().toISOString()
     const next = this.db
@@ -1196,7 +1311,7 @@ export class SqliteStorage implements StorageAdapter {
       .get(projectId) as unknown as { n: number }
     this.db
       .prepare(
-        "INSERT INTO comments (id, project_id, number, position, body, author, created_at, resolved, replies, mentions) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?)",
+        "INSERT INTO comments (id, project_id, number, position, body, author, created_at, resolved, replies, mentions, branch) VALUES (?, ?, ?, ?, ?, ?, ?, 0, '[]', ?, ?)",
       )
       .run(
         id,
@@ -1207,11 +1322,12 @@ export class SqliteStorage implements StorageAdapter {
         JSON.stringify(input.author),
         createdAt,
         JSON.stringify(input.mentions ?? []),
+        input.branch ?? null,
       )
     return (await this.getComment(id))!
   }
 
-  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<Comment> {
+  async updateComment(commentId: string, patch: StoredCommentPatch): Promise<StoredComment> {
     const existing = await this.getComment(commentId)
     if (!existing) throw new NotFoundError("Comment", commentId)
     const merged = { ...existing, ...omitUndefined({ body: patch.body, resolved: patch.resolved, mentions: patch.mentions }) }
@@ -1221,7 +1337,7 @@ export class SqliteStorage implements StorageAdapter {
     return (await this.getComment(commentId))!
   }
 
-  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<Comment> {
+  async addCommentReply(commentId: string, reply: StoredCommentReplyInput): Promise<StoredComment> {
     const existing = await this.getComment(commentId)
     if (!existing) throw new NotFoundError("Comment", commentId)
     const replies: CommentReply[] = [
@@ -1236,6 +1352,15 @@ export class SqliteStorage implements StorageAdapter {
     ]
     this.db.prepare("UPDATE comments SET replies = ? WHERE id = ?").run(JSON.stringify(replies), commentId)
     return (await this.getComment(commentId))!
+  }
+
+  async moveComments(projectId: string, { authorUid, from, to }: { authorUid: string; from: string; to: string }): Promise<void> {
+    this.db
+      .prepare(
+        `UPDATE comments SET branch = ?
+         WHERE project_id = ? AND branch = ? AND is_branch_deleted = 0 AND json_extract(author, '$.uid') = ?`,
+      )
+      .run(to, projectId, from, authorUid)
   }
 
   async deleteComment(commentId: string): Promise<void> {
@@ -2200,17 +2325,20 @@ export class SqliteStorage implements StorageAdapter {
       commitSha: row.commit_sha,
       uncommittedFiles: row.uncommitted_files,
       unpushedCommits: row.unpushed_commits,
-      problem: row.problem === null ? null : (JSON.parse(row.problem) as WorkingVersionProblem),
+      problems: JSON.parse(row.problems) as CloneProblem[],
+      checkedOut: row.checked_out === 1,
+      syncedAt: row.synced_at,
+      repo: row.repo,
     }
   }
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string }): Promise<WorkingVersion> {
+  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
     const now = new Date().toISOString()
     this.db
       .prepare(
-        `INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO working_versions (id, project_id, user_id, branch, repo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.id, input.projectId, input.userId, input.branch, now, now)
+      .run(input.id, input.projectId, input.userId, input.branch, input.repo, now, now)
     return (await this.getWorkingVersion(input.id))!
   }
 
@@ -2233,7 +2361,7 @@ export class SqliteStorage implements StorageAdapter {
     this.db
       .prepare(
         `UPDATE working_versions SET branch = ?, updated_at = ?, commit_sha = ?, uncommitted_files = ?,
-           unpushed_commits = ?, problem = ? WHERE id = ?`,
+           unpushed_commits = ?, problems = ?, checked_out = ?, synced_at = ? WHERE id = ?`,
       )
       .run(
         next.branch,
@@ -2241,32 +2369,45 @@ export class SqliteStorage implements StorageAdapter {
         next.commitSha,
         next.uncommittedFiles,
         next.unpushedCommits,
-        next.problem === null ? null : JSON.stringify(next.problem),
+        JSON.stringify(next.problems),
+        next.checkedOut ? 1 : 0,
+        next.syncedAt,
         id,
       )
     return next
   }
 
-  async addWorkingVersionEntries(entries: WorkingVersionEntry[]): Promise<void> {
+  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+    const remove = this.db.prepare(`DELETE FROM working_version_entries WHERE version_id = ? AND id = ?`)
     const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO working_version_entries (version_id, id, commit_sha, kind, created_at, files, base_sha, said, is_stopped)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    for (const entry of entries) {
-      insert.run(entry.versionId, entry.commitSha, entry.kind, entry.createdAt, JSON.stringify(entry.files))
+    this.db.exec("BEGIN")
+    try {
+      for (const id of [...gone, ...entries.map((entry) => entry.id)]) remove.run(versionId, id)
+      for (const { id, commitSha, kind, createdAt, files, baseSha, said, isStopped } of entries) {
+        insert.run(versionId, id, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
     }
+  }
+
+  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
+    const row = this.db
+      .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? AND id = ?`)
+      .get(versionId, id) as unknown as WorkingVersionEntryRow | undefined
+    return row ? toWorkingVersionEntry(row) : null
   }
 
   async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
     const rows = this.db
       .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? ORDER BY rowid DESC LIMIT ?`)
       .all(versionId, limit) as unknown as WorkingVersionEntryRow[]
-    return rows.map((row) => ({
-      versionId: row.version_id,
-      commitSha: row.commit_sha,
-      kind: row.kind,
-      createdAt: row.created_at,
-      files: JSON.parse(row.files) as string[],
-    }))
+    return rows.map(toWorkingVersionEntry)
   }
 
   async close(): Promise<void> {

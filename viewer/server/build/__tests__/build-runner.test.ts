@@ -96,7 +96,6 @@ function repoConfig(over: Partial<ProjectRepoConfig> = {}): ProjectRepoConfig {
     installCommand: "true",
     buildCommand: "true",
     outputDir: "dist",
-    autoDeploy: false,
     ...over,
   }
 }
@@ -161,6 +160,25 @@ describe("in-process build runner", () => {
     // The subject line, captured at the same moment as the sha — `makeRepo`
     // commits with `-m "init"`.
     expect(result.commitMessage).toBe("init")
+  })
+
+  it("builds the deployment's branch, not the one the project opens", async () => {
+    const src = await makeRepo({ "dist/index.html": "main" })
+    await run("git", ["checkout", "-q", "-b", "feature/x"], { cwd: src })
+    await fs.writeFile(join(src, "dist/index.html"), "feature")
+    await run("git", ["commit", "-q", "-am", "feature work"], { cwd: src })
+    await run("git", ["checkout", "-q", "-"], { cwd: src })
+    const assets = collectingAssets()
+    let log = ""
+    const result = await runnerFor(src, assets).run({
+      project: PROJECT,
+      repo: repoConfig(),
+      deployment: { ...DEPLOYMENT, branch: "feature/x" },
+      onLog: (c) => (log += c.text),
+    })
+    expect(result.commitMessage).toBe("feature work")
+    expect(assets.written.get("index.html")?.toString()).toBe("feature")
+    expect(log).toContain("@ feature/x")
   })
 
   /**
@@ -880,10 +898,10 @@ describe("build queue", () => {
     const rounds = DEPLOYMENT_RETENTION_COUNT + 1
     const ids: string[] = []
     for (let i = 0; i < rounds; i++) {
-      const id = await queue.start(project.id, BRANCH_BUILD)
-      ids.push(id)
-      await new Promise((r) => setTimeout(r, 50))
+      // Refused until the build before it is finished.
+      ids.push(await vi.waitFor(() => queue.start(project.id, BRANCH_BUILD), 10_000))
     }
+    await vi.waitFor(() => expect(assets.deleted).toContain(ids[0]), 10_000)
     await queue.shutdown()
 
     // The oldest deployment's assets were reclaimed once it fell out of the

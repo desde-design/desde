@@ -1936,6 +1936,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
           },
           await getViewerLink(ctx.repoRoot),
         ),
+        () => currentBranch(ctx.repoRoot),
       )
       if (!handled) {
         res.writeHead(404, { "Content-Type": "application/json" })
@@ -1962,6 +1963,7 @@ export const ROUTE_TABLE: readonly RouteEntry[] = [
           },
           await getViewerLink(ctx.repoRoot),
         ),
+        () => currentBranch(ctx.repoRoot),
       )
       // `handleViewerProxy` returns false — writing nothing — when
       // `proxyTargetPath` refuses the URL: anything under the proxy prefix

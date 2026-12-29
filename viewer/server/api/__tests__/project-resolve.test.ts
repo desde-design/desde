@@ -41,7 +41,6 @@ function repoConfig(owner: string, name: string): ProjectRepoConfig {
     installCommand: "npm ci",
     buildCommand: "npm run build",
     outputDir: "dist",
-    autoDeploy: true,
   }
 }
 
@@ -325,7 +324,6 @@ describe("POST /api/v1/projects/resolve", () => {
       installCommand: "npm ci --registry=https://npm.internal.acme.com",
       buildCommand: "npm run build:prod",
       outputDir: "dist",
-      autoDeploy: true,
     })
 
     const res = await request(app)
@@ -356,7 +354,6 @@ describe("POST /api/v1/projects/resolve", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
     })
 
     const res = await request(app)

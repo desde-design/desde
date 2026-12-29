@@ -76,9 +76,11 @@ const CREATED_TOKEN = {
  * item never appeared, which is how a driver tells "not signed in yet" from
  * "clicked".
  */
-async function openTokensTab(): Promise<boolean> {
+const openTokensTab = (): Promise<boolean> => openSection("tokens")
+
+async function openSection(id: string): Promise<boolean> {
   const item = await waitForElement(() =>
-    document.querySelector<HTMLButtonElement>('[data-testid="settings-nav-tokens"]'),
+    document.querySelector<HTMLButtonElement>(`[data-testid="settings-nav-${id}"]`),
   )
   if (!item) return false
   clickLikeUser(item)
@@ -372,9 +374,28 @@ function TokensTabFixture({ routes }: { routes: Record<string, FetchOverrideResu
   )
 }
 
+function ClaudeCodeSectionFixture() {
+  useEffect(() => {
+    runDrivenInteraction(async () => {
+      await openSection("claude-code")
+    })
+  }, [])
+
+  return (
+    <Scenario
+      routes={{
+        "/api/v1/me": ok(ME_SIGNED_IN),
+        "/api/v1/connect/account": ok({ name: "Sam Rivera", canSync: true }),
+      }}
+    >
+      <SettingsPage />
+    </Scenario>
+  )
+}
+
 export const SETTINGS_SURFACE: SurfaceEntry = {
   id: "settings",
-  title: "Settings — account and tokens",
+  title: "Settings: account, tokens and Claude Code",
   kind: "page",
   sourceFile: "viewer/app/settings/settings-nav.tsx",
   states: [
@@ -461,6 +482,12 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
         "/api/v1/me": ok(ME_SIGNED_IN),
         "GET /api/v1/tokens": ok({ tokens: SAMPLE_TOKENS }),
       }} />,
+    },
+    {
+      id: "settings/claude-code",
+      label: "Claude Code: how to connect it",
+      readyWhen: '[data-testid="command-chip-copy"]',
+      render: () => <ClaudeCodeSectionFixture />,
     },
     {
       id: "settings/create-validation-errors",

@@ -119,11 +119,19 @@ const DOWN = "down"
  * A paused version keeps its frame: loading it would start it again. A crash
  * that may be tried again loads the frame at once, because that load is what
  * starts the server.
+ *
+ * So does one that begins to wait for memory while the frame still shows old
+ * work. What loads says that it waits, and goes on to the version by itself.
  */
 export function nextVersionFrameKey(
   previous: VersionFrameKeyState,
   status: ProcessStatus | undefined,
+  waitingForMemory = false,
 ): VersionFrameKeyState {
+  if (waitingForMemory) {
+    if (previous.since === null || previous.retrying) return previous
+    return { ...previous, key: `${previous.since}#waiting`, retrying: true }
+  }
   if (status?.state === "crashed") {
     // Nothing starts it now but a sync, so whatever runs next is not this frame's own.
     if (!status.retryable) return previous.since === DOWN ? previous : { ...previous, since: DOWN, retrying: false }
@@ -133,4 +141,13 @@ export function nextVersionFrameKey(
   if (status?.state !== "running" || status.since === previous.since) return previous
   const own = previous.since === null || previous.retrying
   return { key: own ? previous.key : status.since, since: status.since, retrying: false }
+}
+
+/**
+ * Whether the frame has the page that says "Starting" when the version starts.
+ * That page answers a request of the frame's own. In every other case the
+ * frame still holds what it had: an older copy, or why the version stopped.
+ */
+export function saysStarting(state: VersionFrameKeyState): boolean {
+  return state.since === null || state.retrying
 }

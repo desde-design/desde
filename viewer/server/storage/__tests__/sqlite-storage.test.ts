@@ -286,7 +286,6 @@ describe("project_repo_configs — safe on a pre-existing (pre-3c-1) database", 
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     expect(updated.repoConfig?.owner).toBe("acme")
     expect((await store.getProject("legacy-id-1"))?.repoConfig?.owner).toBe("acme")
@@ -365,7 +364,6 @@ describe("project_repo_configs — deleteProject cascade (whitebox)", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
 
     await store.deleteProject(project.id)

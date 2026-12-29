@@ -1112,8 +1112,8 @@ describe("deployments API", () => {
         const storage = new InMemoryStorage()
         const project = await storage.createProject({ slug: "up", name: "Up" })
         const buildChangeBus = createBuildChangeBus()
-        const onSettled = vi.fn()
-        buildChangeBus.subscribeSettled(project.id, onSettled)
+        const onBuilds = vi.fn()
+        buildChangeBus.subscribeBuilds(project.id, onBuilds)
         const editor = await upsertTestUser(storage, {
           provider: "github",
           providerUserId: "up-ed",
@@ -1149,12 +1149,12 @@ describe("deployments API", () => {
             .set(headers)
             .set("Content-Type", "application/gzip")
             .send(makeBundle(files))
-        return { storage, project, editor, onSettled, upload }
+        return { storage, project, editor, onBuilds, upload }
       }
       const BAD = { "readme.txt": "no entry point" }
 
       it("when the uploaded build is refused, records who uploaded it and why it failed, updates open review pages, and queues one email", async () => {
-        const { storage, editor, onSettled, upload } = await uploader()
+        const { storage, editor, onBuilds, upload } = await uploader()
         const bad = await upload(BAD)
         expect(bad.status).toBe(400)
         expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
@@ -1163,7 +1163,7 @@ describe("deployments API", () => {
           failureReason: bad.body.error,
           buildLog: bad.body.error,
         })
-        expect(onSettled).toHaveBeenCalledTimes(1)
+        expect(onBuilds).toHaveBeenCalledTimes(1)
         expect(await storage.listPendingNotifications(10)).toMatchObject([
           { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
         ])
@@ -1195,7 +1195,7 @@ describe("deployments API", () => {
       })
 
       it("when the uploaded build goes live, records who uploaded it, updates open review pages, and queues no email", async () => {
-        const { storage, editor, onSettled, upload } = await uploader()
+        const { storage, editor, onBuilds, upload } = await uploader()
         const good = await upload({ "index.html": "<body>hi</body>" })
         expect(good.status).toBe(201)
         expect(await storage.getDeployment(good.body.id)).toMatchObject({
@@ -1203,7 +1203,7 @@ describe("deployments API", () => {
           startedByUserId: editor.id,
           failureReason: null,
         })
-        expect(onSettled).toHaveBeenCalledTimes(1)
+        expect(onBuilds).toHaveBeenCalledTimes(1)
         expect(await storage.listPendingNotifications(10)).toEqual([])
       })
     })

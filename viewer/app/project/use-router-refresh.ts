@@ -31,3 +31,13 @@ export function useRouterRefresh(): () => void {
     return () => {}
   }
 }
+
+/** `useRouter().replace`, with the same guard. */
+export function useRouterReplace(): (href: string) => void {
+  try {
+    const router = useRouter()
+    return (href) => router.replace(href)
+  } catch {
+    return () => {}
+  }
+}

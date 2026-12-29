@@ -130,7 +130,6 @@ describe("POST /projects/:id/deployments/build", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const buildQueue: BuildQueue = {
       async start() {
@@ -138,6 +137,9 @@ describe("POST /projects/:id/deployments/build", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -170,7 +172,6 @@ describe("POST /projects/:id/deployments/build", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const buildQueue: BuildQueue = {
       async start() {
@@ -178,6 +179,9 @@ describe("POST /projects/:id/deployments/build", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -213,7 +217,6 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: false,
     })
     const calls: Parameters<BuildQueue["start"]>[] = []
     const buildQueue: BuildQueue = {
@@ -223,6 +226,9 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
       },
       startFromPush: async () => "dropped",
       activeDeploymentFor: () => undefined,
+      isWaiting: () => false,
+      pendingCommits: () => new Map(),
+      removeBranch: async () => true,
       async shutdown() {},
     }
     stable.use(
@@ -244,7 +250,7 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
 
   it("a signed-in manager", async () => {
     const { opts, ownerId } = await trigger((cookie) => ({ Cookie: cookie }))
-    expect(opts).toEqual({ commitSha: null, startedByUserId: ownerId })
+    expect(opts).toEqual({ branch: "main", commitSha: null, startedByUserId: ownerId })
   })
 
   it("a machine token's owner", async () => {
@@ -457,6 +463,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
     return {
       ensure: () => Promise.reject(new Error("not used by this route")),
       touch: () => {},
+      setPageOpen: () => {},
       withLease: (_id, fn) => fn(),
       stop: () => Promise.resolve(),
       forget: () => Promise.resolve(),
@@ -467,6 +474,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
       subscribe: () => () => {},
       serverLog: () => "hello",
       waitingForMemory: () => false,
+      pausedFor: () => null,
       startReaper: () => () => {},
       recordCount: () => 0,
       reapOrphans: () => Promise.resolve(0),

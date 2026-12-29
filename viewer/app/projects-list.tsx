@@ -537,7 +537,7 @@ function ProjectCard({
   onDeleted: (projectId: string) => void
   /**
    * Resumes the Add-project wizard at its source step for THIS project
-   * (Mo, 2026-08-30: option 2). A never-deployed card used to be a disabled
+   * (Mo, 2026-08-30: option 2). A card with nothing built used to be a disabled
    * dead end; now clicking it reopens the flow the person left, since a
    * project exists from step 1 whether or not step 2 ever finished.
    */
@@ -654,7 +654,7 @@ function ProjectCard({
           which is where it is served rather than where this click goes. */}
       {/* A connected repository opens the review route too, even with no
           finished build (Mo, 2026-09-10). That route shows the first build
-          running, or offers Deploy. The Add wizard below would only reopen a
+          waiting, running or failed. The Add wizard below would only reopen a
           settings form with nothing left to connect. */}
       {deployed || project.repoConfig ? (
         <Button asChild variant="outline" className={cn(cardBase, cardInteractive)}>
@@ -663,7 +663,7 @@ function ProjectCard({
           </a>
         </Button>
       ) : canManage ? (
-        /* Never deployed, and the caller can fix that: the card itself
+        /* Nothing built, and the caller can fix that: the card itself
            resumes the Add wizard at its source step (Mo, 2026-08-30) — the
            project exists from step 1, so this is the flow they left, not
            a new one. Review stays deployment-only (`resolveReviewProject`),
@@ -809,7 +809,7 @@ function ProjectCard({
           <DialogHeader>
             <DialogTitle>Delete {project.name}?</DialogTitle>
             <DialogDescription>
-              This removes the project, its comments and its deployments. This can&apos;t be undone.
+              This removes the project, its comments and its builds. This can&apos;t be undone.
               {deleteError ? (
                 <span role="alert" className="mt-2 block text-destructive">
                   {deleteError}

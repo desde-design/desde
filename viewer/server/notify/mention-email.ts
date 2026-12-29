@@ -3,7 +3,7 @@
  *
  * PORT of oss-comments' `packages/core/src/notify.ts` — verbatim except the
  * product name in the email footer / unsubscribe-confirmation copy
- * (`oss-comments` → `Desde`). Kept PURE (zero deps beyond Web Crypto and one
+ * (`oss-comments` → `Desde`). Kept PURE (zero deps beyond Web Crypto, the link of a branch and one
  * constants module) on purpose: it is unit-testable in Node and reused
  * verbatim by the outbox drain (`outbox-drain.ts`), which supplies the I/O
  * via `ProcessIntentDeps`.
@@ -14,6 +14,7 @@
  */
 
 import { WORDMARK_PNG_PATH } from "../auth/auth-constants"
+import { branchHref } from "../serve/branch-link"
 
 /**
  * Must stay identical to `MENTION_PATTERN` in
@@ -87,6 +88,8 @@ export interface MentionComment {
    * raw id if the project record is somehow gone).
    */
   projectSlug: string
+  /** The branch whose page shows the comment. `null` for the project's own link. */
+  branch: string | null
 }
 
 export interface MentionRecipient {
@@ -126,9 +129,11 @@ export function mentionEmail(
   // route there explicitly rather than just appending `?commentId=` to the
   // origin — otherwise every recipient lands on the project-list home page
   // instead of their comment (Fix 2, phase-2b-2 review).
-  const link = baseUrl
-    ? `${baseUrl}/project/${encodeURIComponent(comment.projectSlug)}?commentId=${encodeURIComponent(comment.id)}`
-    : ""
+  const path =
+    comment.branch === null
+      ? `/project/${encodeURIComponent(comment.projectSlug)}`
+      : branchHref(comment.projectSlug, comment.branch)
+  const link = baseUrl ? `${baseUrl}${path}?commentId=${encodeURIComponent(comment.id)}` : ""
   /*
    * The footer mark, or the old text node when there is no origin to hang it
    * on. `baseUrl` is optional here in a way it is not in the auth templates:

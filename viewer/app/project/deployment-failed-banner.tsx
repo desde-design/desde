@@ -47,7 +47,7 @@ export function DeploymentFailedBanner({
       onDismiss={onDismiss}
       data-testid="deployment-failed-banner"
     >
-      The latest deployment failed.{" "}
+      The latest build failed.{" "}
       {failure.liveVersionCreatedAt
         ? `This is still the version from ${versionAge(failure.liveVersionCreatedAt)}. `
         : null}
@@ -58,7 +58,7 @@ export function DeploymentFailedBanner({
         onClick={handleClick}
         className="underline underline-offset-2 hover:no-underline"
       >
-        {canSeeReason ? "See what went wrong" : "See the deployment"}
+        {canSeeReason ? "See what went wrong" : "See the build"}
       </a>
     </Callout>
   )

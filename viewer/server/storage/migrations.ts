@@ -532,6 +532,138 @@ const workingVersions: Migration = {
   },
 }
 
+/** Whether a person still has the branch of a working version checked out. */
+const workingVersionCheckedOut: Migration = {
+  version: 14,
+  description: "working_versions.checked_out",
+  up(db) {
+    db.exec(`ALTER TABLE working_versions ADD COLUMN checked_out INTEGER NOT NULL DEFAULT 0`)
+  },
+}
+
+/**
+ * Pushed work is built for every branch, and each branch has its own current
+ * build. What the project itself opens stays in `projects.active_deployment_id`.
+ *
+ * Until now only the branch chosen in the settings was ever built, so every
+ * existing deployment of a connected project gets that branch. `last_push_sha`
+ * starts at the newest one's commit, so opening the project builds only what
+ * was pushed since.
+ */
+const deploymentBranches: Migration = {
+  version: 15,
+  description: "deployments.branch, project_branches, project_repo_configs.starting_branches",
+  up(db) {
+    db.exec(`
+      ALTER TABLE deployments ADD COLUMN branch TEXT;
+      ALTER TABLE project_repo_configs ADD COLUMN starting_branches INTEGER NOT NULL DEFAULT 0;
+      CREATE TABLE project_branches (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        active_deployment_id TEXT,
+        last_push_sha TEXT,
+        UNIQUE (project_id, branch)
+      );
+      UPDATE deployments SET branch =
+        (SELECT branch FROM project_repo_configs rc WHERE rc.project_id = deployments.project_id);
+      INSERT INTO project_branches (id, project_id, branch, active_deployment_id, last_push_sha)
+        SELECT lower(hex(randomblob(8))), p.id, rc.branch, p.active_deployment_id,
+               (SELECT d.commit_sha FROM deployments d WHERE d.project_id = p.id
+                 ORDER BY d.created_at DESC, d.rowid DESC LIMIT 1)
+          FROM projects p JOIN project_repo_configs rc ON rc.project_id = p.id;
+    `)
+  },
+}
+
+/** Every push is built since phase 1, so nothing reads this setting any more. */
+const dropAutoDeploy: Migration = {
+  version: 16,
+  description: "project_repo_configs: no auto_deploy",
+  up(db) {
+    db.exec("ALTER TABLE project_repo_configs DROP COLUMN auto_deploy")
+  },
+}
+
+/** Names the branch a person synced last, also when nothing had changed there. */
+const workingVersionSyncedAt: Migration = {
+  version: 17,
+  description: "working_versions.synced_at",
+  up(db) {
+    db.exec("ALTER TABLE working_versions ADD COLUMN synced_at TEXT")
+  },
+}
+
+/** A project can get another repo. Work from before it belongs to the repo that the project has now. */
+const workingVersionRepo: Migration = {
+  version: 18,
+  description: "working_versions.repo",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_versions ADD COLUMN repo TEXT;
+      UPDATE working_versions SET repo =
+        (SELECT lower(owner || '/' || name) FROM project_repo_configs rc WHERE rc.project_id = working_versions.project_id);
+    `)
+  },
+}
+
+/** Empty is the main branch, so the comments that exist stay where they were seen last. */
+const commentBranch: Migration = {
+  version: 19,
+  description: "comments.branch, comments.is_branch_deleted",
+  up(db) {
+    db.exec(`
+      ALTER TABLE comments ADD COLUMN branch TEXT;
+      ALTER TABLE comments ADD COLUMN is_branch_deleted INTEGER NOT NULL DEFAULT 0;
+    `)
+  },
+}
+
+/** A person's clones share a version, and each can have a problem of its own. A clone says its problem again at every sync. */
+const workingVersionProblems: Migration = {
+  version: 20,
+  description: "working_versions.problems, one for each clone",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_versions DROP COLUMN problem;
+      ALTER TABLE working_versions ADD COLUMN problems TEXT NOT NULL DEFAULT '[]';
+    `)
+  },
+}
+
+/**
+ * What an entry in History says, and the commit its changed lines are counted
+ * from. Entries that changed no file are no longer kept.
+ */
+const workingVersionEntryWords: Migration = {
+  version: 21,
+  description: "working_version_entries.base_sha, said, is_stopped",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_version_entries ADD COLUMN base_sha TEXT;
+      ALTER TABLE working_version_entries ADD COLUMN said TEXT;
+      ALTER TABLE working_version_entries ADD COLUMN is_stopped INTEGER NOT NULL DEFAULT 0;
+      DELETE FROM working_version_entries WHERE files = '[]';
+    `)
+  },
+}
+
+/**
+ * One Claude turn is one entry, however often it synced. Its commit moves while
+ * the turn goes on, so an entry needs a name of its own.
+ */
+const workingVersionEntryId: Migration = {
+  version: 22,
+  description: "working_version_entries.id",
+  up(db) {
+    db.exec(`
+      ALTER TABLE working_version_entries ADD COLUMN id TEXT NOT NULL DEFAULT '';
+      UPDATE working_version_entries SET id = commit_sha;
+      CREATE UNIQUE INDEX working_version_entries_by_id ON working_version_entries (version_id, id);
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -556,6 +688,15 @@ export const MIGRATIONS: Migration[] = [
   deploymentActivationBackfill,
   deploymentFailures,
   workingVersions,
+  workingVersionCheckedOut,
+  deploymentBranches,
+  dropAutoDeploy,
+  workingVersionSyncedAt,
+  workingVersionRepo,
+  commentBranch,
+  workingVersionProblems,
+  workingVersionEntryWords,
+  workingVersionEntryId,
 ]
 
 /**

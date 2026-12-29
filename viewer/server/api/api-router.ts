@@ -17,6 +17,7 @@ import { createMembersRoutes } from "./members-routes"
 import { createParticipantsRoutes } from "./participants-routes"
 import { createProjectRepoRoutes } from "./project-repo-routes"
 import { createBuildRoutes } from "./build-routes"
+import { createBranchesRoutes } from "./branches-routes"
 import { createWebhookRoutes } from "./webhook-routes"
 import { createProjectsRoutes } from "./projects-routes"
 import { createPrototypeOriginRoutes } from "./prototype-origin-routes"
@@ -345,6 +346,7 @@ export function createApiRouter(deps: AppDeps): Router {
   router.use(createGithubRoutes(deps))
   router.use(createProjectRepoRoutes(deps))
   router.use(createBuildRoutes(deps))
+  router.use(createBranchesRoutes(deps))
   router.use(createWebhookRoutes(deps))
   router.use(createSetupRoutes(deps))
   router.use(createSyncRoutes(deps))

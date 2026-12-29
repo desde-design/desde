@@ -41,7 +41,8 @@ export function startRunnerFront(opts: RunnerFrontOptions): Promise<Server> {
     const headers = runnerHeaders(req.headers, target)
     delete headers[RUNNER_SECRET_HEADER]
     if (typeof req.headers.cookie === "string") headers.cookie = req.headers.cookie
-    const upstream = httpRequest({ ...dev, method: req.method, path: req.url, headers }, (answer) => {
+    // No connection is kept for later: the dev server may close it just as the next request goes out.
+    const upstream = httpRequest({ ...dev, agent: false, method: req.method, path: req.url, headers }, (answer) => {
       // A redirect to the dev server's own address means nothing to a browser.
       const own = `http://${dev.host}:${dev.port}`
       const to = answer.headers.location

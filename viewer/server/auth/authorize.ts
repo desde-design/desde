@@ -21,6 +21,7 @@ import type {
   User,
 } from "../storage/types"
 import { getAllowAnonymousComments, getAllowPublicLinks } from "../instance-settings"
+import { projectAtBranch } from "../serve/branch-address"
 import { getCurrentUser } from "./current-user"
 import { verifyMachineToken } from "./machine-token"
 
@@ -679,6 +680,12 @@ export async function requireProjectRead(
   return (await requireProjectReadWithPolicy(deps, req, res, projectId))?.project ?? null
 }
 
+/** The branch a request asks about with `?branch=`, or `undefined` for the project itself. */
+export function branchOf(req: Pick<Request, "query">): string | undefined {
+  const { branch } = req.query
+  return typeof branch === "string" ? branch : undefined
+}
+
 /** What `requireProjectReadWithPolicy` hands back — everything the read gate already had to compute. */
 export interface ProjectReadAccess {
   project: Project
@@ -708,8 +715,9 @@ export async function requireProjectReadWithPolicy(
   req: Pick<Request, "headers" | "get">,
   res: Response,
   projectId: string,
+  branch?: string,
 ): Promise<ProjectReadAccess | null> {
-  const outcome = await resolveProjectReadAccess(deps, req, projectId)
+  const outcome = await resolveProjectReadAccess(deps, req, projectId, branch)
   if (!outcome.ok) {
     res.status(outcome.status).json(outcome.body)
     return null
@@ -754,10 +762,11 @@ export async function resolveProjectReadAccess(
   deps: AuthorizeDeps,
   req: Pick<Request, "headers" | "get">,
   projectId: string,
+  branch?: string,
 ): Promise<ProjectReadOutcome> {
   const ctx = await resolveReadContext(deps, req)
   if ("error" in ctx) return { ok: false, status: 401, body: { error: ctx.error } }
-  const readable = await readProjectForContext(deps, ctx, projectId)
+  const readable = await readProjectForContext(deps, ctx, projectId, branch)
   if (!readable) return { ok: false, status: 404, body: { ...PROJECT_NOT_FOUND } }
   return { ok: true, access: { project: readable.project, ctx, policy: readable.policy } }
 }
@@ -786,8 +795,9 @@ async function readableProjectWithPolicy(
   res: Response,
   ctx: AuthorityContext,
   projectId: string,
+  branch?: string,
 ): Promise<{ project: Project; policy: ProjectReadPolicy } | null> {
-  const readable = await readProjectForContext(deps, ctx, projectId)
+  const readable = await readProjectForContext(deps, ctx, projectId, branch)
   if (!readable) {
     res.status(404).json({ ...PROJECT_NOT_FOUND })
     return null
@@ -800,7 +810,7 @@ async function readableProjectWithPolicy(
  * "byte-identical" claim above is a fact about the code rather than about two
  * string literals that happen to match today.
  */
-const PROJECT_NOT_FOUND = { error: "Project not found" } as const
+export const PROJECT_NOT_FOUND = { error: "Project not found" } as const
 
 /**
  * The rule itself, with no response and no request: load the project, load
@@ -810,13 +820,18 @@ const PROJECT_NOT_FOUND = { error: "Project not found" } as const
  *
  * Every gate in this file goes through here, including the non-writing
  * `resolveProjectReadAccess` the SSE stream re-runs.
+ *
+ * With `branch`, the project comes back as that branch shows it (see
+ * `serve/branch-address.ts`), and a branch that isn't there is the same `null`.
  */
 async function readProjectForContext(
   deps: AuthorizeDeps,
   ctx: AuthorityContext,
   projectId: string,
+  branch?: string,
 ): Promise<{ project: Project; policy: ProjectReadPolicy } | null> {
-  const project = await deps.storage.getProject(projectId)
+  const found = await deps.storage.getProject(projectId)
+  const project = found && branch !== undefined ? await projectAtBranch(deps.storage, found, branch) : found
   const policy = await loadProjectReadPolicy(deps.storage)
   const readable = project
     ? await canReadProject(ctx, project, makeProjectMembership(deps.storage), policy)
@@ -848,8 +863,9 @@ export async function requireReadableProject(
   res: Response,
   ctx: ReadContext,
   projectId: string,
+  branch?: string,
 ): Promise<Project | null> {
-  const readable = await readableProjectWithPolicy(deps, res, ctx, projectId)
+  const readable = await readableProjectWithPolicy(deps, res, ctx, projectId, branch)
   if (!readable) return null
   setRequestContext(res, ctx)
   return readable.project

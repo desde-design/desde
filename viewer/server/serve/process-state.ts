@@ -11,8 +11,11 @@
  * section 1).
  */
 
+/** Why a running one was put away: another prototype needed its memory, or nobody used it for so long. */
+export type PausedFor = "memory" | { unusedMs: number }
+
 export type ProcessState =
-  | { kind: "idle" }
+  | { kind: "idle"; pausedFor?: PausedFor }
   | { kind: "starting"; generation: number }
   | { kind: "running"; generation: number; port: number; since: number }
   | { kind: "crashed"; exitCode: number | null; reason: string; permanent: boolean }
@@ -136,19 +139,22 @@ export function retryable(record: ProcessRecord, now: number, limits: Limits): b
   return within < limits.restartBudget
 }
 
-/** The least recently used `running` record with no open leases, or `null`. */
-export function chooseVictim(records: Map<string, ProcessRecord>, now: number, inUseMs: number): string | null {
-  let victimId: string | null = null
-  let victim: ProcessRecord | null = null
-  for (const [id, record] of records) {
-    if (record.state.kind !== "running" || record.leases > 0) continue
-    if (now - record.lastUsedAt < inUseMs) continue
-    if (victim === null || record.lastUsedAt < victim.lastUsedAt) {
-      victimId = id
-      victim = record
-    }
-  }
-  return victimId
+/**
+ * The least recently used `running` record with no open leases, or `null`.
+ * One whose page was closed goes first, however recently it was used.
+ */
+export function chooseVictim(
+  records: Map<string, ProcessRecord>,
+  now: number,
+  inUseMs: number,
+  wasClosed: (id: string) => boolean = () => false,
+): string | null {
+  const free = [...records]
+    .filter(([, record]) => record.state.kind === "running" && record.leases === 0)
+    .map(([id, record]) => ({ id, closed: wasClosed(id), lastUsedAt: record.lastUsedAt }))
+    .filter((one) => one.closed || now - one.lastUsedAt >= inUseMs)
+    .sort((a, b) => Number(b.closed) - Number(a.closed) || a.lastUsedAt - b.lastUsedAt)
+  return free[0]?.id ?? null
 }
 
 /** Whether a record is an idle-timeout reap target: running, unleased, idle for `idleMs`. */
@@ -305,11 +311,11 @@ export function transition(
         case "reap": {
           if (record.leases > 0) return refuse(record, LEASE_HELD_REAP_REFUSAL)
           if (!isReapable(record, event.now, event.idleMs)) return ok(record)
-          return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+          return ok({ ...record, state: { kind: "idle", pausedFor: { unusedMs: event.idleMs } } }, [{ kind: "kill" }])
         }
         case "evict": {
           if (record.leases > 0) return refuse(record, LEASE_HELD_EVICT_REFUSAL)
-          return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+          return ok({ ...record, state: { kind: "idle", pausedFor: "memory" } }, [{ kind: "kill" }])
         }
         default: {
           const _exhaustive: never = event

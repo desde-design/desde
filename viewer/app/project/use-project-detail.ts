@@ -33,13 +33,6 @@ export interface ProjectDetail {
     owner: string
     name: string
     branch: string
-    /**
-     * Whether a push to `branch` is supposed to rebuild. The STORED setting,
-     * which is a narrower fact than it reads as: see `webhooksReachable`
-     * below, without which this flag says "On" on a deployment where no push
-     * can arrive.
-     */
-    autoDeploy?: boolean
   } | null
   repoUrl?: string | null
   /**
@@ -106,12 +99,18 @@ export function useProjectDetail(projectId: string): UseProjectDetailResult {
  * `ProjectView.activeDeployment`), and widening the public projection just
  * to build a link is the wrong trade. A branch link always resolves.
  */
-export function repoSourceBase(detail: ProjectDetail | null): {
+export function repoSourceBase(
+  detail: ProjectDetail | null,
+  branch = detail?.repoConfig?.branch,
+): {
   htmlUrl: string
-  /** The git ref to link against — the built branch. See the note above. */
+  /** The built branch, as it goes in a link. See the note above. */
   ref: string
 } | null {
   const repo = detail?.repoConfig
-  if (!repo) return null
-  return { htmlUrl: `https://github.com/${repo.owner}/${repo.name}`, ref: repo.branch }
+  if (!repo || branch === undefined) return null
+  return {
+    htmlUrl: `https://github.com/${repo.owner}/${repo.name}`,
+    ref: branch.split("/").map(encodeURIComponent).join("/"),
+  }
 }

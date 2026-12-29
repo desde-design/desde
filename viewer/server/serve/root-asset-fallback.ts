@@ -9,6 +9,7 @@ import {
 import { UnsafePathError, type AssetStore } from "../assets/types"
 import type { ViewerConfig } from "../config"
 import type { StorageAdapter } from "../storage/types"
+import { projectAtAddress } from "./branch-address"
 import { allowPrototypeCors } from "./prototype-cors"
 import { verifyPrototypeCapability } from "./prototype-capability"
 import { CAPABILITY_SEGMENT, splitCapabilityPrefix } from "./prototype-capability-path"
@@ -140,7 +141,7 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
       if (referer) {
         const { slug, capability } = refererSlugAndCapability(referer)
         if (slug) {
-          const project = await deps.storage.getProjectBySlug(slug)
+          const project = await projectAtAddress(deps.storage, slug)
           if (project?.activeDeploymentId) {
             // Two ways to authorize the redirect, and they cover two
             // different clients:

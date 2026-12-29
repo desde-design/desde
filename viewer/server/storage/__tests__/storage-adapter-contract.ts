@@ -229,7 +229,6 @@ export function storageAdapterContract(
             installCommand: "npm ci",
             buildCommand: "npm run build",
             outputDir: "dist",
-            autoDeploy: true,
           })
         }
 
@@ -257,7 +256,6 @@ export function storageAdapterContract(
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
-        autoDeploy: true,
       })
       expect((await store.listProjectsByRepo("ACME", "PROTO")).map((p) => p.id)).toEqual([
         project.id,
@@ -558,7 +556,6 @@ export function storageAdapterContract(
           installCommand: "npm ci",
           buildCommand: "npm run build",
           outputDir: "dist",
-          autoDeploy: false,
           ...overrides,
         }
       }
@@ -594,7 +591,7 @@ export function storageAdapterContract(
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         await store.setProjectRepoConfig(project.id, makeConfig({ branch: "main" }))
 
-        const replacement = makeConfig({ branch: "dev", autoDeploy: true, installationId: 999 })
+        const replacement = makeConfig({ branch: "dev", installationId: 999 })
         const replaced = await store.setProjectRepoConfig(project.id, replacement)
 
         expect(replaced.repoConfig).toEqual(replacement)
@@ -764,6 +761,101 @@ export function storageAdapterContract(
         await store.deleteProject(p.id)
         expect(await store.listComments(p.id)).toEqual([])
         expect(await store.getComment(kept.id)).not.toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("keeps the branch a comment was made on, through an edit, a reply and a resolve", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c8", name: "c8", repoUrl: null })
+        const onMain = await store.createComment(p.id, { position, body: "main", author })
+        const onBranch = await store.createComment(p.id, { position, body: "branch", author, branch: "feature/x" })
+        expect([onMain, onBranch].map((c) => [c.branch, c.isBranchDeleted])).toEqual([
+          [null, false],
+          ["feature/x", false],
+        ])
+        await store.updateComment(onBranch.id, { body: "edited", resolved: true })
+        await store.addCommentReply(onBranch.id, { body: "a reply", author })
+        expect((await store.listComments(p.id)).map((c) => c.branch)).toEqual([null, "feature/x"])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("removing a branch marks its comments and keeps their branch", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c9", name: "c9", repoUrl: null })
+        const other = await store.createProject({ slug: "c10", name: "c10", repoUrl: null })
+        await store.addProjectBranch(p.id, "gone")
+        await store.addProjectBranch(other.id, "gone")
+        const comment = (projectId: string, branch?: string) =>
+          store.createComment(projectId, { position, body: "x", author, branch })
+        const [onMain, gone, kept, elsewhere] = [
+          await comment(p.id),
+          await comment(p.id, "gone"),
+          await comment(p.id, "kept"),
+          await comment(other.id, "gone"),
+        ]
+        await store.removeProjectBranch(p.id, "gone")
+        const after = async (id: string) => {
+          const c = await store.getComment(id)
+          return [c?.branch, c?.isBranchDeleted]
+        }
+        expect(await after(gone.id)).toEqual(["gone", true])
+        expect(await after(onMain.id)).toEqual([null, false])
+        expect(await after(kept.id)).toEqual(["kept", false])
+        expect(await after(elsewhere.id)).toEqual(["gone", false])
+
+        // The same name again is a new branch.
+        expect((await comment(p.id, "gone")).isBranchDeleted).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch that was never pushed can't be deleted, so its comments stay with their author", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c11", name: "c11", repoUrl: null })
+        const c = await store.createComment(p.id, { position, body: "x", author, branch: "local" })
+        await store.removeProjectBranch(p.id, "local")
+        expect((await store.getComment(c.id))?.isBranchDeleted).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("moves one person's comments from a branch to its new name, and nobody else's", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c12", name: "c12", repoUrl: null })
+        const other = await store.createProject({ slug: "c13", name: "c13", repoUrl: null })
+        const comment = (projectId: string, branch: string | null, uid = "user:a") =>
+          store.createComment(projectId, { position, body: "x", author: { ...author, uid }, branch })
+        const [mine, theirs, onMain, onOther, elsewhere] = [
+          await comment(p.id, "old"),
+          await comment(p.id, "old", "user:b"),
+          await comment(p.id, null),
+          await comment(p.id, "another"),
+          await comment(other.id, "old"),
+        ]
+        await store.moveComments(p.id, { authorUid: "user:a", from: "old", to: "new" })
+        const branchOf = async (id: string) => (await store.getComment(id))?.branch
+        expect(await branchOf(mine.id)).toBe("new")
+        expect(await branchOf(theirs.id)).toBe("old")
+        expect(await branchOf(onMain.id)).toBeNull()
+        expect(await branchOf(onOther.id)).toBe("another")
+        expect(await branchOf(elsewhere.id)).toBe("old")
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("leaves the comments of an older, deleted branch with the same name where they are", async () => {
+        const store = await fresh()
+        const p = await store.createProject({ slug: "c14", name: "c14", repoUrl: null })
+        const comment = () => store.createComment(p.id, { position, body: "x", author: { ...author, uid: "user:a" }, branch: "old" })
+        const before = await comment()
+        await store.addProjectBranch(p.id, "old")
+        await store.removeProjectBranch(p.id, "old")
+        const after = await comment()
+        await store.moveComments(p.id, { authorUid: "user:a", from: "old", to: "new" })
+        expect(await store.getComment(before.id)).toMatchObject({ branch: "old", isBranchDeleted: true })
+        expect(await store.getComment(after.id)).toMatchObject({ branch: "new", isBranchDeleted: false })
         await store.close()
         await opts.cleanup?.()
       })
@@ -1803,22 +1895,193 @@ export function storageAdapterContract(
       })
     })
 
+    /** MOD-140, Task 25b. Each branch has its own current build. */
+    describe("a build for each branch", () => {
+      async function connected(store: StorageAdapter, slug = "acme", branch = "main", name = "proto") {
+        const project = await store.createProject({ slug, name: "Acme" })
+        await connect(store, project.id, branch, name)
+        return project
+      }
+      const connect = (store: StorageAdapter, projectId: string, branch: string, name = "proto") =>
+        store.setProjectRepoConfig(projectId, {
+          installationId: 1,
+          owner: "acme",
+          name,
+          defaultBranch: "main",
+          branch,
+          installCommand: "npm ci",
+          buildCommand: "npm run build",
+          outputDir: "",
+        })
+      const deployed = (store: StorageAdapter, projectId: string, branch?: string) =>
+        store.createDeployment({ projectId, branch, status: "deployed" })
+
+      it("records the branch of a deployment, and null for an uploaded one", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const pushed = await deployed(store, p.id, "feature/x")
+        const uploaded = await deployed(store, p.id)
+        expect((await store.getDeployment(pushed.id))?.branch).toBe("feature/x")
+        expect((await store.getDeployment(uploaded.id))?.branch).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch's build becomes current for that branch, and the project still opens the main one", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await deployed(store, p.id, "main")
+        await store.activateDeployment(p.id, main.id)
+        const feature = await deployed(store, p.id, "feature/x")
+        expect((await store.activateDeployment(p.id, feature.id)).activatedAt).toBeTypeOf("string")
+
+        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(main.id)
+        const branches = await store.listProjectBranches(p.id)
+        expect(branches.map((b) => [b.branch, b.activeDeploymentId])).toEqual([
+          ["feature/x", feature.id],
+          ["main", main.id],
+        ])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a branch keeps its id from one build to the next, and can be read by it", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.activateDeployment(p.id, (await deployed(store, p.id, "feature/x")).id)
+        const [before] = await store.listProjectBranches(p.id)
+        expect(before.id).toMatch(/^[a-z0-9]{16}$/)
+        const next = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, next.id)
+        expect(await store.getProjectBranch(before.id)).toEqual({ ...before, activeDeploymentId: next.id })
+        expect(await store.getProjectBranch("nope")).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("an upload becomes what the project opens, and leaves the branches alone", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await deployed(store, p.id, "main")
+        await store.activateDeployment(p.id, main.id)
+        const upload = await deployed(store, p.id)
+        await store.activateDeployment(p.id, upload.id)
+        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(upload.id)
+        expect((await store.listProjectBranches(p.id)).map((b) => b.activeDeploymentId)).toEqual([main.id])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("remembers the last push of a branch, with or without a build", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.setBranchPush(p.id, "feature/x", "sha-1")
+        await store.setBranchPush(p.id, "feature/x", "sha-2")
+        expect(await store.listProjectBranches(p.id)).toMatchObject([
+          { projectId: p.id, branch: "feature/x", activeDeploymentId: null, lastPushSha: "sha-2" },
+        ])
+        const build = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, build.id)
+        expect(await store.listProjectBranches(p.id)).toMatchObject([
+          { activeDeploymentId: build.id, lastPushSha: "sha-2" },
+        ])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("adds a branch nothing is known about yet, and changes nothing for one that is there", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        await store.setBranchPush(p.id, "known", "sha-1")
+        for (const branch of ["known", "new", "new"]) await store.addProjectBranch(p.id, branch)
+        expect((await store.listProjectBranches(p.id)).map((b) => [b.branch, b.lastPushSha])).toEqual([["known", "sha-1"], ["new", null]])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("a removed branch is gone, and its deployments stay in the history", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const build = await deployed(store, p.id, "feature/x")
+        await store.activateDeployment(p.id, build.id)
+        await store.removeProjectBranch(p.id, "feature/x")
+        await store.removeProjectBranch(p.id, "never-there")
+        expect(await store.listProjectBranches(p.id)).toEqual([])
+        expect((await store.getDeployment(build.id))?.branch).toBe("feature/x")
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("notes the branches a repo already had once, until another repo is connected", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.recordStartingBranches(p.id, [{ branch: "old", sha: "sha-old" }])
+        expect(await store.hasStartingBranches(p.id)).toBe(true)
+        expect(await store.listProjectBranches(p.id)).toMatchObject([{ branch: "old", lastPushSha: "sha-old" }])
+        await connect(store, p.id, "develop")
+        expect(await store.hasStartingBranches(p.id)).toBe(true)
+        await connect(store, p.id, "develop", "another-repo")
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.recordStartingBranches(p.id, [])
+        await store.clearProjectRepoConfig(p.id)
+        await connect(store, p.id, "develop", "another-repo")
+        expect(await store.hasStartingBranches(p.id)).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("getLatestFinishedDeployment reads what the project opens, or one branch", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const main = await store.createDeployment({ projectId: p.id, branch: "main", status: "failed" })
+        const feature = await store.createDeployment({ projectId: p.id, branch: "feature/x", status: "failed" })
+        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(main.id)
+        expect((await store.getLatestFinishedDeployment(p.id, "feature/x"))?.id).toBe(feature.id)
+        expect(await store.getLatestFinishedDeployment(p.id, "other")).toBeNull()
+        const upload = await deployed(store, p.id)
+        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(upload.id)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("drops a deleted project's branches and leaves another project's alone", async () => {
+        const store = await fresh()
+        const p = await connected(store)
+        const other = await connected(store, "other")
+        await store.setBranchPush(p.id, "feature/x", "sha-1")
+        await store.setBranchPush(other.id, "feature/x", "sha-1")
+        await store.deleteProject(p.id)
+        expect(await store.listProjectBranches(p.id)).toEqual([])
+        expect(await store.listProjectBranches(other.id)).toHaveLength(1)
+        await store.close()
+        await opts.cleanup?.()
+      })
+    })
+
     describe("working versions", () => {
       const at = (second: number): string => `2027-01-01T00:00:${String(second).padStart(2, "0")}.000Z`
 
       it("creates one, updates it, and lists the most recently changed first", async () => {
         const store = await fresh()
-        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main" })
-        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problem: null })
-        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main" })
-        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main" })
+        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main", repo: "acme/web" })
+        expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problems: [], checkedOut: false, syncedAt: null, repo: "acme/web" })
+        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
+        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
         await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
-        const problem = { state: "conflict" as const, files: ["src/App.tsx"], detail: "" }
-        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problem })
-        expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problem })
+        const problems = [{ id: "p1", clone: "one", state: "conflict" as const, files: ["src/App.tsx"], detail: "" }]
+        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problems })
+        expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problems })
         expect(await store.getWorkingVersion("a".repeat(16))).toEqual(updated)
         expect((await store.listWorkingVersions("p1")).map((v) => v.id[0])).toEqual(["a", "b"])
-        expect((await store.updateWorkingVersion("a".repeat(16), { problem: null })).problem).toBeNull()
+        expect((await store.updateWorkingVersion("a".repeat(16), { problems: [] })).problems).toEqual([])
+        await store.updateWorkingVersion("a".repeat(16), { checkedOut: true })
+        await store.updateWorkingVersion("a".repeat(16), { uncommittedFiles: 4 })
+        expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(true)
+        await store.updateWorkingVersion("a".repeat(16), { checkedOut: false })
+        expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(false)
+        await store.updateWorkingVersion("a".repeat(16), { syncedAt: at(3) })
+        expect(await store.getWorkingVersion("a".repeat(16))).toMatchObject({ syncedAt: at(3), updatedAt: at(2) })
         await expect(store.updateWorkingVersion("nope", {})).rejects.toBeInstanceOf(NotFoundError)
         await store.close()
         await opts.cleanup?.()
@@ -1828,11 +2091,21 @@ export function storageAdapterContract(
         const store = await fresh()
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         const id = "a".repeat(16)
-        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main" })
-        const entry = (commitSha: string) => ({ versionId: id, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] })
-        await store.addWorkingVersionEntries([entry("1"), entry("2")])
-        await store.addWorkingVersionEntries([entry("2"), entry("3")])
-        expect((await store.listWorkingVersionEntries(id, 2)).map((e) => e.commitSha)).toEqual(["3", "2"])
+        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
+        const entry = (commitSha: string) => ({
+          ...{ versionId: id, id: `entry ${commitSha}`, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
+          ...{ baseSha: `before ${commitSha}`, said: commitSha === "3" ? "The button is blue." : null, isStopped: commitSha === "2" },
+        })
+        await store.saveWorkingVersionEntries(id, [entry("1"), entry("2")], [])
+        await store.saveWorkingVersionEntries(id, [entry("2"), entry("3")], [])
+        expect(await store.listWorkingVersionEntries(id, 2)).toEqual([entry("3"), entry("2")])
+        expect(await store.getWorkingVersionEntry(id, "entry 3")).toEqual(entry("3"))
+        expect(await store.getWorkingVersionEntry("b".repeat(16), "entry 3")).toBeNull()
+        // A turn that goes on: the same entry, with another commit. It is the newest one now.
+        const more = { ...entry("4"), id: "entry 1" }
+        await store.saveWorkingVersionEntries("b".repeat(16), [{ ...entry("1"), versionId: "b".repeat(16) }], ["entry 2"])
+        await store.saveWorkingVersionEntries(id, [more], ["entry 3", "never there"])
+        expect(await store.listWorkingVersionEntries(id, 9)).toEqual([more, entry("2")])
         await store.deleteProject(project.id)
         expect(await store.getWorkingVersion(id)).toBeNull()
         expect(await store.listWorkingVersionEntries(id, 10)).toEqual([])

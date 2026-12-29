@@ -468,7 +468,8 @@ describe("createPrototypeProcesses", () => {
     now = 5000
     await new Promise((r) => setTimeout(r, 200))
     stop()
-    expect(procs.status("d1").state).toBe("stopped")
+    expect(procs.status("d1")).toEqual({ state: "stopped" })
+    expect(procs.pausedFor("d1")).toEqual({ unusedMs: 1000 })
   })
 
   /**

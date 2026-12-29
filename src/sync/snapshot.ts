@@ -1,8 +1,10 @@
 import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
 import { git, readRef, splitNul, treeOf, tryGit } from "./git"
+import type { EndedTurn } from "./state"
 
-export type EntryKind = "claude" | "hand" | "combined"
+/** `hand-or-claude` is a change outside a turn, when Claude or one of its agents may have made it. */
+export type EntryKind = "claude" | "hand" | "hand-or-claude" | "combined"
 export type SkipReason = "env" | "too-large" | "submodule"
 
 export interface SkippedFile {
@@ -32,7 +34,7 @@ export function isEnvFile(path: string): boolean {
 }
 
 /** Files that differ from HEAD and are not sent: uncommitted `.env` files, big files, repos inside the repo. */
-async function findSkipped(repo: string): Promise<SkippedFile[]> {
+export async function findSkipped(repo: string): Promise<SkippedFile[]> {
   const status = splitNul(
     await git(repo, ["status", "--porcelain=v1", "-z", "-uall", "--no-renames", "--ignored=matching"]),
   )
@@ -118,25 +120,53 @@ export async function minimalParents(repo: string, candidates: (string | null)[]
   return kept
 }
 
+/** What an entry says about the turn that made it. */
+export type TurnWords = Pick<EndedTurn, "said" | "stopped"> & { turn?: string | null }
+
 export async function commitTree(
   repo: string,
   tree: string,
   parents: string[],
   kind: EntryKind,
   head: string,
+  turn: TurnWords | null = null,
 ): Promise<string> {
-  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n`
+  const id = turn?.turn ? `Desde-Turn: ${turn.turn}\n` : ""
+  // Encoded, so that the sentence stays one line of plain letters in every repo's settings.
+  const said = turn?.said ? `Desde-Said: ${encodeURIComponent(turn.said)}\n` : ""
+  const stopped = turn?.stopped ? "Desde-Stopped: yes\n" : ""
+  const message = `Desde ${kind}\n\nDesde-Entry: ${kind}\nDesde-Head: ${head}\n${id}${said}${stopped}`
   return git(repo, ["commit-tree", tree, ...parents.flatMap((p) => ["-p", p])], {
     env: IDENTITY,
     input: message,
   })
 }
 
+/** How far back to look for a turn's own entries. */
+const ENTRIES_OF_A_TURN = 50
+
+/**
+ * True when this turn sent work before it had these words. Claude's sentence
+ * comes at the end, and by then a check may have sent everything.
+ */
+async function hasNewWords(repo: string, last: string, turn: TurnWords | null): Promise<boolean> {
+  if (!turn?.turn || (!turn.said && !turn.stopped)) return false
+  const format = ["Turn", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=)`).join("%x09")
+  const log = await git(repo, ["log", "--first-parent", `--max-count=${ENTRIES_OF_A_TURN}`, `--format=${format}`, last])
+  const newest = log.split("\n").map((line) => line.split("\t")).find(([id]) => id === turn.turn)
+  return newest !== undefined && (newest[1] !== encodeURIComponent(turn.said ?? "") || newest[2] !== (turn.stopped ? "yes" : ""))
+}
+
 /**
  * Saves the current files as an entry. When nothing changed since the last
  * entry and HEAD has not moved, it returns that entry instead of a new one.
  */
-export async function takeSnapshot(repo: string, versionId: string, kind: EntryKind): Promise<Snapshot> {
+export async function takeSnapshot(
+  repo: string,
+  versionId: string,
+  kind: EntryKind,
+  turn: TurnWords | null = null,
+): Promise<Snapshot> {
   for (;;) {
     const skipped = await findSkipped(repo)
     const tree = await withPrivateIndex(repo, (env) => stageAll(repo, env, skipped))
@@ -145,11 +175,12 @@ export async function takeSnapshot(repo: string, versionId: string, kind: EntryK
     if (last !== null && (await treeOf(repo, last)) === tree) {
       if ((await tryGit(repo, ["merge-base", "--is-ancestor", head, last])).code === 0) {
         const recorded = await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Head,valueonly)", last])
-        if (recorded.trim() === head) return { commit: last, tree, skipped }
+        if (recorded.trim() === head && !(await hasNewWords(repo, last, turn))) return { commit: last, tree, skipped }
       }
     }
     const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head])
-    const commit = await commitTree(repo, tree, parents, kind, head)
+    // Nobody was looking before the first one, so it can hold anybody's work.
+    const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head, turn)
     const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""])
     if (moved.code === 0) return { commit, tree, skipped }
   }

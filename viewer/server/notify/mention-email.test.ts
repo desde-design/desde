@@ -26,6 +26,7 @@ const comment: MentionComment = {
   projectId: "30151e43-3bd4-4fcb-90cb-a04bf43218da",
   projectName: "Demo Project",
   projectSlug: "demo-project",
+  branch: null,
 }
 
 describe("mentionEmail", () => {
@@ -51,6 +52,11 @@ describe("mentionEmail", () => {
     // just the bare origin — a recipient clicking through has to land on
     // their comment, not the project-list home page.
     expect(html).toContain("https://app.example.com/project/demo-project?commentId=c-1")
+  })
+
+  it("opens the branch the comment is on", () => {
+    const { html } = mentionEmail({ ...comment, branch: "feat/New card" }, "Bob", "https://app.example.com")
+    expect(html).toContain("https://app.example.com/project/demo-project/feat/New%20card?commentId=c-1")
   })
 
   it("renders the project NAME in the subject and body, never the raw project id (UUID in production)", () => {

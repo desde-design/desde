@@ -4,6 +4,7 @@ import {
   INITIAL_VERSION_FRAME_KEY,
   nextFrameKey,
   nextVersionFrameKey,
+  saysStarting,
   type FrameKeyState,
 } from "../project/frame-key"
 import type { ProcessStatus } from "../../server/serve/prototype-processes"
@@ -139,6 +140,29 @@ describe("nextFrameKey — following the deployment", () => {
   })
 })
 
+describe("saysStarting", () => {
+  const running = (since: string): ProcessStatus => ({ state: "running", port: 4321, since, generation: 1 })
+  const crash = (retryable: boolean): ProcessStatus => ({ state: "crashed", exitCode: 1, restarts: 1, reason: "", retryable, generation: 1 })
+  const after = (...states: [ProcessStatus, waitingForMemory?: boolean][]) =>
+    saysStarting(states.reduce((state, [status, waits]) => nextVersionFrameKey(state, status, waits), INITIAL_VERSION_FRAME_KEY))
+
+  it("is true for a frame that has never had a running prototype", () => {
+    expect(after([starting(1)])).toBe(true)
+    expect(after([stopped], [starting(1)])).toBe(true)
+  })
+  it("is false while the frame still holds an older copy", () => {
+    expect(after([running("a")], [stopped], [starting(2)])).toBe(false)
+  })
+  it("is true for a frame that loaded again, after a crash or to wait for memory", () => {
+    expect(after([running("a")], [crash(true)], [starting(2)])).toBe(true)
+    expect(after([running("a")], [stopped, true], [starting(2)])).toBe(true)
+  })
+  it("is false once it had stopped for good, because the frame says that, or holds an older copy", () => {
+    expect(after([crash(false)], [starting(2)])).toBe(false)
+    expect(after([running("a")], [crash(false)], [starting(2)])).toBe(false)
+  })
+})
+
 /** A working version is started again by a sync, so its page can't wait for a click in the frame. */
 describe("nextVersionFrameKey", () => {
   const runningSince = (since: string, generation = 1): ProcessStatus => ({ state: "running", port: 4321, since, generation })
@@ -175,6 +199,18 @@ describe("nextVersionFrameKey", () => {
   it("changes the key when it runs again after its last try failed", () => {
     const all = keys([runningSince("a"), crashed(1, true), crashed(2, false), starting(3), runningSince("b", 3)])
     expect(all.at(-1)).toBe("b")
+  })
+  it("loads the page that says it waits for memory, once, and leaves the rest to that page", () => {
+    let current = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
+    const step = (state: ProcessStatus, waiting: boolean) => (current = nextVersionFrameKey(current, state, waiting)).key
+    expect(step(stopped, false)).toBe("static")
+    const waits = step(stopped, true)
+    expect(waits).not.toBe("static")
+    expect([step(starting(2), true), step(stopped, true), step(starting(3), false), step(runningSince("b", 3), false)]).toEqual([waits, waits, waits, waits])
+    expect(step(runningSince("c", 4), false)).toBe("c")
+  })
+  it("keeps the frame whose own first request waits for memory", () => {
+    expect(nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, stopped, true)).toBe(INITIAL_VERSION_FRAME_KEY)
   })
   it("keeps the same state when there is nothing to change", () => {
     const state = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))

@@ -1,28 +1,28 @@
-import { Router, type Request } from "express"
+import { Router } from "express"
 import type { AppDeps } from "../create-app"
 import {
+  branchOf,
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
   type ProjectReadPolicy,
 } from "../auth/authorize"
-import { effectiveServeDomain } from "../config"
-import { buildHostAllowlist, isAllowedHost, type HostAllowlist } from "../serve/host-allowlist"
 import { LoopbackPortsExhaustedError } from "../serve/loopback-listeners"
 import {
-  LOOPBACK_HOSTS,
   loopbackBindHostFor,
-  pairedLoopbackHost,
   prototypeAnonymouslyReadable,
-  resolveOrigins,
-  SHELL_ORIGIN_HEADER,
   type PrototypeOriginResponse,
   type PrototypeProcessStatus,
+  type ResolvedOrigins,
 } from "../serve/prototype-origin-resolve"
 import type { ProcessStatus } from "../serve/prototype-processes"
 import { bridgeAssetRelPath } from "../serve/serve-router"
+import { acceptableShellOrigins, createRequestAddress, readStatedShellOrigin } from "../serve/shell-origin"
+import { createShown, versionsCanRun } from "../serve/shown"
+import { shownKey } from "../serve/shown-key"
 import { prototypeOriginFor } from "../serve/subdomain"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../rate-limit"
 import type { DeploymentServe, Project } from "../storage/types"
+import { webhooksReachable } from "../webhook-reachability"
 import { loadDeploymentFailure } from "./deployment-failure-view"
 
 /**
@@ -60,77 +60,17 @@ import { loadDeploymentFailure } from "./deployment-failure-view"
  * is then one of at most four fixed strings, none of which a request can
  * invent.
  *
- * ## The header can never change the MODE
+ * ## The header can't turn a deployed server into a local one
  *
- * The mode comes from `resolveOrigins`, which carries the task 4b rule: a
- * deployed instance reached on its own loopback address is still the
- * deployed shell, and must not flip into loopback mode. The header is
- * consulted ONLY inside the loopback branch, and only to choose among the
- * three loopback spellings. In subdomain and fallback mode the shell origin
- * plays no part in the response at all, so an accepted header there has
- * nothing to change.
+ * The header stands in for the request's own `Host` (`createRequestAddress`),
+ * so `desde.localhost` and `localhost` each get their own kind of address. But
+ * `resolveOrigins` reads the host only when the configured public URL is local:
+ * a deployed server that is asked on its own loopback address stays deployed.
  */
 
 /** Refusals are constants. Neither ever echoes what was rejected. */
 const UNEXPECTED_SHELL_ORIGIN = { error: "Unexpected shell origin" }
 const ORIGIN_UNAVAILABLE = { error: "Prototype origin unavailable" }
-
-/**
- * `scheme://host[:port]` for a URL string, or `null` when it does not parse.
- *
- * Built from `protocol` + `host` rather than read off `URL.origin`, which
- * answers the string `"null"` for a non-special scheme — a value that would
- * then have to be special-cased on both sides of the comparison. `URL.host`
- * already drops a scheme-default port, so `http://localhost:80` and
- * `http://localhost` normalize to the same string, in the set and in the
- * header alike.
- */
-function normalizeOrigin(value: string): string | null {
-  try {
-    const url = new URL(value)
-    return `${url.protocol}//${url.host}`
-  } catch {
-    return null
-  }
-}
-
-/**
- * The closed set of shell origins this route will believe: the three
- * loopback spellings on the port this process listens on, plus the
- * configured public origin.
- *
- * The scheme is always `publicUrl`'s. There is no reliable scheme on the
- * request behind a proxy, and taking it from the header would let a caller
- * choose one — which matters, because `loopback-listeners.ts` refuses to
- * pair an `https:` shell with a listener (an http frame inside an https page
- * is blocked as mixed content, silently).
- *
- * Built once per app, from the same `config` the Host allowlist is built
- * from.
- */
-export function acceptableShellOrigins(config: { publicUrl: string; port: number }): ReadonlySet<string> {
-  const set = new Set<string>()
-  const publicUrl = normalizeOrigin(config.publicUrl)
-  if (publicUrl) set.add(publicUrl)
-  const url = new URL(config.publicUrl)
-  const scheme = url.protocol
-  // A `.localhost` public host without an explicit port is admitted by the
-  // Host allowlist on the config port too (`host-allowlist.ts` treats it as
-  // local), so the shell origin the page then states carries that port and
-  // must be acceptable here as well (final review, P2). Same widening, same
-  // reason: the two must agree on what the shell is.
-  if (url.hostname.toLowerCase().endsWith(".localhost")) {
-    const candidate = normalizeOrigin(`${scheme}//${url.hostname.toLowerCase()}:${config.port}`)
-    if (candidate) set.add(candidate)
-  }
-  for (const spelling of LOOPBACK_HOSTS) {
-    // `LOOPBACK_HOSTS` already spells IPv6 bracketed (`[::1]`), which is the
-    // only form a URL parses.
-    const candidate = normalizeOrigin(`${scheme}//${spelling}:${config.port}`)
-    if (candidate) set.add(candidate)
-  }
-  return set
-}
 
 /**
  * The plain route's 503 shapes. Both name `reason` and `serve`;
@@ -187,12 +127,11 @@ export type PrototypeOriginResult =
 
 interface BuildPrototypeOriginBodyParams {
   deps: AppDeps
-  allowlist: HostAllowlist
   bridgeAssetPath: string
   project: Project
   policy: ProjectReadPolicy
-  requestHost: string | undefined
-  statedOrigin: string | null
+  /** For the address the person opened Desde at. See `createRequestAddress`. */
+  address: ResolvedOrigins
   /**
    * Re-runs the caller's read gate AFTER a loopback listener has been
    * opened (codex round 48). The gate ran before the open, and a rotation
@@ -230,7 +169,7 @@ export class AccessRevokedDuringOpen extends Error {
  * `process` field into the body already in hand instead.
  */
 async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams): Promise<PrototypeOriginResult> {
-  const { deps, allowlist, bridgeAssetPath, project, policy, requestHost, statedOrigin, stillReadable } = params
+  const { deps, bridgeAssetPath, project, policy, address, stillReadable } = params
 
   // Loaded ONCE, before any mode branch, so EVERY mode's answer can state
   // `serve` correctly — subdomain, prototype-origin and fallback used to
@@ -250,33 +189,11 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     deployment && deployment.serve === "server" ? deps.prototypeProcesses.status(deployment.id) : undefined
   const deploymentId = deployment?.id ?? null
 
-  const resolved = resolveOrigins({
-    requestHost,
-    hostAllowed: isAllowedHost(allowlist, requestHost, effectiveServeDomain(deps.config)),
-    // A prototype host never reaches this route: `create-app.ts` mounts the
-    // prototype-host scope and its API fence ahead of the API router, so a
-    // request on a prototype origin is refused before routing. Stated as
-    // `false` rather than recomputed, because there is nothing left here to
-    // compute it from that the fences have not already answered.
-    hostIsPrototype: false,
-    publicUrl: deps.config.publicUrl,
-    serveDomain: deps.config.serveDomain,
-    localServeDomain: deps.config.localServeDomain,
-    loopbackAvailable: deps.config.loopbackAvailable,
-    prototypeOrigin: deps.config.prototypeOrigin,
-    // Read for one thing only: a genuinely detected container binds the
-    // listener to the IPv4 wildcard, so the pairing must not choose
-    // `[::1]`. NOT the same as "a port range is configured" — an operator
-    // can set that by hand on a laptop, where the bind stays loopback and
-    // `[::1]` is fine. See `pairedLoopbackHost`.
-    loopbackBindAllInterfaces: deps.config.loopbackBindAllInterfaces,
-  })
-
   // The resolver reports the serve domain that MADE the mode "subdomain":
   // the configured one, or the local one derived for a `.localhost` shell.
   // Building the origin from it is what lets both share this one branch.
-  const serveDomain = resolved.serveDomain
-  if (resolved.mode === "subdomain" && serveDomain) {
+  const serveDomain = address.serveDomain
+  if (address.mode === "subdomain" && serveDomain) {
     return {
       status: 200,
       deploymentId,
@@ -301,16 +218,16 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   // rule as subdomain: the session cookie is host-only and never reaches the
   // prototype origin, so a private prototype's subresources need a minted
   // capability, carried in the URL PATH (a `dsv_cap` cookie on the shared host
-  // would leak between prototypes). `resolved.prototypeOrigin` is non-null
+  // would leak between prototypes). `address.prototypeOrigin` is non-null
   // exactly when the mode is prototype-origin; the guard states it for the
   // type checker and, defensively, keeps a null from ever building a body.
-  if (resolved.mode === "prototype-origin" && resolved.prototypeOrigin) {
+  if (address.mode === "prototype-origin" && address.prototypeOrigin) {
     return {
       status: 200,
       deploymentId,
       body: {
         mode: "prototype-origin",
-        origin: resolved.prototypeOrigin,
+        origin: address.prototypeOrigin,
         ...(deploymentId ? { deploymentId } : {}),
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
         serve,
@@ -319,32 +236,12 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     }
   }
 
-  // The stated origin and the host paired with it are taken TOGETHER or not
-  // at all. They are two halves of one decision — which loopback spelling
-  // the shell is on, and therefore which one the prototype must not be on —
-  // and a mismatched pair is precisely what would put the prototype back on
-  // the shell's own origin.
-  let shellOrigin = resolved.shellOrigin
-  let prototypeHost = resolved.prototypeHost
-  if (statedOrigin !== null) {
-    // Same bind-all-interfaces fact as the `resolveOrigins` call above, for
-    // the same reason: the shell's stated origin decides the pairing here,
-    // and the pairing must not name `[::1]` when the listener binds the
-    // wildcard.
-    const paired = pairedLoopbackHost(new URL(statedOrigin).hostname, {
-      bindAllInterfaces: deps.config.loopbackBindAllInterfaces,
-    })
-    if (paired !== null) {
-      shellOrigin = statedOrigin
-      prototypeHost = paired
-    }
-  }
-
-  // `resolved.prototypeHost` is non-null exactly when the mode is
+  const { shellOrigin, prototypeHost } = address
+  // `address.prototypeHost` is non-null exactly when the mode is
   // "loopback", so this branch is "fallback" plus the states that cannot
   // occur. Answering "fallback" for those is the safe direction: no
   // listener, no origin, and the shell keeps its path prefix.
-  if (resolved.mode !== "loopback" || prototypeHost === null) {
+  if (address.mode !== "loopback" || prototypeHost === null) {
     return {
       status: 200,
       deploymentId,
@@ -481,40 +378,31 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   }
 }
 
-/**
- * Parses and validates `X-Viewer-Shell-Origin` against the closed set, the
- * same way for both routes below. `ok: false` means "answer 400 with
- * `UNEXPECTED_SHELL_ORIGIN` and go no further" — the header is a statement
- * about the REQUEST, so this always runs before any project lookup.
- */
-export function readStatedShellOrigin(
-  req: Pick<Request, "get">,
-  acceptableOrigins: ReadonlySet<string>,
-): { ok: true; origin: string | null } | { ok: false } {
-  const stated = req.get(SHELL_ORIGIN_HEADER)
-  if (stated === undefined) return { ok: true, origin: null }
-  const normalized = normalizeOrigin(stated)
-  if (normalized === null || !acceptableOrigins.has(normalized)) return { ok: false }
-  return { ok: true, origin: normalized }
-}
-
 // No explicit `Request`/`Response` annotations on the handler below — see the
 // same note in `projects-routes.ts`: typing the params that way widens
 // `req.params` to Express 5's generic `ParamsDictionary`.
 export function createPrototypeOriginRoutes(deps: AppDeps): Router {
   const router = Router()
 
-  // The same two inputs `create-app.ts` builds its allowlist from, so the
-  // verdict this route hands `resolveOrigins` agrees with the middleware that
-  // already admitted the request. Built once, not per request.
-  const allowlist = buildHostAllowlist(deps.config, {
-    allowAnyLoopbackPort: deps.allowAnyLoopbackPort,
-  })
   const acceptableOrigins = acceptableShellOrigins(deps.config)
+  const addressFor = createRequestAddress(deps)
+  const shown = createShown(deps)
   // Where the bridge bundle sits on a prototype origin, for the shell's port
   // probe. The same `?? "dev"` default `create-app.ts` hands the serve
   // router, so the path this route names is the one that router answers.
   const bridgeAssetPath = bridgeAssetRelPath(deps.bridgeVersion ?? "dev")
+
+  /**
+   * Opening a project finds what was pushed to it, at most once a minute, for a
+   * server that GitHub can't reach (X36). The page hears about the new build
+   * from the stream below, so nothing waits for this.
+   */
+  const lookAtGitHub = (projectId: string): void => {
+    void (async () => {
+      const project = await deps.storage.getProject(projectId)
+      if (project) await deps.workingVersions.refresh(project)
+    })().catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
+  }
 
   router.get("/projects/:id/prototype-origin", async (req, res) => {
     // On EVERY response, including the refusals below. The answer names a
@@ -534,21 +422,21 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id))
+    const branch = branchOf(req)
+    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
     if (!access) return
     const { project, policy } = access
+    lookAtGitHub(project.id)
 
     let result: PrototypeOriginResult
     try {
       result = await buildPrototypeOriginBody({
         deps,
-        allowlist,
         bridgeAssetPath,
         project,
         policy,
-        requestHost: req.headers.host,
-        statedOrigin: stated.origin,
-        stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id)).ok,
+        address: addressFor(req),
+        stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id, branch)).ok,
       })
     } catch (error) {
       if (error instanceof AccessRevokedDuringOpen) {
@@ -588,7 +476,15 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
    * deployment) or re-runs the full resolution because the project's active
    * deployment changed under the stream (see `handleProcessStatus` below).
    *
-   * A second event, `deployment-failure`, carries the project's standing
+   * Another event, `shown`, is one word for what the page's link shows now (see
+   * `serve/shown.ts`). A page that was opened with another word asks for its new
+   * content: its first build is there, or its owner has unpushed work again.
+   *
+   * `laptop` says where the reader's own laptop is (see `LaptopState`), so the
+   * page can follow it to another branch. Only somebody who has synced this
+   * project gets it, and only where unpushed work can be shown.
+   *
+   * Another event, `deployment-failure`, carries the project's standing
    * failure or `null`, on connect and whenever one of the project's
    * deployments succeeds or fails (MOD-122). It rides this stream rather than
    * one of its own because a browser allows about six connections per site
@@ -599,7 +495,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
 
     let closed = false
     let unsubscribeProcess: (() => void) | null = null
-    let unsubscribeSettled: (() => void) | null = null
+    let unsubscribeBuilds: (() => void) | null = null
+    let unsubscribeVersions: (() => void) | undefined
     let heartbeat: ReturnType<typeof setInterval> | null = null
     let release: (() => void) | null = null
     const cleanup = (): void => {
@@ -611,10 +508,12 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
         unsubscribeProcess()
         unsubscribeProcess = null
       }
-      if (unsubscribeSettled) {
-        unsubscribeSettled()
-        unsubscribeSettled = null
+      if (unsubscribeBuilds) {
+        unsubscribeBuilds()
+        unsubscribeBuilds = null
       }
+      unsubscribeVersions?.()
+      unsubscribeVersions = undefined
       if (release) {
         release()
         release = null
@@ -635,7 +534,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id))
+    const branch = branchOf(req)
+    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
     if (closed) return
     if (!access) return
     const { project } = access
@@ -667,7 +567,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       return
     }
 
-    const requestHost = req.headers.host
+    lookAtGitHub(project.id)
+    const address = addressFor(req)
 
     res.status(200)
     res.setHeader("Content-Type", "text/event-stream")
@@ -709,17 +610,15 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      * down pass `readableProjectNow`, which also ends the stream.
      */
     const stillReadableAtConnect = async (): Promise<boolean> =>
-      (await resolveProjectReadAccess(deps, req, project.id)).ok
+      (await resolveProjectReadAccess(deps, req, project.id, branch)).ok
     let current: PrototypeOriginResult
     try {
       current = await buildPrototypeOriginBody({
         deps,
-        allowlist,
         bridgeAssetPath,
         project,
         policy,
-        requestHost,
-        statedOrigin: stated.origin,
+        address,
         stillReadable: stillReadableAtConnect,
       })
     } catch (error) {
@@ -799,12 +698,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       try {
         current = await buildPrototypeOriginBody({
           deps,
-          allowlist,
           bridgeAssetPath,
           project: freshProject,
           policy,
-          requestHost,
-          statedOrigin: stated.origin,
+          address,
           stillReadable,
         })
       } catch (error) {
@@ -854,7 +751,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
      */
     const stillReadable = async (): Promise<boolean> => (await readableProjectNow()) !== null
     const readableProjectNow = async (): Promise<Project | null> => {
-      const outcome = await resolveProjectReadAccess(deps, req, project.id)
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) {
         // Ending the stream is not enough (codex round 44): the page keeps
         // the origin it last had, and a pinned loopback request skips this
@@ -864,6 +761,8 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
         // Only the origin THIS stream handed out (codex round 47): a
         // replacement another reader opened after an earlier rotation was
         // never sent here, and retiring it too interrupted them.
+        // A branch that is gone from GitHub: the page then says "not found" too.
+        if (branch !== undefined && !closed) res.write(`event: shown\ndata: ${JSON.stringify(shownKey(null))}\n\n`)
         const revoked = current.status === 200 && current.body.mode === "loopback" ? current.body.origin : null
         endStream()
         if (revoked !== null) {
@@ -945,12 +844,10 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       try {
         next = await buildPrototypeOriginBody({
           deps,
-          allowlist,
           bridgeAssetPath,
           project: freshProject,
           policy,
-          requestHost,
-          statedOrigin: stated.origin,
+          address,
           stillReadable,
         })
       } catch (error) {
@@ -1084,6 +981,42 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       keepListenerAlive()
     }
 
+    let sentShown = ""
+    const sendShown = async (): Promise<void> => {
+      if (closed) return
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
+      // `pollForChanges` ends the stream then.
+      if (!outcome.ok) return
+      const canRun = versionsCanRun(addressFor(req))
+      const key = shownKey(await shown({ ctx: outcome.access.ctx, projectId: project.id, branch, canRun }))
+      if (closed || key === sentShown) return
+      sentShown = key
+      res.write(`event: shown\ndata: ${JSON.stringify(key)}\n\n`)
+    }
+
+    let sentLaptop = "null"
+    const sendLaptop = async (): Promise<void> => {
+      if (closed || !versionsCanRun(addressFor(req))) return
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
+      if (!outcome.ok) return
+      const laptop = JSON.stringify(await deps.workingVersions.laptop(outcome.access.ctx.user, project.id, branch))
+      if (closed || laptop === sentLaptop) return
+      sentLaptop = laptop
+      res.write(`event: laptop\ndata: ${laptop}\n\n`)
+    }
+
+    let sentHistory = "null"
+    /** Tells an open History that the person changed something on this branch. */
+    const sendHistory = async (): Promise<void> => {
+      if (closed) return
+      const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
+      if (!outcome.ok) return
+      const mark = JSON.stringify(await deps.workingVersions.historyMark(outcome.access.ctx.user, project.id, branch))
+      if (closed || mark === sentHistory) return
+      sentHistory = mark
+      res.write(`event: history\ndata: ${mark}\n\n`)
+    }
+
     /**
      * An open review is use. The listener registry reaps a loopback port
      * that saw no prototype request for 30 minutes, and this stream checked
@@ -1122,20 +1055,42 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       if (closed) return
       const freshProject = await readableProjectNow()
       if (closed || !freshProject) return
-      const failure = await loadDeploymentFailure(deps.storage, freshProject)
+      const failure = await loadDeploymentFailure(deps.storage, freshProject, branch)
       if (closed) return
       res.write(`event: deployment-failure\ndata: ${JSON.stringify(failure)}\n\n`)
     }
-    // Subscribed before the first send, so a deployment that settles between
-    // the two is queued behind it rather than missed.
-    unsubscribeSettled =
-      deps.buildChangeBus?.subscribeSettled(project.id, () => enqueue(sendDeploymentFailure)) ?? null
+    /** Everything a push, a build or a sync can change. */
+    const sendNews = (): void => {
+      enqueue(async () => {
+        if (!closed && (await readableProjectNow()) && !closed) res.write("event: builds\ndata: null\n\n")
+      })
+      enqueue(pollForChanges)
+      enqueue(sendShown)
+      enqueue(sendDeploymentFailure)
+    }
+    // Subscribed before the first send, so a build that ends between the two
+    // is queued behind it rather than missed.
+    unsubscribeBuilds =
+      deps.buildChangeBus?.subscribeBuilds(project.id, sendNews) ?? null
+    unsubscribeVersions = deps.workingVersions.subscribe(project.id, () => {
+      // Before `shown`: a page that follows the laptop has no use for new content.
+      enqueue(sendLaptop)
+      enqueue(sendHistory)
+      // Only a branch's link can show somebody's unpushed work.
+      if (branch !== undefined) enqueue(sendShown)
+    })
+    enqueue(sendLaptop)
+    enqueue(sendHistory)
+    enqueue(sendShown)
     enqueue(sendDeploymentFailure)
 
     heartbeat = setInterval(() => {
       if (closed) return
       res.write(": ping\n\n")
+      // GitHub can't tell this server about a push, so an open page keeps looking (X36).
+      if (!webhooksReachable(deps.config.publicUrl)) lookAtGitHub(project.id)
       enqueue(pollForChanges)
+      enqueue(sendShown)
     }, pingMs)
   })
 

@@ -794,6 +794,8 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
     expect(deployment).toEqual({
       id: "deploy-1",
       projectId: "proj-locked",
+      // Migration 15: the branch chosen in the project's settings.
+      branch: "main",
       status: "success",
       commitSha: "abc123",
       buildLog: "build ok",
@@ -840,7 +842,6 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
       installCommand: "npm ci",
       buildCommand: "npm run build",
       outputDir: "dist",
-      autoDeploy: true,
     })
     expect(project?.embeddedId).toBe("embedded-xyz")
 
@@ -901,6 +902,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
     expect(await store.getDeployment("deploy-old")).toEqual({
       id: "deploy-old",
       projectId: "proj-1",
+      branch: null,
       status: "deployed",
       commitSha: "abc123",
       buildLog: "ok",
@@ -1108,5 +1110,221 @@ describe("migration 12: deployments record who started them and why they failed;
     ).map((r) => r.name)
     expect(indexes).toContain("outbox_pending")
     db.close()
+  })
+})
+
+describe("migration 15: a deployment records its branch, and each branch has its own current build", () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+    dirs.length = 0
+  })
+
+  /** Every table the server makes at boot, taken back to version 14, then rows. */
+  async function version14DbPath(): Promise<string> {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-15-"))
+    dirs.push(dir)
+    const dbPath = join(dir, "viewer.db")
+    const db = new DatabaseSync(dbPath)
+    db.exec(`
+      CREATE TABLE users (
+        id TEXT PRIMARY KEY, provider TEXT NOT NULL, provider_user_id TEXT NOT NULL,
+        email TEXT NOT NULL, display_name TEXT NOT NULL, avatar_url TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, repo_url TEXT,
+        visibility TEXT NOT NULL, active_deployment_id TEXT, created_at TEXT NOT NULL
+      );
+      CREATE TABLE project_members (
+        project_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, user_id)
+      );
+      CREATE TABLE deployments (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL, commit_sha TEXT,
+        build_log TEXT NOT NULL, created_at TEXT NOT NULL
+      );
+      CREATE TABLE notification_outbox (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, comment_id TEXT NOT NULL, reply_id TEXT,
+        recipient_ids TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL
+      );
+      CREATE TABLE project_repo_configs (
+        project_id TEXT PRIMARY KEY, installation_id INTEGER NOT NULL, owner TEXT NOT NULL, name TEXT NOT NULL,
+        default_branch TEXT NOT NULL, branch TEXT NOT NULL, install_command TEXT NOT NULL,
+        build_command TEXT NOT NULL, output_dir TEXT NOT NULL, auto_deploy INTEGER NOT NULL
+      );
+    `)
+    runMigrations(db, MIGRATIONS.filter((m) => m.version <= 14))
+    db.exec(`
+      INSERT INTO projects (id, slug, name, access, active_deployment_id, created_at) VALUES
+        ('repo', 'repo', 'Repo', 'invited', 'd1', '2026-02-01T00:00:00.000Z'),
+        ('upload', 'upload', 'Upload', 'invited', 'd3', '2026-02-01T00:00:00.000Z');
+      INSERT INTO project_repo_configs VALUES ('repo', 1, 'acme', 'proto', 'main', 'develop', 'npm ci', 'npm run build', '', 0);
+      INSERT INTO deployments (id, project_id, status, commit_sha, build_log, created_at) VALUES
+        ('d1', 'repo', 'deployed', 'sha-1', '', '2026-02-01T00:00:00.000Z'),
+        ('d2', 'repo', 'failed', 'sha-2', '', '2026-02-02T00:00:00.000Z'),
+        ('d3', 'upload', 'deployed', NULL, '', '2026-02-01T00:00:00.000Z');
+      UPDATE project_repo_configs SET owner = 'Acme';
+      INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at) VALUES
+        ('v1', 'repo', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z'),
+        ('v2', 'upload', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
+    `)
+    db.close()
+    return dbPath
+  }
+
+  it("gives unpushed work the repo its project has, whatever its capitals", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect((await store.getWorkingVersion("v1"))?.repo).toBe("acme/proto")
+    expect((await store.getWorkingVersion("v2"))?.repo).toBeNull()
+    await store.close()
+  })
+
+  it("gives existing deployments the branch chosen in the project's settings, and none where no repo is connected", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect((await store.getDeployment("d1"))?.branch).toBe("develop")
+    expect((await store.getDeployment("d2"))?.branch).toBe("develop")
+    expect((await store.getDeployment("d3"))?.branch).toBeNull()
+    await store.close()
+  })
+
+  it("the chosen branch keeps the build the project opens, and the last commit that was tried", async () => {
+    const store = new SqliteStorage(await version14DbPath())
+    expect(await store.listProjectBranches("repo")).toEqual([
+      { id: expect.stringMatching(/^[a-z0-9]{16}$/), projectId: "repo", branch: "develop", activeDeploymentId: "d1", lastPushSha: "sha-2" },
+    ])
+    expect(await store.listProjectBranches("upload")).toEqual([])
+    expect(await store.hasStartingBranches("repo")).toBe(false)
+    expect((await store.getProject("repo"))?.activeDeploymentId).toBe("d1")
+    await store.close()
+  })
+
+  it("keeps the repository and its settings when the old deploy setting goes", async () => {
+    const dbPath = await version14DbPath()
+    const store = new SqliteStorage(dbPath)
+    expect((await store.getProject("repo"))?.repoConfig).toMatchObject({ owner: "Acme", branch: "develop", buildCommand: "npm run build" })
+    await store.close()
+    const db = new DatabaseSync(dbPath)
+    const columns = db.prepare("SELECT name FROM pragma_table_info('project_repo_configs')").all() as { name: string }[]
+    db.close()
+    expect(columns.map((c) => c.name)).not.toContain("auto_deploy")
+  })
+})
+
+describe("migration 19: a comment records its branch", () => {
+  it("leaves the comments that exist on the main branch", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-19-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE comments DROP COLUMN branch;
+        ALTER TABLE comments DROP COLUMN is_branch_deleted;
+        ALTER TABLE working_versions DROP COLUMN problems;
+        ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        PRAGMA user_version = 18;
+        INSERT INTO comments (id, project_id, number, position, body, author, created_at) VALUES
+          ('c1', 'p1', 1, '{"anchorSelector":"h1","page":"/"}', 'old', '{"uid":"viewer:mo","displayName":"Mo","email":"","photoURL":""}', '2026-02-01T00:00:00.000Z');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.getComment("c1")).toMatchObject({ body: "old", branch: null, isBranchDeleted: false })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 20: each clone has its own sync problem", () => {
+  it("keeps the unpushed work, and starts without problems", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-20-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE working_versions DROP COLUMN problems;
+        ALTER TABLE working_versions ADD COLUMN problem TEXT;
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        PRAGMA user_version = 19;
+        INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at, uncommitted_files, problem) VALUES
+          ('v1', 'p1', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 3, '{"state":"conflict","files":["a.txt"],"detail":""}');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.getWorkingVersion("v1")).toMatchObject({ branch: "main", uncommittedFiles: 3, problems: [] })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 21: an entry keeps what Claude said, and where its lines start", () => {
+  it("keeps the older entries that changed a file, without a sentence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-21-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
+        ALTER TABLE working_version_entries DROP COLUMN base_sha;
+        ALTER TABLE working_version_entries DROP COLUMN said;
+        ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        PRAGMA user_version = 20;
+        INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
+          ('v1', 'c0', 'hand', '2026-01-31T00:00:00.000Z', '[]'),
+          ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+        { commitSha: "c1", files: ["a.txt"], baseSha: null, said: null, isStopped: false },
+      ])
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 22: an entry has a name of its own", () => {
+  it("names the older ones after their commit, and keeps their order", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-22-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        DROP INDEX working_version_entries_by_id;
+        ALTER TABLE working_version_entries DROP COLUMN id;
+        PRAGMA user_version = 21;
+        INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
+          ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]'),
+          ('v1', 'c2', 'hand', '2026-02-02T00:00:00.000Z', '["b.txt"]');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+        { id: "c2", commitSha: "c2" },
+        { id: "c1", commitSha: "c1" },
+      ])
+      expect(await store.getWorkingVersionEntry("v1", "c1")).toMatchObject({ files: ["a.txt"] })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
