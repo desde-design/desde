@@ -1,4 +1,5 @@
-import { Router, type Request } from "express"
+import type { Request } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { hasAdminAuthority, lacksWriteScope, resolveReadContext } from "./authorize"
 import { generateMachineToken } from "./machine-token"
@@ -137,10 +138,8 @@ async function resolveSessionOnlyUser(
  * see `resolveSessionOnlyUser` above for why the admin bearer and PATs are
  * BOTH excluded, not just PATs.
  */
-export function createTokensRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.post("/tokens", async (req, res) => {
+export function createTokensHandlers(deps: AppDeps) {
+  const create: Handler = async (req, res) => {
     const auth = await resolveSessionOnlyUser(deps, req)
     if ("error" in auth) {
       res.status(auth.status).json({ error: auth.error })
@@ -199,9 +198,9 @@ export function createTokensRoutes(deps: AppDeps): Router {
     // The ONLY point in the token's lifecycle where the plaintext is ever
     // sent anywhere — never logged, never persisted (see machine-token.ts).
     res.status(201).json({ token: gen.token, ...toTokenView(created) })
-  })
+  }
 
-  router.get("/tokens", async (req, res) => {
+  const list: Handler = async (req, res) => {
     const auth = await resolveSessionOnlyUser(deps, req)
     if ("error" in auth) {
       res.status(auth.status).json({ error: auth.error })
@@ -209,9 +208,9 @@ export function createTokensRoutes(deps: AppDeps): Router {
     }
     const tokens = await deps.storage.listMachineTokensForUser(auth.user.id)
     res.json({ tokens: tokens.map(toTokenView) })
-  })
+  }
 
-  router.delete("/tokens/:id", async (req, res) => {
+  const remove: Handler<"id"> = async (req, res) => {
     const auth = await resolveSessionOnlyUser(deps, req)
     if ("error" in auth) {
       res.status(auth.status).json({ error: auth.error })
@@ -230,7 +229,7 @@ export function createTokensRoutes(deps: AppDeps): Router {
     }
     await deps.storage.deleteMachineToken(id)
     res.status(204).end()
-  })
+  }
 
   /**
    * Operator-side revocation of EVERY token belonging to one user.
@@ -265,7 +264,7 @@ export function createTokensRoutes(deps: AppDeps): Router {
    * Idempotent, and it does NOT disclose whether the user exists or held any
    * tokens — same no-existence-oracle rule as the DELETE above.
    */
-  router.post("/admin/users/:userId/tokens/revoke-all", async (req, res) => {
+  const revokeAll: Handler<"userId"> = async (req, res) => {
     const ctx = await resolveReadContext(deps, req)
     const isInstanceAdmin =
       !("error" in ctx) && !lacksWriteScope(ctx) && hasAdminAuthority(ctx)
@@ -275,7 +274,7 @@ export function createTokensRoutes(deps: AppDeps): Router {
     }
     await deps.storage.deleteMachineTokensForUser(String(req.params.userId))
     res.status(204).end()
-  })
+  }
 
-  return router
+  return { create, list, remove, revokeAll }
 }

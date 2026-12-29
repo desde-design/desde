@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { Router, type Request, type Response } from "express"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "./authorize"
 import { getCurrentUser } from "./current-user"
@@ -17,7 +18,6 @@ import {
   navigationRequiredPageHtml,
   signInConfirmPageHtml,
 } from "./confirm-page"
-import { registerAuthPageAssets } from "./page-assets"
 import { INVITE_ACCEPT_PATH, SIGN_IN_ACCEPT_PATH, signInUrl } from "./urls"
 import { DEFAULT_RETURN_PATH, safeReturnPath } from "./return-path"
 import { normalizeEmailInput } from "../shared/validate-email"
@@ -310,14 +310,7 @@ async function mintSessionCookieValue(
  * produces. Not a similar one: the same code path, so the two cannot drift
  * apart later either.
  */
-export function createAuthRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  // The illustration and the wordmark's typeface, for the server-rendered
-  // sign-in pages below. Public, credential-free and cacheable, unlike every
-  // other route in this file.
-  registerAuthPageAssets(router)
-
+export function createAuthHandlers(deps: AppDeps) {
   // Always available, GitHub-configured or not: identity resolution no
   // longer depends on GitHub being configured — a session is a capability
   // of the viewer itself (`config.sessionSecret` is always present).
@@ -325,7 +318,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
   // (e.g. Task 4's sign-in chip) distinguish "signed out" from "auth isn't
   // configured on this deployment at all" — `user: null` alone is
   // ambiguous between those two states, `authEnabled` disambiguates it.
-  router.get("/me", async (req, res) => {
+  const me: Handler = async (req, res) => {
     // Phase 3b-2: resolve through `resolveReadContext`, not `getCurrentUser`,
     // so this endpoint obeys the same bearer rules as every other route under
     // `/api/v1/**`. It previously read the cookie ONLY, which made `/me` the
@@ -403,7 +396,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
       emailSignInEnabled: deps.email?.isConfigured() ?? false,
       scopes: ctx.scopes,
     })
-  })
+  }
 
   // Computed once: `publicUrl` is boot-stable (see `GithubRuntime.config`),
   // and every cookie-setting route below needs it — `/auth/local` and
@@ -418,45 +411,43 @@ export function createAuthRoutes(deps: AppDeps): Router {
   // stdout-printed master key, and "must not" has to mean "from the instant
   // the provider exists", not "from the next restart".
   const localToken = deps.localOperatorToken
-  if (localToken) {
-    router.get("/auth/local", async (req, res, next) => {
-      // The inverse of the GitHub guard below, checked FIRST and before any
-      // await: once a real provider exists this route is gone. `next()`, not a
-      // 404 of its own — see the fingerprinting note in this file's doc
-      // comment.
-      if (deps.github.authProvider) {
-        next()
-        return
-      }
-      const supplied = typeof req.query.token === "string" ? req.query.token : ""
-      if (!supplied || !localOperatorTokensMatch(supplied, localToken)) {
-        res.status(401).json({ error: "Invalid sign-in token" })
-        return
-      }
-      const result = await signInLocalOperator(deps.storage, SESSION_MAX_AGE_SECONDS)
-      if (!result.admitted) {
-        // The operator's row was explicitly removed (Members panel, or the
-        // adminToken bearer) — the boot token holder can no longer self-admit
-        // once that happens. Recovery is another admin restoring the row, or
-        // the adminToken bearer acting in its place; there is no third way
-        // back in. Same `/denied` shape every other gate refusal uses, so
-        // this never becomes a membership oracle either.
-        res.redirect(302, "/denied")
-        return
-      }
-      const signed = signSessionId(deps.config.sessionSecret, result.sessionId)
-      res.setHeader(
-        "Set-Cookie",
-        // A sign-in like any other: on http this also clears a tossed
-        // `Domain` copy of the plain cookie name (Task 6).
-        sessionCookieHeaders(signed, {
-          secure,
-          maxAgeSeconds: SESSION_MAX_AGE_SECONDS,
-          publicHostname: new URL(deps.config.publicUrl).hostname,
-        }),
-      )
-      res.redirect(302, "/")
-    })
+  const localSignIn: Handler = async (req, res, next) => {
+    // The inverse of the GitHub guard below, checked FIRST and before any
+    // await: once a real provider exists this route is gone. `next()`, not a
+    // 404 of its own — see the fingerprinting note in this file's doc
+    // comment.
+    if (!localToken || deps.github.authProvider) {
+      next()
+      return
+    }
+    const supplied = typeof req.query.token === "string" ? req.query.token : ""
+    if (!supplied || !localOperatorTokensMatch(supplied, localToken)) {
+      res.status(401).json({ error: "Invalid sign-in token" })
+      return
+    }
+    const result = await signInLocalOperator(deps.storage, SESSION_MAX_AGE_SECONDS)
+    if (!result.admitted) {
+      // The operator's row was explicitly removed (Members panel, or the
+      // adminToken bearer) — the boot token holder can no longer self-admit
+      // once that happens. Recovery is another admin restoring the row, or
+      // the adminToken bearer acting in its place; there is no third way
+      // back in. Same `/denied` shape every other gate refusal uses, so
+      // this never becomes a membership oracle either.
+      res.redirect(302, "/denied")
+      return
+    }
+    const signed = signSessionId(deps.config.sessionSecret, result.sessionId)
+    res.setHeader(
+      "Set-Cookie",
+      // A sign-in like any other: on http this also clears a tossed
+      // `Domain` copy of the plain cookie name (Task 6).
+      sessionCookieHeaders(signed, {
+        secure,
+        maxAgeSeconds: SESSION_MAX_AGE_SECONDS,
+        publicHostname: new URL(deps.config.publicUrl).hostname,
+      }),
+    )
+    res.redirect(302, "/")
   }
 
   // Unconditional, and deliberately so. Signing out needs only the session
@@ -467,7 +458,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
   // way in. That early return is gone now (registration is static, the
   // decision is per-request), but this route must stay outside any provider
   // check for the same reason it was moved.
-  router.post("/auth/logout", async (req, res) => {
+  const signOut: Handler = async (req, res) => {
     // On https the live cookie is `__Host-viewer_session`; read only that name,
     // matching the hard cutover in `getCurrentUser`.
     //
@@ -492,7 +483,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
         : clearSessionCookie({ secure }),
     )
     res.status(204).send()
-  })
+  }
 
   // `publicUrl` is boot-stable (see `GithubRuntime.config`), so the redirect
   // URI can still be computed once, at construction.
@@ -519,7 +510,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
   // route") — this is the one line it names as load-bearing and accidental.
   const redirectUri = `${deps.config.publicUrl}/api/v1/auth/github/callback`
 
-  router.get("/auth/github", (req, res, next) => {
+  const githubSignIn: Handler = (req, res, next) => {
     const provider = deps.github.authProvider
     if (!provider) {
       next()
@@ -549,9 +540,9 @@ export function createAuthRoutes(deps: AppDeps): Router {
         : serializeStateCookie(OAUTH_RETURN_COOKIE_NAME, returnPath, secure),
     )
     res.redirect(302, provider.authorizeUrl(state, redirectUri))
-  })
+  }
 
-  router.get("/auth/github/callback", async (req, res, next) => {
+  const githubCallback: Handler = async (req, res, next) => {
     // Local const, read before this handler's first await — the field is
     // mutable, so narrowing on `deps.github.authProvider` would not survive
     // the `exchangeCode` await below, and a reload mid-callback must not swap
@@ -787,16 +778,16 @@ export function createAuthRoutes(deps: AppDeps): Router {
     // of this handler, so an abandoned or failed flow cannot steer a later
     // sign-in.
     res.redirect(302, safeReturnPath(returnCookie))
-  })
+  }
 
   /**
    * The invite link's landing page. Renders, claims nothing — see
    * `sendSignInConfirmation` and `auth/confirm-page.ts`. The POST below is
    * where acceptance actually happens.
    */
-  router.get("/auth/invite/:token", (req, res) => {
+  const invitePage: Handler<"token"> = (req, res) => {
     sendSignInConfirmation(res, "dsi", String(req.params.token), INVITE_ACCEPT_PATH)
-  })
+  }
 
   /**
    * Invite acceptance (viewer-membership Task 6) — the email lane's
@@ -847,7 +838,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
    * from this route's own creation path — only from an invite that predates
    * an account created some other way.
    */
-  router.post("/auth/invite/:token", async (req, res) => {
+  const acceptInvite: Handler<"token"> = async (req, res) => {
     if (!requireDocumentNavigation(req, res)) return
     const token = String(req.params.token)
     const parsed = parseOneTimeToken(token)
@@ -909,7 +900,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
     const user = admission.user
     res.setHeader("Set-Cookie", await mintSessionCookieValue(deps, user.id))
     res.redirect(302, "/")
-  })
+  }
 
   /**
    * `POST /auth/magic-link` — ask for a sign-in link by email
@@ -985,7 +976,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
    * samples a prober gets, and the per-subject throttle below bounds what they
    * achieve even when they can tell the cases apart.
    */
-  router.post("/auth/magic-link", async (req, res) => {
+  const sendMagicLink: Handler = async (req, res) => {
     // FIRST — see the doc comment. The provider, not `config.email`: it is
     // what can actually send, and answering 202 for a send with nowhere to go
     // would be invisible to everybody by construction.
@@ -1117,15 +1108,15 @@ export function createAuthRoutes(deps: AppDeps): Router {
     }
 
     res.status(202).json({ ok: true })
-  })
+  }
 
   /**
    * The sign-in link's landing page — the invite page's twin. Claims
    * nothing; the POST below redeems.
    */
-  router.get("/auth/signin/:token", (req, res) => {
+  const signInPage: Handler<"token"> = (req, res) => {
     sendSignInConfirmation(res, "dss", String(req.params.token), SIGN_IN_ACCEPT_PATH)
-  })
+  }
 
   /**
    * `POST /auth/signin/:token` — redeem a sign-in link. The GET above renders
@@ -1163,7 +1154,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
    * why a domain rule deleted between mint and click refuses: a minted link is
    * a way to prove control of an address, not a standing grant.
    */
-  router.post("/auth/signin/:token", async (req, res) => {
+  const signIn: Handler<"token"> = async (req, res) => {
     if (!requireDocumentNavigation(req, res)) return
     const token = String(req.params.token)
     const parsed = parseOneTimeToken(token)
@@ -1232,7 +1223,7 @@ export function createAuthRoutes(deps: AppDeps): Router {
 
     res.setHeader("Set-Cookie", await mintSessionCookieValue(deps, admission.user.id))
     res.redirect(302, "/")
-  })
+  }
 
-  return router
+  return { me, localSignIn, signOut, githubSignIn, githubCallback, invitePage, acceptInvite, sendMagicLink, signInPage, signIn }
 }

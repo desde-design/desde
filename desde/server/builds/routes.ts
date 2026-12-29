@@ -1,4 +1,5 @@
-import { Router, type RequestHandler } from "express"
+import type { RequestHandler } from "express"
+import type { Handler } from "../shared/handler"
 import { promises as fs } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -249,13 +250,11 @@ function resolveRootFrom(files: string[], prefix: string, depth: number): Bundle
 // note as projects/routes.ts: typing the params that way widens `req.params`
 // to Express 5's generic `ParamsDictionary`, which fails strict typecheck.
 // Leaving the callbacks untyped lets TS infer the precise per-route params.
-export function createDeploymentsRoutes(
+export function createDeploymentsHandlers(
   deps: AppDeps,
   requireWrite: RequestHandler,
-): Router {
-  const router = Router()
-
-  router.get("/projects/:id/deployments", async (req, res) => {
+) {
+  const list: Handler<"id"> = async (req, res) => {
     // Resolves the caller itself, then hands the read gate to
     // `requireReadableProject` (auth/authorize.ts) — the one implementation of
     // the byte-identical-404 disclosure rule. This route used to inline a COPY
@@ -301,14 +300,14 @@ export function createDeploymentsRoutes(
     res.json({
       deployments: canManage ? deployments : deployments.map(toReaderDeployment),
     })
-  })
+  }
 
   /**
    * Bundle upload — the no-GitHub escape hatch (spec §5). The request
    * body is a gzipped tar of the build output; Phase 3's build runner
    * will reuse this same extract-and-activate path.
    */
-  router.post("/projects/:id/deployments", requireWrite, async (req, res) => {
+  const upload: Handler<"id">[] = [requireWrite, async (req, res) => {
     // Composing the plain `RequestHandler`-typed guard (`requireWrite`) with
     // this route handler widens the inferred `req.params` for the whole
     // handler array back to Express 5's generic `ParamsDictionary` (`string
@@ -548,7 +547,7 @@ export function createDeploymentsRoutes(
       }
       await fail(`Bundle upload failed: ${(error as Error).message}`)
     }
-  })
+  }]
 
-  return router
+  return { list, upload }
 }

@@ -1,4 +1,5 @@
-import { Router, type Request, type Response } from "express"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveSyncUser } from "../auth/authorize"
 import { branchHref } from "../branches/link"
@@ -28,8 +29,7 @@ function readProblem(value: unknown): WorkingVersionProblem | null | undefined {
 }
 
 /** The only API a `sync` token can use. Everything here is about the caller's own work. */
-export function createSyncRoutes(deps: AppDeps): Router {
-  const router = Router()
+export function createSyncHandlers(deps: AppDeps) {
   const { addressOf } = createVersionOrigin(deps)
   const syncer = async (req: Request, res: Response): Promise<User | null> => {
     const user = await resolveSyncUser(deps, req)
@@ -55,7 +55,7 @@ export function createSyncRoutes(deps: AppDeps): Router {
    * Every project with a repo that the caller can open. The laptop looks for a
    * match itself, so the addresses of its other repos never leave it.
    */
-  router.get("/sync/projects", async (req, res) => {
+  const projects: Handler = async (req, res) => {
     const user = await syncer(req, res)
     if (!user) return
     const projects: { id: string; name: string; owner: string; repo: string }[] = []
@@ -64,9 +64,9 @@ export function createSyncRoutes(deps: AppDeps): Router {
       if (project?.repoConfig) projects.push({ id, name: project.name, owner: project.repoConfig.owner, repo: project.repoConfig.name })
     }
     res.json({ projects })
-  })
+  }
 
-  router.post("/sync/versions", async (req, res) => {
+  const createDraft: Handler = async (req, res) => {
     const user = await syncer(req, res)
     if (!user) return
     const { projectId, branch: rawBranch } = (req.body ?? {}) as Record<string, unknown>
@@ -82,10 +82,10 @@ export function createSyncRoutes(deps: AppDeps): Router {
     }
     const version = await deps.workingVersions.findOrCreate(user, project, branch)
     res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
-  })
+  }
 
   /** After a sync: this is the branch the checkout is on now. Answers who else is working on it, the branch's link, the project's name, and for a check the prototype's address. */
-  router.put("/sync/versions/:id/checkout", async (req, res) => {
+  const checkout: Handler<"id"> = async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
     const { left = null, prototype } = (req.body ?? {}) as { left?: unknown; prototype?: unknown }
@@ -100,9 +100,9 @@ export function createSyncRoutes(deps: AppDeps): Router {
       // Only when asked, because it can open a port.
       ...(prototype === true ? { prototype: await addressOf(req, found.version) } : {}),
     })
-  })
+  }
 
-  router.put("/sync/versions/:id/branch", async (req, res) => {
+  const branch: Handler<"id"> = async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
     const branch = readBranch((req.body as { branch?: unknown } | undefined)?.branch)
@@ -112,10 +112,10 @@ export function createSyncRoutes(deps: AppDeps): Router {
     }
     await deps.workingVersions.rename(found.version.id, branch)
     res.status(204).end()
-  })
+  }
 
   /** After a sync: what is wrong in this clone of the repo, or null when nothing is. */
-  router.put("/sync/versions/:id/problem", async (req, res) => {
+  const problem: Handler<"id"> = async (req, res) => {
     const found = await owned(req, res)
     if (!found) return
     const { clone, problem: rawProblem } = (req.body ?? {}) as Record<string, unknown>
@@ -126,6 +126,6 @@ export function createSyncRoutes(deps: AppDeps): Router {
     }
     await deps.workingVersions.report(found.version.id, clone, problem)
     res.status(204).end()
-  })
-  return router
+  }
+  return { projects, createDraft, checkout, branch, problem }
 }

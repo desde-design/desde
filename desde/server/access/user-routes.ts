@@ -1,4 +1,4 @@
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import {
   hasProjectManageAuthority,
@@ -78,10 +78,8 @@ async function toMemberView(
  * for "someone used to be here." See the README for why the no-pending-state
  * scope cut is deliberate, not an oversight.
  */
-export function createMembersRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.get("/projects/:id/members", async (req, res) => {
+export function createMembersHandlers(deps: AppDeps) {
+  const list: Handler<"id"> = async (req, res) => {
     // Resolves the caller itself, then hands the read gate to
     // `requireReadableProject` (auth/authorize.ts) — the one implementation of
     // the byte-identical-404 disclosure rule. This route used to inline a COPY
@@ -133,9 +131,9 @@ export function createMembersRoutes(deps: AppDeps): Router {
     const members = await deps.storage.listProjectMembers(project.id)
     const views = await Promise.all(members.map((m) => toMemberView(deps.storage, m, includeEmail)))
     res.json({ members: views.filter((v): v is MemberView => v !== null) })
-  })
+  }
 
-  router.post("/projects/:id/members", async (req, res) => {
+  const add: Handler<"id"> = async (req, res) => {
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "manage members")
     if (!project) return
 
@@ -175,9 +173,9 @@ export function createMembersRoutes(deps: AppDeps): Router {
     // `includeEmail` is the real disclosure gate — it lists OTHER people.)
     const view = await toMemberView(deps.storage, added, true)
     res.status(201).json(view)
-  })
+  }
 
-  router.delete("/projects/:id/members/:userId", async (req, res) => {
+  const remove: Handler<"id" | "userId"> = async (req, res) => {
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "manage members")
     if (!project) return
     const userId = String(req.params.userId)
@@ -226,7 +224,7 @@ export function createMembersRoutes(deps: AppDeps): Router {
       }
     }
     res.status(204).end()
-  })
+  }
 
-  return router
+  return { list, add, remove }
 }

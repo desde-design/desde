@@ -33,7 +33,8 @@
  * `github-runtime.ts`.
  */
 
-import { Router, type Request, type Response } from "express"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "../auth/authorize"
 import { callerCanSeeInstallation, resolveCallerInstallations } from "../shared/github/caller-installations"
@@ -69,10 +70,8 @@ async function requireSignedInUser(
   return ctx.user
 }
 
-export function createGithubRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.get("/github/installations", async (req, res) => {
+export function createGithubHandlers(deps: AppDeps) {
+  const installations: Handler = async (req, res) => {
     // Read into a local BEFORE the first `await`. `deps.github.appClient` is a
     // mutable property (the manifest flow replaces it mid-process), so
     // TypeScript's narrowing of it does not survive an intervening await —
@@ -122,9 +121,9 @@ export function createGithubRoutes(deps: AppDeps): Router {
       installationsSyncedAt: syncedAt,
       installationsStale: stale,
     })
-  })
+  }
 
-  router.get("/github/installations/:id/repos", async (req, res) => {
+  const repos: Handler<"id"> = async (req, res) => {
     // Same read-before-await rule as the route above.
     const appClient = deps.github.appClient
     if (!appClient) {
@@ -160,7 +159,7 @@ export function createGithubRoutes(deps: AppDeps): Router {
 
     const repos = await appClient.listInstallationRepos(installationId)
     res.json({ configured: true, repos })
-  })
+  }
 
   /**
    * Branch names for ONE repo in an installation, for the connect form's
@@ -180,7 +179,7 @@ export function createGithubRoutes(deps: AppDeps): Router {
    * — one response statement, one code path, so the handler cannot leak
    * which of the two it was.
    */
-  router.get("/github/installations/:id/repos/:owner/:name/branches", async (req, res) => {
+  const repoBranches: Handler<"id" | "owner" | "name"> = async (req, res) => {
     // Same read-before-await rule as the routes above.
     const appClient = deps.github.appClient
     if (!appClient) {
@@ -216,7 +215,7 @@ export function createGithubRoutes(deps: AppDeps): Router {
 
     const branches = await appClient.listBranches(installationId, owner, name)
     res.json({ configured: true, branches })
-  })
+  }
 
-  return router
+  return { installations, repos, repoBranches }
 }

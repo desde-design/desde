@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
-import { Router, type Request, type Response } from "express"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "../auth/authorize"
 import { generateMachineToken } from "../auth/machine-token"
@@ -24,8 +25,7 @@ interface Pending {
  * a token. The code is useless without the secret only that plugin has, so a
  * link sent by somebody else can't get a token.
  */
-export function createConnectRoutes(deps: AppDeps): Router {
-  const router = Router()
+export function createConnectHandlers(deps: AppDeps) {
   const pending = new Map<string, Pending>()
 
   const person = async (req: Request, res: Response): Promise<User | null> => {
@@ -37,12 +37,12 @@ export function createConnectRoutes(deps: AppDeps): Router {
     return ctx.user
   }
 
-  router.get("/connect/account", async (req, res) => {
+  const account: Handler = async (req, res) => {
     const user = await person(req, res)
     if (user) res.json({ name: user.displayName, canSync: maySync(user) })
-  })
+  }
 
-  router.post("/connect/approve", async (req, res) => {
+  const approve: Handler = async (req, res) => {
     const user = await person(req, res)
     if (!user) return
     const { challenge, device } = (req.body ?? {}) as Record<string, unknown>
@@ -63,9 +63,9 @@ export function createConnectRoutes(deps: AppDeps): Router {
       expiresAt: Date.now() + CODE_TTL_MS,
     })
     res.json({ code })
-  })
+  }
 
-  router.post("/connect/token", async (req, res) => {
+  const token: Handler = async (req, res) => {
     const { code, verifier } = (req.body ?? {}) as Record<string, unknown>
     const entry = typeof code === "string" ? pending.get(code) : undefined
     if (typeof code === "string") pending.delete(code)
@@ -85,6 +85,6 @@ export function createConnectRoutes(deps: AppDeps): Router {
       expiresAt: new Date(Date.now() + TOKEN_DAYS * 24 * 60 * 60_000).toISOString(),
     })
     res.json({ token: made.token })
-  })
-  return router
+  }
+  return { account, approve, token }
 }

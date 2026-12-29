@@ -1,4 +1,5 @@
-import { Router, type RequestHandler, type Response } from "express"
+import type { RequestHandler, Response } from "express"
+import type { Handler } from "../shared/handler"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { AppDeps } from "../create-app"
@@ -360,16 +361,14 @@ async function rotateProjectListeners(deps: Pick<AppDeps, "prototypeListeners">,
   }
 }
 
-export function createProjectsRoutes(
+export function createProjectsHandlers(
   deps: AppDeps,
   requireWrite: RequestHandler,
-): Router {
-  const router = Router()
-
+) {
   // Filters rather than 404s: an unreadable project is simply absent from
   // the list (see authorize.ts — a 403/omission distinction doesn't apply
   // to a list endpoint the way it does to a by-id lookup).
-  router.get("/projects", async (req, res) => {
+  const list: Handler = async (req, res) => {
     // Optional repo filter, used by the Editor to fetch the candidates behind
     // an `ambiguous` resolution. Parsed with this module's own
     // `parseRepoRemote` so there is ONE remote-parsing rule and it lives on
@@ -419,9 +418,9 @@ export function createProjectsRoutes(
     // Instance-wide, not per-project — read once for the whole response
     // rather than inside the loop, same reasoning as `policy` above.
     res.json({ projects: readable, publicLinksEnabled: policy.allowPublicLinks })
-  })
+  }
 
-  router.get("/projects/:id", async (req, res) => {
+  const read: Handler<"id"> = async (req, res) => {
     // ONE read of the caller and ONE read of the instance policy (M2 review
     // fix). This route previously called `requireProjectRead` (which resolves
     // the caller and loads the policy internally), then re-resolved the caller
@@ -479,7 +478,7 @@ export function createProjectsRoutes(
       // add to it for a surface that only managers can see.
       ...(includePrivate ? { webhooksReachable: webhooksReachable(deps.config.publicUrl) } : {}),
     })
-  })
+  }
 
   /**
    * Reconcile a checkout against this viewer's projects — the protocol the
@@ -493,7 +492,7 @@ export function createProjectsRoutes(
    * Editor could not prevent a duplicate project without first being signed
    * in, which is exactly the collision this exists to avoid.
    */
-  router.post("/projects/resolve", async (req, res) => {
+  const resolve: Handler = async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const embeddedId = typeof body.embeddedId === "string" ? body.embeddedId.trim() : ""
     const remoteUrl = typeof body.remoteUrl === "string" ? body.remoteUrl.trim() : ""
@@ -525,9 +524,9 @@ export function createProjectsRoutes(
         { byEmbeddedId, byRepo },
       ),
     )
-  })
+  }
 
-  router.post("/projects", requireWrite, async (req, res) => {
+  const create: Handler[] = [requireWrite, async (req, res) => {
     const { slug: requestedSlug, name, repoUrl, access } = req.body ?? {}
 
     if (typeof name !== "string" || name.trim() === "") {
@@ -667,9 +666,9 @@ export function createProjectsRoutes(
       }
       throw error
     }
-  })
+  }]
 
-  router.patch("/projects/:id", requireWrite, async (req, res) => {
+  const change: Handler<"id">[] = [requireWrite, async (req, res) => {
     const { name, repoUrl, access } = req.body ?? {}
     if (access !== undefined && !ACCESS_VALUES.includes(access)) {
       res.status(400).json({ error: `access must be one of ${ACCESS_VALUES.join(", ")}` })
@@ -722,7 +721,7 @@ export function createProjectsRoutes(
       }
       throw error
     }
-  })
+  }]
 
   // Task 11: route-only — the delete UI comes with Task 12. DB rows cascade
   // via `storage.deleteProject` (comments, deployments, participants, the
@@ -731,7 +730,7 @@ export function createProjectsRoutes(
   // built-prototype ASSET directories on disk are a separate store keyed by
   // deployment id, so this route reclaims them itself below, AFTER the DB
   // delete has actually committed.
-  router.delete("/projects/:id", async (req, res) => {
+  const remove: Handler<"id"> = async (req, res) => {
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "delete this project")
     if (!project) return
     // Fix wave 10, item 2: the whole body below runs under the project's
@@ -853,7 +852,7 @@ export function createProjectsRoutes(
       })
       res.status(204).end()
     })
-  })
+  }
 
-  return router
+  return { list, read, resolve, create, change, remove }
 }

@@ -1,4 +1,5 @@
-import { Router, type Request, type Response } from "express"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveProjectName } from "../shared/notify/outbox-drain"
 import { unsubscribeConfirmationHtml, verifyUnsubscribeToken } from "./mention-email"
@@ -54,13 +55,11 @@ async function handleUnsubscribe(deps: AppDeps, req: Request, res: Response): Pr
   res.status(200).type("html").send(html)
 }
 
-export function createUnsubscribeRoutes(deps: AppDeps): Router {
-  const router = Router()
-
+export function createUnsubscribeHandlers(deps: AppDeps) {
   // `GET /api/v1/unsubscribe?token=…[&scope=global]` — the link every
   // mention email's footer points at (clicked from a browser or a plain
   // email client).
-  router.get("/unsubscribe", (req: Request, res: Response) => handleUnsubscribe(deps, req, res))
+  const page: Handler = (req: Request, res: Response) => handleUnsubscribe(deps, req, res)
 
   // `POST /api/v1/unsubscribe?token=…` — RFC 8058 one-click unsubscribe.
   // `smtp-email-provider.ts` advertises `List-Unsubscribe-Post:
@@ -70,7 +69,7 @@ export function createUnsubscribeRoutes(deps: AppDeps): Router {
   // silently failed (Fix 4, phase-2b-2 review). Shares the exact same
   // handler as GET: the token lives in the query string either way, and
   // nothing here reads the request body.
-  router.post("/unsubscribe", (req: Request, res: Response) => handleUnsubscribe(deps, req, res))
+  const oneClick: Handler = (req: Request, res: Response) => handleUnsubscribe(deps, req, res)
 
-  return router
+  return { page, oneClick }
 }

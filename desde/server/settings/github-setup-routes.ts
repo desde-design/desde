@@ -107,7 +107,8 @@
  */
 
 import { createPrivateKey, randomUUID } from "node:crypto"
-import { Router, type NextFunction, type Request, type RequestHandler, type Response } from "express"
+import type { NextFunction, Request, RequestHandler, Response } from "express"
+import type { Handler } from "../shared/handler"
 import { loadConfig, type ViewerConfig } from "../config"
 import type { AppDeps } from "../create-app"
 import { hasAdminAuthority, resolveReadContext } from "../auth/authorize"
@@ -486,8 +487,7 @@ function requireOperator(deps: AppDeps): RequestHandler {
   }
 }
 
-export function createSetupRoutes(deps: AppDeps): Router {
-  const router = Router()
+export function createSetupHandlers(deps: AppDeps) {
   // `publicUrl` is boot-stable (see `GithubRuntime.config`), so both the
   // cookie's Secure flag and every URL in the manifest can be settled here.
   const publicUrl = deps.config.publicUrl
@@ -499,7 +499,7 @@ export function createSetupRoutes(deps: AppDeps): Router {
     deps.exchangeManifestCode ??
     ((code: string) => exchangeManifestCodeWithGitHub(code, resolveApiBaseUrl(deps.github.config)))
 
-  router.get("/setup/github/manifest", operator, (req, res) => {
+  const manifest: Handler[] = [operator, (req, res) => {
     // The LIVE config, not `deps.config`. After a completed manifest flow the
     // boot snapshot still says "no App", and answering off it would offer a
     // second App to anyone who reloaded the setup page without restarting —
@@ -527,9 +527,9 @@ export function createSetupRoutes(deps: AppDeps): Router {
     res.setHeader("Cache-Control", "private, no-store")
     res.setHeader("Vary", "Cookie, Authorization")
     res.json({ manifest: buildAppManifest(publicUrl), state })
-  })
+  }]
 
-  router.get("/setup/github/callback", clearSetupState(secure), operator, async (req, res) => {
+  const callback: Handler[] = [clearSetupState(secure), operator, async (req, res) => {
     if (deps.github.config.githubApp) {
       // A replayed or concurrent callback. Refusing rather than overwriting:
       // the credentials on disk are backing a live App the operator has
@@ -629,7 +629,7 @@ export function createSetupRoutes(deps: AppDeps): Router {
         ? `https://github.com/apps/${encodeURIComponent(conversion.slug)}/installations/new`
         : returnPath,
     )
-  })
+  }]
 
-  return router
+  return { manifest, callback }
 }

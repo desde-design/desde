@@ -37,8 +37,8 @@
 
 import { readFile } from "node:fs/promises"
 import path from "node:path"
-import type { Request, Response, Router } from "express"
-import { WORDMARK_PNG_PATH } from "./auth-constants"
+import type { Request, Response } from "express"
+import type { Handler } from "../shared/handler"
 
 /**
  * Where the repo root sits relative to this file, at runtime.
@@ -82,7 +82,6 @@ const WORDMARK_PNG = path.join(import.meta.dirname, "images", "wordmark-email.pn
  * path has a second reader — the emails — and so is declared once in
  * `auth/auth-constants.ts`. See that constant for why it lives over there.
  */
-const WORDMARK_PNG_ROUTE = WORDMARK_PNG_PATH.replace(/^\/api\/v1/, "")
 
 /**
  * The absolute paths the pages reference. Absolute rather than relative
@@ -184,12 +183,9 @@ function cacheAsPublicAsset(res: Response): void {
   res.removeHeader("Vary")
 }
 
-/**
- * Mounts every asset route. Called from `createAuthRoutes`, so they live
- * beside the pages that reference them and share their `/api/v1` prefix.
- */
-export function registerAuthPageAssets(router: Router): void {
-  router.get("/auth/page-asset/portal.svg", async (_req: Request, res: Response) => {
+/** The pictures and the font of the sign-in pages. */
+export function createPageAssetHandlers() {
+  const portal: Handler = async (_req: Request, res: Response) => {
     const svg = await readPortalSvg()
     if (svg === null) {
       res.status(404).end()
@@ -197,9 +193,9 @@ export function registerAuthPageAssets(router: Router): void {
     }
     cacheAsPublicAsset(res)
     res.type("image/svg+xml").send(svg)
-  })
+  }
 
-  router.get("/auth/page-asset/cats.svg", async (_req: Request, res: Response) => {
+  const cats: Handler = async (_req: Request, res: Response) => {
     const svg = await readCatsSvg()
     if (svg === null) {
       res.status(404).end()
@@ -207,9 +203,9 @@ export function registerAuthPageAssets(router: Router): void {
     }
     cacheAsPublicAsset(res)
     res.type("image/svg+xml").send(svg)
-  })
+  }
 
-  router.get(WORDMARK_PNG_ROUTE, async (_req: Request, res: Response) => {
+  const wordmark: Handler = async (_req: Request, res: Response) => {
     const png = await readWordmarkPng()
     if (png === null) {
       res.status(404).end()
@@ -217,9 +213,9 @@ export function registerAuthPageAssets(router: Router): void {
     }
     cacheAsPublicAsset(res)
     res.type("image/png").send(png)
-  })
+  }
 
-  router.get("/auth/page-asset/wordmark.woff2", async (_req: Request, res: Response) => {
+  const wordmarkFont: Handler = async (_req: Request, res: Response) => {
     const font = await readWordmarkFont()
     if (font === null) {
       res.status(404).end()
@@ -227,5 +223,6 @@ export function registerAuthPageAssets(router: Router): void {
     }
     cacheAsPublicAsset(res)
     res.type("font/woff2").send(font)
-  })
+  }
+  return { portal, cats, wordmark, wordmarkFont }
 }

@@ -2,16 +2,14 @@
  * `POST /projects/:id/deployments/build` — trigger a build of the connected
  * repository. Push-webhook triggering is Phase 3c-3; this is the manual lane.
  */
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { getRequestContext, requireProjectManage, requireProjectManageRead } from "../auth/authorize"
 import { BuildInProgressError, BuildQueueFullError } from "./build-queue"
 import { projectAtBranch } from "../branches/pushed"
 
-export function createBuildRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.post("/projects/:id/deployments/build", async (req, res) => {
+export function createBuildHandlers(deps: AppDeps) {
+  const start: Handler<"id"> = async (req, res) => {
     // Manage authority AND write scope. Starting a build mutates state (it
     // creates a deployment and can replace what is served at /p/{slug}/), so
     // it takes the mutating gate — Phase 3b-2's rule that scope is checked
@@ -84,7 +82,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
       console.error(`[viewer] could not start build for project ${project.id}:`, error)
       res.status(500).json({ error: "Could not start the build" })
     }
-  })
+  }
 
   /**
    * SSE stream of a deployment's build log.
@@ -96,7 +94,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
    * clean them up (a leaked listener plus a repeating timer per request).
    * `cleanup()` is idempotent so more than one path may reach it.
    */
-  router.get("/deployments/:id/log/stream", async (req, res) => {
+  const liveLog: Handler<"id"> = async (req, res) => {
     let closed = false
     let unsubscribe: (() => void) | null = null
     let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -190,14 +188,14 @@ export function createBuildRoutes(deps: AppDeps): Router {
       if (!closed) res.write(": ping\n\n")
     }, 25_000)
     await send()
-  })
+  }
 
   /**
    * A server prototype's stdout/stderr, from the process manager's ring
    * buffer. Gated exactly like the build log: it carries whatever the app
    * prints, which on a private repo is nobody else's business.
    */
-  router.get("/deployments/:id/server-log", async (req, res) => {
+  const serverLog: Handler<"id"> = async (req, res) => {
     const deploymentId = String(req.params.id)
     const deployment = await deps.storage.getDeployment(deploymentId)
     const project = deployment
@@ -216,7 +214,7 @@ export function createBuildRoutes(deps: AppDeps): Router {
       log: deps.prototypeProcesses.serverLog(deployment.id),
       status: deps.prototypeProcesses.status(deployment.id),
     })
-  })
+  }
 
-  return router
+  return { start, liveLog, serverLog }
 }

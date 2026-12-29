@@ -1,4 +1,4 @@
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { Comment, CommentAuthor, CommentPosition, CommentReply } from "@/types/bridge"
 import type { AppDeps } from "../create-app"
 import {
@@ -465,8 +465,7 @@ async function mayMutateCommentContent(
 // that's the anonymous-review product, not an oversight. See
 // `lacksWriteScope` for why refusing a read-PAT is not stricter than
 // refusing nobody.
-export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeBus }): Router {
-  const router = Router()
+export function createCommentsHandlers(deps: AppDeps & { changeBus: CommentChangeBus }) {
   // Per-router state, so each `createApp` (and therefore each test) gets its
   // own budget rather than sharing a module-level one.
   // Per-router, like the notification budget below: each createApp (and so
@@ -484,7 +483,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     return (await (await commentAccess(deps.storage, ctx, project)).mayRead(comment)) ? comment : null
   }
 
-  router.get("/projects/:id/comments", async (req, res) => {
+  const list: Handler<"id"> = async (req, res) => {
     const project = await requireProjectRead(deps, req, res, String(req.params.id))
     if (!project) return
     // Re-resolved for the FIELD decision only — see `field-visibility.ts`.
@@ -502,9 +501,9 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     const includeEmails = await isProjectInsider(deps.storage, ctx, project.id)
     const comments = await access.list(branch)
     res.json({ comments: comments.map((c) => toCommentView(c, includeEmails)) })
-  })
+  }
 
-  router.post("/projects/:id/comments", async (req, res) => {
+  const create: Handler<"id"> = async (req, res) => {
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
@@ -547,11 +546,11 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       comment.author.email,
     )
     res.status(201).json(toCommentView(comment, await isProjectInsider(deps.storage, ctx, project.id)))
-  })
+  }
 
   // Registered BEFORE the `:commentId` routes below so "stream" is not
   // captured as a comment id.
-  router.get("/projects/:id/comments/stream", async (req, res) => {
+  const live: Handler<"id"> = async (req, res) => {
     // A client can disconnect at ANY point — before, during, or after the
     // `getProject` await below — and the response's `close` event fires
     // exactly once whenever that happens. Registering the listener (and the
@@ -688,9 +687,9 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
     // The first push of a branch opens its comments to everyone who can open it.
     if (deps.buildChangeBus) unsubscribe.push(deps.buildChangeBus.subscribeBuilds(project.id, look))
     heartbeat = setInterval(() => res.write(`: ping\n\n`), 25_000)
-  })
+  }
 
-  router.patch("/projects/:id/comments/:commentId", async (req, res) => {
+  const change: Handler<"id" | "commentId"> = async (req, res) => {
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
@@ -736,9 +735,9 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       }
       throw updateError
     }
-  })
+  }
 
-  router.post("/projects/:id/comments/:commentId/replies", async (req, res) => {
+  const reply: Handler<"id" | "commentId"> = async (req, res) => {
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
@@ -793,9 +792,9 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       }
       throw replyError
     }
-  })
+  }
 
-  router.delete("/projects/:id/comments/:commentId", async (req, res) => {
+  const remove: Handler<"id" | "commentId"> = async (req, res) => {
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
@@ -823,7 +822,7 @@ export function createCommentsRoutes(deps: AppDeps & { changeBus: CommentChangeB
       }
       throw deleteError
     }
-  })
+  }
 
-  return router
+  return { list, create, live, change, reply, remove }
 }

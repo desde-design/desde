@@ -8,7 +8,7 @@
  * downstream (which project, which branch, whether to build) is derived from
  * a payload we have already proven GitHub wrote.
  */
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { AppDeps, RawBodyRequest } from "../create-app"
 import type { Project } from "../shared/storage/types"
@@ -76,9 +76,7 @@ async function pusherUserId(deps: AppDeps, payload: Record<string, unknown>): Pr
   return (await deps.storage.getUserByProviderIdentity("github", String(id)))?.id ?? null
 }
 
-export function createWebhookRoutes(deps: AppDeps): Router {
-  const router = Router()
-
+export function createWebhookHandlers(deps: AppDeps) {
   // K05: scoped to this router instance (fresh per `createApp` call, same
   // lifetime as `build-queue.ts`'s `inFlight` map), not module-level — a
   // module-level Set would leak delivery ids across every test's `createApp`
@@ -95,9 +93,7 @@ export function createWebhookRoutes(deps: AppDeps): Router {
     }
   }
 
-  router.post(
-    "/webhooks/github",
-    async (req, res) => {
+  const githubPush: Handler = async (req, res) => {
       // `deps.github.config`, NOT `deps.config`: the latter is the boot-time
       // snapshot, and an App provisioned through the manifest flow writes its
       // webhook secret mid-process. Reading the snapshot would 503 every push
@@ -259,8 +255,7 @@ export function createWebhookRoutes(deps: AppDeps): Router {
       // prominently, and "no project is wired to this repo" is not an error
       // an operator should have to chase in the deliveries tab.
       res.json({ ok: true, matched: matches.length, started: count("started"), waiting: count("waiting") })
-    },
-  )
+    }
 
-  return router
+  return { githubPush }
 }

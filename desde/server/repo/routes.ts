@@ -11,7 +11,7 @@
  * permit managing projects — none of that is re-implemented here.
  */
 
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { getRequestContext, hasAdminAuthority, requireProjectManage, resolveReadContext } from "../auth/authorize"
 import { callerCanSeeInstallation, filterReposForCaller } from "../shared/github/caller-installations"
@@ -176,10 +176,8 @@ function validateOutputDir(v: unknown): string | null {
   return null
 }
 
-export function createProjectRepoRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.put("/projects/:id/repo", async (req, res) => {
+export function createProjectRepoHandlers(deps: AppDeps) {
+  const connect: Handler<"id"> = async (req, res) => {
     // Security gate FIRST, unconditionally — before this route says
     // anything about whether the GitHub App is even configured. A caller
     // who isn't the project's owner/admin must get the exact same 403/404
@@ -424,7 +422,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       }
       throw error
     }
-  })
+  }
 
   // Deliberately does NOT gate on `deps.github.appClient` being configured:
   // clearing a repo config is a pure storage operation (no GitHub API call
@@ -432,7 +430,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
   // still be disconnectable after an operator later removes the App
   // credentials. Gating this on configuration would strand that project's
   // stale config with no way to clear it short of editing the database.
-  router.delete("/projects/:id/repo", async (req, res) => {
+  const disconnect: Handler<"id"> = async (req, res) => {
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "disconnect a repository")
     if (!project) return
 
@@ -451,7 +449,7 @@ export function createProjectRepoRoutes(deps: AppDeps): Router {
       throw error
     }
     res.status(204).end()
-  })
+  }
 
-  return router
+  return { connect, disconnect }
 }

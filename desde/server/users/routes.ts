@@ -1,30 +1,17 @@
-import { Router, type Response } from "express"
+import { isInstanceRole, ROLE_ERROR } from "./role"
+import { rotateAllListeners } from "../serve/rotate-listeners"
+import type { Response } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { requireInstanceAdmin } from "../auth/authorize"
-import { loadRuntimeConfig, updateRuntimeConfig } from "../runtime-config"
 import { revokeAllCredentials } from "../auth/credential-revocation"
 import { generateOneTimeToken } from "../auth/one-time-token"
 import { isLocalOperatorUser } from "../auth/local-operator"
 import { ADMIN_SIGN_IN_LINK_TTL_HOURS } from "../auth/auth-constants"
-import {
-  ALLOW_ANONYMOUS_COMMENTS_KEY,
-  ALLOW_PUBLIC_LINKS_KEY,
-  getAllowAnonymousComments,
-  getAllowPublicLinks,
-  invalidateInstanceSettingsCache,
-} from "../settings/instance-settings"
 import { inviteEmail } from "../auth/email"
 import { inviteAcceptUrl, signInUrl } from "../auth/urls"
 import { normalizeEmailInput } from "../shared/validate-email"
-import type { DomainRule, InstanceInvite, InstanceRole, User, UserStatus } from "../shared/storage/types"
-
-const ROLES: readonly InstanceRole[] = ["admin", "editor", "viewer"]
-
-function isInstanceRole(v: unknown): v is InstanceRole {
-  return typeof v === "string" && (ROLES as readonly string[]).includes(v)
-}
-
-const ROLE_ERROR = `role must be one of ${ROLES.join(", ")}`
+import type { InstanceInvite, InstanceRole, User, UserStatus } from "../shared/storage/types"
 
 /** The exact 409 body the last-admin guard uses on BOTH the demote and the
  * remove path. Not "an instance must keep…" — "instance" is our deployment
@@ -310,63 +297,10 @@ async function sendInviteEmail(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Domain rules
-// ---------------------------------------------------------------------------
-
-const MAX_DOMAIN_CHARS = 253
-
-/**
- * Route-level input shape, distinct from the STORAGE-level normalization
- * `setDomainRule`/`removeDomainRule` already apply (they lowercase
- * internally — see `in-memory-storage.ts`). This rejects a malformed value
- * outright rather than silently normalizing it, so an admin who fat-fingers
- * `Example.com` gets a 400 telling them so instead of a rule that quietly
- * saved as `example.com` with no confirmation of what was stored.
- */
-function isValidDomainParam(domain: string): boolean {
-  if (domain.length === 0 || domain.length > MAX_DOMAIN_CHARS) return false
-  if (domain !== domain.toLowerCase()) return false
-  if (domain.includes("@")) return false
-  if (!domain.includes(".")) return false
-  return true
-}
-
-// ---------------------------------------------------------------------------
-// Settings
-// ---------------------------------------------------------------------------
-
-/*
- * `ALLOW_PUBLIC_LINKS_KEY` and `getAllowPublicLinks` live in
- * `../instance-settings.ts`, not here. This route READS and WRITES the
- * setting; `canReadProject` ENFORCES it. A private copy in this file is how
- * the panel and the rule get to disagree about what a stored value means —
- * so there is one reader, imported by both.
- */
-
-/**
- * `/api/v1/instance/**` — members, invites, domain rules, and instance
- * settings (viewer-membership Task 6). Every route is gated by
- * `requireInstanceAdmin`: GETs pass `{ requireWriteScope: false }`, every
- * mutation passes `{ requireWriteScope: true }` — see that function's doc
- * comment in `auth/authorize.ts` for the exact admission ladder (adminToken
- * bearer, or an active `admin`-role session/PAT).
- */
-/** Best effort, logged: a rotation that fails must not turn a completed change into an error response. */
-async function rotateAllListeners(deps: Pick<AppDeps, "prototypeListeners">): Promise<void> {
-  try {
-    await deps.prototypeListeners.rotateAll()
-  } catch (error) {
-    console.error("[viewer] could not rotate the prototype listeners:", error)
-  }
-}
-
-export function createInstanceRoutes(deps: AppDeps): Router {
-  const router = Router()
-
+export function createUserHandlers(deps: AppDeps) {
   // ---- Members --------------------------------------------------------
 
-  router.get("/instance/members", async (req, res) => {
+  const list: Handler = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: false })
     if (!ctx) return
     // Removed users are included deliberately (the audit trail) — the
@@ -374,9 +308,9 @@ export function createInstanceRoutes(deps: AppDeps): Router {
     // route for filtering them out.
     const users = await deps.storage.listUsers()
     res.json({ members: users.map(toMemberView) })
-  })
+  }
 
-  router.patch("/instance/members/:userId", async (req, res) => {
+  const change: Handler<"userId"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -412,9 +346,9 @@ export function createInstanceRoutes(deps: AppDeps): Router {
     // not spend a slot of a fixed range for every open review (round 47).
     if (target.role === "admin" && role !== "admin") await rotateAllListeners(deps)
     res.json(toMemberView(updated))
-  })
+  }
 
-  router.delete("/instance/members/:userId", async (req, res) => {
+  const remove: Handler<"userId"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -472,9 +406,9 @@ export function createInstanceRoutes(deps: AppDeps): Router {
       return
     }
     res.status(204).end()
-  })
+  }
 
-  router.post("/instance/members/:userId/restore", async (req, res) => {
+  const restore: Handler<"userId"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -520,7 +454,7 @@ export function createInstanceRoutes(deps: AppDeps): Router {
     }
     const updated = await deps.storage.setUserStatus(userId, "active")
     res.json(toMemberView(updated))
-  })
+  }
 
   /**
    * `POST /instance/members/:userId/signin-link` — mint a one-time sign-in
@@ -558,7 +492,7 @@ export function createInstanceRoutes(deps: AppDeps): Router {
    * authority, and a caller who holds that gains nothing at all by signing in
    * as the operator — they can already do everything that account can.
    */
-  router.post("/instance/members/:userId/signin-link", async (req, res) => {
+  const createSignInLink: Handler<"userId"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -587,11 +521,11 @@ export function createInstanceRoutes(deps: AppDeps): Router {
 
     // The one and only time this plaintext leaves the process. Never logged.
     res.status(201).json({ url: signInUrl(deps, req, gen.token), expiresAt })
-  })
+  }
 
   // ---- Invites ----------------------------------------------------------
 
-  router.post("/instance/invites", async (req, res) => {
+  const invite: Handler = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -656,17 +590,17 @@ export function createInstanceRoutes(deps: AppDeps): Router {
     const url = inviteAcceptUrl(deps, req, gen.token)
     const emailed = await sendInviteEmail(deps, invite, url)
     res.status(201).json({ invite: toInviteView(invite, nowIso), url, emailed })
-  })
+  }
 
-  router.get("/instance/invites", async (req, res) => {
+  const listInvites: Handler = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: false })
     if (!ctx) return
     const nowIso = new Date().toISOString()
     const invites = await deps.storage.listInstanceInvites()
     res.json({ invites: invites.map((i) => toInviteView(i, nowIso)) })
-  })
+  }
 
-  router.post("/instance/invites/:id/regenerate", async (req, res) => {
+  const regenerateInvite: Handler<"id"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
 
@@ -701,245 +635,14 @@ export function createInstanceRoutes(deps: AppDeps): Router {
     // request body here.
     const emailed = await sendInviteEmail(deps, invite, url)
     res.json({ invite: toInviteView(invite, new Date().toISOString()), url, emailed })
-  })
+  }
 
-  router.delete("/instance/invites/:id", async (req, res) => {
+  const removeInvite: Handler<"id"> = async (req, res) => {
     const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
     if (!ctx) return
     await deps.storage.revokeInstanceInvite(String(req.params.id))
     res.status(204).end()
-  })
-
-  // ---- Domain rules -------------------------------------------------------
-
-  router.get("/instance/domain-rules", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: false })
-    if (!ctx) return
-    const domainRules = await deps.storage.listDomainRules()
-    res.json({ domainRules })
-  })
-
-  router.put("/instance/domain-rules/:domain", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
-    if (!ctx) return
-
-    const domain = String(req.params.domain)
-    if (!isValidDomainParam(domain)) {
-      res.status(400).json({
-        error: "domain must be lowercase, contain no '@', and include at least one '.'",
-      })
-      return
-    }
-    const { role } = (req.body ?? {}) as Record<string, unknown>
-    if (!isInstanceRole(role)) {
-      res.status(400).json({ error: ROLE_ERROR })
-      return
-    }
-
-    const rule: DomainRule = await deps.storage.setDomainRule({
-      domain,
-      role,
-      // Ignored by storage on an UPDATE (creation identity survives — see
-      // `setDomainRule`'s doc comment); only takes effect the first time
-      // this domain is ever set.
-      createdByUserId: ctx.user?.id ?? null,
-    })
-    res.json(rule)
-  })
-
-  router.delete("/instance/domain-rules/:domain", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
-    if (!ctx) return
-    await deps.storage.removeDomainRule(String(req.params.domain))
-    res.status(204).end()
-  })
-
-
-/**
- * What the settings page is told about mail. Never the password.
- *
- * Same discipline as `machine-token.ts`: a credential the server holds is
- * reported as PRESENT, never echoed. There is no read path for it anywhere,
- * so a compromised session cannot lift the SMTP password back out of the
- * instance that stores it.
- */
-function emailSettingsView(deps: AppDeps): {
-  configured: boolean
-  source: "env" | "stored" | null
-  host: string | null
-  port: number | null
-  user: string | null
-  from: string | null
-  hasPassword: boolean
-} {
-  const email = deps.config.email
-  return {
-    configured: email !== null,
-    source: deps.config.emailSource,
-    host: email?.host ?? null,
-    port: email?.port ?? null,
-    user: email?.user ?? null,
-    from: email?.from ?? null,
-    hasPassword: Boolean(email?.pass),
   }
-}
 
-  // ---- Settings -----------------------------------------------------------
-
-  router.get("/instance/settings", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: false })
-    if (!ctx) return
-    res.json({
-      allowPublicLinks: await getAllowPublicLinks(deps.storage),
-      allowAnonymousComments: await getAllowAnonymousComments(deps.storage),
-      emailFrom: deps.config.email?.from ?? null,
-      email: emailSettingsView(deps),
-    })
-  })
-
-  /*
-    Mail settings, editable here rather than only through the environment
-    (Mo, 2026-08-26: "they should not be sent to any settings config, this
-    should be editable in the GUI").
-
-    Three things make this safe to accept over HTTP:
-
-    - It is admin-only with a write scope, like every other mutation here.
-    - The password is written to the data directory by the server and is
-      never returned. `emailSettingsView` reports `hasPassword`, and that is
-      the only thing any client learns about it.
-    - The environment still WINS. A deployment that sets `VIEWER_SMTP_HOST`
-      cannot have it replaced by this route, which refuses with 409 rather
-      than storing settings that `loadConfig` would then ignore. Accepting
-      the write and silently not applying it is the worse failure.
-  */
-  router.put("/instance/email", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
-    if (!ctx) return
-
-    if (deps.config.emailSource === "env") {
-      res.status(409).json({
-        error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
-      })
-      return
-    }
-
-    const body = (req.body ?? {}) as Record<string, unknown>
-    const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "")
-    const host = str(body.host)
-    const user = str(body.user)
-    const from = str(body.from)
-    const pass = typeof body.pass === "string" ? body.pass : ""
-    const port = typeof body.port === "number" ? body.port : Number(str(body.port))
-
-    // Every field, not just the host. `loadConfig` treats a partial SMTP
-    // record as a hard boot error, so storing one here would leave the next
-    // restart refusing to start — a settings form that can brick the server
-    // is worse than one that refuses a save.
-    const missing = [
-      host ? null : "a server address",
-      user ? null : "a username",
-      from ? null : "a From address",
-    ].filter((m): m is string => m !== null)
-    if (missing.length > 0) {
-      res.status(400).json({ error: `Mail settings need ${missing.join(", ")}.` })
-      return
-    }
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-      res.status(400).json({ error: "Port must be a whole number between 1 and 65535." })
-      return
-    }
-
-    // An empty password KEEPS the stored one. The form cannot show what is
-    // there, so it cannot send it back, and treating blank as "clear it"
-    // would wipe the credential every time someone edited the From address.
-    const existing = loadRuntimeConfig(deps.config.dataDir).email
-    const nextPass = pass !== "" ? pass : (existing?.pass ?? "")
-    if (nextPass === "") {
-      res.status(400).json({ error: "Mail settings need a password." })
-      return
-    }
-
-    const next = { host, port, user, pass: nextPass, from }
-    updateRuntimeConfig(deps.config.dataDir, { email: next })
-    // The running config and the live provider, together. Updating one and
-    // not the other is how a save reports success and changes nothing.
-    deps.config.email = next
-    deps.config.emailSource = "stored"
-    deps.email?.reconfigure(next)
-
-    res.json(emailSettingsView(deps))
-  })
-
-  /** Turn mail off and forget the credential. */
-  router.delete("/instance/email", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
-    if (!ctx) return
-    if (deps.config.emailSource === "env") {
-      res.status(409).json({
-        error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
-      })
-      return
-    }
-    updateRuntimeConfig(deps.config.dataDir, { email: undefined })
-    deps.config.email = null
-    deps.config.emailSource = null
-    deps.email?.reconfigure(null)
-    res.json(emailSettingsView(deps))
-  })
-
-  router.patch("/instance/settings", async (req, res) => {
-    const ctx = await requireInstanceAdmin(deps, req, res, { requireWriteScope: true })
-    if (!ctx) return
-
-    const { allowPublicLinks, allowAnonymousComments } = (req.body ?? {}) as Record<string, unknown>
-    if (allowPublicLinks !== undefined && typeof allowPublicLinks !== "boolean") {
-      res.status(400).json({ error: "allowPublicLinks must be a boolean" })
-      return
-    }
-    if (allowAnonymousComments !== undefined && typeof allowAnonymousComments !== "boolean") {
-      res.status(400).json({ error: "allowAnonymousComments must be a boolean" })
-      return
-    }
-    if (allowAnonymousComments !== undefined) {
-      await deps.storage.setInstanceSetting(
-        ALLOW_ANONYMOUS_COMMENTS_KEY,
-        String(allowAnonymousComments),
-      )
-      invalidateInstanceSettingsCache(deps.storage)
-    }
-    if (allowPublicLinks !== undefined) {
-      const before = await getAllowPublicLinks(deps.storage)
-      await deps.storage.setInstanceSetting(ALLOW_PUBLIC_LINKS_KEY, String(allowPublicLinks))
-      // The cache first, BEFORE the rotation below (codex round 53): while
-      // the listeners were closing, an anonymous request could still pass
-      // the read gate on the cached `true` and open a fresh listener the
-      // rotation's snapshot never saw.
-      invalidateInstanceSettingsCache(deps.storage)
-      // Anonymous readers of every public-link project may hold a loopback
-      // origin with no stream open (codex round 46). Only turning links OFF
-      // revokes anyone; turning them on must not spend a slot of a fixed
-      // range for every open review (round 47).
-      if (before && !allowPublicLinks) await rotateAllListeners(deps)
-      // IMMEDIATELY after the write, and before the read below. The reader is
-      // cached (`instance-settings.ts`) so that `serve-router.ts` does not hit
-      // the database once per prototype asset; this call is what makes the
-      // cache correct rather than merely fast. Without it an admin turning
-      // public links off would be told, by this route's own response, that
-      // they are still on — and every read path would agree with that stale
-      // answer for the whole TTL.
-      invalidateInstanceSettingsCache(deps.storage)
-    }
-    // Same shape as the GET, so a client reading either sees one contract.
-    res.json({
-      allowPublicLinks: await getAllowPublicLinks(deps.storage),
-      allowAnonymousComments: await getAllowAnonymousComments(deps.storage),
-      emailFrom: deps.config.email?.from ?? null,
-      email: emailSettingsView(deps),
-    })
-  })
-
-  return router
+  return { list, change, remove, restore, createSignInLink, invite, listInvites, regenerateInvite, removeInvite }
 }

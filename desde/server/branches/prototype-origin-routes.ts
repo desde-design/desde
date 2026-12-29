@@ -1,4 +1,4 @@
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import {
   branchOf,
@@ -381,9 +381,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
 // No explicit `Request`/`Response` annotations on the handler below — see the
 // same note in `projects/routes.ts`: typing the params that way widens
 // `req.params` to Express 5's generic `ParamsDictionary`.
-export function createPrototypeOriginRoutes(deps: AppDeps): Router {
-  const router = Router()
-
+export function createPrototypeOriginHandlers(deps: AppDeps) {
   const acceptableOrigins = acceptableShellOrigins(deps.config)
   const addressFor = createRequestAddress(deps)
   const shown = createShown(deps)
@@ -404,7 +402,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
     })().catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
   }
 
-  router.get("/projects/:id/prototype-origin", async (req, res) => {
+  const origin: Handler<"id"> = async (req, res) => {
     // On EVERY response, including the refusals below. The answer names a
     // listener port that is reaped when idle, so a cached one is a link to a
     // socket that no longer exists — and in subdomain mode it carries
@@ -447,7 +445,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       throw error
     }
     res.status(result.status).json(result.body)
-  })
+  }
 
   // One concurrency cap shared by every stream this router serves — there is
   // only one stream route in this file today, but the pattern (and the
@@ -490,7 +488,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
    * one of its own because a browser allows about six connections per site
    * over plain HTTP, and a review tab already holds two.
    */
-  router.get("/projects/:id/prototype-origin/stream", async (req, res) => {
+  const liveOrigin: Handler<"id"> = async (req, res) => {
     res.setHeader("Cache-Control", "no-store")
 
     let closed = false
@@ -1092,7 +1090,7 @@ export function createPrototypeOriginRoutes(deps: AppDeps): Router {
       enqueue(pollForChanges)
       enqueue(sendShown)
     }, pingMs)
-  })
+  }
 
-  return router
+  return { origin, liveOrigin }
 }

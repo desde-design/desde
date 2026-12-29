@@ -1,4 +1,4 @@
-import { Router } from "express"
+import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import {
   loadProjectReadPolicy,
@@ -133,10 +133,8 @@ export async function upsertAuthorParticipant(
 // covers the legitimate anonymous case: a reviewer entering the directory
 // under their OWN address by authoring something. Breaking the chain at the
 // invite is therefore the cheapest cut that costs the product nothing.
-export function createParticipantsRoutes(deps: AppDeps): Router {
-  const router = Router()
-
-  router.get("/projects/:id/participants", async (req, res) => {
+export function createParticipantsHandlers(deps: AppDeps) {
+  const list: Handler<"id"> = async (req, res) => {
     const project = await requireProjectRead(deps, req, res, String(req.params.id))
     if (!project) return
     // Re-resolved for the FIELD decision only — `requireProjectRead` is a
@@ -155,9 +153,9 @@ export function createParticipantsRoutes(deps: AppDeps): Router {
     const policy = await loadProjectReadPolicy(deps.storage)
     const participants = await buildMentionDirectory(deps.storage, ctx, project, policy)
     res.json({ participants: participants.map((p) => toParticipantView(p, includeEmail)) })
-  })
+  }
 
-  router.post("/projects/:id/participants", async (req, res) => {
+  const add: Handler<"id"> = async (req, res) => {
     const access = await requireProjectWrite(deps, req, res, String(req.params.id))
     if (!access) return
     const { project, ctx } = access
@@ -187,7 +185,7 @@ export function createParticipantsRoutes(deps: AppDeps): Router {
     // returning it discloses nothing they didn't already know, and the
     // client needs it to render the row it just created.
     res.status(201).json(toParticipantView(participant, true))
-  })
+  }
 
-  return router
+  return { list, add }
 }

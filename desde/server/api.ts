@@ -8,25 +8,30 @@ import {
 import type { AppDeps } from "./create-app"
 import { requireInstanceEditor, requireProjectManage } from "./auth/authorize"
 import { createCommentChangeBus } from "./comments/change-bus"
-import { createAuthRoutes } from "./auth/routes"
-import { createCommentsRoutes } from "./comments/routes"
-import { createDeploymentsRoutes } from "./builds/routes"
-import { createGithubRoutes } from "./settings/github-routes"
-import { createInstanceRoutes } from "./users/routes"
-import { createMembersRoutes } from "./access/user-routes"
-import { createParticipantsRoutes } from "./access/participant-routes"
-import { createProjectRepoRoutes } from "./repo/routes"
-import { createBuildRoutes } from "./builds/start-and-log-routes"
-import { createBranchesRoutes } from "./branches/routes"
-import { createWebhookRoutes } from "./builds/webhook-routes"
-import { createProjectsRoutes } from "./projects/routes"
-import { createPrototypeOriginRoutes } from "./branches/prototype-origin-routes"
-import { createSetupRoutes } from "./settings/github-setup-routes"
-import { createTokensRoutes } from "./auth/token-routes"
-import { createUnsubscribeRoutes } from "./comments/unsubscribe-routes"
-import { createConnectRoutes } from "./plugin/connect-routes"
-import { createSyncRoutes } from "./plugin/sync-routes"
-import { createWorkingVersionRoutes } from "./drafts/routes"
+import { createCommentsHandlers } from "./comments/routes"
+import { createBranchesHandlers } from "./branches/routes"
+import { createPrototypeOriginHandlers } from "./branches/prototype-origin-routes"
+import { createDeploymentsHandlers } from "./builds/routes"
+import { createBuildHandlers } from "./builds/start-and-log-routes"
+import { createHistoryHandlers } from "./history/routes"
+import { createMembersHandlers } from "./access/user-routes"
+import { createParticipantsHandlers } from "./access/participant-routes"
+import { createProjectRepoHandlers } from "./repo/routes"
+import { createDraftHandlers } from "./drafts/routes"
+import { createProjectsHandlers } from "./projects/routes"
+import { createAuthHandlers } from "./auth/routes"
+import { createPageAssetHandlers } from "./auth/page-assets"
+import { createTokensHandlers } from "./auth/token-routes"
+import { createUserHandlers } from "./users/routes"
+import { createConnectHandlers } from "./plugin/connect-routes"
+import { createSyncHandlers } from "./plugin/sync-routes"
+import { createSettingsHandlers } from "./settings/routes"
+import { createSetupHandlers } from "./settings/github-setup-routes"
+import { createGithubHandlers } from "./settings/github-routes"
+import { createWebhookHandlers } from "./builds/webhook-routes"
+import { createUnsubscribeHandlers } from "./comments/unsubscribe-routes"
+import { createFollow } from "./drafts/follow"
+import type { Handler } from "./shared/handler"
 
 /**
  * The write guard for `POST /projects`, `PATCH /projects/:id`, and
@@ -266,6 +271,159 @@ export function createDocumentDestinationGuard(): RequestHandler {
   }
 }
 
+/** Who may use an address. The function behind it checks this itself. */
+type Who = "everyone" | "signed in" | "can open" | "can comment" | "can manage" | "its owner" | "editors" | "admins" | "the plugin"
+
+interface Address {
+  method: "get" | "post" | "put" | "patch" | "delete"
+  path: string
+  who: Who
+  handlers: RequestHandler[]
+}
+
+/** The names of the parts that vary: "id" and "commentId" for "/projects/:id/comments/:commentId". */
+type Varies<Path extends string> = Path extends `${string}:${infer Name}/${infer Rest}`
+  ? Name | Varies<Rest>
+  : Path extends `${string}:${infer Name}`
+    ? Name
+    : never
+
+/** The function has to know the same varying parts as the address, or this doesn't typecheck. */
+function address<Path extends string>(
+  method: Uppercase<Address["method"]>,
+  path: Path,
+  who: Who,
+  handler: Handler<Varies<Path>> | Handler<Varies<Path>>[],
+): Address {
+  return {
+    method: method.toLowerCase() as Address["method"],
+    path,
+    who,
+    handlers: [handler].flat() as unknown as RequestHandler[],
+  }
+}
+
+/** Every address of the API, after `/api/v1`. */
+export function listAddresses(deps: AppDeps): Address[] {
+  const guard = requireWrite(deps)
+  const changeBus = deps.changeBus ?? createCommentChangeBus()
+  // One for both, so that they share one limit on open connections.
+  const follow = createFollow(deps)
+  const health: Handler = (_req, res) => {
+    res.json({ status: "ok", profile: deps.config.profile })
+  }
+  const comments = createCommentsHandlers({ ...deps, changeBus })
+  const branches = createBranchesHandlers(deps, follow)
+  const origins = createPrototypeOriginHandlers(deps)
+  const builds = createDeploymentsHandlers(deps, guard)
+  const buildRuns = createBuildHandlers(deps)
+  const history = createHistoryHandlers(deps)
+  const accessUsers = createMembersHandlers(deps)
+  const participants = createParticipantsHandlers(deps)
+  const repo = createProjectRepoHandlers(deps)
+  const drafts = createDraftHandlers(deps, follow)
+  const projects = createProjectsHandlers(deps, guard)
+  const auth = createAuthHandlers(deps)
+  const pageAssets = createPageAssetHandlers()
+  const tokens = createTokensHandlers(deps)
+  const users = createUserHandlers(deps)
+  const connect = createConnectHandlers(deps)
+  const sync = createSyncHandlers(deps)
+  const settings = createSettingsHandlers(deps)
+  const githubSetup = createSetupHandlers(deps)
+  const github = createGithubHandlers(deps)
+  const webhooks = createWebhookHandlers(deps)
+  const unsubscribe = createUnsubscribeHandlers(deps)
+
+  return [
+    address("GET", "/projects/:id/comments", "can open", comments.list),
+    address("POST", "/projects/:id/comments", "can comment", comments.create),
+    address("PATCH", "/projects/:id/comments/:commentId", "can comment", comments.change),
+    address("DELETE", "/projects/:id/comments/:commentId", "can comment", comments.remove),
+    address("POST", "/projects/:id/comments/:commentId/replies", "can comment", comments.reply),
+    address("GET", "/projects/:id/comments/stream", "can open", comments.live),
+    address("GET", "/projects/:id/branches", "can open", branches.list),
+    address("GET", "/projects/:id/working-versions/stream", "can open", branches.liveList),
+    address("GET", "/projects/:id/shown", "can open", branches.whatIsShown),
+    address("GET", "/projects/:id/prototype-origin", "can open", origins.origin),
+    address("GET", "/projects/:id/prototype-origin/stream", "can open", origins.liveOrigin),
+    address("GET", "/projects/:id/deployments", "can open", builds.list),
+    address("POST", "/projects/:id/deployments/build", "can manage", buildRuns.start),
+    address("POST", "/projects/:id/deployments", "can manage", builds.upload),
+    address("GET", "/deployments/:id/log/stream", "can manage", buildRuns.liveLog),
+    address("GET", "/deployments/:id/server-log", "can manage", buildRuns.serverLog),
+    address("GET", "/projects/:id/history", "everyone", history.list),
+    address("GET", "/projects/:id/members", "can open", accessUsers.list),
+    address("POST", "/projects/:id/members", "can manage", accessUsers.add),
+    address("DELETE", "/projects/:id/members/:userId", "can manage", accessUsers.remove),
+    address("GET", "/projects/:id/participants", "can open", participants.list),
+    address("POST", "/projects/:id/participants", "can comment", participants.add),
+    address("PUT", "/projects/:id/repo", "can manage", repo.connect),
+    address("DELETE", "/projects/:id/repo", "can manage", repo.disconnect),
+    address("GET", "/working-versions/:versionId", "its owner", drafts.open),
+    address("GET", "/working-versions/:versionId/stream", "its owner", drafts.live),
+    address("GET", "/working-versions/:versionId/log", "its owner", drafts.log),
+    address("GET", "/working-versions/:versionId/history/:entryId", "its owner", drafts.changedLines),
+    address("GET", "/projects", "everyone", projects.list),
+    address("POST", "/projects", "editors", projects.create),
+    address("GET", "/projects/:id", "can open", projects.read),
+    address("PATCH", "/projects/:id", "can manage", projects.change),
+    address("DELETE", "/projects/:id", "can manage", projects.remove),
+    address("POST", "/projects/resolve", "everyone", projects.resolve),
+    address("GET", "/me", "everyone", auth.me),
+    address("GET", "/auth/local", "everyone", auth.localSignIn),
+    address("POST", "/auth/logout", "everyone", auth.signOut),
+    address("GET", "/auth/github", "everyone", auth.githubSignIn),
+    address("GET", "/auth/github/callback", "everyone", auth.githubCallback),
+    address("GET", "/auth/invite/:token", "everyone", auth.invitePage),
+    address("POST", "/auth/invite/:token", "everyone", auth.acceptInvite),
+    address("POST", "/auth/magic-link", "everyone", auth.sendMagicLink),
+    address("GET", "/auth/signin/:token", "everyone", auth.signInPage),
+    address("POST", "/auth/signin/:token", "everyone", auth.signIn),
+    address("GET", "/auth/page-asset/portal.svg", "everyone", pageAssets.portal),
+    address("GET", "/auth/page-asset/cats.svg", "everyone", pageAssets.cats),
+    address("GET", "/auth/page-asset/wordmark.png", "everyone", pageAssets.wordmark),
+    address("GET", "/auth/page-asset/wordmark.woff2", "everyone", pageAssets.wordmarkFont),
+    address("POST", "/tokens", "signed in", tokens.create),
+    address("GET", "/tokens", "signed in", tokens.list),
+    address("DELETE", "/tokens/:id", "signed in", tokens.remove),
+    address("GET", "/instance/members", "admins", users.list),
+    address("PATCH", "/instance/members/:userId", "admins", users.change),
+    address("DELETE", "/instance/members/:userId", "admins", users.remove),
+    address("POST", "/instance/members/:userId/restore", "admins", users.restore),
+    address("POST", "/instance/members/:userId/signin-link", "admins", users.createSignInLink),
+    address("POST", "/admin/users/:userId/tokens/revoke-all", "admins", tokens.revokeAll),
+    address("GET", "/instance/invites", "admins", users.listInvites),
+    address("POST", "/instance/invites", "admins", users.invite),
+    address("POST", "/instance/invites/:id/regenerate", "admins", users.regenerateInvite),
+    address("DELETE", "/instance/invites/:id", "admins", users.removeInvite),
+    address("GET", "/connect/account", "signed in", connect.account),
+    address("POST", "/connect/approve", "signed in", connect.approve),
+    address("POST", "/connect/token", "everyone", connect.token),
+    address("GET", "/sync/projects", "the plugin", sync.projects),
+    address("POST", "/sync/versions", "the plugin", sync.createDraft),
+    address("PUT", "/sync/versions/:id/checkout", "the plugin", sync.checkout),
+    address("PUT", "/sync/versions/:id/branch", "the plugin", sync.branch),
+    address("PUT", "/sync/versions/:id/problem", "the plugin", sync.problem),
+    address("GET", "/instance/settings", "admins", settings.read),
+    address("PATCH", "/instance/settings", "admins", settings.change),
+    address("PUT", "/instance/email", "admins", settings.setEmail),
+    address("DELETE", "/instance/email", "admins", settings.removeEmail),
+    address("GET", "/instance/domain-rules", "admins", settings.listDomainRules),
+    address("PUT", "/instance/domain-rules/:domain", "admins", settings.setDomainRule),
+    address("DELETE", "/instance/domain-rules/:domain", "admins", settings.removeDomainRule),
+    address("GET", "/setup/github/manifest", "admins", githubSetup.manifest),
+    address("GET", "/setup/github/callback", "admins", githubSetup.callback),
+    address("GET", "/github/installations", "signed in", github.installations),
+    address("GET", "/github/installations/:id/repos", "signed in", github.repos),
+    address("GET", "/github/installations/:id/repos/:owner/:name/branches", "signed in", github.repoBranches),
+    address("POST", "/webhooks/github", "everyone", webhooks.githubPush),
+    address("GET", "/unsubscribe", "everyone", unsubscribe.page),
+    address("POST", "/unsubscribe", "everyone", unsubscribe.oneClick),
+    address("GET", "/health", "everyone", health),
+  ]
+}
+
 export function createApiRouter(deps: AppDeps): Router {
   const router = Router()
 
@@ -316,42 +474,7 @@ export function createApiRouter(deps: AppDeps): Router {
     next()
   })
 
-  const guard = requireWrite(deps)
-  const changeBus = deps.changeBus ?? createCommentChangeBus()
-  // The auth provider and the App client used to be built HERE, lazily, from
-  // `deps.config`. They moved to `github-runtime.ts` because construction at
-  // router-build time bakes in the config as of that moment: the App Manifest
-  // flow produces credentials after the router exists, and a client built
-  // once at construction can never see them. The routes below now read
-  // `deps.github.*` per request instead.
-
-  router.get("/health", (_req: Request, res: Response) => {
-    res.json({ status: "ok", profile: deps.config.profile })
-  })
-
-  router.use(createProjectsRoutes(deps, guard))
-  // Its own module, mounted after the project routes it shares a path prefix
-  // with — `/projects/:id/prototype-origin` is longer than `/projects/:id`, so
-  // neither shadows the other. See `prototype-origin-routes.ts` for why the
-  // one route that can open a socket lives apart from the CRUD.
-  router.use(createPrototypeOriginRoutes(deps))
-  router.use(createDeploymentsRoutes(deps, guard))
-  router.use(createCommentsRoutes({ ...deps, changeBus }))
-  router.use(createParticipantsRoutes(deps))
-  router.use(createMembersRoutes(deps))
-  router.use(createInstanceRoutes(deps))
-  router.use(createTokensRoutes(deps))
-  router.use(createUnsubscribeRoutes(deps))
-  router.use(createAuthRoutes(deps))
-  router.use(createGithubRoutes(deps))
-  router.use(createProjectRepoRoutes(deps))
-  router.use(createBuildRoutes(deps))
-  router.use(createBranchesRoutes(deps))
-  router.use(createWebhookRoutes(deps))
-  router.use(createSetupRoutes(deps))
-  router.use(createSyncRoutes(deps))
-  router.use(createConnectRoutes(deps))
-  router.use(createWorkingVersionRoutes(deps))
+  for (const { method, path, handlers } of listAddresses(deps)) router[method](path, ...handlers)
 
   // Scoped to this router only (mounted at /api/v1 in create-app.ts), so it
   // cannot shadow /p/** or the Next-served dashboard. Without this, an
