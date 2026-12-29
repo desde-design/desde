@@ -6,7 +6,7 @@ import {
   SAMPLE_PROJECT,
   SAMPLE_REPO_CONFIG,
   SAMPLE_TOKENS,
-  sampleDeployment,
+  sampleBuild,
 } from "./fixture-data"
 
 /**
@@ -27,7 +27,7 @@ import {
  * matcher, one idempotent `window.fetch` patch, non-`/api` requests untouched.
  */
 
-const DEFAULT_DEPLOYMENT = sampleDeployment()
+const DEFAULT_BUILD = sampleBuild()
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -96,8 +96,8 @@ function route(path: string, method: string): Response | null {
 
     if (rest === "/builds") {
       return method === "POST"
-        ? json({ deploymentId: "dep-500", status: "building" }, 202)
-        : json({ deployments: [DEFAULT_DEPLOYMENT] })
+        ? json({ buildId: "dep-500", status: "building" }, 202)
+        : json({ builds: [DEFAULT_BUILD] })
     }
 
     if (rest === "/repo") {

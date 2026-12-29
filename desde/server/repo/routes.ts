@@ -23,7 +23,7 @@ import type { ProjectRepoConfig } from "../shared/storage/types"
 import { sameRepo } from "../builds"
 
 /** What connecting a repo says about the build it asked for. */
-type FirstBuildResult = { deploymentId: string } | { waiting: true } | { error: string }
+type FirstBuildResult = { buildId: string } | { waiting: true } | { error: string }
 
 /**
  * Builds the main branch as soon as it is chosen, so connecting a repo is all
@@ -53,8 +53,8 @@ async function buildMainBranch(
   })
   // Asked first: what runs on this branch can still be a build of the repo from before.
   if (outcome === "waiting") return { waiting: true }
-  const deploymentId = buildQueue.activeDeploymentFor(projectId, branch)
-  return deploymentId === undefined ? { error: "Could not start the build" } : { deploymentId }
+  const buildId = buildQueue.activeBuildFor(projectId, branch)
+  return buildId === undefined ? { error: "Could not start the build" } : { buildId }
 }
 
 /**
@@ -193,7 +193,7 @@ export function createProjectRepoHandlers(deps: AppDeps) {
     // clients mid-request.
     const appClient = deps.github.appClient
     if (!appClient) {
-      res.status(400).json({ error: "GitHub App is not configured on this deployment" })
+      res.status(400).json({ error: "GitHub App is not configured on this server" })
       return
     }
 
@@ -347,16 +347,16 @@ export function createProjectRepoHandlers(deps: AppDeps) {
       const newMain = connecting || project.repoConfig?.branch !== config.branch
       let updated = await deps.storage.setProjectRepoConfig(project.id, config)
       if (connecting) {
-        await deps.workingVersions.repoChanged(project.id)
+        await deps.drafts.repoChanged(project.id)
         await forgetBranches(deps, project.id)
       }
       // Another branch of the same repo may have been built already.
       const known = newMain
-        ? (await deps.storage.listProjectBranches(project.id)).find((b) => b.branch === config.branch)?.activeDeploymentId
+        ? (await deps.storage.listProjectBranches(project.id)).find((b) => b.branch === config.branch)?.activeBuildId
         : undefined
       if (known) {
-        await deps.storage.activateDeployment(project.id, known)
-        updated = { ...updated, activeDeploymentId: known }
+        await deps.storage.activateBuild(project.id, known)
+        updated = { ...updated, activeBuildId: known }
       }
 
       // C3 -- adopt the identity the repo already carries, at CONNECT time
@@ -405,7 +405,7 @@ export function createProjectRepoHandlers(deps: AppDeps) {
           : undefined
       if (connecting) {
         // Notes which branches the repo already has, so that only a later push builds them.
-        void deps.workingVersions
+        void deps.drafts
           .refresh(project2, true)
           .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
       }
@@ -440,7 +440,7 @@ export function createProjectRepoHandlers(deps: AppDeps) {
       // `activeDeploymentId`") — so nothing else needs to be done here to
       // uphold that.
       await deps.storage.clearProjectRepoConfig(project.id)
-      await deps.workingVersions.repoChanged(project.id)
+      await deps.drafts.repoChanged(project.id)
     } catch (error) {
       if (error instanceof NotFoundError) {
         res.status(404).json({ error: error.message })

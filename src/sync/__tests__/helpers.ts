@@ -19,7 +19,7 @@ export interface World {
   b: string
 }
 
-/** One git store on the server and two laptops on the same branch, `main`, with one commit. */
+/** One git store on the server and two local computers on the same branch, `main`, with one commit. */
 export async function makeWorld(): Promise<World> {
   const root = await mkdtemp(join(tmpdir(), "desde-sync-"))
   const store = join(root, "store.git")
@@ -39,7 +39,7 @@ export function sync(world: World, repo: string, over: Partial<SyncOptions> = {}
   return syncOnce({
     repo,
     kind: "claude",
-    target: { versionId: "v1", gitUrl: world.store, ref: "refs/desde/live/u1/v1", authHeader: null },
+    target: { draftId: "v1", gitUrl: world.store, ref: "refs/desde/live/u1/v1", authHeader: null },
     turnActive: async () => false,
     ...over,
   })
@@ -47,7 +47,7 @@ export function sync(world: World, repo: string, over: Partial<SyncOptions> = {}
 
 /** A repo with one commit on `main`. The path is the one git reports. */
 export async function makeRepo(): Promise<string> {
-  const repo = await realpath(await mkdtemp(join(tmpdir(), "desde-laptop-")))
+  const repo = await realpath(await mkdtemp(join(tmpdir(), "desde-local-")))
   await git(repo, ["init", "-q", "-b", "main"])
   await writeFile(join(repo, "a.txt"), "one")
   await git(repo, ["add", "."])

@@ -24,7 +24,7 @@ export const CHECK_RULE = [
   "If the browser isn't signed in to Desde, ask the person to sign in there, and finish. Never sign in for them.",
 ].join("\n")
 
-const SKIPPED = { env: ".env files stay on this laptop", "too-large": "over 50 MB", submodule: "a submodule" }
+const SKIPPED = { env: ".env files stay on this computer", "too-large": "over 50 MB", submodule: "a submodule" }
 
 /** Also used by a hook that failed before it could start a sync. */
 export function crashMessage(detail: string): string {
@@ -74,6 +74,6 @@ export function messageFor(last: LastSync): string | null {
     case "not-connected":
       return "Desde: this repo isn't connected. Run /desde:connect."
     case "signed-out":
-      return "Desde: this laptop is signed out. Run /desde:connect."
+      return "Desde: this computer is signed out. Run /desde:connect."
   }
 }

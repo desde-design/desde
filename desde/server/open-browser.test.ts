@@ -10,7 +10,7 @@ import { decideBrowserOpen, openUrl, type BrowserOpenInputs } from "./open-brows
 const DASHBOARD = "http://localhost:3100"
 const SIGN_IN = "http://localhost:3100/api/v1/auth/local?token=abc"
 
-/** A fresh `npm run dev` on a laptop: the case that opens. */
+/** A fresh `npm run dev` on a computer: the case that opens. */
 function freshRun(overrides: Partial<BrowserOpenInputs> = {}): BrowserOpenInputs {
   return {
     dashboardUrl: DASHBOARD,

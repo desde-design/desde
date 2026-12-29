@@ -12,7 +12,7 @@ const notFetched = (error: unknown): void => console.error("[viewer] could not f
 
 /** Keeps a page connected to what changes in a project's drafts and builds. */
 export function createFollow(deps: AppDeps) {
-  const { workingVersions: versions, config } = deps
+  const { drafts: versions, config } = deps
   const slots = createConcurrencyLimiter({ max: MAX_CONCURRENT_STREAMS_PER_CLIENT })
 
   /** An open page keeps looking for pushes that GitHub can't tell this server about, at most once a minute. */
@@ -61,7 +61,7 @@ export function createFollow(deps: AppDeps) {
           last = next
         })
         .catch((error: unknown) => {
-          console.error("[viewer] working version stream:", error)
+          console.error("[viewer] draft stream:", error)
           res.end()
         })
     }

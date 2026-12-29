@@ -6,7 +6,7 @@ import type { Duplex } from "node:stream"
 import type { AddressInfo } from "node:net"
 import { assertIsolatedOrigins } from "./prototype-origin-resolve"
 import type { PrototypeHostRegistry } from "./prototype-host-scope"
-import type { DeploymentServe } from "../shared/storage/types"
+import type { BuildServe } from "../shared/storage/types"
 
 /**
  * One `http.Server` per (deployment, shell origin), bound to a loopback
@@ -14,7 +14,7 @@ import type { DeploymentServe } from "../shared/storage/types"
  *
  * ## Why a listener per deployment, and not one per project
  *
- * A prototype needs its own ORIGIN, and on a laptop the only way to get one
+ * A prototype needs its own ORIGIN, and on a computer the only way to get one
  * without DNS is a different loopback name plus a different port (see
  * `docs/superpowers/research/2026-08-22-prototype-origin-origin-options.md`,
  * option 1). The name flip is what removes the reviewer's session cookie:
@@ -61,7 +61,7 @@ import type { DeploymentServe } from "../shared/storage/types"
  *
  * This flag is DELIBERATELY separate from `deps.portRange`: a configured
  * range only says which ports to try, and an operator can set
- * `VIEWER_LOOPBACK_PORT_RANGE` on a laptop that is not a container. Widening
+ * `VIEWER_LOOPBACK_PORT_RANGE` on a computer that is not a container. Widening
  * the bind there — as this module used to do, keyed on the range alone —
  * would make a private prototype reachable from the LAN on a predictable
  * port. `bindAllInterfaces` is true only when the caller has actually
@@ -96,7 +96,7 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000
 const DEFAULT_REAP_INTERVAL_MS = 5 * 60 * 1000
 
 export interface LoopbackListener {
-  deploymentId: string
+  buildId: string
   projectId: string
   slug: string
   /**
@@ -135,7 +135,7 @@ export interface LoopbackListener {
  * not exist until the socket is bound.
  */
 export interface LoopbackListenerAppContext {
-  deploymentId: string
+  buildId: string
   slug: string
   /**
    * How the pinned deployment is served, carried from the deployment row the
@@ -159,7 +159,7 @@ export interface LoopbackListenerAppContext {
    * `server` → `static`, passes a write to a serve router that immediately
    * hands it back, and `createPrototypeHostTerminalFence` refuses it.
    */
-  serve: DeploymentServe
+  serve: BuildServe
   /** The one acceptable `Host` value: `127.0.0.1:45001` or `[::1]:45001`. */
   hostPort: string
   shellOrigin: string
@@ -207,7 +207,7 @@ export interface LoopbackListenerRegistry extends PrototypeHostRegistry {
    * the prototype origin — see this module's header).
    */
   ensure(
-    deployment: { id: string; slug: string; projectId: string; serve: DeploymentServe },
+    build: { id: string; slug: string; projectId: string; serve: BuildServe },
     target: { bindHost: LoopbackBindHost; shellOrigin: string },
   ): Promise<LoopbackListener>
   /** Marks the listener on this port as used just now. No-op for a dead port. */
@@ -226,7 +226,7 @@ export interface LoopbackListenerRegistry extends PrototypeHostRegistry {
    * skips the project's own read gate. Rotating the port ends that; every
    * reader still allowed gets the new origin from their stream.
    */
-  rotateForDeployment(deploymentId: string): Promise<void>
+  rotateForBuild(buildId: string): Promise<void>
   /**
    * `rotateForDeployment` for every deployment of a project (codex round
    * 46): called from the paths that change who may read the project (its
@@ -261,7 +261,7 @@ export interface LoopbackListenerRegistry extends PrototypeHostRegistry {
    * the port, for as long as the idle reaper took, and for ever when the
    * asset delete had failed.
    */
-  closeForDeployment(deploymentId: string): Promise<void>
+  closeForBuild(buildId: string): Promise<void>
   /** Starts the idle reaper on its own unref'd timer. Returns a stop function. */
   startReaper(options?: { intervalMs?: number; idleMs?: number }): () => void
 }
@@ -270,7 +270,7 @@ export interface LoopbackListenerRegistryDeps {
   /** Builds the Express app for one listener. See `loopback-listener-app.ts`. */
   makeApp: (context: LoopbackListenerAppContext) => express.Express
   /** Live reload for a working version. Without it every upgrade is refused. */
-  onUpgrade?: (deploymentId: string, req: IncomingMessage, socket: Duplex, head: Buffer) => void
+  onUpgrade?: (buildId: string, req: IncomingMessage, socket: Duplex, head: Buffer) => void
   /** Idle bound for `reapIdle` and the reaper. Default 30 minutes. */
   idleMs?: number
   /** Injected clock, so idle reaping is testable without real time. */
@@ -289,7 +289,7 @@ export interface LoopbackListenerRegistryDeps {
    * "Scope, and the one case that binds every interface". A caller passes
    * `true` only when the process is genuinely inside a container
    * (`ViewerConfig.loopbackBindAllInterfaces`); a port range configured by
-   * hand on a laptop must not widen the bind, or a private prototype becomes
+   * hand on a computer must not widen the bind, or a private prototype becomes
    * reachable from the LAN on a predictable port.
    */
   bindAllInterfaces?: boolean
@@ -329,7 +329,7 @@ function usesOwnHost(bindHost: LoopbackBindHost, fixedRange: boolean): boolean {
 /**
  * The host a listener answers on. With a fixed port range, whatever the
  * bind (codex rounds 51 and 52: the container's wildcard bind, and a range
- * set by hand on a laptop alike), ports come back around and the range is
+ * set by hand on a computer alike), ports come back around and the range is
  * known, so every OPEN gets a name of its own that nobody can guess:
  * `<deploymentId>-<12 hex>.localhost` (codex round 62: with a deterministic
  * name, a reader whose access was revoked scanned the range with the host
@@ -340,9 +340,9 @@ function usesOwnHost(bindHost: LoopbackBindHost, fixedRange: boolean): boolean {
  * or wildcard bind alike. A deployment id is storage's UUID: a valid DNS
  * label. On ephemeral ports the plain loopback spelling stays.
  */
-function listenerHostFor(deploymentId: string, bindHost: LoopbackBindHost, fixedRange: boolean): string {
+function listenerHostFor(buildId: string, bindHost: LoopbackBindHost, fixedRange: boolean): string {
   return usesOwnHost(bindHost, fixedRange)
-    ? `${deploymentId.toLowerCase()}-${randomBytes(6).toString("hex")}.localhost`
+    ? `${buildId.toLowerCase()}-${randomBytes(6).toString("hex")}.localhost`
     : hostSpellingFor(bindHost)
 }
 
@@ -354,8 +354,8 @@ function listenerHostFor(deploymentId: string, bindHost: LoopbackBindHost, fixed
  * and a separator that can appear inside either half is how two distinct keys
  * quietly become one.
  */
-function keyFor(deploymentId: string, shellOrigin: string): string {
-  return JSON.stringify([deploymentId, shellOrigin])
+function keyFor(buildId: string, shellOrigin: string): string {
+  return JSON.stringify([buildId, shellOrigin])
 }
 
 interface MutableListener extends LoopbackListener {
@@ -384,12 +384,12 @@ export function createLoopbackListenerRegistry(
   /** In-flight opens, so concurrent `ensure` calls on one key share a socket. */
   const opening = new Map<string, Promise<LoopbackListener>>()
   /** Deployments a delete has closed for good; `ensure` refuses them. Ids are never reused. */
-  const closedDeployments = new Set<string>()
+  const closedBuilds = new Set<string>()
   /** Each deployment's child cookies, replayed by its listeners' proxy. See `LoopbackListenerAppContext.cookieJar`. */
   const cookieJars = new Map<string, ChildCookieJar>()
-  const cookieJarFor = (deploymentId: string): ChildCookieJar => {
-    let jar = cookieJars.get(deploymentId)
-    if (jar === undefined) cookieJars.set(deploymentId, (jar = new ChildCookieJar()))
+  const cookieJarFor = (buildId: string): ChildCookieJar => {
+    let jar = cookieJars.get(buildId)
+    if (jar === undefined) cookieJars.set(buildId, (jar = new ChildCookieJar()))
     return jar
   }
   const originFor = (host: string, port: number): string => `http://${host}:${port}`
@@ -404,8 +404,8 @@ export function createLoopbackListenerRegistry(
    * closed once every port has been retired for a deployment.
    */
   const retired = new Map<string, Set<string>>()
-  const isRetiredFor = (origin: string, deploymentId: string): boolean => retired.get(origin)?.has(deploymentId) ?? false
-  const deploymentOfKey = (key: string): string => (JSON.parse(key) as [string, string])[0]
+  const isRetiredFor = (origin: string, buildId: string): boolean => retired.get(origin)?.has(buildId) ?? false
+  const buildOfKey = (key: string): string => (JSON.parse(key) as [string, string])[0]
 
   /** Retires each listener's origin for its deployment, then closes it. See `rotateForDeployment`. */
   async function retireAndClose(mine: MutableListener[]): Promise<void> {
@@ -414,7 +414,7 @@ export function createLoopbackListenerRegistry(
       // land on the origin being retired (codex round 45).
       let ids = retired.get(listener.origin)
       if (ids === undefined) retired.set(listener.origin, (ids = new Set()))
-      ids.add(listener.deploymentId)
+      ids.add(listener.buildId)
       await listener.close()
     }
   }
@@ -431,11 +431,11 @@ export function createLoopbackListenerRegistry(
   }
 
   async function open(
-    deployment: { id: string; slug: string; projectId: string; serve: DeploymentServe },
+    build: { id: string; slug: string; projectId: string; serve: BuildServe },
     target: { bindHost: LoopbackBindHost; shellOrigin: string },
     key: string,
   ): Promise<LoopbackListener> {
-    const host = listenerHostFor(deployment.id, target.bindHost, (deps.portRange ?? null) !== null)
+    const host = listenerHostFor(build.id, target.bindHost, (deps.portRange ?? null) !== null)
     const shell = new URL(target.shellOrigin)
 
     if (shell.protocol !== "http:") {
@@ -478,7 +478,7 @@ export function createLoopbackListenerRegistry(
       )
     }
     /**
-     * What the socket binds. The loopback address on a laptop; every
+     * What the socket binds. The loopback address on a computer; every
      * interface in a container.
      *
      * `bindAllInterfaces` is true exactly when this is a genuinely detected
@@ -491,7 +491,7 @@ export function createLoopbackListenerRegistry(
      *
      * This is deliberately NOT keyed on `range` alone any more (codex round 2,
      * item 1): an operator can set `VIEWER_LOOPBACK_PORT_RANGE` by hand on a
-     * laptop that is not a container, and widening the bind there would make
+     * local computer that is not a container, and widening the bind there would make
      * a private prototype reachable from the LAN on a predictable port with
      * `Host: localhost:<port>` — the loopback boundary this whole mechanism
      * rests on would be gone. A range only ever says WHICH ports to try;
@@ -503,7 +503,7 @@ export function createLoopbackListenerRegistry(
      *
      * Inside a container the socket is then on ALL of the container's
      * interfaces, and a listener carries no credential of its own — on a
-     * laptop the port WAS the credential, because it was loopback-only and
+     * local computer the port WAS the credential, because it was loopback-only and
      * ephemeral, and in a container it is neither.
      *
      * The one-entry Host allowlist (`loopback-listener-app.ts`) pins this
@@ -517,7 +517,7 @@ export function createLoopbackListenerRegistry(
      * run line publishes the range to the DOCKER HOST'S LOOPBACK
      * (`-p 127.0.0.1:<from>-<to>:<from>-<to>`), so nothing off the machine
      * can connect at all. What remains is a peer on the same Docker network,
-     * and that is the same trust a laptop already extends to another local
+     * and that is the same trust a computer already extends to another local
      * process — which is what the "loopback boundary" section of
      * `desde/README.md` says out loud.
      *
@@ -546,7 +546,7 @@ export function createLoopbackListenerRegistry(
         socket.destroy()
         return
       }
-      deps.onUpgrade(deployment.id, req, socket, head)
+      deps.onUpgrade(build.id, req, socket, head)
     })
     const listenOn = (port: number): Promise<void> =>
       new Promise<void>((resolve, reject) => {
@@ -569,9 +569,9 @@ export function createLoopbackListenerRegistry(
       for (let attempt = 0; ; attempt++) {
         await listenOn(0)
         const bound = server.address() as AddressInfo | null
-        if (bound === null || typeof bound === "string" || !isRetiredFor(originFor(host, bound.port), deployment.id)) break
+        if (bound === null || typeof bound === "string" || !isRetiredFor(originFor(host, bound.port), build.id)) break
         await closeServer(server)
-        if (attempt >= 8) throw new Error("Every ephemeral port offered was one this deployment was rotated off.")
+        if (attempt >= 8) throw new Error("Every ephemeral port offered was one this build was rotated off.")
       }
     } else {
       // Never-used ports first, then least recently released (codex round
@@ -582,7 +582,7 @@ export function createLoopbackListenerRegistry(
       // gentlest order, not an isolation boundary.
       const ports: number[] = []
       for (let port = range.from; port <= range.to; port++) {
-        if (!isRetiredFor(originFor(host, port), deployment.id)) ports.push(port)
+        if (!isRetiredFor(originFor(host, port), build.id)) ports.push(port)
       }
       const rank = (port: number): [number, number] => {
         const released = portReleasedAt.get(port)
@@ -630,9 +630,9 @@ export function createLoopbackListenerRegistry(
     }
 
     const record: MutableListener = {
-      deploymentId: deployment.id,
-      projectId: deployment.projectId,
-      slug: deployment.slug,
+      buildId: build.id,
+      projectId: build.projectId,
+      slug: build.slug,
       host,
       port: address.port,
       origin,
@@ -652,12 +652,12 @@ export function createLoopbackListenerRegistry(
     }
     try {
       app = deps.makeApp({
-        deploymentId: deployment.id,
-        slug: deployment.slug,
-        serve: deployment.serve,
+        buildId: build.id,
+        slug: build.slug,
+        serve: build.serve,
         hostPort: `${host}:${address.port}`,
         shellOrigin: target.shellOrigin,
-        cookieJar: cookieJarFor(deployment.id),
+        cookieJar: cookieJarFor(build.id),
         touch: () => {
           record.lastUsedAt = now()
         },
@@ -725,11 +725,11 @@ export function createLoopbackListenerRegistry(
   }
 
   return {
-    async ensure(deployment, target) {
-      if (closedDeployments.has(deployment.id)) {
-        throw new Error("This deployment was deleted; no listener will be opened for it.")
+    async ensure(build, target) {
+      if (closedBuilds.has(build.id)) {
+        throw new Error("This build was deleted; no listener will be opened for it.")
       }
-      const key = keyFor(deployment.id, target.shellOrigin)
+      const key = keyFor(build.id, target.shellOrigin)
 
       const existing = listeners.get(key)
       if (existing) {
@@ -746,7 +746,7 @@ export function createLoopbackListenerRegistry(
         const matches = ownHost ? existing.host.endsWith(".localhost") : existing.host === hostSpellingFor(target.bindHost)
         if (!matches) {
           throw new Error(
-            `A prototype listener for deployment ${deployment.id} and shell origin ` +
+            `A prototype listener for build ${build.id} and shell origin ` +
               `"${target.shellOrigin}" is already bound to ${existing.host}, but ` +
               `${ownHost ? "a host of its own under .localhost" : hostSpellingFor(target.bindHost)} was ` +
               `asked for. The bind host must be a function of the shell origin.`,
@@ -761,7 +761,7 @@ export function createLoopbackListenerRegistry(
       const inFlight = opening.get(key)
       if (inFlight) return inFlight
 
-      const pending = open(deployment, target, key).finally(() => {
+      const pending = open(build, target, key).finally(() => {
         // Always cleared, including on rejection: a failed open must not be
         // remembered as the answer for this key forever.
         opening.delete(key)
@@ -779,7 +779,7 @@ export function createLoopbackListenerRegistry(
       }
     },
     touchOrigin(origin) {
-      // By the whole origin, not the port: with a fixed range on a laptop a
+      // By the whole origin, not the port: with a fixed range on a computer a
       // `127.0.0.1` listener and a `[::1]` listener can share a port number,
       // and touching by number kept the wrong one alive while the one the
       // page used was reaped (codex round 27).
@@ -798,10 +798,10 @@ export function createLoopbackListenerRegistry(
       const all = [...listeners.values()]
       for (const listener of all) await listener.close()
     },
-    async rotateForDeployment(deploymentId) {
-      const pending = [...opening].filter(([key]) => deploymentOfKey(key) === deploymentId).map(([, p]) => p)
+    async rotateForBuild(buildId) {
+      const pending = [...opening].filter(([key]) => buildOfKey(key) === buildId).map(([, p]) => p)
       for (const p of pending) await p.catch(() => {})
-      await retireAndClose([...listeners.values()].filter((listener) => listener.deploymentId === deploymentId))
+      await retireAndClose([...listeners.values()].filter((listener) => listener.buildId === buildId))
     },
     async rotateForProject(projectId) {
       // Every open, not only this project's: a key names a deployment, not
@@ -821,18 +821,18 @@ export function createLoopbackListenerRegistry(
     async rotateOrigin(origin) {
       await retireAndClose([...listeners.values()].filter((listener) => listener.origin === origin))
     },
-    async closeForDeployment(deploymentId) {
-      cookieJars.delete(deploymentId)
+    async closeForBuild(buildId) {
+      cookieJars.delete(buildId)
       // Marked first, so an `ensure` that arrives from here on is refused
       // rather than opening a listener the delete has already swept. Then
       // any open still in flight for this deployment is awaited, so the
       // listener it produces is in the map by the time the sweep below
       // runs (codex round 24: the snapshot alone missed it, and a pinned
       // listener serves by deployment id with no project lookup).
-      closedDeployments.add(deploymentId)
-      const pending = [...opening].filter(([key]) => deploymentOfKey(key) === deploymentId).map(([, p]) => p)
+      closedBuilds.add(buildId)
+      const pending = [...opening].filter(([key]) => buildOfKey(key) === buildId).map(([, p]) => p)
       for (const p of pending) await p.catch(() => {})
-      const mine = [...listeners.values()].filter((listener) => listener.deploymentId === deploymentId)
+      const mine = [...listeners.values()].filter((listener) => listener.buildId === buildId)
       for (const listener of mine) await listener.close()
     },
 

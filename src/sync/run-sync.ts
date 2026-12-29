@@ -20,7 +20,7 @@ import {
 } from "./state"
 import { syncOnce, type SyncOptions, type SyncOutcome } from "./sync"
 import { turnHere } from "./turn-folders"
-import { openVersion, readToken, renameVersion, reportProblem, ServerError, tellCheckout } from "./server-api"
+import { openDraft, readToken, renameDraft, reportProblem, ServerError, tellCheckout } from "./server-api"
 
 const PACKAGE_FILE = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/
 
@@ -65,12 +65,12 @@ async function linkFor(repo: string, branch: string, server: string, projectId: 
   const known = await readBranchLink(repo, branch)
   if (known && known.link.projectId === projectId) {
     if (known.renamed) {
-      await renameVersion(server, token, known.link.versionId, branch)
+      await renameDraft(server, token, known.link.draftId, branch)
       await writeBranchLink(repo, branch, known.link)
     }
     return known.link
   }
-  const link = await openVersion(server, token, projectId, branch)
+  const link = await openDraft(server, token, projectId, branch)
   await writeBranchLink(repo, branch, link)
   return link
 }
@@ -91,7 +91,7 @@ async function openAgain(repo: string, branch: string, server: string, projectId
   if (!projects.some((project) => project.id === projectId)) {
     throw new ServerError("The project in Desde doesn't use this repo any more, or you can't open it.", 404)
   }
-  await writeBranchLink(repo, branch, await openVersion(server, token, projectId, branch))
+  await writeBranchLink(repo, branch, await openDraft(server, token, projectId, branch))
 }
 
 async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Promise<Attempt> {
@@ -107,12 +107,12 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     const known = checkout.ready ? await readBranchLink(repo, branch) : null
     const ended = await readEnded(dir)
     if (known && ended) {
-      await takeSnapshot(repo, known.link.versionId, "claude", ended)
+      await takeSnapshot(repo, known.link.draftId, "claude", ended)
       await clearEnded(dir, ended)
     }
     return { branch, outcome: { state: "signed-out" } }
   }
-  let versionId: string | null = null
+  let draftId: string | null = null
   const report = async (id: string, outcome: LastSync["outcome"]): Promise<void> => {
     // The sync at the end of the turn finds the same problem, and reports it then.
     if (opts.sendOnly && outcome.state !== "synced") return
@@ -122,13 +122,13 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     if (!checkout.ready) {
       const outcome: SyncOutcome = { state: "paused", reason: checkout.reason }
       const known = branch ? await readBranchLink(repo, branch) : null
-      if (known) await report(known.link.versionId, outcome)
+      if (known) await report(known.link.draftId, outcome)
       return { branch, outcome }
     }
     if (!(await readEnded(dir)) && (await turnActive())) return { branch, outcome: { state: "waiting" } }
-    versionId = (await readBranchLink(repo, branch))?.link.versionId ?? null
+    draftId = (await readBranchLink(repo, branch))?.link.draftId ?? null
     const version = await linkFor(repo, branch, link.server, link.projectId, token)
-    versionId = version.versionId
+    draftId = version.draftId
     const turn = opts.inTurn && opts.kind === "claude" ? await turnHere({ repo, dir }, opts.session) : null
     const { words, onSaved } = await wordsInTurn(dir, turn, opts.session)
     const outcome = await syncOnce({
@@ -141,16 +141,16 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       sendOnly: opts.sendOnly,
       turnActive,
       target: {
-        versionId: version.versionId,
+        draftId: version.draftId,
         ref: version.ref,
-        gitUrl: `${link.server}/git/${version.versionId}.git`,
+        gitUrl: `${link.server}/git/${version.draftId}.git`,
         authHeader: `Bearer ${token}`,
       },
     })
     if (outcome.state === "offline") {
       // The git address says "not found" to anyone who may not sync, whatever the
       // reason. The API says why. Saving the name it already has changes nothing.
-      const isGone = await renameVersion(link.server, token, version.versionId, branch).then(
+      const isGone = await renameDraft(link.server, token, version.draftId, branch).then(
         () => false,
         (error: unknown) => {
           if (mayOpenAgain && error instanceof ServerError && error.status === 404) return true
@@ -163,14 +163,14 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
       }
     } else if (outcome.state !== "waiting" && (outcome.state === "synced" || !opts.sendOnly)) {
       // The sync itself is done, so what it found counts even if this message is lost.
-      await report(version.versionId, outcome).catch(() => undefined)
+      await report(version.draftId, outcome).catch(() => undefined)
       const before = (await readLast(dir))?.here?.version ?? null
-      const left = before === version.versionId ? null : before
-      const answer = await tellCheckout(link.server, token, version.versionId, left, opts.sendOnly).catch(() => null)
+      const left = before === version.draftId ? null : before
+      const answer = await tellCheckout(link.server, token, version.draftId, left, opts.sendOnly).catch(() => null)
       if (answer) {
         const { link: page, prototype } = answer
         const address = page ? { address: { branch, url: `${link.server}${page}`, ...(prototype === undefined ? {} : { prototype }) } } : {}
-        return { branch, outcome, here: { version: version.versionId, others: answer.others, project: answer.project, ...address } }
+        return { branch, outcome, here: { version: version.draftId, others: answer.others, project: answer.project, ...address } }
       }
     }
     return { branch, outcome }
@@ -178,7 +178,7 @@ async function attempt(opts: RunOptions, dir: string, mayOpenAgain = true): Prom
     if (!(error instanceof ServerError)) {
       const outcome = { state: "crashed" as const, detail: error instanceof Error ? error.message : String(error) }
       // The server may be out of reach too. Claude Code shows it either way.
-      if (versionId) await report(versionId, outcome).catch(() => undefined)
+      if (draftId) await report(draftId, outcome).catch(() => undefined)
       return { branch, outcome }
     }
     if (error.status === 401) return { branch, outcome: { state: "signed-out" } }

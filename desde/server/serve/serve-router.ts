@@ -368,8 +368,8 @@ function serializeCapabilityCookie(token: string, secure: boolean): string {
  * deployment id, so a new build gets a new listener while an in-progress
  * review keeps reading the bytes it started on.
  */
-export interface PinnedDeploymentRequest {
-  pinnedDeployment?: { deploymentId: string; slug: string }
+export interface PinnedBuildRequest {
+  pinnedBuild?: { buildId: string; slug: string }
 }
 
 /**
@@ -499,7 +499,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // listener's own rewrite, not from the caller, and the deployment served
     // is the one the listener was opened for regardless of what the path
     // says.
-    const pinned = (req as unknown as PinnedDeploymentRequest).pinnedDeployment ?? null
+    const pinned = (req as unknown as PinnedBuildRequest).pinnedBuild ?? null
 
     // Whether this request arrived on a prototype subdomain host. Knowable at
     // the TOP: `createSubdomainRewrite` sets this marker before this router
@@ -651,7 +651,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         token: capabilityToken,
         secret: deps.config.sessionSecret,
         slug,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
       })
 
     if (project && !capabilityGranted) {
@@ -815,14 +815,14 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // goes live the API opens a second listener rather than repointing this
     // one, so a review in progress cannot have the bytes change underneath
     // it. There is also no project record to read here.
-    let deploymentId: string
+    let buildId: string
     if (pinned) {
-      deploymentId = pinned.deploymentId
-    } else if (project?.activeDeploymentId) {
-      deploymentId = project.activeDeploymentId
+      buildId = pinned.buildId
+    } else if (project?.activeBuildId) {
+      buildId = project.activeBuildId
     } else {
       if (writeMethod) return next()
-      res.status(404).type("text/plain").send("Prototype has no deployment yet")
+      res.status(404).type("text/plain").send("Prototype has no build yet")
       return
     }
 
@@ -862,8 +862,8 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // exactly what it does not have. (The spec's §6 snippet writes this test
     // as `isIsolatedOrigin`; its §5 prose says "loopback and subdomain mode
     // (both `servesAtRoot`)". This follows the prose.)
-    const deployment = await deps.storage.getDeployment(deploymentId)
-    if (deployment?.serve === "server") {
+    const build = await deps.storage.getBuild(buildId)
+    if (build?.serve === "server") {
       // Both refusal pages below are HTML on a `/p/**` URL, so they take the
       // same CSP and nosniff every other response from this handler takes —
       // see the "applies to EVERY response" note where `csp` is resolved.
@@ -918,8 +918,8 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         clientGone = true
       })
       try {
-        await deps.prototypeProcesses.withLease(deployment.id, async () => {
-          const { port } = await deps.prototypeProcesses.ensure(deployment)
+        await deps.prototypeProcesses.withLease(build.id, async () => {
+          const { port } = await deps.prototypeProcesses.ensure(build)
           // The client can have gone away while `ensure()` was still
           // working. Proxying to a response nobody is listening to would
           // just fail partway through, so stop here instead — `withLease`'s
@@ -928,7 +928,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
           if (isAsking(req)) return answerReady(res)
           // After `ensure`, not before: this marks the deployment as in use so the
           // idle reaper does not stop a process mid-review.
-          deps.prototypeProcesses.touch(deployment.id)
+          deps.prototypeProcesses.touch(build.id)
           allowCors()
           // Same promotion the static HTML branch does, for the same reason: on a
           // subdomain the token rides the document's `?~c=` query, and every
@@ -975,7 +975,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
             // rejection (which would take the process down), and the next
             // request tries `ensure` again either way.
             onUnreachable: () => {
-              deps.prototypeProcesses.markUnreachable(deployment.id).catch(() => {})
+              deps.prototypeProcesses.markUnreachable(build.id).catch(() => {})
             },
           })
         })
@@ -1020,10 +1020,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
 
     let asset
     try {
-      asset = await deps.assets.get(deploymentId, relPath)
+      asset = await deps.assets.get(buildId, relPath)
       // SPA fallback: an extensionless miss is a client-side route.
       if (!asset && extname(relPath) === "") {
-        asset = await deps.assets.get(deploymentId, "index.html")
+        asset = await deps.assets.get(buildId, "index.html")
       }
     } catch (error) {
       // Only a path-safety rejection is the client's fault. Any other

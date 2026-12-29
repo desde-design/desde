@@ -18,10 +18,10 @@
 import { rm, stat } from "node:fs/promises"
 import type { Project, StorageAdapter } from "../shared/storage/types"
 import type { AssetStore } from "../shared/assets/types"
-import { INTERRUPTED_DEPLOYMENT_REASON, MAX_BUILD_LOG_BYTES } from "../shared/storage/log-append"
+import { INTERRUPTED_BUILD_REASON, MAX_BUILD_LOG_BYTES } from "../shared/storage/log-append"
 import { withProjectLock } from "../projects"
 import { checkoutDirFor, pruneSupersededCheckouts } from "./checkouts"
-import { pruneSupersededDeploymentAssets } from "./publish-output"
+import { pruneSupersededBuildAssets } from "./publish-output"
 import { sameRepo } from "./pushed-work"
 import { serverMemory } from "../serve"
 import type { BuildResult, BuildRunner } from "./types"
@@ -58,7 +58,7 @@ const branchKey = (projectId: string, branch: string): string => `${projectId} $
 const UNEXPECTED_FAILURE_REASON = "Build failed unexpectedly"
 
 export class BuildInProgressError extends Error {
-  constructor(public readonly deploymentId: string) {
+  constructor(public readonly buildId: string) {
     super("A build is already running for this branch")
     this.name = "BuildInProgressError"
   }
@@ -87,7 +87,7 @@ export interface BuildQueueDeps {
    * stop whatever is running out of it first. Wired starting Task 8; safe to
    * leave unset until then — `pruneSupersededCheckouts` treats it as a no-op.
    */
-  beforeCheckoutRemove?: (deploymentId: string) => Promise<void>
+  beforeCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Called after a superseded checkout is actually removed, so the process
    * manager can drop the permanent map entry `beforeCheckoutRemove`'s
@@ -95,15 +95,15 @@ export interface BuildQueueDeps {
    * `pruneSupersededCheckouts` has ever pruned keeps a live entry forever
    * (codex round 3, item 4).
    */
-  afterCheckoutRemove?: (deploymentId: string) => Promise<void>
+  afterCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Called before a superseded deployment's assets are deleted, whatever
    * it was built as; `server/index.ts` passes the listener registry's
    * `closeForDeployment`, so a loopback listener pinned to that deployment
    * stops holding one of the fixed range's ports (codex round 32).
    */
-  beforeAssetsRemove?: (deploymentId: string) => Promise<void>
-  onChange?: (deploymentId: string) => void
+  beforeAssetsRemove?: (buildId: string) => Promise<void>
+  onChange?: (buildId: string) => void
   /** Called when a push starts to wait, when a build starts, and once its success or failure is stored. */
   onBuilds?: (projectId: string) => void
   /**
@@ -143,7 +143,7 @@ export interface BuildQueue {
   /** Starts a build for a push, or keeps it until one can start. Never throws. */
   startFromPush(projectId: string, opts: PushStartOptions): Promise<PushOutcome>
   /** The build running for one branch, or for any branch of the project. */
-  activeDeploymentFor(projectId: string, branch?: string): string | undefined
+  activeBuildFor(projectId: string, branch?: string): string | undefined
   /** Whether a push to this branch waits for its build to start. */
   isWaiting(projectId: string, branch: string): boolean
   /**
@@ -166,7 +166,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   /** One entry for each branch, under `branchKey`. So are the two below. */
   const inFlight = new Map<
     string,
-    { projectId: string; branch: string; commitSha: string | null; deploymentId: string; controller: AbortController; done: Promise<void> }
+    { projectId: string; branch: string; commitSha: string | null; buildId: string; controller: AbortController; done: Promise<void> }
   >()
   /** Branches whose build is being set up. They hold a slot before they are in `inFlight`. */
   const starting = new Set<string>()
@@ -218,30 +218,30 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
    */
   async function recordFailure(
     projectId: string,
-    deploymentId: string,
+    buildId: string,
     input: { reason: string; interrupted: AbortSignal; tailLog?: string; result?: BuildResult },
   ): Promise<void> {
     const stopped = input.interrupted.aborted
     if (input.tailLog) {
-      await deps.storage.appendDeploymentLog(deploymentId, input.tailLog, MAX_BUILD_LOG_BYTES).catch(() => {})
+      await deps.storage.appendBuildLog(buildId, input.tailLog, MAX_BUILD_LOG_BYTES).catch(() => {})
     }
     // The commit, so the failure can be named. Never `buildLog`: the append
     // path wrote it, and passing it here would clobber what was streamed.
     const commit = input.result && resolvedCommit(input.result)
     if (commit && Object.keys(commit).length > 0) {
-      await deps.storage.updateDeployment(deploymentId, commit).catch((err) => {
-        console.error(`[viewer] could not record the commit of deployment ${deploymentId}:`, err)
+      await deps.storage.updateBuild(buildId, commit).catch((err) => {
+        console.error(`[viewer] could not record the commit of build ${buildId}:`, err)
       })
     }
     await deps.storage
-      .failDeployment(deploymentId, {
+      .failBuild(buildId, {
         reason: stopped ? String(input.interrupted.reason) : input.reason,
         notify: !stopped && deps.emailConfigured(),
       })
       .catch((err) => {
-        console.error(`[viewer] could not finalize deployment ${deploymentId}:`, err)
+        console.error(`[viewer] could not finalize build ${buildId}:`, err)
       })
-    deps.onChange?.(deploymentId)
+    deps.onChange?.(buildId)
     deps.onBuilds?.(projectId)
   }
 
@@ -269,30 +269,30 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
    * reached when there IS a directory, so the common case (a static build, or
    * a failure before the checkout was kept) touches neither hook.
    */
-  async function discardCheckout(deploymentId: string): Promise<void> {
+  async function discardCheckout(buildId: string): Promise<void> {
     let dir: string
     try {
-      dir = checkoutDirFor(deps.checkoutsRoot, deploymentId)
+      dir = checkoutDirFor(deps.checkoutsRoot, buildId)
       if (!(await stat(dir).then(() => true, () => false))) return
     } catch (err) {
-      console.error(`[viewer] could not locate the checkout for deployment ${deploymentId}:`, err)
+      console.error(`[viewer] could not locate the checkout for build ${buildId}:`, err)
       return
     }
     try {
       // Same retire-then-remove-then-forget order `pruneSupersededCheckouts`
       // uses: nothing may spawn a child into a directory mid-delete, and the
       // manager must keep no entry for an id that is gone.
-      await deps.beforeCheckoutRemove?.(deploymentId)
+      await deps.beforeCheckoutRemove?.(buildId)
       await rm(dir, { recursive: true, force: true })
-      await deps.afterCheckoutRemove?.(deploymentId)
+      await deps.afterCheckoutRemove?.(buildId)
     } catch (err) {
-      console.error(`[viewer] could not discard the checkout for deployment ${deploymentId}:`, err)
+      console.error(`[viewer] could not discard the checkout for build ${buildId}:`, err)
     }
   }
 
   /** Asset files first, then checkouts. Both are best effort. */
   async function prune(projectId: string): Promise<void> {
-    await pruneSupersededDeploymentAssets(deps.storage, deps.assets, projectId, deps.beforeAssetsRemove)
+    await pruneSupersededBuildAssets(deps.storage, deps.assets, projectId, deps.beforeAssetsRemove)
     await pruneSupersededCheckouts(
       deps.storage,
       deps.checkoutsRoot,
@@ -317,7 +317,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
   ): Promise<string | null> {
     const key = branchKey(projectId, branch)
     const existing = inFlight.get(key)
-    if (existing) throw new BuildInProgressError(existing.deploymentId)
+    if (existing) throw new BuildInProgressError(existing.buildId)
     // Checked BEFORE any storage write (K01): a rejected build must never
     // create a deployment row — under a webhook fan-out to many projects,
     // that would itself grow storage unboundedly for builds that never ran.
@@ -335,7 +335,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       // moment both pass the check above, and the second waited for the lock
       // while the first one's build began.
       const running = inFlight.get(key)
-      if (running) throw new BuildInProgressError(running.deploymentId)
+      if (running) throw new BuildInProgressError(running.buildId)
       const project = await deps.storage.getProject(projectId)
       if (!project) throw new Error("Project not found")
       if (stillWanted && !stillWanted(project)) return null
@@ -343,7 +343,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       if (!repo) throw new Error("Project has no connected repository")
 
       if (closed) throw new Error("The build queue is shutting down")
-      const deployment = await deps.storage.createDeployment({
+      const build = await deps.storage.createBuild({
         projectId,
         branch,
         status: "building",
@@ -352,13 +352,13 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       })
       // From here on this push has been dealt with, however its build ends.
       if (stillWanted && commitSha) await deps.storage.setBranchPush(projectId, branch, commitSha)
-      const entry = { projectId, branch, commitSha, deploymentId: deployment.id, controller: new AbortController(), done: Promise.resolve() }
+      const entry = { projectId, branch, commitSha, buildId: build.id, controller: new AbortController(), done: Promise.resolve() }
       inFlight.set(key, entry)
       deps.onBuilds?.(projectId)
-      return { project, repo, deployment, entry }
+      return { project, repo, build, entry }
     }).finally(() => starting.delete(key))
     if (!begun) return null
-    const { project, repo, deployment, entry } = begun
+    const { project, repo, build, entry } = begun
     const { controller } = entry
 
     // Buffered so a burst of chunks becomes one write per tick rather than
@@ -379,8 +379,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       const chunk = buffer
       buffer = ""
       flushing = flushing
-        .then(() => deps.storage.appendDeploymentLog(deployment.id, chunk, MAX_BUILD_LOG_BYTES))
-        .then(() => deps.onChange?.(deployment.id))
+        .then(() => deps.storage.appendBuildLog(build.id, chunk, MAX_BUILD_LOG_BYTES))
+        .then(() => deps.onChange?.(build.id))
         .catch(() => {})
     }
     const timer = setInterval(flush, 300)
@@ -391,7 +391,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         const result = await deps.runner.run({
           project,
           repo,
-          deployment,
+          build,
           commitSha,
           signal: controller.signal,
           onLog: (chunk) => {
@@ -404,8 +404,8 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // final phase never landing if a build ends between flushes.
           onSteps: (steps) => {
             stepWrites = stepWrites
-              .then(() => deps.storage.updateDeployment(deployment.id, { steps }))
-              .then(() => deps.onChange?.(deployment.id))
+              .then(() => deps.storage.updateBuild(build.id, { steps }))
+              .then(() => deps.onChange?.(build.id))
               .catch(() => {})
           },
         })
@@ -422,7 +422,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           await deps.storage.setBranchPush(projectId, branch, result.commitSha)
         }
         if (result.ok && !isReplaced) {
-          await deps.storage.updateDeployment(deployment.id, {
+          await deps.storage.updateBuild(build.id, {
             status: "deployed",
             ...resolvedCommit(result),
             // Always written (even `null`/absent → `null`), same "always
@@ -437,20 +437,20 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
           // (codex rounds 48 and 49): boot's checkout reconcile keeps a
           // deployed checkout only for a stamped row or the current active
           // deployment, and two writes could fail or be killed in between.
-          await deps.storage.activateDeployment(projectId, deployment.id)
+          await deps.storage.activateBuild(projectId, build.id)
           // Here, not after the cleanup below: that can wait on a running
           // prototype to stop, with open pages still showing the failure
           // this deployment just fixed.
           deps.onBuilds?.(projectId)
           await prune(projectId)
-          deps.onChange?.(deployment.id)
+          deps.onChange?.(build.id)
         } else {
-          await recordFailure(projectId, deployment.id, {
+          await recordFailure(projectId, build.id, {
             reason: result.failureReason ?? UNEXPECTED_FAILURE_REASON,
             interrupted: controller.signal,
             result,
           })
-          if (isReplaced) await discardCheckout(deployment.id)
+          if (isReplaced) await discardCheckout(build.id)
         }
       } catch (err) {
         // A throw here is a runner BUG (its contract is to return a failed
@@ -460,20 +460,20 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         // `inFlight` is only cleared in the finally.
         builtCommit = null
         clearInterval(timer)
-        console.error(`[viewer] build queue caught a runner throw for ${deployment.id}:`, err)
+        console.error(`[viewer] build queue caught a runner throw for ${build.id}:`, err)
         // The discard runs whatever the failure write does: a storage
         // outage that failed the activation fails this write too, and
         // skipping the discard then left the kept checkout on disk to
         // displace a real rollback checkout at the next prune (codex
         // round 25).
         try {
-          await recordFailure(projectId, deployment.id, {
+          await recordFailure(projectId, build.id, {
             reason: UNEXPECTED_FAILURE_REASON,
             interrupted: controller.signal,
             tailLog: `\n${UNEXPECTED_FAILURE_REASON}\n`,
           })
         } finally {
-          await discardCheckout(deployment.id)
+          await discardCheckout(build.id)
         }
       } finally {
         clearInterval(timer)
@@ -484,7 +484,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       }
     })()
 
-    return deployment.id
+    return build.id
   }
 
   return {
@@ -519,9 +519,9 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       return push.outcome
     },
 
-    activeDeploymentFor(projectId, branch) {
-      if (branch !== undefined) return inFlight.get(branchKey(projectId, branch))?.deploymentId
-      return [...inFlight.values()].find((e) => e.projectId === projectId)?.deploymentId
+    activeBuildFor(projectId, branch) {
+      if (branch !== undefined) return inFlight.get(branchKey(projectId, branch))?.buildId
+      return [...inFlight.values()].find((e) => e.projectId === projectId)?.buildId
     },
 
     isWaiting: (projectId, branch) => waiting.has(branchKey(projectId, branch)),
@@ -559,7 +559,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       // A build being set up is in nobody's list yet, so it would be missed.
       await Promise.allSettled(settingUp)
       const entries = [...inFlight.values()]
-      for (const e of entries) e.controller.abort(INTERRUPTED_DEPLOYMENT_REASON)
+      for (const e of entries) e.controller.abort(INTERRUPTED_BUILD_REASON)
       await Promise.allSettled(entries.map((e) => e.done))
     },
   }

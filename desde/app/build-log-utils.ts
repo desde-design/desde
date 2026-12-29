@@ -5,7 +5,7 @@
  * `settings/token-utils.ts` established.
  */
 
-export type DeploymentStatus = "building" | "deployed" | "failed"
+export type BuildStatus = "building" | "deployed" | "failed"
 
 /** Matches the server's `RootAbsoluteAssetFindingKind` (server/storage/types.ts). */
 export type RootAbsoluteAssetFindingKind = "html-attr" | "css-url" | "js-runtime-base"
@@ -17,7 +17,7 @@ export interface RootAbsoluteAssetFinding {
 }
 
 /** Matches the server's `DeploymentWarning` (server/storage/types.ts). */
-export interface DeploymentWarning {
+export interface BuildWarning {
   kind: "root-absolute-assets"
   summary: string
   findings: RootAbsoluteAssetFinding[]
@@ -68,9 +68,9 @@ export function stepDuration(step: BuildStepView, now: number = Date.now()): str
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
-export interface DeploymentView {
+export interface BuildView {
   id: string
-  status: DeploymentStatus
+  status: BuildStatus
   commitSha: string | null
   /**
    * The built commit's subject line. Optional AND nullable, like `steps`:
@@ -95,7 +95,7 @@ export interface DeploymentView {
   buildLog?: string
   /** Why it failed, in one sentence. Absent for the same readers as `buildLog`. */
   failureReason?: string | null
-  warnings: DeploymentWarning[] | null
+  warnings: BuildWarning[] | null
   createdAt: string
   /**
    * Whether this deployment is a folder of files or a process the viewer
@@ -111,7 +111,7 @@ export interface DeploymentView {
   serve?: "static" | "server"
 }
 
-export function isDeploymentView(v: unknown): v is DeploymentView {
+export function isBuildView(v: unknown): v is BuildView {
   if (typeof v !== "object" || v === null) return false
   const d = v as Record<string, unknown>
   return (
@@ -159,7 +159,7 @@ export interface StatusPresentation {
   active: boolean
 }
 
-export function presentStatus(status: DeploymentStatus): StatusPresentation {
+export function presentStatus(status: BuildStatus): StatusPresentation {
   switch (status) {
     case "building":
       return { label: "Building", tone: "muted", active: true }

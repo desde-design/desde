@@ -25,7 +25,7 @@ import type { MachineTokenScope, User, UserInstallationEntry } from "../../share
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { InstanceRole } from "../../shared/storage/types"
-import type { WorkingVersions } from "../../drafts/service"
+import type { Drafts } from "../../drafts/service"
 import { createBuildQueue, type BuildQueue } from "../../builds/build-queue"
 
 const nullAssets: AssetStore = {
@@ -33,7 +33,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function authedConfig() {
@@ -172,7 +172,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
   function appWithGithub(
     filesByRepo?: Record<string, string | null>,
     buildQueue?: BuildQueue,
-    workingVersions?: WorkingVersions,
+    drafts?: Drafts,
   ) {
     const githubApp = createFakeGitHubAppClient({
       installations: [INSTALLATION, FOREIGN_INSTALLATION],
@@ -202,7 +202,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         github: testGithubRuntime({
           overrides: { appClient: githubApp, ...(buildQueue ? { buildQueue } : {}) },
         }),
-        ...(workingVersions ? { workingVersions } : {}),
+        ...(drafts ? { drafts } : {}),
       }),
     )
     return stable.app
@@ -687,11 +687,11 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
           .expect(200)
-        const deployments = await storage.listDeployments(project.id)
-        expect(deployments).toHaveLength(1)
-        expect(deployments[0]!.status).toBe("building")
-        expect(deployments[0]!.startedByUserId).toBe(owner.id)
-        expect(res.body.build).toEqual({ deploymentId: deployments[0]!.id })
+        const builds = await storage.listBuilds(project.id)
+        expect(builds).toHaveLength(1)
+        expect(builds[0]!.status).toBe("building")
+        expect(builds[0]!.startedByUserId).toBe(owner.id)
+        expect(res.body.build).toEqual({ buildId: builds[0]!.id })
       })
 
       it("starts nothing when a repository was already connected", async () => {
@@ -709,20 +709,20 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           .send({ ...VALID_REPO_BODY, buildCommand: "npm run build:prod" })
           .expect(200)
         expect(res.body.build).toBeUndefined()
-        expect(await storage.listDeployments(project.id)).toHaveLength(1)
+        expect(await storage.listBuilds(project.id)).toHaveLength(1)
       })
 
       it("builds the main branch of a project that had an uploaded build, which stays until that is done", async () => {
         const { project, ownerCookie } = await seedOwnedProject()
-        const uploaded = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-        await storage.activateDeployment(project.id, uploaded.id)
+        const uploaded = await storage.createBuild({ projectId: project.id, status: "deployed" })
+        await storage.activateBuild(project.id, uploaded.id)
         await request(appWithGithub(undefined, hangingQueue()))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
           .expect(200)
-        expect((await storage.listDeployments(project.id)).map((d) => d.branch)).toEqual(["main", null])
-        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(uploaded.id)
+        expect((await storage.listBuilds(project.id)).map((d) => d.branch)).toEqual(["main", null])
+        expect((await storage.getProject(project.id))?.activeBuildId).toBe(uploaded.id)
       })
 
       it("waits its turn when the server is busy, instead of never being built", async () => {
@@ -746,7 +746,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         const { project, ownerCookie } = await seedOwnedProject()
         const refresh = vi.fn(async () => undefined)
         const repoChanged = vi.fn(async () => undefined)
-        await request(appWithGithub(undefined, hangingQueue(), { refresh, repoChanged } as unknown as WorkingVersions))
+        await request(appWithGithub(undefined, hangingQueue(), { refresh, repoChanged } as unknown as Drafts))
           .put(`/api/v1/projects/${project.id}/repo`)
           .set("Cookie", ownerCookie)
           .send(VALID_REPO_BODY)
@@ -761,8 +761,8 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         await storage.setProjectRepoConfig(project.id, { ...VALID_REPO_BODY, defaultBranch: "main" })
         const built: Record<string, string> = {}
         for (const branch of branches) {
-          const d = await storage.createDeployment({ projectId: project.id, branch, status: "deployed" })
-          await storage.activateDeployment(project.id, d.id)
+          const d = await storage.createBuild({ projectId: project.id, branch, status: "deployed" })
+          await storage.activateBuild(project.id, d.id)
           built[branch] = d.id
         }
         const save = (body: object) =>
@@ -777,16 +777,16 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       it("choosing another main branch opens that branch's build at once", async () => {
         const { project, built, save } = await connectedWith("main", "develop")
         const res = await save({ branch: "develop" })
-        expect(res.body.activeDeploymentId).toBe(built.develop)
-        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.develop)
+        expect(res.body.activeBuildId).toBe(built.develop)
+        expect((await storage.getProject(project.id))?.activeBuildId).toBe(built.develop)
         expect(res.body.build).toBeUndefined()
       })
 
       it("choosing a main branch that was never built builds it", async () => {
         const { project, built, save } = await connectedWith("main")
         await save({ branch: "develop" })
-        expect((await storage.listDeployments(project.id))[0]).toMatchObject({ branch: "develop", status: "building" })
-        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.main)
+        expect((await storage.listBuilds(project.id))[0]).toMatchObject({ branch: "develop", status: "building" })
+        expect((await storage.getProject(project.id))?.activeBuildId).toBe(built.main)
       })
 
       it("connecting forgets the branches of the repo before it, and keeps what the project opens", async () => {
@@ -802,8 +802,8 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         expect(await storage.listProjectBranches(project.id)).toEqual([])
         // Nobody can open the old branch any more, so its comments go to the main one.
         expect(await storage.getComment(commentId)).toMatchObject({ branch: "feature", isBranchDeleted: true })
-        expect((await storage.getProject(project.id))?.activeDeploymentId).toBe(built.main)
-        expect((await storage.listDeployments(project.id))[0]).toMatchObject({ branch: "main", status: "building" })
+        expect((await storage.getProject(project.id))?.activeBuildId).toBe(built.main)
+        expect((await storage.listBuilds(project.id))[0]).toMatchObject({ branch: "main", status: "building" })
       })
 
       it("keeps the connect when builds are not enabled, and says why nothing built", async () => {
@@ -815,7 +815,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
           .expect(200)
         expect(res.body.repoConfig).not.toBeNull()
         expect(res.body.build).toEqual({ error: "Builds are not set up on this server" })
-        expect(await storage.listDeployments(project.id)).toHaveLength(0)
+        expect(await storage.listBuilds(project.id)).toHaveLength(0)
       })
 
       it("keeps the connect when the build cannot start, and says so", async () => {
@@ -1362,7 +1362,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       const { project, ownerCookie } = await seedConnectedProject()
       const had: unknown[] = []
       const repoChanged = async (id: string) => void had.push(id, (await storage.getProject(id))?.repoConfig)
-      await request(appWithGithub(undefined, undefined, { repoChanged } as unknown as WorkingVersions))
+      await request(appWithGithub(undefined, undefined, { repoChanged } as unknown as Drafts))
         .delete(`/api/v1/projects/${project.id}/repo`)
         .set("Cookie", ownerCookie)
         .expect(204)
@@ -1410,15 +1410,15 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
 
     it("clears the repo config for the owner (204), leaving deployments and activeDeploymentId untouched", async () => {
       const { project, ownerCookie } = await seedConnectedProject()
-      const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
 
       await request(app).delete(`/api/v1/projects/${project.id}/repo`).set("Cookie", ownerCookie).expect(204)
 
       const after = await storage.getProject(project.id)
       expect(after?.repoConfig).toBeNull()
-      expect(after?.activeDeploymentId).toBe(deployment.id)
-      expect(await storage.listDeployments(project.id)).toHaveLength(1)
+      expect(after?.activeBuildId).toBe(build.id)
+      expect(await storage.listBuilds(project.id)).toHaveLength(1)
     })
 
     it("works even when the App is unconfigured on this deployment — clearing is a pure storage op", async () => {

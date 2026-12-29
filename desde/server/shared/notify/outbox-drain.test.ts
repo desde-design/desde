@@ -217,8 +217,8 @@ describe("runOutboxDrainTick: failed deployments", () => {
       role: "admin",
     })
     const project = await storage.createProject({ slug: "acme", name: "Acme" })
-    const deployment = await storage.createDeployment({ projectId: project.id, startedByUserId: editor.id })
-    await storage.updateDeployment(deployment.id, {
+    const build = await storage.createBuild({ projectId: project.id, startedByUserId: editor.id })
+    await storage.updateBuild(build.id, {
       commitMessage: "Add payment step",
       steps: [
         { name: "Clone", status: "succeeded", startedAt: "2026-01-01T00:00:00.000Z" },
@@ -226,14 +226,14 @@ describe("runOutboxDrainTick: failed deployments", () => {
       ],
     })
     // P0d. The log can carry private values, and an email cannot be taken back.
-    await storage.appendDeploymentLog(deployment.id, "MARKER_FROM_THE_LOG npm ERR!\n", 10_000)
-    await storage.failDeployment(deployment.id, { reason: "Install failed", notify: true })
+    await storage.appendBuildLog(build.id, "MARKER_FROM_THE_LOG npm ERR!\n", 10_000)
+    await storage.failBuild(build.id, { reason: "Install failed", notify: true })
     const [notification] = await storage.listPendingNotifications(10)
-    return { storage, email, config, editor, project, deployment, notification }
+    return { storage, email, config, editor, project, build, notification }
   }
 
   it("sends one email, to the person who started the deployment, with the short reason and none of the build log", async () => {
-    const { storage, email, config, deployment, notification } = await seedFailure()
+    const { storage, email, config, build, notification } = await seedFailure()
     await runOutboxDrainTick({ storage, email, config })
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(1)
@@ -243,7 +243,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect(call.html).toContain("The install step failed.")
     expect(call.html).toContain("Add payment step")
     expect(call.html).toContain("Nothing is built yet.")
-    expect(call.html).toContain(`https://viewer.example.com/projects/acme?deployment=${deployment.id}`)
+    expect(call.html).toContain(`https://viewer.example.com/projects/acme?build=${build.id}`)
     expect(call.html).not.toContain("MARKER_FROM_THE_LOG")
     expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })
@@ -258,11 +258,11 @@ describe("runOutboxDrainTick: failed deployments", () => {
       installCommand: "", buildCommand: "", outputDir: "",
     })
     for (const branch of builtBefore ? ["main", "feature/x"] : ["main"]) {
-      const live = await storage.createDeployment({ projectId: project.id, branch })
-      await storage.activateDeployment(project.id, live.id)
+      const live = await storage.createBuild({ projectId: project.id, branch })
+      await storage.activateBuild(project.id, live.id)
     }
-    const failed = await storage.createDeployment({ projectId: project.id, branch: "feature/x", startedByUserId: editor.id })
-    await storage.failDeployment(failed.id, { reason: "Build failed", notify: true })
+    const failed = await storage.createBuild({ projectId: project.id, branch: "feature/x", startedByUserId: editor.id })
+    await storage.failBuild(failed.id, { reason: "Build failed", notify: true })
     await runOutboxDrainTick({ storage, email, config })
     const html = email.calls.find((c) => c.html.includes(failed.id))?.html
     expect(html).toContain("Branch: feature/x")
@@ -271,7 +271,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
 
   it("marks the row error when the deployment is gone", async () => {
     const { storage, email, config, notification } = await seedFailure()
-    vi.spyOn(storage, "getDeployment").mockResolvedValue(null)
+    vi.spyOn(storage, "getBuild").mockResolvedValue(null)
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(0)
     expect((await storage.getNotification(notification.id))?.status).toBe("error")

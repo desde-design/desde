@@ -1,19 +1,19 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { INTERRUPTED_DEPLOYMENT_REASON } from "../shared/storage/log-append"
-import type { Deployment, StorageAdapter } from "../shared/storage/types"
-import { supersededDeployments, type RetentionStorage } from "./retention"
+import { INTERRUPTED_BUILD_REASON } from "../shared/storage/log-append"
+import type { Build, StorageAdapter } from "../shared/storage/types"
+import { supersededBuilds, type RetentionStorage } from "./retention"
 
 /**
  * Where a server deployment's checkout lives: `<dataDir>/checkouts/<id>/`.
  * The id is storage's UUID, but the path is still refused when it is not a
  * single plain segment, so this can never be asked to write outside the root.
  */
-export function checkoutDirFor(checkoutsRoot: string, deploymentId: string): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(deploymentId)) {
-    throw new Error(`Refusing a checkout path for deployment id "${deploymentId}"`)
+export function checkoutDirFor(checkoutsRoot: string, buildId: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(buildId)) {
+    throw new Error(`Refusing a checkout path for build id "${buildId}"`)
   }
-  return resolve(join(checkoutsRoot, deploymentId))
+  return resolve(join(checkoutsRoot, buildId))
 }
 
 /**
@@ -46,7 +46,7 @@ export async function keepCheckout(from: string, to: string): Promise<void> {
  * out of a directory this removes. Best effort per directory.
  */
 export async function reconcileCheckouts(
-  storage: Pick<StorageAdapter, "getDeployment" | "getProject" | "updateDeployment">,
+  storage: Pick<StorageAdapter, "getBuild" | "getProject" | "updateBuild">,
   checkoutsRoot: string,
 ): Promise<number> {
   let names: string[]
@@ -59,7 +59,7 @@ export async function reconcileCheckouts(
   for (const name of names) {
     try {
       const dir = checkoutDirFor(checkoutsRoot, name)
-      const row = await storage.getDeployment(name)
+      const row = await storage.getBuild(name)
       if (row !== null && row.status === "deployed" && (await wentLive(storage, row))) continue
       await rm(dir, { recursive: true, force: true })
       removed++
@@ -68,9 +68,9 @@ export async function reconcileCheckouts(
         // stopped between the two writes. Left as `deployed`, it read as the
         // retained previous checkout at the next prune and displaced the
         // real one.
-        await storage.updateDeployment(row.id, {
+        await storage.updateBuild(row.id, {
           status: "failed",
-          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
+          failureReason: INTERRUPTED_BUILD_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
       }
@@ -91,7 +91,7 @@ export async function reconcileCheckouts(
  * be in flight. Best effort per row.
  */
 export async function reconcileActivations(
-  storage: Pick<StorageAdapter, "listProjects" | "listDeployments" | "updateDeployment">,
+  storage: Pick<StorageAdapter, "listProjects" | "listBuilds" | "updateBuild">,
 ): Promise<number> {
   let marked = 0
   let projects: Awaited<ReturnType<StorageAdapter["listProjects"]>>
@@ -103,11 +103,11 @@ export async function reconcileActivations(
   }
   for (const project of projects) {
     try {
-      for (const row of await storage.listDeployments(project.id)) {
-        if (row.status !== "deployed" || row.activatedAt !== null || row.id === project.activeDeploymentId) continue
-        await storage.updateDeployment(row.id, {
+      for (const row of await storage.listBuilds(project.id)) {
+        if (row.status !== "deployed" || row.activatedAt !== null || row.id === project.activeBuildId) continue
+        await storage.updateBuild(row.id, {
           status: "failed",
-          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
+          failureReason: INTERRUPTED_BUILD_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
         marked++
@@ -129,10 +129,10 @@ export async function reconcileActivations(
  * live. A row that is active but not yet stamped is a kill between the two
  * activation writes, and it IS live.
  */
-async function wentLive(storage: Pick<StorageAdapter, "getProject">, row: Deployment): Promise<boolean> {
+async function wentLive(storage: Pick<StorageAdapter, "getProject">, row: Build): Promise<boolean> {
   if (row.activatedAt !== null) return true
   const project = await storage.getProject(row.projectId)
-  return (project?.activeDeploymentId ?? null) === row.id
+  return (project?.activeBuildId ?? null) === row.id
 }
 
 /**
@@ -162,13 +162,13 @@ export async function pruneSupersededCheckouts(
   storage: RetentionStorage,
   checkoutsRoot: string,
   projectId: string,
-  beforeRemove?: (deploymentId: string) => Promise<void>,
-  afterRemove?: (deploymentId: string) => Promise<void>,
+  beforeRemove?: (buildId: string) => Promise<void>,
+  afterRemove?: (buildId: string) => Promise<void>,
 ): Promise<void> {
-  const unfinished: Deployment[] = []
-  let stale: Deployment[]
+  const unfinished: Build[] = []
+  let stale: Build[]
   try {
-    stale = await supersededDeployments(storage, projectId, CHECKOUT_RETENTION_COUNT, async (d) => {
+    stale = await supersededBuilds(storage, projectId, CHECKOUT_RETENTION_COUNT, async (d) => {
       const present = await stat(checkoutDirFor(checkoutsRoot, d.id)).then(
         () => true,
         () => false,
@@ -187,7 +187,7 @@ export async function pruneSupersededCheckouts(
       await rm(dir, { recursive: true, force: true })
       await afterRemove?.(id)
     } catch (error) {
-      console.error(`[viewer] failed to prune checkout for deployment ${id}:`, error)
+      console.error(`[viewer] failed to prune checkout for build ${id}:`, error)
     }
   }
 }

@@ -21,12 +21,12 @@ import {
   readStatedShellOrigin,
   prototypeOriginFor,
 } from "../serve"
-import { createShown, versionsCanRun } from "./shown"
+import { createShown, draftsCanRun } from "./shown"
 import { shownKey, type Shown } from "./shown-key"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../shared/rate-limit"
-import type { DeploymentServe, Project } from "../shared/storage/types"
+import type { BuildServe, Project } from "../shared/storage/types"
 import { webhooksReachable } from "../shared/github/webhook-reachability"
-import { loadDeploymentFailure } from "../builds"
+import { loadBuildFailure } from "../builds"
 
 /**
  * `GET /api/v1/projects/:id/latest` and `GET /api/v1/projects/:id/branches/:branch`:
@@ -93,17 +93,17 @@ export type PrototypeOriginErrorBody =
   | {
       error: string
       reason: "ports-exhausted"
-      serve: DeploymentServe
+      serve: BuildServe
       range: { from: number; to: number } | null
-      deploymentId?: string
+      buildId?: string
       /** Whether the shell's same-host fallback needs the capability; carried on a 503 too (codex round 35). */
       capabilityRequired: boolean
     }
   | {
       error: string
       reason: "listener-failed"
-      serve: DeploymentServe
-      deploymentId?: string
+      serve: BuildServe
+      buildId?: string
       capabilityRequired: boolean
     }
 
@@ -125,8 +125,8 @@ export type PrototypeOriginErrorBody =
  * field and the stream still has to follow the deployment behind it.
  */
 export type PrototypeOriginResult =
-  | { status: 200; body: PrototypeOriginResponse; deploymentId: string | null }
-  | { status: 503; body: PrototypeOriginErrorBody; deploymentId: string | null }
+  | { status: 200; body: PrototypeOriginResponse; buildId: string | null }
+  | { status: 503; body: PrototypeOriginErrorBody; buildId: string | null }
 
 interface BuildPrototypeOriginBodyParams {
   deps: AppDeps
@@ -181,16 +181,16 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   // built" here too, same as everywhere else in this route: the client
   // cannot act on the difference, and a deployment row that is gone can
   // only ever 404.
-  const deployment = project.activeDeploymentId
-    ? await deps.storage.getDeployment(project.activeDeploymentId)
+  const build = project.activeBuildId
+    ? await deps.storage.getBuild(project.activeBuildId)
     : null
-  const serve: DeploymentServe = deployment?.serve ?? "static"
+  const serve: BuildServe = build?.serve ?? "static"
   // Only when there IS a deployment and it is a server one — `deployment`
   // is re-checked rather than trusting `serve`, so a stale `serve` value
   // could never call `.status` with a null id.
   const processStatus =
-    deployment && deployment.serve === "server" ? deps.prototypeProcesses.status(deployment.id) : undefined
-  const deploymentId = deployment?.id ?? null
+    build && build.serve === "server" ? deps.prototypeProcesses.status(build.id) : undefined
+  const buildId = build?.id ?? null
 
   // The resolver reports the serve domain that MADE the mode "subdomain":
   // the configured one, or the local one derived for a `.localhost` shell.
@@ -199,11 +199,11 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   if (address.mode === "subdomain" && serveDomain) {
     return {
       status: 200,
-      deploymentId,
+      buildId,
       body: {
         mode: "subdomain",
         origin: prototypeOriginFor(project.slug, serveDomain, deps.config.publicUrl),
-        ...(deploymentId ? { deploymentId } : {}),
+        ...(buildId ? { buildId } : {}),
         // A subdomain prototype takes no capability when its assets need no
         // credential at all. Otherwise the caller must mint one: the session
         // cookie is host-only, so it is never sent to `{slug}.{serveDomain}`
@@ -227,11 +227,11 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   if (address.mode === "prototype-origin" && address.prototypeOrigin) {
     return {
       status: 200,
-      deploymentId,
+      buildId,
       body: {
         mode: "prototype-origin",
         origin: address.prototypeOrigin,
-        ...(deploymentId ? { deploymentId } : {}),
+        ...(buildId ? { buildId } : {}),
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
         serve,
         ...(processStatus ? { process: processStatus } : {}),
@@ -247,7 +247,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   if (address.mode !== "loopback" || prototypeHost === null) {
     return {
       status: 200,
-      deploymentId,
+      buildId,
       body: {
         mode: "fallback",
         origin: null,
@@ -257,23 +257,23 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
         // an admin making the project private could no longer change, so
         // the re-render that mints the capability never came.
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
-        ...(deploymentId ? { deploymentId } : {}),
+        ...(buildId ? { buildId } : {}),
         serve,
         ...(processStatus ? { process: processStatus } : {}),
       },
     }
   }
 
-  if (!deployment) {
+  if (!build) {
     return {
       status: 200,
       // No deployment at all: nothing for a later status callback to track.
-      deploymentId: null,
+      buildId: null,
       body: {
         mode: "loopback",
         origin: null,
         capabilityRequired: false,
-        reason: "no-deployment",
+        reason: "no-build",
         serve: "static",
         range: deps.config.loopbackPortRange,
         bridgeAssetPath,
@@ -287,7 +287,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
       // the row in hand. A listener's write-method fence reads it once, at
       // open time, rather than asking storage on every request — see
       // `serve/loopback-listeners.ts`'s `LoopbackListenerAppContext.serve`.
-      { id: deployment.id, slug: project.slug, projectId: project.id, serve: deployment.serve },
+      { id: build.id, slug: project.slug, projectId: project.id, serve: build.serve },
       { bindHost: loopbackBindHostFor(prototypeHost), shellOrigin },
     )
     if (stillReadable !== undefined && !(await stillReadable())) {
@@ -298,11 +298,11 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     }
     return {
       status: 200,
-      deploymentId,
+      buildId,
       body: {
         mode: "loopback",
         origin: listener.origin,
-        deploymentId: deployment.id,
+        buildId: build.id,
         // Reaching an ephemeral loopback socket IS the credential, and this
         // route only opens one for a project the caller may already read.
         capabilityRequired: false,
@@ -323,13 +323,13 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
       // prototype gets names how many ports there are.
       return {
         status: 503,
-        deploymentId,
+        buildId,
         body: {
           error: error.message,
           reason: "ports-exhausted",
           serve,
           range: deps.config.loopbackPortRange,
-          ...(deploymentId ? { deploymentId } : {}),
+          ...(buildId ? { buildId } : {}),
           // A static prototype keeps loading from the shell's own path
           // prefix while the origin is unavailable, and THAT needs the
           // capability a private project requires; without this the shell
@@ -368,12 +368,12 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     // instead of showing a panel.
     return {
       status: 503,
-      deploymentId,
+      buildId,
       body: {
         ...ORIGIN_UNAVAILABLE,
         reason: "listener-failed",
         serve,
-        ...(deploymentId ? { deploymentId } : {}),
+        ...(buildId ? { buildId } : {}),
         // Same reason as the ports-exhausted body above (codex round 35).
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
       },
@@ -409,7 +409,7 @@ export function createOpenHandlers(deps: AppDeps) {
   const lookAtGitHub = (projectId: string): void => {
     void (async () => {
       const project = await deps.storage.getProject(projectId)
-      if (project) await deps.workingVersions.refresh(project)
+      if (project) await deps.drafts.refresh(project)
     })().catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
   }
 
@@ -433,13 +433,13 @@ export function createOpenHandlers(deps: AppDeps) {
       return
     }
     const { id: projectId, branch } = req.params
-    const ask = () => shown({ ctx, projectId, branch, canRun: versionsCanRun(addressFor(req)) })
+    const ask = () => shown({ ctx, projectId, branch, canRun: draftsCanRun(addressFor(req)) })
     let what = await ask()
-    const project = what === null ? await deps.workingVersions.readableProject(ctx.user, projectId) : null
+    const project = what === null ? await deps.drafts.readableProject(ctx.user, projectId) : null
     if (project) {
       // It may have been pushed a moment ago.
       const waited = new Promise((done) => setTimeout(done, LOOK_MS).unref())
-      const looked = deps.workingVersions.refresh(project).catch((error: unknown) => {
+      const looked = deps.drafts.refresh(project).catch((error: unknown) => {
         console.error("[viewer] could not fetch from GitHub:", error)
       })
       await Promise.race([looked, waited])
@@ -457,7 +457,7 @@ export function createOpenHandlers(deps: AppDeps) {
     if (!access) return
     lookAtGitHub(projectId)
     try {
-      const { deploymentId, body } = await buildPrototypeOriginBody({
+      const { buildId, body } = await buildPrototypeOriginBody({
         deps,
         bridgeAssetPath,
         project: access.project,
@@ -466,7 +466,7 @@ export function createOpenHandlers(deps: AppDeps) {
         stillReadable: async () => (await resolveProjectReadAccess(deps, req, projectId, branch)).ok,
       })
       // A newer build can have become the last one since `shown` answered.
-      res.json({ ...what, deploymentId: deploymentId ?? what.deploymentId, origin: body } satisfies Opened)
+      res.json({ ...what, buildId: buildId ?? what.buildId, origin: body } satisfies Opened)
     } catch (error) {
       if (!(error instanceof AccessRevokedDuringOpen)) throw error
       res.status(404).json({ ...PROJECT_NOT_FOUND })
@@ -504,7 +504,7 @@ export function createOpenHandlers(deps: AppDeps) {
    * `branches/shown.ts`). A page that was opened with another word asks for its new
    * content: its first build is there, or its owner has unpushed work again.
    *
-   * `laptop` says where the reader's own laptop is (see `LaptopState`), so the
+   * `local` says where the reader's own local computer is (see `LocalState`), so the
    * page can follow it to another branch. Only somebody who has synced this
    * project gets it, and only where unpushed work can be shown.
    *
@@ -520,7 +520,7 @@ export function createOpenHandlers(deps: AppDeps) {
     let closed = false
     let unsubscribeProcess: (() => void) | null = null
     let unsubscribeBuilds: (() => void) | null = null
-    let unsubscribeVersions: (() => void) | undefined
+    let unsubscribeDrafts: (() => void) | undefined
     let heartbeat: ReturnType<typeof setInterval> | null = null
     let release: (() => void) | null = null
     const cleanup = (): void => {
@@ -536,8 +536,8 @@ export function createOpenHandlers(deps: AppDeps) {
         unsubscribeBuilds()
         unsubscribeBuilds = null
       }
-      unsubscribeVersions?.()
-      unsubscribeVersions = undefined
+      unsubscribeDrafts?.()
+      unsubscribeDrafts = undefined
       if (release) {
         release()
         release = null
@@ -688,13 +688,13 @@ export function createOpenHandlers(deps: AppDeps) {
     //
     // The previous subscription is always released first. There is never a
     // moment with two of them, whichever path got here.
-    const subscribeToProcess = (deploymentId: string): void => {
+    const subscribeToProcess = (buildId: string): void => {
       if (unsubscribeProcess) {
         unsubscribeProcess()
         unsubscribeProcess = null
       }
-      unsubscribeProcess = deps.prototypeProcesses.subscribe(deploymentId, (status) => {
-        enqueue(() => handleProcessStatus(deploymentId, status))
+      unsubscribeProcess = deps.prototypeProcesses.subscribe(buildId, (status) => {
+        enqueue(() => handleProcessStatus(buildId, status))
       })
     }
 
@@ -714,7 +714,7 @@ export function createOpenHandlers(deps: AppDeps) {
      * The old subscription is released FIRST, before the await, so nothing
      * more arrives for a deployment this stream has left.
      */
-    const refollowActiveDeployment = async (freshProject: Project): Promise<void> => {
+    const refollowActiveBuild = async (freshProject: Project): Promise<void> => {
       if (unsubscribeProcess) {
         unsubscribeProcess()
         unsubscribeProcess = null
@@ -734,8 +734,8 @@ export function createOpenHandlers(deps: AppDeps) {
       }
       if (closed) return
       send(current, freshProject)
-      if (current.deploymentId && current.body.serve === "server") {
-        subscribeToProcess(current.deploymentId)
+      if (current.buildId && current.body.serve === "server") {
+        subscribeToProcess(current.buildId)
       }
     }
 
@@ -811,27 +811,27 @@ export function createOpenHandlers(deps: AppDeps) {
      * deployment is unchanged, this only patches `process` into the body
      * already in hand.
      */
-    const handleProcessStatus = async (fromDeploymentId: string, status: ProcessStatus): Promise<void> => {
+    const handleProcessStatus = async (fromBuildId: string, status: ProcessStatus): Promise<void> => {
       if (closed) return
       const freshProject = await readableProjectNow()
       if (closed) return
       if (!freshProject) return
-      if ((freshProject.activeDeploymentId ?? null) !== current.deploymentId) {
-        await refollowActiveDeployment(freshProject)
+      if ((freshProject.activeBuildId ?? null) !== current.buildId) {
+        await refollowActiveBuild(freshProject)
         return
       }
       // A status for a deployment this stream has already moved off. It can
       // only be a callback that was queued before the change and ran after
       // it, and patching an old deployment's process into the new
       // deployment's body would be a lie the page acts on.
-      if (fromDeploymentId !== current.deploymentId) return
+      if (fromBuildId !== current.buildId) return
       // The access may have changed under this same callback (a project
       // going private as the child crashes). Patching the old body would
       // send a stale `capabilityRequired` AND record an access key built
       // from it, leaving every later tick blind to the change (codex round
       // 24). Re-resolve instead; the fresh body carries the status too.
       if (accessKey(freshProject, policy, current) !== sentAccessKey) {
-        await refollowActiveDeployment(freshProject)
+        await refollowActiveBuild(freshProject)
         return
       }
       if (current.status === 200) {
@@ -892,8 +892,8 @@ export function createOpenHandlers(deps: AppDeps) {
       // Same rule the connect path and `refollowActiveDeployment` follow. A
       // recovery that produced a server body has a child to follow now;
       // anything else must leave no subscription behind.
-      if (next.deploymentId && next.body.serve === "server") {
-        subscribeToProcess(next.deploymentId)
+      if (next.buildId && next.body.serve === "server") {
+        subscribeToProcess(next.buildId)
       } else if (unsubscribeProcess) {
         unsubscribeProcess()
         unsubscribeProcess = null
@@ -925,9 +925,9 @@ export function createOpenHandlers(deps: AppDeps) {
      */
     const resendIfProcessChanged = (freshProject: Project): void => {
       if (closed || current.status !== 200) return
-      const deploymentId = current.deploymentId
-      if (deploymentId === null || current.body.serve !== "server") return
-      const status = deps.prototypeProcesses.status(deploymentId)
+      const buildId = current.buildId
+      if (buildId === null || current.body.serve !== "server") return
+      const status = deps.prototypeProcesses.status(buildId)
       if (JSON.stringify(status) === JSON.stringify(sentProcess())) return
       current = { ...current, body: { ...current.body, process: status } as PrototypeOriginResponse }
       send(current, freshProject)
@@ -971,8 +971,8 @@ export function createOpenHandlers(deps: AppDeps) {
       // access that opened it. See `readableProjectNow`.
       const freshProject = await readableProjectNow()
       if (closed || !freshProject) return
-      if ((freshProject.activeDeploymentId ?? null) !== current.deploymentId) {
-        await refollowActiveDeployment(freshProject)
+      if ((freshProject.activeBuildId ?? null) !== current.buildId) {
+        await refollowActiveBuild(freshProject)
         return
       }
       // Before the access check, so a 503 keeps its own "do not repeat the
@@ -985,7 +985,7 @@ export function createOpenHandlers(deps: AppDeps) {
         return
       }
       if (accessKey(freshProject, policy, current) !== sentAccessKey) {
-        await refollowActiveDeployment(freshProject)
+        await refollowActiveBuild(freshProject)
         return
       }
       // The listener this origin came from can be gone (codex round 46): a
@@ -998,7 +998,7 @@ export function createOpenHandlers(deps: AppDeps) {
         current.body.origin !== null &&
         !deps.prototypeListeners.hasOrigin(current.body.origin)
       ) {
-        await refollowActiveDeployment(freshProject)
+        await refollowActiveBuild(freshProject)
         return
       }
       resendIfProcessChanged(freshProject)
@@ -1011,22 +1011,22 @@ export function createOpenHandlers(deps: AppDeps) {
       const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       // `pollForChanges` ends the stream then.
       if (!outcome.ok) return
-      const canRun = versionsCanRun(addressFor(req))
+      const canRun = draftsCanRun(addressFor(req))
       const key = shownKey(await shown({ ctx: outcome.access.ctx, projectId: project.id, branch, canRun }))
       if (closed || key === sentShown) return
       sentShown = key
       res.write(`event: shown\ndata: ${JSON.stringify(key)}\n\n`)
     }
 
-    let sentLaptop = "null"
-    const sendLaptop = async (): Promise<void> => {
-      if (closed || !versionsCanRun(addressFor(req))) return
+    let sentLocal = "null"
+    const sendLocal = async (): Promise<void> => {
+      if (closed || !draftsCanRun(addressFor(req))) return
       const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) return
-      const laptop = JSON.stringify(await deps.workingVersions.localState(outcome.access.ctx.user, project.id, branch))
-      if (closed || laptop === sentLaptop) return
-      sentLaptop = laptop
-      res.write(`event: laptop\ndata: ${laptop}\n\n`)
+      const local = JSON.stringify(await deps.drafts.localState(outcome.access.ctx.user, project.id, branch))
+      if (closed || local === sentLocal) return
+      sentLocal = local
+      res.write(`event: local\ndata: ${local}\n\n`)
     }
 
     let sentHistory = "null"
@@ -1035,7 +1035,7 @@ export function createOpenHandlers(deps: AppDeps) {
       if (closed) return
       const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) return
-      const mark = JSON.stringify(await deps.workingVersions.historyMark(outcome.access.ctx.user, project.id, branch))
+      const mark = JSON.stringify(await deps.drafts.historyMark(outcome.access.ctx.user, project.id, branch))
       if (closed || mark === sentHistory) return
       sentHistory = mark
       res.write(`event: history\ndata: ${mark}\n\n`)
@@ -1056,8 +1056,8 @@ export function createOpenHandlers(deps: AppDeps) {
       deps.prototypeListeners.touchOrigin(current.body.origin)
     }
 
-    if (current.deploymentId && current.body.serve === "server") {
-      subscribeToProcess(current.deploymentId)
+    if (current.buildId && current.body.serve === "server") {
+      subscribeToProcess(current.buildId)
       // The first body sampled the status before the listener was set up
       // and before this subscription existed; a transition in that gap
       // notified nobody. Read once more now that the subscription is in
@@ -1075,13 +1075,13 @@ export function createOpenHandlers(deps: AppDeps) {
      * Access is read again every time, through the same gate as every other
      * update here, so someone removed while connected hears no more.
      */
-    const sendDeploymentFailure = async (): Promise<void> => {
+    const sendBuildFailure = async (): Promise<void> => {
       if (closed) return
       const freshProject = await readableProjectNow()
       if (closed || !freshProject) return
-      const failure = await loadDeploymentFailure(deps.storage, freshProject, branch)
+      const failure = await loadBuildFailure(deps.storage, freshProject, branch)
       if (closed) return
-      res.write(`event: deployment-failure\ndata: ${JSON.stringify(failure)}\n\n`)
+      res.write(`event: build-failure\ndata: ${JSON.stringify(failure)}\n\n`)
     }
     /** Everything a push, a build or a sync can change. */
     const sendNews = (): void => {
@@ -1090,23 +1090,23 @@ export function createOpenHandlers(deps: AppDeps) {
       })
       enqueue(pollForChanges)
       enqueue(sendShown)
-      enqueue(sendDeploymentFailure)
+      enqueue(sendBuildFailure)
     }
     // Subscribed before the first send, so a build that ends between the two
     // is queued behind it rather than missed.
     unsubscribeBuilds =
       deps.buildChangeBus?.subscribeBuilds(project.id, sendNews) ?? null
-    unsubscribeVersions = deps.workingVersions.subscribe(project.id, () => {
-      // Before `shown`: a page that follows the laptop has no use for new content.
-      enqueue(sendLaptop)
+    unsubscribeDrafts = deps.drafts.subscribe(project.id, () => {
+      // Before `shown`: a page that follows the local computer has no use for new content.
+      enqueue(sendLocal)
       enqueue(sendHistory)
       // Only a branch's link can show somebody's unpushed work.
       if (branch !== undefined) enqueue(sendShown)
     })
-    enqueue(sendLaptop)
+    enqueue(sendLocal)
     enqueue(sendHistory)
     enqueue(sendShown)
-    enqueue(sendDeploymentFailure)
+    enqueue(sendBuildFailure)
 
     heartbeat = setInterval(() => {
       if (closed) return

@@ -5,17 +5,17 @@ import { dirname } from "node:path"
 import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
-import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_DEPLOYMENT_REASON } from "./log-append"
-import { newVersionId } from "../../drafts"
+import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_BUILD_REASON } from "./log-append"
+import { newDraftId } from "../../drafts"
 import type {
   BuildStep,
   CloneProblem,
   CreateUserInput,
-  Deployment,
-  DeploymentCreateInput,
-  DeploymentStatus,
-  DeploymentUpdatePatch,
-  DeploymentWarning,
+  Build,
+  BuildCreateInput,
+  BuildStatus,
+  BuildUpdatePatch,
+  BuildWarning,
   DomainRule,
   EnqueueNotificationInput,
   InstanceInvite,
@@ -45,13 +45,13 @@ import type {
   UserInstallations,
   UserProfilePatch,
   UserStatus,
-  WorkingVersion,
-  WorkingVersionEntry,
-  WorkingVersionPatch,
+  Draft,
+  DraftEntry,
+  DraftPatch,
 } from "./types"
 import type { CommentAuthor, CommentReply } from "@/types/bridge"
 
-interface WorkingVersionRow {
+interface DraftRow {
   id: string
   project_id: string
   user_id: string
@@ -67,11 +67,11 @@ interface WorkingVersionRow {
   repo: string | null
 }
 
-interface WorkingVersionEntryRow {
+interface DraftEntryRow {
   version_id: string
   id: string
   commit_sha: string
-  kind: WorkingVersionEntry["kind"]
+  kind: DraftEntry["kind"]
   created_at: string
   files: string
   base_sha: string | null
@@ -79,8 +79,8 @@ interface WorkingVersionEntryRow {
   is_stopped: number
 }
 
-const toWorkingVersionEntry = (row: WorkingVersionEntryRow): WorkingVersionEntry => ({
-  versionId: row.version_id,
+const toDraftEntry = (row: DraftEntryRow): DraftEntry => ({
+  draftId: row.version_id,
   id: row.id,
   commitSha: row.commit_sha,
   kind: row.kind,
@@ -101,7 +101,7 @@ interface ProjectRow {
   created_at: string
 }
 
-interface DeploymentRow {
+interface BuildRow {
   id: string
   project_id: string
   branch: string | null
@@ -282,7 +282,7 @@ function parseScopes(raw: string): MachineTokenScope[] {
  * reader — it can only under-report one, which the scan simply re-runs on
  * the next deploy.
  */
-function parseDeploymentWarnings(raw: string | null): DeploymentWarning[] | null {
+function parseBuildWarnings(raw: string | null): BuildWarning[] | null {
   if (raw === null) return null
   let parsed: unknown
   try {
@@ -290,16 +290,16 @@ function parseDeploymentWarnings(raw: string | null): DeploymentWarning[] | null
   } catch {
     return null
   }
-  return Array.isArray(parsed) ? (parsed as DeploymentWarning[]) : null
+  return Array.isArray(parsed) ? (parsed as BuildWarning[]) : null
 }
 
 /** Inverse of `parseDeploymentWarnings` — `null` stays SQL `NULL`, never the string `"null"`. */
-function serializeDeploymentWarnings(warnings: DeploymentWarning[] | null): string | null {
+function serializeBuildWarnings(warnings: BuildWarning[] | null): string | null {
   return warnings === null ? null : JSON.stringify(warnings)
 }
 
 /** Mirrors `serializeDeploymentWarnings` — `NULL` means "no phases to show". */
-function serializeDeploymentSteps(steps: BuildStep[] | null): string | null {
+function serializeBuildSteps(steps: BuildStep[] | null): string | null {
   return steps === null ? null : JSON.stringify(steps)
 }
 
@@ -309,7 +309,7 @@ function serializeDeploymentSteps(steps: BuildStep[] | null): string | null {
  * should still list, because the log and the status are the parts anyone
  * needs, and the steps are the decoration.
  */
-function parseDeploymentSteps(raw: string | null): BuildStep[] | null {
+function parseBuildSteps(raw: string | null): BuildStep[] | null {
   if (raw === null) return null
   try {
     const parsed: unknown = JSON.parse(raw)
@@ -606,7 +606,7 @@ export class SqliteStorage implements StorageAdapter {
       name: row.name,
       repoUrl: row.repo_url,
       access: row.access as ProjectAccess,
-      activeDeploymentId: row.active_deployment_id,
+      activeBuildId: row.active_deployment_id,
       repoConfig: configRow ? this.toRepoConfig(configRow) : null,
       embeddedId: embeddedRow?.embedded_id ?? null,
       createdAt: row.created_at,
@@ -632,17 +632,17 @@ export class SqliteStorage implements StorageAdapter {
     }
   }
 
-  private toDeployment(row: DeploymentRow): Deployment {
+  private toBuild(row: BuildRow): Build {
     return {
       id: row.id,
       projectId: row.project_id,
       branch: row.branch,
-      status: row.status as DeploymentStatus,
+      status: row.status as BuildStatus,
       commitSha: row.commit_sha,
       commitMessage: row.commit_message,
       buildLog: row.build_log,
-      warnings: parseDeploymentWarnings(row.warnings),
-      steps: parseDeploymentSteps(row.steps),
+      warnings: parseBuildWarnings(row.warnings),
+      steps: parseBuildSteps(row.steps),
       serve: row.serve === "server" ? "server" : "static",
       serverStart: parseServerStart(row.server_start),
       serverCwd: row.server_cwd,
@@ -658,7 +658,7 @@ export class SqliteStorage implements StorageAdapter {
       id: row.id,
       projectId: row.project_id,
       branch: row.branch,
-      activeDeploymentId: row.active_deployment_id,
+      activeBuildId: row.active_deployment_id,
       lastPushSha: row.last_push_sha,
     }
   }
@@ -682,7 +682,7 @@ export class SqliteStorage implements StorageAdapter {
       createdAt: row.created_at,
     }
     if (row.kind === "deployment-failed") {
-      return { ...base, kind: "deployment-failed", deploymentId: row.deployment_id as string }
+      return { ...base, kind: "deployment-failed", buildId: row.deployment_id as string }
     }
     return {
       ...base,
@@ -783,7 +783,7 @@ export class SqliteStorage implements StorageAdapter {
       name: input.name,
       repoUrl: input.repoUrl ?? null,
       access: input.access ?? "all-members",
-      activeDeploymentId: null,
+      activeBuildId: null,
       // A fresh randomUUID id can't already have a project_repo_configs or
       // project_embedded_ids row — set directly rather than querying
       // (this.toProject queries for the general case; createProject knows the
@@ -805,7 +805,7 @@ export class SqliteStorage implements StorageAdapter {
           project.name,
           project.repoUrl,
           project.access,
-          project.activeDeploymentId,
+          project.activeBuildId,
           project.createdAt,
         )
     } catch (error) {
@@ -854,41 +854,41 @@ export class SqliteStorage implements StorageAdapter {
             SET name = ?, repo_url = ?, access = ?, active_deployment_id = ?
           WHERE id = ?`,
       )
-      .run(next.name, next.repoUrl, next.access, next.activeDeploymentId, id)
+      .run(next.name, next.repoUrl, next.access, next.activeBuildId, id)
     return next
   }
 
-  async activateDeployment(projectId: string, deploymentId: string): Promise<Deployment> {
+  async activateBuild(projectId: string, buildId: string): Promise<Build> {
     const project = await this.getProject(projectId)
     if (!project) throw new NotFoundError("Project", projectId)
-    const deployment = await this.getDeployment(deploymentId)
-    if (!deployment) throw new NotFoundError("Deployment", deploymentId)
-    if (deployment.projectId !== projectId) {
-      throw new Error(`Deployment ${deploymentId} does not belong to project ${projectId}`)
+    const build = await this.getBuild(buildId)
+    if (!build) throw new NotFoundError("Build", buildId)
+    if (build.projectId !== projectId) {
+      throw new Error(`Build ${buildId} does not belong to project ${projectId}`)
     }
     const activatedAt = new Date().toISOString()
     // One transaction, same `BEGIN IMMEDIATE` pattern as `deleteProject`:
     // the pointer and the stamp land together or not at all.
     this.db.exec("BEGIN IMMEDIATE")
     try {
-      if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
-        this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(deploymentId, projectId)
+      if (build.branch === null || build.branch === project.repoConfig?.branch) {
+        this.db.prepare(`UPDATE projects SET active_deployment_id = ? WHERE id = ?`).run(buildId, projectId)
       }
-      if (deployment.branch !== null) {
+      if (build.branch !== null) {
         this.db
           .prepare(
             `INSERT INTO project_branches (id, project_id, branch, active_deployment_id) VALUES (?, ?, ?, ?)
              ON CONFLICT (project_id, branch) DO UPDATE SET active_deployment_id = excluded.active_deployment_id`,
           )
-          .run(newVersionId(), projectId, deployment.branch, deploymentId)
+          .run(newDraftId(), projectId, build.branch, buildId)
       }
-      this.db.prepare(`UPDATE deployments SET activated_at = ? WHERE id = ?`).run(activatedAt, deploymentId)
+      this.db.prepare(`UPDATE deployments SET activated_at = ? WHERE id = ?`).run(activatedAt, buildId)
       this.db.exec("COMMIT")
     } catch (error) {
       this.db.exec("ROLLBACK")
       throw error
     }
-    return { ...deployment, activatedAt }
+    return { ...build, activatedAt }
   }
 
   async deleteProject(id: string): Promise<void> {
@@ -1057,13 +1057,13 @@ export class SqliteStorage implements StorageAdapter {
         `INSERT INTO project_branches (id, project_id, branch, last_push_sha) VALUES (?, ?, ?, ?)
          ON CONFLICT (project_id, branch) DO UPDATE SET last_push_sha = excluded.last_push_sha`,
       )
-      .run(newVersionId(), projectId, branch, sha)
+      .run(newDraftId(), projectId, branch, sha)
   }
 
   async addProjectBranch(projectId: string, branch: string): Promise<void> {
     this.db
       .prepare(`INSERT INTO project_branches (id, project_id, branch) VALUES (?, ?, ?) ON CONFLICT (project_id, branch) DO NOTHING`)
-      .run(newVersionId(), projectId, branch)
+      .run(newDraftId(), projectId, branch)
   }
 
   async removeProjectBranch(projectId: string, branch: string): Promise<void> {
@@ -1095,8 +1095,8 @@ export class SqliteStorage implements StorageAdapter {
     this.db.prepare(`UPDATE project_repo_configs SET starting_branches = 1 WHERE project_id = ?`).run(projectId)
   }
 
-  async createDeployment(input: DeploymentCreateInput): Promise<Deployment> {
-    const deployment: Deployment = {
+  async createBuild(input: BuildCreateInput): Promise<Build> {
+    const build: Build = {
       id: randomUUID(),
       projectId: input.projectId,
       branch: input.branch ?? null,
@@ -1123,39 +1123,39 @@ export class SqliteStorage implements StorageAdapter {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        deployment.id,
-        deployment.projectId,
-        deployment.branch,
-        deployment.status,
-        deployment.commitSha,
-        deployment.commitMessage,
-        deployment.buildLog,
-        serializeDeploymentWarnings(deployment.warnings),
-        deployment.startedByUserId,
-        deployment.createdAt,
+        build.id,
+        build.projectId,
+        build.branch,
+        build.status,
+        build.commitSha,
+        build.commitMessage,
+        build.buildLog,
+        serializeBuildWarnings(build.warnings),
+        build.startedByUserId,
+        build.createdAt,
       )
-    return deployment
+    return build
   }
 
-  async getDeployment(id: string): Promise<Deployment | null> {
+  async getBuild(id: string): Promise<Build | null> {
     const row = this.db
       .prepare(`SELECT * FROM deployments WHERE id = ?`)
-      .get(id) as DeploymentRow | undefined
-    return row ? this.toDeployment(row) : null
+      .get(id) as BuildRow | undefined
+    return row ? this.toBuild(row) : null
   }
 
-  async listDeployments(projectId: string): Promise<Deployment[]> {
+  async listBuilds(projectId: string): Promise<Build[]> {
     const rows = this.db
       .prepare(
         `SELECT * FROM deployments
           WHERE project_id = ?
           ORDER BY created_at DESC, rowid DESC`,
       )
-      .all(projectId) as unknown as DeploymentRow[]
-    return rows.map((row) => this.toDeployment(row))
+      .all(projectId) as unknown as BuildRow[]
+    return rows.map((row) => this.toBuild(row))
   }
 
-  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
+  async getLatestFinishedBuild(projectId: string, branch?: string): Promise<Build | null> {
     const row = this.db
       .prepare(
         `SELECT * FROM deployments
@@ -1166,12 +1166,12 @@ export class SqliteStorage implements StorageAdapter {
           ORDER BY created_at DESC, rowid DESC
           LIMIT 1`,
       )
-      .get({ projectId, branch: branch ?? null }) as DeploymentRow | undefined
-    return row ? this.toDeployment(row) : null
+      .get({ projectId, branch: branch ?? null }) as BuildRow | undefined
+    return row ? this.toBuild(row) : null
   }
 
-  async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {
-    const existing = await this.getDeployment(id)
+  async appendBuildLog(id: string, chunk: string, maxBytes: number): Promise<void> {
+    const existing = await this.getBuild(id)
     if (!existing) return
     const next = appendBounded(existing.buildLog, chunk, maxBytes)
     if (next === null) return
@@ -1189,29 +1189,29 @@ export class SqliteStorage implements StorageAdapter {
     // at boot.
     const rows = this.db
       .prepare(`SELECT * FROM deployments WHERE status = 'building'`)
-      .all() as unknown as DeploymentRow[]
+      .all() as unknown as BuildRow[]
     if (rows.length === 0) return 0
     const update = this.db.prepare(
       `UPDATE deployments SET status = 'failed', build_log = ?, failure_reason = ? WHERE id = ?`,
     )
     for (const row of rows) {
-      const existing = this.toDeployment(row)
+      const existing = this.toBuild(row)
       const bounded = appendBounded(existing.buildLog, INTERRUPTED_BUILD_LOG_LINE, MAX_BUILD_LOG_BYTES)
       // `null` means the log is already at cap and already carries the
       // truncation marker — nothing to append, but the status flip still
       // has to land, so fall back to the unchanged log.
-      update.run(bounded ?? existing.buildLog, INTERRUPTED_DEPLOYMENT_REASON, row.id)
+      update.run(bounded ?? existing.buildLog, INTERRUPTED_BUILD_REASON, row.id)
     }
     return rows.length
   }
 
-  async updateDeployment(
+  async updateBuild(
     id: string,
-    patch: DeploymentUpdatePatch,
-  ): Promise<Deployment> {
-    const existing = await this.getDeployment(id)
-    if (!existing) throw new NotFoundError("Deployment", id)
-    const next: Deployment = { ...existing, ...omitUndefined(patch) }
+    patch: BuildUpdatePatch,
+  ): Promise<Build> {
+    const existing = await this.getBuild(id)
+    if (!existing) throw new NotFoundError("Build", id)
+    const next: Build = { ...existing, ...omitUndefined(patch) }
     this.db
       .prepare(
         `UPDATE deployments SET status = ?, build_log = ?, commit_sha = ?, commit_message = ?, warnings = ?, steps = ?, serve = ?, server_start = ?, server_cwd = ?, activated_at = ?, failure_reason = ? WHERE id = ?`,
@@ -1221,8 +1221,8 @@ export class SqliteStorage implements StorageAdapter {
         next.buildLog,
         next.commitSha,
         next.commitMessage,
-        serializeDeploymentWarnings(next.warnings),
-        serializeDeploymentSteps(next.steps),
+        serializeBuildWarnings(next.warnings),
+        serializeBuildSteps(next.steps),
         next.serve,
         serializeServerStart(next.serverStart),
         next.serverCwd,
@@ -1233,7 +1233,7 @@ export class SqliteStorage implements StorageAdapter {
     return next
   }
 
-  async failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment> {
+  async failBuild(id: string, input: { reason: string; notify: boolean }): Promise<Build> {
     this.db.exec("BEGIN IMMEDIATE")
     try {
       // `status != 'failed'` is what makes a second call a no-op; the unique
@@ -1260,9 +1260,9 @@ export class SqliteStorage implements StorageAdapter {
       this.db.exec("ROLLBACK")
       throw error
     }
-    const deployment = await this.getDeployment(id)
-    if (!deployment) throw new NotFoundError("Deployment", id)
-    return deployment
+    const build = await this.getBuild(id)
+    if (!build) throw new NotFoundError("Build", id)
+    return build
   }
 
   private toComment(row: Record<string, unknown>): StoredComment {
@@ -2314,7 +2314,7 @@ export class SqliteStorage implements StorageAdapter {
       .run(key, value)
   }
 
-  private toWorkingVersion(row: WorkingVersionRow): WorkingVersion {
+  private toDraft(row: DraftRow): Draft {
     return {
       id: row.id,
       projectId: row.project_id,
@@ -2332,31 +2332,31 @@ export class SqliteStorage implements StorageAdapter {
     }
   }
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
+  async createDraft(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<Draft> {
     const now = new Date().toISOString()
     this.db
       .prepare(
         `INSERT INTO working_versions (id, project_id, user_id, branch, repo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(input.id, input.projectId, input.userId, input.branch, input.repo, now, now)
-    return (await this.getWorkingVersion(input.id))!
+    return (await this.getDraft(input.id))!
   }
 
-  async getWorkingVersion(id: string): Promise<WorkingVersion | null> {
-    const row = this.db.prepare(`SELECT * FROM working_versions WHERE id = ?`).get(id) as WorkingVersionRow | undefined
-    return row ? this.toWorkingVersion(row) : null
+  async getDraft(id: string): Promise<Draft | null> {
+    const row = this.db.prepare(`SELECT * FROM working_versions WHERE id = ?`).get(id) as DraftRow | undefined
+    return row ? this.toDraft(row) : null
   }
 
-  async listWorkingVersions(projectId: string): Promise<WorkingVersion[]> {
+  async listDrafts(projectId: string): Promise<Draft[]> {
     const rows = this.db
       .prepare(`SELECT * FROM working_versions WHERE project_id = ? ORDER BY updated_at DESC, rowid DESC`)
-      .all(projectId) as unknown as WorkingVersionRow[]
-    return rows.map((row) => this.toWorkingVersion(row))
+      .all(projectId) as unknown as DraftRow[]
+    return rows.map((row) => this.toDraft(row))
   }
 
-  async updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion> {
-    const current = await this.getWorkingVersion(id)
-    if (!current) throw new NotFoundError("Working version", id)
+  async updateDraft(id: string, patch: DraftPatch): Promise<Draft> {
+    const current = await this.getDraft(id)
+    if (!current) throw new NotFoundError("Draft", id)
     const next = { ...current, ...omitUndefined(patch) }
     this.db
       .prepare(
@@ -2377,7 +2377,7 @@ export class SqliteStorage implements StorageAdapter {
     return next
   }
 
-  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+  async saveDraftEntries(draftId: string, entries: DraftEntry[], gone: string[]): Promise<void> {
     const remove = this.db.prepare(`DELETE FROM working_version_entries WHERE version_id = ? AND id = ?`)
     const insert = this.db.prepare(
       `INSERT INTO working_version_entries (version_id, id, commit_sha, kind, created_at, files, base_sha, said, is_stopped)
@@ -2385,9 +2385,9 @@ export class SqliteStorage implements StorageAdapter {
     )
     this.db.exec("BEGIN")
     try {
-      for (const id of [...gone, ...entries.map((entry) => entry.id)]) remove.run(versionId, id)
+      for (const id of [...gone, ...entries.map((entry) => entry.id)]) remove.run(draftId, id)
       for (const { id, commitSha, kind, createdAt, files, baseSha, said, isStopped } of entries) {
-        insert.run(versionId, id, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
+        insert.run(draftId, id, commitSha, kind, createdAt, JSON.stringify(files), baseSha, said, isStopped ? 1 : 0)
       }
       this.db.exec("COMMIT")
     } catch (error) {
@@ -2396,18 +2396,18 @@ export class SqliteStorage implements StorageAdapter {
     }
   }
 
-  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
+  async getDraftEntry(draftId: string, id: string): Promise<DraftEntry | null> {
     const row = this.db
       .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? AND id = ?`)
-      .get(versionId, id) as unknown as WorkingVersionEntryRow | undefined
-    return row ? toWorkingVersionEntry(row) : null
+      .get(draftId, id) as unknown as DraftEntryRow | undefined
+    return row ? toDraftEntry(row) : null
   }
 
-  async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
+  async listDraftEntries(draftId: string, limit: number): Promise<DraftEntry[]> {
     const rows = this.db
       .prepare(`SELECT * FROM working_version_entries WHERE version_id = ? ORDER BY rowid DESC LIMIT ?`)
-      .all(versionId, limit) as unknown as WorkingVersionEntryRow[]
-    return rows.map(toWorkingVersionEntry)
+      .all(draftId, limit) as unknown as DraftEntryRow[]
+    return rows.map(toDraftEntry)
   }
 
   async close(): Promise<void> {

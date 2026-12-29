@@ -42,14 +42,14 @@ export class DiskAssetStore implements AssetStore {
    * Rejects any id that could escape the per-deployment sandbox, including ".",
    * "", "..", or paths with separators.
    */
-  private assertValidDeploymentId(deploymentId: string): void {
-    if (!/^[A-Za-z0-9_-]+$/.test(deploymentId)) {
-      throw new UnsafePathError(`Invalid asset path: bad deployment id "${deploymentId}"`)
+  private assertValidBuildId(buildId: string): void {
+    if (!/^[A-Za-z0-9_-]+$/.test(buildId)) {
+      throw new UnsafePathError(`Invalid asset path: bad build id "${buildId}"`)
     }
   }
 
-  private resolveSafe(deploymentId: string, relPath: string): string {
-    this.assertValidDeploymentId(deploymentId)
+  private resolveSafe(buildId: string, relPath: string): string {
+    this.assertValidBuildId(buildId)
 
     const normalizedPath = normalize(relPath)
     // Remove leading .. components to prevent upward traversal.
@@ -67,7 +67,7 @@ export class DiskAssetStore implements AssetStore {
       throw new UnsafePathError(`Invalid asset path: ${relPath}`)
     }
 
-    const base = resolve(this.rootDir, deploymentId)
+    const base = resolve(this.rootDir, buildId)
     const target = resolve(base, cleaned)
     // Ensure target is strictly inside the deployment directory.
     // Reject the deployment directory itself and any path outside it.
@@ -77,8 +77,8 @@ export class DiskAssetStore implements AssetStore {
     return target
   }
 
-  async put(deploymentId: string, relPath: string, body: Buffer): Promise<void> {
-    const target = this.resolveSafe(deploymentId, relPath)
+  async put(buildId: string, relPath: string, body: Buffer): Promise<void> {
+    const target = this.resolveSafe(buildId, relPath)
     await fs.mkdir(dirname(target), { recursive: true, mode: ASSET_DIR_MODE })
     // `mode` on writeFile applies only on creation, so a redeploy that
     // overwrites an existing asset would keep the old (umask) mode. Chmod
@@ -87,8 +87,8 @@ export class DiskAssetStore implements AssetStore {
     await fs.chmod(target, ASSET_FILE_MODE)
   }
 
-  async get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
-    const target = this.resolveSafe(deploymentId, relPath)
+  async get(buildId: string, relPath: string): Promise<StoredAsset | null> {
+    const target = this.resolveSafe(buildId, relPath)
     try {
       const body = await fs.readFile(target)
       return { body, contentType: contentTypeFor(relPath) }
@@ -99,8 +99,8 @@ export class DiskAssetStore implements AssetStore {
     }
   }
 
-  async deleteDeployment(deploymentId: string): Promise<void> {
-    this.assertValidDeploymentId(deploymentId)
-    await fs.rm(join(this.rootDir, deploymentId), { recursive: true, force: true })
+  async deleteBuild(buildId: string): Promise<void> {
+    this.assertValidBuildId(buildId)
+    await fs.rm(join(this.rootDir, buildId), { recursive: true, force: true })
   }
 }

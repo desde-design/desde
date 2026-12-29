@@ -7,14 +7,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
-import type { WorkingVersionSummary } from "../working-versions"
+import type { DraftSummary } from "../drafts"
 import { installFakeEventSource, openEventSources } from "./fake-event-source"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }))
 
 const PROJECT_ID = "proj-live"
 const ORIGIN = "http://wv-abcdefghijklmnop.apps.desde.localhost:3100"
-const VERSION: WorkingVersionSummary = {
+const VERSION: DraftSummary = {
   id: "abcdefghijklmnop",
   branch: "feature-x",
   owner: { id: "u-mo", name: "Mo" },
@@ -46,7 +46,7 @@ const PROJECT: ReviewShellProject = {
   serve: "server",
   process: { state: "starting", generation: 1 },
   range: null,
-  deploymentId: VERSION.id,
+  buildId: VERSION.id,
   version: VERSION,
 }
 
@@ -56,7 +56,7 @@ function Page({ user }: { user: { id: string; role: string } }): ReactNode {
       "GET /api/v1/auth/me": ok({ user: { ...user, email: "p@example.test", displayName: "P", avatarUrl: "", provider: "email", createdAt: "" }, authEnabled: true, signInUrl: null }),
       [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
       [`GET /api/v1/projects/${PROJECT_ID}/access/participants`]: ok({ participants: [] }),
-      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ deployments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ builds: [] }),
       [`GET /api/v1/projects/${PROJECT_ID}`]: ok({ id: PROJECT_ID, name: "Demo" }),
       [`GET /api/v1/drafts/${VERSION.id}/log`]: ok({ log: "npm error missing script: dev" }),
     }),
@@ -65,7 +65,7 @@ function Page({ user }: { user: { id: string; role: string } }): ReactNode {
 }
 
 /** What the version's own stream sends. */
-function send(process: object, version: Partial<WorkingVersionSummary> = {}): void {
+function send(process: object, version: Partial<DraftSummary> = {}): void {
   act(() => {
     for (const source of openEventSources(`/drafts/${VERSION.id}/live`)) {
       source.dispatch("origin", {
@@ -73,7 +73,7 @@ function send(process: object, version: Partial<WorkingVersionSummary> = {}): vo
         origin: ORIGIN,
         serve: "server",
         process,
-        deploymentId: VERSION.id,
+        buildId: VERSION.id,
         capabilityRequired: true,
         version: { ...VERSION, process, ...version },
       })
@@ -91,10 +91,10 @@ function goTo(iframe: HTMLIFrameElement | null, url: string): void {
   act(() => void window.dispatchEvent(event))
 }
 
-const sendList = (versions: WorkingVersionSummary[]): void =>
+const sendList = (versions: DraftSummary[]): void =>
   act(() => {
     for (const source of openEventSources(`/projects/${PROJECT_ID}/live/branches`)) {
-      source.dispatch("versions", { versions, unavailable: null, main: { branch: "main", state: "built", pushedAt: null }, branches: [] })
+      source.dispatch("drafts", { versions, unavailable: null, main: { branch: "main", state: "built", pushedAt: null }, branches: [] })
     }
   })
 
@@ -126,9 +126,9 @@ describe("a working version on the project page", () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     sendList([])
     send(CRASHED, { uncommittedFiles: 0 })
-    expect(screen.getByTestId("version-notice").textContent).toContain("This version isn't running.")
+    expect(screen.getByTestId("draft-notice").textContent).toContain("This version isn't running.")
     send(RUNNING, { uncommittedFiles: 0 })
-    expect(screen.queryByTestId("version-notice")).toBeNull()
+    expect(screen.queryByTestId("draft-notice")).toBeNull()
   })
 
   it("keeps the frame when it stops for good, because the frame says why, and never offers a rebuild", async () => {
@@ -146,7 +146,7 @@ describe("a working version on the project page", () => {
     send(RUNNING)
     const before = container.querySelector("iframe")
     send({ state: "stopped" })
-    expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+    expect(screen.getByTestId("draft-notice").textContent).toBe("Paused. Reload to start.")
     expect(container.querySelector("iframe")).toBe(before)
     send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
     expect(container.querySelector("iframe")).not.toBe(before)
@@ -155,7 +155,7 @@ describe("a working version on the project page", () => {
   it("says that it starts only while an older copy is on screen, because otherwise the frame says it", () => {
     const { container } = render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     const STARTING = { state: "starting", generation: 2 }
-    const notice = () => screen.queryByTestId("version-notice")?.textContent ?? null
+    const notice = () => screen.queryByTestId("draft-notice")?.textContent ?? null
     expect(notice()).toBeNull()
     send(RUNNING)
     send({ state: "stopped" })
@@ -169,7 +169,7 @@ describe("a working version on the project page", () => {
   it("never says that it is paused when the reader has just opened or reloaded the page, because that starts it", () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
     send({ state: "stopped" }, { pausedFor: "memory" })
-    expect(screen.queryByTestId("version-notice")).toBeNull()
+    expect(screen.queryByTestId("draft-notice")).toBeNull()
   })
 
   it("says that it is paused, also when the prototype loaded before the page knew that it runs", () => {
@@ -177,7 +177,7 @@ describe("a working version on the project page", () => {
     fireEvent.load(container.querySelector("iframe")!)
     send(RUNNING)
     send({ state: "stopped" })
-    expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+    expect(screen.getByTestId("draft-notice").textContent).toBe("Paused. Reload to start.")
   })
 
   it("says that it starts while the frame still says why it couldn't run", () => {
@@ -185,7 +185,7 @@ describe("a working version on the project page", () => {
     const before = container.querySelector("iframe")
     send(CRASHED)
     send({ state: "starting", generation: 2 })
-    expect(screen.getByTestId("version-notice").textContent).toBe("Starting")
+    expect(screen.getByTestId("draft-notice").textContent).toBe("Starting")
     send({ ...RUNNING, generation: 2 })
     expect(container.querySelector("iframe")).not.toBe(before)
   })
@@ -197,7 +197,7 @@ describe("a working version on the project page", () => {
     send({ state: "stopped" }, { waitingForMemory: true })
     const waiting = container.querySelector("iframe")
     expect(waiting).not.toBe(before)
-    expect(screen.queryByTestId("version-notice")).toBeNull()
+    expect(screen.queryByTestId("draft-notice")).toBeNull()
     send({ ...RUNNING, since: "2026-12-21T15:10:00Z" })
     expect(container.querySelector("iframe")).toBe(waiting)
   })

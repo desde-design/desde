@@ -188,7 +188,7 @@ export async function handleViewerProxy(
   try {
     upstream = await fetch(target, { method, headers, ...(body ? { body: new Uint8Array(body) } : {}) })
   } catch (error) {
-    // The viewer being unreachable is an expected operational state (laptop
+    // The viewer being unreachable is an expected operational state (local computer
     // offline, server down), not a crash — the Editor keeps working locally.
     res.writeHead(502, { "Content-Type": "application/json" })
     res.end(JSON.stringify({ error: `Could not reach the viewer at ${normalizeOrigin(config.baseUrl)}` }))

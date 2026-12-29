@@ -50,7 +50,7 @@ import {
 } from "../../prototype-origin"
 import { resolveAuthor, saveReviewerIdentity } from "../reviewer-identity"
 import { useViewerBridge, type BridgeGeneration } from "../use-viewer-bridge"
-import { DeploymentsPanel } from "../deployments-panel"
+import { BuildsPanel } from "../builds-panel"
 import { HistoryPanel } from "../history-panel"
 import { RepoSettingsDialog } from "../repo-settings-dialog"
 import { AccountMenu } from "../../account-menu"
@@ -67,24 +67,24 @@ import { clearUrlParams } from "../../github-access-flow"
 import { RootAbsoluteWarningCallout } from "../../root-absolute-warning"
 import { shouldShowRootAbsoluteWarning } from "../../build-log-utils"
 import type { ProcessStatus } from "../../../server/serve/prototype-processes"
-import type { DeploymentServe } from "../../../server/shared/storage/types"
+import type { BuildServe } from "../../../server/shared/storage/types"
 import { decidePrototypeEmbed } from "./prototype-embed-decision"
 import { PrototypeUnavailable } from "./prototype-unavailable"
 import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
 import { VersionMenu } from "../version-menu"
-import { VersionNotice } from "../version-notice"
-import { useFollowLaptop } from "../follow-laptop"
-import { LaptopNotice, useSideOfPanel } from "../laptop-notice"
-import { useWorkingVersions, type WorkingVersionSummary } from "../working-versions"
+import { DraftNotice } from "../draft-notice"
+import { useFollowLocal } from "../follow-local"
+import { LocalNotice, useSideOfPanel } from "../local-notice"
+import { useDrafts, type DraftSummary } from "../drafts"
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
-import { DeploymentFailedBanner } from "../deployment-failed-banner"
+import { BuildFailedBanner } from "../build-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useFollowLink } from "../use-follow-link"
 import { useOpenFromList } from "../use-open-from-list"
 import { useLastScreen } from "../last-screen"
 import { useRouterRefresh, useRouterReplace } from "../use-router-refresh"
 import { branchHref } from "../../../server/branches/link"
-import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey, saysStarting } from "../frame-key"
+import { INITIAL_FRAME_KEY, INITIAL_DRAFT_FRAME_KEY, nextFrameKey, nextDraftFrameKey, saysStarting } from "../frame-key"
 import { addressOfPage, framePrefix, pageKeyInProject, pageKeyOf, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
@@ -142,7 +142,7 @@ export interface ReviewShellProject {
    *
    * Load-bearing, not informational: `resolvePrototypeEmbed` refuses to grant
    * `allow-same-origin` until it has confirmed the prototype's origin is not
-   * this one. On a laptop the reviewer's spelling is not knowable at boot,
+   * this one. On a computer the reviewer's spelling is not knowable at boot,
    * which is why it is a prop rather than `publicUrl`.
    */
   shellOrigin: string
@@ -159,7 +159,7 @@ export interface ReviewShellProject {
    * `decidePrototypeEmbed`, below, alongside `process`, `mode` and
    * `originReason`.
    */
-  serve: DeploymentServe
+  serve: BuildServe
   /** The server deployment's process state, when `serve === "server"`. */
   process?: ProcessStatus
   /**
@@ -193,9 +193,9 @@ export interface ReviewShellProject {
    * absorb: only the server can mint the next capability, and the document in
    * the frame belongs to the previous build.
    */
-  deploymentId?: string
+  buildId?: string
   /** The working version on screen. Absent for a build. */
-  version?: WorkingVersionSummary
+  version?: DraftSummary
 }
 
 const POPUP_WIDTH = 320
@@ -204,7 +204,7 @@ const POPUP_WIDTH = 320
  * The rail's three tabs. "Dev" is the label, `inspect` the value — the label
  * is the original's word for it and the value says what it does.
  */
-type RailTab = "comments" | "inspect" | "history" | "deployments"
+type RailTab = "comments" | "inspect" | "history" | "builds"
 
 /**
  * The port-unreachable watchdog banner's own sentence. Named the `-p` flag
@@ -234,7 +234,7 @@ export function ReviewShell({
    * with a tiny value so its watchdog state does not need a real 8s wait.
    */
   watchdogMs = PORT_WATCHDOG_MS,
-  initialDeploymentId = null,
+  initialBuildId = null,
 }: {
   project: ReviewShellProject
   watchdogMs?: number
@@ -244,7 +244,7 @@ export function ReviewShell({
    * `window` here, because it decides which tab is selected and that is part
    * of the server-rendered markup.
    */
-  initialDeploymentId?: string | null
+  initialBuildId?: string | null
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
 
@@ -262,7 +262,7 @@ export function ReviewShell({
       range: project.range,
       ...(project.originReason ? { reason: project.originReason } : {}),
       ...(project.bridgeAssetPath ? { bridgeAssetPath: project.bridgeAssetPath } : {}),
-      ...(project.deploymentId ? { deploymentId: project.deploymentId } : {}),
+      ...(project.buildId ? { buildId: project.buildId } : {}),
       ...(project.capabilityRequired === undefined ? {} : { capabilityRequired: project.capabilityRequired }),
     }),
     [
@@ -273,7 +273,7 @@ export function ReviewShell({
       project.range,
       project.originReason,
       project.bridgeAssetPath,
-      project.deploymentId,
+      project.buildId,
       project.capabilityRequired,
     ],
   )
@@ -291,21 +291,21 @@ export function ReviewShell({
    */
   const {
     origin: liveOrigin,
-    failure: deploymentFailure,
+    failure: buildFailure,
     version: liveVersion,
     shown,
-    laptop,
+    local,
     buildNews,
     historyMark,
-  } = useLivePrototypeOrigin(project.id, initialOrigin, { versionId: project.version?.id, branch: project.branch })
+  } = useLivePrototypeOrigin(project.id, initialOrigin, { draftId: project.version?.id, branch: project.branch })
   /** The working version on screen, or null for a build. */
-  const openVersion = liveVersion ?? project.version ?? null
+  const openDraft = liveVersion ?? project.version ?? null
   // Everything recorded with the project itself is about the main branch's build only.
-  const isMainBuild = openVersion === null && project.servedAs === undefined
+  const isMainBuild = openDraft === null && project.servedAs === undefined
 
-  // A branch that got another name on the laptop has another link.
+  // A branch that got another name on the local computer has another link.
   const replaceLink = useRouterReplace()
-  const branchNow = openVersion?.branch
+  const branchNow = openDraft?.branch
   const wentTo = useRef(project.branch)
   useEffect(() => {
     if (project.branch === undefined || branchNow === undefined || branchNow === wentTo.current) return
@@ -314,7 +314,7 @@ export function ReviewShell({
   }, [project.slug, project.branch, branchNow, replaceLink])
   const sideOfPanel = useSideOfPanel()
   const [versionMenuOpen, setVersionMenuOpen] = useState(false)
-  const versions = useWorkingVersions(project.id, versionMenuOpen)
+  const versions = useDrafts(project.id, versionMenuOpen)
 
   /**
    * What the iframe slot shows for THIS prototype right now — the frame
@@ -326,7 +326,7 @@ export function ReviewShell({
     serve: liveOrigin.serve,
     // A working version always keeps its frame. The page inside it says why it
     // stopped, and the panel's Rebuild would rebuild the deployment instead.
-    process: openVersion ? undefined : liveOrigin.process,
+    process: openDraft ? undefined : liveOrigin.process,
     reason: liveOrigin.reason,
     range: liveOrigin.range,
   })
@@ -352,15 +352,15 @@ export function ReviewShell({
    * of them asking again.
    */
   const refreshRouter = useRouterRefresh()
-  const refreshedDeployment = useRef<string | null>(null)
-  const initialDeployment = initialOrigin.deploymentId ?? null
-  const liveDeployment = liveOrigin.deploymentId ?? null
+  const refreshedBuild = useRef<string | null>(null)
+  const initialBuild = initialOrigin.buildId ?? null
+  const liveBuild = liveOrigin.buildId ?? null
   useEffect(() => {
-    if (liveDeployment === null || liveDeployment === initialDeployment) return
-    if (refreshedDeployment.current === liveDeployment) return
-    refreshedDeployment.current = liveDeployment
+    if (liveBuild === null || liveBuild === initialBuild) return
+    if (refreshedBuild.current === liveBuild) return
+    refreshedBuild.current = liveBuild
     refreshRouter()
-  }, [liveDeployment, initialDeployment, refreshRouter])
+  }, [liveBuild, initialBuild, refreshRouter])
 
   /**
    * The second change only the server can absorb: this prototype now needs a
@@ -381,7 +381,7 @@ export function ReviewShell({
    */
   const capabilityRequired = liveOrigin.capabilityRequired
   const capabilityMissing = capabilityRequired === true && project.capability === null
-  const capabilityFingerprint = `${liveDeployment ?? ""}|${capabilityRequired ?? "unstated"}`
+  const capabilityFingerprint = `${liveBuild ?? ""}|${capabilityRequired ?? "unstated"}`
   const actedOnCapability = useRef<string | null>(null)
   useEffect(() => {
     if (actedOnCapability.current === capabilityFingerprint) return
@@ -422,13 +422,13 @@ export function ReviewShell({
   // that follows a prop; never in an effect, which would paint one frame
   // with the stale key first.
   const [frameKey, setFrameKey] = useState(INITIAL_FRAME_KEY)
-  const nextKey = nextFrameKey(frameKey, liveOrigin.serve, liveProcess, liveOrigin.deploymentId)
+  const nextKey = nextFrameKey(frameKey, liveOrigin.serve, liveProcess, liveOrigin.buildId)
   if (nextKey !== frameKey) setFrameKey(nextKey)
   // A working version has its own table: a sync starts it again, so its frame must follow.
-  const [versionKey, setVersionKey] = useState(INITIAL_VERSION_FRAME_KEY)
-  const nextVersionKey = openVersion ? nextVersionFrameKey(versionKey, liveProcess, openVersion.waitingForMemory) : versionKey
-  if (nextVersionKey !== versionKey) setVersionKey(nextVersionKey)
-  const frameGeneration: BridgeGeneration = openVersion ? nextVersionKey.key : nextKey.key
+  const [draftKey, setDraftKey] = useState(INITIAL_DRAFT_FRAME_KEY)
+  const nextDraftKey = openDraft ? nextDraftFrameKey(draftKey, liveProcess, openDraft.waitingForMemory) : draftKey
+  if (nextDraftKey !== draftKey) setDraftKey(nextDraftKey)
+  const frameGeneration: BridgeGeneration = openDraft ? nextDraftKey.key : nextKey.key
 
   /**
    * The one resolved answer to "where is this prototype, and how contained".
@@ -586,7 +586,7 @@ export function ReviewShell({
     }
   }, [store, projectDetail?.canComment])
   // A working version is not on GitHub, so a link there would show other code.
-  const projectRepo = openVersion ? null : repoSourceBase(projectDetail, project.branch)
+  const projectRepo = openDraft ? null : repoSourceBase(projectDetail, project.branch)
 
   const { user: currentUser, loading: currentUserLoading } = useCurrentUser()
   // Who may change access / manage the invite list in the dialog below —
@@ -737,7 +737,7 @@ export function ReviewShell({
   // A version that stopped or waits for memory has a page in the frame that says
   // so. That page has no bridge, so when its load event is lost, nothing else
   // would ever clear the overlay.
-  const frameExplains = openVersion !== null && (openVersion.process.state === "crashed" || openVersion.waitingForMemory)
+  const frameExplains = openDraft !== null && (openDraft.process.state === "crashed" || openDraft.waitingForMemory)
   const prototypeVisible = prototypeLoaded || bridgeReadyGeneration === frameGeneration || frameExplains
 
   /**
@@ -944,7 +944,7 @@ export function ReviewShell({
   // open with no sign-in configured at all: every visitor's first sight of
   // the product was a warning that its intended configuration was a mistake.
   const effectivelyPublic =
-    openVersion === null &&
+    openDraft === null &&
     liveAccess === "public-link" &&
     project.publicLinksEnabled &&
     !currentUserLoading &&
@@ -958,7 +958,7 @@ export function ReviewShell({
    * looking at, not about the deployment history one tab happens to list.
    */
   const recordedRootAbsolute =
-    projectDetail?.activeDeployment?.warnings?.find((w) => w.kind === "root-absolute-assets") ?? null
+    projectDetail?.activeBuild?.warnings?.find((w) => w.kind === "root-absolute-assets") ?? null
   const rootAbsoluteWarning =
     isMainBuild &&
     recordedRootAbsolute !== null &&
@@ -1166,7 +1166,7 @@ export function ReviewShell({
    * prototype makes ordinary clicking impossible. It is armed by the panel's
    * own "Add comment" button instead.
    */
-  const [activeTab, setActiveTab] = useState<RailTab>(initialDeploymentId ? "deployments" : "comments")
+  const [activeTab, setActiveTab] = useState<RailTab>(initialBuildId ? "builds" : "comments")
 
   const handleTabChange = useCallback(
     (next: string) => {
@@ -1184,10 +1184,10 @@ export function ReviewShell({
    * here rather than in the panel because the banner above the tabs, and the
    * link in the failed-deployment email, both open one.
    */
-  const [openDeploymentId, setOpenDeploymentId] = useState<string | null>(initialDeploymentId)
-  const closeDeployment = useCallback(() => {
-    setOpenDeploymentId(null)
-    clearUrlParams("deployment")
+  const [openBuildId, setOpenBuildId] = useState<string | null>(initialBuildId)
+  const closeBuild = useCallback(() => {
+    setOpenBuildId(null)
+    clearUrlParams("build")
   }, [])
 
   /**
@@ -1449,7 +1449,7 @@ export function ReviewShell({
 
   const isPopupVisible = !!activeComment || !!draft
   useFollowLink(project.shown, shown, isPopupVisible)
-  const laptopLine = useFollowLaptop(project.slug, project.branch, laptop, isPopupVisible)
+  const localLine = useFollowLocal(project.slug, project.branch, local, isPopupVisible)
 
   return (
     /*
@@ -1545,7 +1545,7 @@ export function ReviewShell({
             // panel would offer the server log of the process that is running
             // fine, next to a description of the one that died (codex round
             // 14, Fix 4).
-            deploymentId={liveOrigin.deploymentId ?? projectDetail?.activeDeploymentId ?? null}
+            buildId={liveOrigin.buildId ?? projectDetail?.activeBuildId ?? null}
             canManage={canManageAccess}
             hasRepo={projectDetail?.repoConfig != null}
           />
@@ -1580,10 +1580,10 @@ export function ReviewShell({
           disappear over a dark hero.
 
           The branch menu is gone with the rail, so the note about the
-          laptop's branch points here.
+          local computer's branch points here.
         */}
         {railCollapsed ? (
-          <LaptopNotice line={laptopLine} side="left" className="absolute top-3 right-3 z-40 flex">
+          <LocalNotice line={localLine} side="left" className="absolute top-3 right-3 z-40 flex">
             <Button
               variant="outline"
               size="icon"
@@ -1595,7 +1595,7 @@ export function ReviewShell({
             >
               <Minimize2 className="size-4" />
             </Button>
-          </LaptopNotice>
+          </LocalNotice>
         ) : null}
       </div>
 
@@ -1772,7 +1772,7 @@ export function ReviewShell({
         {/* A row of its own: beside the project's name it wouldn't fit in 320px. */}
         {versions === null && project.branch === undefined ? null : (
           <div className="flex flex-none items-center px-1">
-            <LaptopNotice line={laptopLine} side={sideOfPanel} className="flex min-w-0">
+            <LocalNotice line={localLine} side={sideOfPanel} className="flex min-w-0">
               {versions ? (
                 <VersionMenu
                   slug={project.slug}
@@ -1783,7 +1783,7 @@ export function ReviewShell({
               ) : (
                 <span className="min-w-0 truncate px-2 text-xs">{project.branch}</span>
               )}
-            </LaptopNotice>
+            </LocalNotice>
           </div>
         )}
 
@@ -1945,27 +1945,27 @@ export function ReviewShell({
           </Callout>
         ) : null}
 
-        {openVersion ? (
-          <VersionNotice
-            key={openVersion.id}
-            version={openVersion}
-            frameSaysStarting={saysStarting(nextVersionKey) || startingPageIn === frameGeneration}
+        {openDraft ? (
+          <DraftNotice
+            key={openDraft.id}
+            version={openDraft}
+            frameSaysStarting={saysStarting(nextDraftKey) || startingPageIn === frameGeneration}
             className="flex-none shadow-xs"
           />
         ) : null}
 
-        {deploymentFailure && deploymentFailure.deploymentId !== dismissedFailureId ? (
-          <DeploymentFailedBanner
-            failure={deploymentFailure}
+        {buildFailure && buildFailure.buildId !== dismissedFailureId ? (
+          <BuildFailedBanner
+            failure={buildFailure}
             canSeeReason={canManageAccess}
             className="flex-none shadow-xs"
             onOpen={() => {
-              setOpenDeploymentId(deploymentFailure.deploymentId)
-              handleTabChange("deployments")
+              setOpenBuildId(buildFailure.buildId)
+              handleTabChange("builds")
             }}
             onDismiss={() => {
-              setDismissedFailureId(deploymentFailure.deploymentId)
-              saveDismissedFailure(project.id, deploymentFailure.deploymentId)
+              setDismissedFailureId(buildFailure.buildId)
+              saveDismissedFailure(project.id, buildFailure.buildId)
             }}
           />
         ) : null}
@@ -2047,7 +2047,7 @@ export function ReviewShell({
               <TabsTrigger value="history" data-testid="rail-tab-history">
                 History
               </TabsTrigger>
-              <TabsTrigger value="deployments" data-testid="rail-tab-deployments">
+              <TabsTrigger value="builds" data-testid="rail-tab-builds">
                 Builds
               </TabsTrigger>
             </TabsList>
@@ -2321,17 +2321,17 @@ export function ReviewShell({
             <HistoryPanel key={openBranch ?? ""} projectId={project.id} branch={openBranch} mark={historyMark} />
           </TabsContent>
 
-          <TabsContent value="deployments" className="min-h-0 flex-1 overflow-y-auto">
-            <DeploymentsPanel
+          <TabsContent value="builds" className="min-h-0 flex-1 overflow-y-auto">
+            <BuildsPanel
               projectId={project.id}
               branch={openBranch}
-              liveId={openVersion ? null : liveDeployment}
+              liveId={openDraft ? null : liveBuild}
               news={buildNews}
               detail={projectDetail}
               error={projectDetailError}
-              openDeploymentId={openDeploymentId}
-              onOpenDeployment={setOpenDeploymentId}
-              onCloseDeployment={closeDeployment}
+              openBuildId={openBuildId}
+              onOpenBuild={setOpenBuildId}
+              onCloseBuild={closeBuild}
               onOpenRepoSettings={() => setRepoOpen(true)}
             />
           </TabsContent>

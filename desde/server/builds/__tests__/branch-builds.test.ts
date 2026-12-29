@@ -12,9 +12,9 @@ import { loadConfig } from "../../config"
 import { mintPrototypeCapability } from "../../serve/prototype-capability"
 import { ALLOW_PUBLIC_LINKS_KEY, invalidateInstanceSettingsCache } from "../../settings/instance-settings"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
-import type { Deployment, Project, User } from "../../shared/storage/types"
+import type { Build, Project, User } from "../../shared/storage/types"
 import { linkAddress } from "../../branches/link"
-import type { WorkingVersions } from "../../drafts/service"
+import type { Drafts } from "../../drafts/service"
 
 const SECRET = "s".repeat(40)
 const REPO = {
@@ -34,18 +34,18 @@ const { app } = stable
 describe("builds of branches", () => {
   let storage: InMemoryStorage
   let project: Project
-  let main: Deployment
-  let branch: Deployment
+  let main: Build
+  let branch: Build
   let start: ReturnType<typeof vi.fn>
   let refresh: ReturnType<typeof vi.fn>
   let waiting: string | null
   let people: Record<"editor" | "viewer", string>
 
   const built = async (name: string | null, status: "deployed" | "failed" = "deployed") => {
-    const made = await storage.createDeployment({ projectId: project.id, branch: name })
-    await storage.updateDeployment(made.id, { status })
-    if (status === "deployed") await storage.activateDeployment(project.id, made.id)
-    return (await storage.getDeployment(made.id))!
+    const made = await storage.createBuild({ projectId: project.id, branch: name })
+    await storage.updateBuild(made.id, { status })
+    if (status === "deployed") await storage.activateBuild(project.id, made.id)
+    return (await storage.getBuild(made.id))!
   }
   const cookieOf = async (user: User) => {
     const { id } = await storage.createSession({ userId: user.id, expiresAt: new Date(Date.now() + 60_000).toISOString() })
@@ -85,7 +85,7 @@ describe("builds of branches", () => {
       async get(id, path) {
         return path === "index.html" ? { body: Buffer.from(`<html><head></head><body>build ${id}</body></html>`), contentType: "text/html" } : null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
     stable.use(createApp({
       storage,
@@ -95,9 +95,9 @@ describe("builds of branches", () => {
       github: testGithubRuntime({
         config,
         storage,
-        overrides: { appClient: {} as never, buildQueue: { start, activeDeploymentFor: () => undefined, isWaiting: (_id: string, name: string) => name === waiting } as unknown as BuildQueue },
+        overrides: { appClient: {} as never, buildQueue: { start, activeBuildFor: () => undefined, isWaiting: (_id: string, name: string) => name === waiting } as unknown as BuildQueue },
       }),
-      workingVersions: { refresh, readableProject: async () => null, toShow: async () => null, localState: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
+      drafts: { refresh, readableProject: async () => null, toShow: async () => null, localState: async () => null, subscribe: () => () => undefined } as unknown as Drafts,
     }))
   }
 
@@ -132,7 +132,7 @@ describe("builds of branches", () => {
         {
           branch: "feature/x",
           slug: expect.stringMatching(/^br-[a-z0-9]{16}$/),
-          activeDeploymentId: branch.id,
+          activeBuildId: branch.id,
           latest: { id: failed.id, status: "failed", createdAt: failed.createdAt, commitSha: null, commitMessage: null },
         },
       ])
@@ -146,7 +146,7 @@ describe("builds of branches", () => {
     it("has a branch whose first build waits for its turn", async () => {
       await storage.addProjectBranch(project.id, "new")
       waiting = "new"
-      expect((await branches()).at(-1)).toMatchObject({ branch: "new", activeDeploymentId: null, latest: null })
+      expect((await branches()).at(-1)).toMatchObject({ branch: "new", activeBuildId: null, latest: null })
     })
 
     it("is the same for a person with only the public link, while public links are on", async () => {
@@ -196,9 +196,9 @@ describe("builds of branches", () => {
     it("opens with a key for that branch and build, and a key for main doesn't open it", async () => {
       const slug = await addressOf("feature/x")
       await storage.updateProject(project.id, { access: "all-members" })
-      const key = mintPrototypeCapability({ secret: SECRET, slug, deploymentId: branch.id })
+      const key = mintPrototypeCapability({ secret: SECRET, slug, buildId: branch.id })
       expect((await get(`/p/${slug}/~c/${key}/`).expect(200)).text).toContain(`build ${branch.id}`)
-      const mainKey = mintPrototypeCapability({ secret: SECRET, slug: "acme", deploymentId: main.id })
+      const mainKey = mintPrototypeCapability({ secret: SECRET, slug: "acme", buildId: main.id })
       await get(`/p/${slug}/~c/${mainKey}/`).expect(404)
     })
 
@@ -207,7 +207,7 @@ describe("builds of branches", () => {
       const slug = await addressOf("feature/x")
       expect((await get("/", undefined, `${slug}.apps.test`).expect(200)).text).toContain(`build ${branch.id}`)
       await storage.updateProject(project.id, { access: "all-members" })
-      const key = mintPrototypeCapability({ secret: SECRET, slug, deploymentId: branch.id })
+      const key = mintPrototypeCapability({ secret: SECRET, slug, buildId: branch.id })
       expect((await get(`/?~c=${key}`, undefined, `${slug}.apps.test`).expect(200)).text).toContain(`build ${branch.id}`)
       await get("/", undefined, `${slug}.apps.test`).expect(404)
     })
@@ -226,9 +226,9 @@ describe("builds of branches", () => {
       await use({ VIEWER_SERVE_DOMAIN: "apps.test" })
       const slug = await addressOf("feature/x")
       const one = await open("feature/x", people.viewer).expect(200)
-      expect(one.body.origin).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, deploymentId: branch.id, capabilityRequired: false })
+      expect(one.body.origin).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, buildId: branch.id, capabilityRequired: false })
       const own = await open(undefined, people.viewer).expect(200)
-      expect(own.body.origin).toMatchObject({ origin: "http://acme.apps.test", deploymentId: main.id, capabilityRequired: false })
+      expect(own.body.origin).toMatchObject({ origin: "http://acme.apps.test", buildId: main.id, capabilityRequired: false })
       expect((await open("main", people.viewer).expect(200)).body).toEqual(own.body)
       expect((await open("feature/x").expect(200)).body).toEqual(one.body)
       await storage.updateProject(project.id, { access: "all-members" })
@@ -248,14 +248,14 @@ describe("builds of branches", () => {
       const failed = await built("feature/x", "failed")
       const firstEvents = (branch?: string) =>
         readUntil(`/api/v1${linkAddress(project.id, branch)}/live`, (text) =>
-          /event: deployment-failure\ndata: .*\n\n/.test(text),
+          /event: build-failure\ndata: .*\n\n/.test(text),
         )
       const onBranch = await firstEvents("feature/x")
       expect(onBranch).toContain(branch.id)
-      expect(onBranch).toContain(`"deploymentId":"${failed.id}","liveVersionCreatedAt":"${branch.createdAt}"`)
+      expect(onBranch).toContain(`"buildId":"${failed.id}","liveVersionCreatedAt":"${branch.createdAt}"`)
       const onMain = await firstEvents()
       expect(onMain).toContain(main.id)
-      expect(onMain).toContain("event: deployment-failure\ndata: null")
+      expect(onMain).toContain("event: build-failure\ndata: null")
     })
 
     it.each(["", "/live"])("looks at GitHub when a link%s is opened, for the project and for a branch", async (end) => {
@@ -273,13 +273,13 @@ describe("builds of branches", () => {
   describe("the deployments list", () => {
     const list = async (query = "", cookie?: string) => {
       const res = await get(`/api/v1/projects/${project.id}/builds${query}`, cookie).expect(200)
-      return (res.body.deployments as Deployment[]).map((d) => d.id)
+      return (res.body.builds as Build[]).map((d) => d.id)
     }
 
     it("still has the main branch's builds after the repo was disconnected", async () => {
       const failed = await built("main", "failed")
       await storage.clearProjectRepoConfig(project.id)
-      const list = (await get(`/api/v1/projects/${project.id}/builds`, people.viewer).expect(200)).body.deployments as Deployment[]
+      const list = (await get(`/api/v1/projects/${project.id}/builds`, people.viewer).expect(200)).body.builds as Build[]
       expect(list.map((d) => d.id).sort()).toEqual([main.id, failed.id].sort())
     })
 
@@ -295,16 +295,16 @@ describe("builds of branches", () => {
     })
 
     it("adds the build a link names, so the link in an email about a branch opens its log", async () => {
-      expect(await list(`?deployment=${branch.id}`, people.editor)).toEqual([branch.id, main.id])
-      expect(await list(`?deployment=${main.id}`, people.editor)).toEqual([main.id])
-      expect(await list(`?deployment=${branch.id}`)).toEqual([branch.id, main.id])
+      expect(await list(`?build=${branch.id}`, people.editor)).toEqual([branch.id, main.id])
+      expect(await list(`?build=${main.id}`, people.editor)).toEqual([main.id])
+      expect(await list(`?build=${branch.id}`)).toEqual([branch.id, main.id])
     })
 
     it("has no log and no reason of a failure for a person with only the public link", async () => {
       const failed = await built("feature/x", "failed")
-      await storage.updateDeployment(failed.id, { failureReason: "npm said no" })
+      await storage.updateBuild(failed.id, { failureReason: "npm said no" })
       const res = await get(`/api/v1/projects/${project.id}/builds?branch=feature%2Fx`).expect(200)
-      expect(res.body.deployments[0]).toMatchObject({ id: failed.id, status: "failed" })
+      expect(res.body.builds[0]).toMatchObject({ id: failed.id, status: "failed" })
       expect(res.text).not.toMatch(/npm said no|buildLog|failureReason|startedByUserId/)
     })
   })

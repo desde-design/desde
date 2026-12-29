@@ -1,7 +1,7 @@
 import { createGitHttp } from "./drafts/git-http"
 import type { RunnerLauncher } from "./drafts/runner-launcher"
-import { createWorkingVersionRoute, type WorkingVersionServeDeps } from "./drafts/serve"
-import type { WorkingVersions } from "./drafts/service"
+import { createDraftRoute, type DraftServeDeps } from "./drafts/serve"
+import type { Drafts } from "./drafts/service"
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express"
 import type { AssetStore } from "./shared/assets/types"
 import type { ViewerConfig } from "./config"
@@ -184,7 +184,7 @@ export interface AppDeps {
    * `nullPrototypeProcesses()` through `__tests__/test-app.ts`.
    */
   prototypeProcesses: PrototypeProcesses
-  workingVersions: WorkingVersions
+  drafts: Drafts
   runnerLauncher: RunnerLauncher
   /** Aborted when the server begins to stop, before it stops the prototypes. */
   stopping: AbortSignal
@@ -252,14 +252,14 @@ export interface RawBodyRequest {
   rawBody?: Buffer
 }
 
-export function workingVersionServeDeps(
+export function draftServeDeps(
   deps: AppDeps,
   resolveShellOrigin: (req: Request) => string,
-): WorkingVersionServeDeps {
+): DraftServeDeps {
   return {
     config: deps.config,
     storage: deps.storage,
-    versions: deps.workingVersions,
+    versions: deps.drafts,
     launcher: deps.runnerLauncher,
     bridgeScript: deps.bridgeScript,
     bridgeVersion: deps.bridgeVersion ?? "dev",
@@ -412,7 +412,7 @@ export function createApp(deps: AppDeps): express.Express {
   // The API is therefore not merely CSP-blocked on a prototype origin — it
   // is not routed there at all, which is the property that makes subdomain
   // mode a real boundary rather than a policy we emit.
-  app.use(createWorkingVersionRoute(workingVersionServeDeps(deps, resolveShellOriginForRequest)))
+  app.use(createDraftRoute(draftServeDeps(deps, resolveShellOriginForRequest)))
   app.use(createSubdomainRewrite(serveDomain))
 
   // Beside the subdomain rewrite: mark a request on the single
@@ -440,8 +440,8 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(createPrototypeHostApiFence())
 
   const gitHttp = createGitHttp({
-    authorize: (req, versionId) => deps.workingVersions.authorizeGit(req, versionId),
-    onPushed: (versionId) => deps.workingVersions.onPushed(versionId),
+    authorize: (req, draftId) => deps.drafts.authorizeGit(req, draftId),
+    onPushed: (draftId) => deps.drafts.onPushed(draftId),
   })
   app.use((req, res, next) => {
     gitHttp(req, res).then((handled) => {

@@ -315,7 +315,7 @@ prototype there is still same-origin with the shell, and adding it back
 would let the prototype's JS reach into the shell's DOM.
 
 **The default: prototypes on their own address under desde.localhost.**
-On a laptop, with nothing configured, each prototype gets its own address:
+On a computer, with nothing configured, each prototype gets its own address:
 `<slug>.apps.desde.localhost:3100`.
 
 - This address is same-site with the viewer. A prototype's own sign-in
@@ -386,7 +386,7 @@ port range (`VIEWER_LOOPBACK_PORT_RANGE`, twenty ports above `PORT` by
 default) so you have something stable to publish. Publish that range to your
 own loopback, as the Safari run line in "Run it" does
 (`-p 127.0.0.1:3101-3120:3101-3120`), and the ports stay on your machine
-exactly as they do on a laptop. Each prototype is then served on a name of
+exactly as they do on a computer. Each prototype is then served on a name of
 its own under `.localhost` (`<id>-<random>.localhost:3101`), so a port that
 comes back around never brings another prototype's origin with it, and a
 name nobody can guess stands in for the sign-in a listener does not have.
@@ -394,7 +394,7 @@ Chrome and Firefox resolve every `*.localhost` name to your machine without
 DNS; Safari does not, so review a container-hosted viewer in one of those
 two. Leave the prefix off and they are reachable from your network, which a
 prototype listener is not built for: it has no sign-in of its own. A container on the same Docker network can still reach
-them, which is the same trust a laptop gives another local program.
+them, which is the same trust a computer gives another local program.
 
 `VIEWER_LOOPBACK_LISTENERS` (default `auto`) is the switch: `auto` checks for
 `/.dockerenv` or `/run/.containerenv` at boot and uses the range described
@@ -1053,7 +1053,7 @@ comments on them, without signing in. It never opens unpushed work.
 
 ### Unpushed work from Claude Code
 
-An Editor or Admin can connect Claude Code on their laptop with the plugin in
+An Editor or Admin can connect Claude Code on their computer with the plugin in
 [`claude-plugin/`](../claude-plugin). Their work then goes to the server after
 each turn, and runs there. Only that person can open it. The branch menu on the
 project page shows the steps. See

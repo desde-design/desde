@@ -12,7 +12,7 @@ export interface ProjectSummary {
   id: string
   slug: string
   name: string
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   access: "all-members" | "invited" | "public-link"
 }
 

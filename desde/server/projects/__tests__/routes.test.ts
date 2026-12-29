@@ -17,7 +17,7 @@ import { generateMachineToken } from "../../auth/machine-token"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
-import type { Deployment, InstanceRole, ProjectRepoConfig, StorageAdapter } from "../../shared/storage/types"
+import type { Build, InstanceRole, ProjectRepoConfig, StorageAdapter } from "../../shared/storage/types"
 import type { LoopbackListenerRegistry } from "../../serve/loopback-listeners"
 
 class NullAssetStore implements AssetStore {
@@ -25,7 +25,7 @@ class NullAssetStore implements AssetStore {
   async get(): Promise<StoredAsset | null> {
     return null
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 /**
@@ -189,7 +189,7 @@ describe("projects API", () => {
 
     expect(res.body.slug).toBe("acme")
     expect(res.body.access).toBe("all-members")
-    expect(res.body.activeDeploymentId).toBeNull()
+    expect(res.body.activeBuildId).toBeNull()
     expect(res.body.id).toBeTruthy()
   })
 
@@ -213,15 +213,15 @@ describe("projects API", () => {
         findings: [{ file: "index.html", kind: "html-attr" as const, sample: '<script src="/a.js">' }],
       },
     ]
-    const deployment = await ctx.deps.storage.createDeployment({ projectId: created.body.id, status: "deployed" })
-    await ctx.deps.storage.updateDeployment(deployment.id, { warnings })
-    await ctx.deps.storage.updateProject(created.body.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.deps.storage.createBuild({ projectId: created.body.id, status: "deployed" })
+    await ctx.deps.storage.updateBuild(build.id, { warnings })
+    await ctx.deps.storage.updateProject(created.body.id, { activeBuildId: build.id })
 
     const res = await request(ctx.app).get(`/api/v1/projects/${created.body.id}`).set(auth).expect(200)
-    expect(res.body.activeDeployment.warnings).toEqual(warnings)
+    expect(res.body.activeBuild.warnings).toEqual(warnings)
 
     const list = await request(ctx.app).get("/api/v1/projects").set(auth).expect(200)
-    expect(list.body.projects[0].activeDeployment.warnings).toEqual(warnings)
+    expect(list.body.projects[0].activeBuild.warnings).toEqual(warnings)
   })
 
   // MOD-122 S0. What the project card reads.
@@ -234,31 +234,31 @@ describe("projects API", () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       expect(await manager()).toHaveProperty("latestFailure", null)
 
-      const live = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateProject(project.id, { activeDeploymentId: live.id })
+      const live = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateProject(project.id, { activeBuildId: live.id })
       expect(await manager()).toHaveProperty("latestFailure", null)
 
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       expect((await manager()).latestFailure).toEqual({
-        deploymentId: failed.id,
+        buildId: failed.id,
         liveVersionCreatedAt: live.createdAt,
       })
 
       // Choice B: a retry in progress has not fixed anything yet.
-      const retry = await storage.createDeployment({ projectId: project.id, status: "building" })
-      expect((await manager()).latestFailure?.deploymentId).toBe(failed.id)
-      await storage.updateDeployment(retry.id, { status: "deployed" })
+      const retry = await storage.createBuild({ projectId: project.id, status: "building" })
+      expect((await manager()).latestFailure?.buildId).toBe(failed.id)
+      await storage.updateBuild(retry.id, { status: "deployed" })
       expect((await manager()).latestFailure).toBeNull()
     })
 
     it("says nothing is live when the first deployment failed", async () => {
       const { storage } = ctx.deps
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       expect((await manager()).latestFailure).toEqual({
-        deploymentId: failed.id,
+        buildId: failed.id,
         liveVersionCreatedAt: null,
       })
     })
@@ -266,8 +266,8 @@ describe("projects API", () => {
     it("leaves the key out for a Viewer and for an anonymous visitor", async () => {
       const storage = ctx.deps.storage
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       const viewer = await upsertTestUser(storage, {
         provider: "github",
         providerUserId: "reader",
@@ -495,8 +495,8 @@ describe("projects API", () => {
       // the log can carry install/build output, the same class of secret
       // `repoConfig` is owner-gated for.
       "access",
-      "activeDeployment",
-      "activeDeploymentId",
+      "activeBuild",
+      "activeBuildId",
       "createdAt",
       "id",
       "name",
@@ -1193,10 +1193,10 @@ describe("projects API", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: async (id) => {
+        closeForBuild: async (id) => {
           closed.push(id)
         },
-        rotateForDeployment: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: () => Promise.resolve(),
         hasOrigin: () => true,
@@ -1206,8 +1206,8 @@ describe("projects API", () => {
       }
       const ctx = setup({ prototypeListeners: listeners })
       const project = await ctx.deps.storage.createProject({ slug: "acme", name: "Acme" })
-      const a = await ctx.deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      const b = await ctx.deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
+      const a = await ctx.deps.storage.createBuild({ projectId: project.id, status: "deployed" })
+      const b = await ctx.deps.storage.createBuild({ projectId: project.id, status: "deployed" })
 
       await request(ctx.app).delete(`/api/v1/projects/${project.id}`).set(auth).expect(204)
 
@@ -1222,8 +1222,8 @@ describe("projects API", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: async (id) => {
           rotated.push(id)
         },
@@ -1292,8 +1292,8 @@ describe("projects API", () => {
         // `status: "deployed"` explicitly — the fix-wave-7 building-in-flight
         // guard would otherwise refuse this delete, and that is not what
         // this test is checking.
-        const dep1 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-        const dep2 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await storage.createBuild({ projectId: project.id, status: "deployed" })
+        const dep2 = await storage.createBuild({ projectId: project.id, status: "deployed" })
         await assets.put(dep1.id, "index.html", Buffer.from("<html>1</html>"))
         await assets.put(dep2.id, "index.html", Buffer.from("<html>2</html>"))
         expect(await assets.get(dep1.id, "index.html")).not.toBeNull()
@@ -1306,7 +1306,7 @@ describe("projects API", () => {
 
         expect(await assets.get(dep1.id, "index.html")).toBeNull()
         expect(await assets.get(dep2.id, "index.html")).toBeNull()
-        expect(await storage.listDeployments(project.id)).toHaveLength(0)
+        expect(await storage.listBuilds(project.id)).toHaveLength(0)
       } finally {
         rmSync(assetsDir, { recursive: true, force: true })
       }
@@ -1325,8 +1325,8 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-delete-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep1 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-        const dep2 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await storage.createBuild({ projectId: project.id, status: "deployed" })
+        const dep2 = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkoutFor = (id: string) => join(dataDir, "checkouts", id)
         for (const id of [dep1.id, dep2.id]) {
           mkdirSync(join(checkoutFor(id), "node_modules"), { recursive: true })
@@ -1373,7 +1373,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-forget-fail-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1426,7 +1426,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-retire-order-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1490,7 +1490,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-ensure-refused-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1502,11 +1502,11 @@ describe("projects API", () => {
             retired = true
           },
           forget: async (_id: string) => {},
-          ensure: async (_deployment: Pick<Deployment, "id" | "serverStart">): Promise<{ port: number }> => {
+          ensure: async (_build: Pick<Build, "id" | "serverStart">): Promise<{ port: number }> => {
             if (retired) {
               throw new PrototypeProcessError(
                 { state: "stopped" },
-                "The checkout for this deployment was removed. Rebuild it.",
+                "The checkout for this build was removed. Rebuild it.",
               )
             }
             return { port: 1234 }
@@ -1534,7 +1534,7 @@ describe("projects API", () => {
         // checkout — the SAME id is refused, simulating a request that
         // landed anywhere from `retire` onward.
         await expect(fakeProcesses.ensure({ id: dep.id, serverStart: ["node", "server.js"] })).rejects.toThrow(
-          "The checkout for this deployment was removed. Rebuild it.",
+          "The checkout for this build was removed. Rebuild it.",
         )
       } finally {
         rmSync(dataDir, { recursive: true, force: true })
@@ -1557,7 +1557,7 @@ describe("projects API", () => {
         // `status: "deployed"` — same reason as the cascade test above: a
         // `"building"` deployment would trip the fix-wave-7 guard before this
         // test ever reaches the DB-failure path it exists to check.
-        const dep1 = await inner.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await inner.createBuild({ projectId: project.id, status: "deployed" })
         await assets.put(dep1.id, "index.html", Buffer.from("<html>1</html>"))
         expect(await assets.get(dep1.id, "index.html")).not.toBeNull()
 
@@ -1589,7 +1589,7 @@ describe("projects API", () => {
         .set(auth)
         .send({ slug: "acme-building", name: "A" })
         .expect(201)
-      const building = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
+      const building = await ctx.deps.storage.createBuild({ projectId: created.body.id })
 
       const res = await request(ctx.app)
         .delete(`/api/v1/projects/${created.body.id}`)
@@ -1600,7 +1600,7 @@ describe("projects API", () => {
       })
 
       expect(await ctx.deps.storage.getProject(created.body.id)).not.toBeNull()
-      expect(await ctx.deps.storage.getDeployment(building.id)).not.toBeNull()
+      expect(await ctx.deps.storage.getBuild(building.id)).not.toBeNull()
     })
 
     /**
@@ -1716,7 +1716,7 @@ describe("projects API", () => {
         // `createDeployment` runs ONLY inside the build queue's lock section
         // (`build-queue.ts`), never from the delete route — an exclusive
         // hook into "build is now holding the lock".
-        const storage = makeStorageThatPausesOn(inner, "createDeployment", gate, () => {
+        const storage = makeStorageThatPausesOn(inner, "createBuild", gate, () => {
           buildReachedLock = true
         })
 
@@ -1762,7 +1762,7 @@ describe("projects API", () => {
           error: "A build is in progress. Wait for it to finish, then delete the project.",
         })
         expect(await inner.getProject(project.id)).not.toBeNull()
-        expect((await inner.listDeployments(project.id)).some((d) => d.status === "building")).toBe(
+        expect((await inner.listBuilds(project.id)).some((d) => d.status === "building")).toBe(
           true,
         )
       })
@@ -1779,7 +1779,7 @@ describe("projects API", () => {
         // route's lock section, and the delete route is its only caller in
         // this whole race — an exclusive hook into "delete is now holding
         // the lock".
-        const storage = makeStorageThatPausesOn(inner, "listDeployments", gate, () => {
+        const storage = makeStorageThatPausesOn(inner, "listBuilds", gate, () => {
           deleteReachedLock = true
         })
 
@@ -1822,7 +1822,7 @@ describe("projects API", () => {
         expect(await inner.getProject(project.id)).toBeNull()
         // The build's own lock section only ran once the project was
         // already gone, so it never created a deployment row for it.
-        expect(await inner.listDeployments(project.id)).toEqual([])
+        expect(await inner.listBuilds(project.id)).toEqual([])
         // Refused rather than started — `requireProjectManage` already found
         // the project before the delete committed, so the refusal comes from
         // inside the lock (queue.start()'s own "Project not found"), which
@@ -1843,13 +1843,13 @@ describe("projects API", () => {
         .set(auth)
         .send({ slug: "acme-stale-building", name: "A" })
         .expect(201)
-      const stale = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
+      const stale = await ctx.deps.storage.createBuild({ projectId: created.body.id })
 
       // Still blocked before reconciliation — same guard as above.
       await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(409)
 
       expect(await ctx.deps.storage.markInterruptedBuildsFailed()).toBe(1)
-      expect((await ctx.deps.storage.getDeployment(stale.id))?.status).toBe("failed")
+      expect((await ctx.deps.storage.getBuild(stale.id))?.status).toBe("failed")
 
       await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(204)
       expect(await ctx.deps.storage.getProject(created.body.id)).toBeNull()
@@ -1863,8 +1863,8 @@ describe("projects API", () => {
           .set(auth)
           .send({ slug: `acme-${status}`, name: "A" })
           .expect(201)
-        const deployment = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
-        await ctx.deps.storage.updateDeployment(deployment.id, { status })
+        const build = await ctx.deps.storage.createBuild({ projectId: created.body.id })
+        await ctx.deps.storage.updateBuild(build.id, { status })
 
         await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(204)
         expect(await ctx.deps.storage.getProject(created.body.id)).toBeNull()

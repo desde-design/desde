@@ -1,10 +1,10 @@
 ---
-description: Sign this laptop in to Desde, and connect this repo
+description: Sign this computer in to Desde, and connect this repo
 argument-hint: "[https://desde.example.com]"
 allowed-tools: Bash(node:*), AskUserQuestion
 ---
 
-Run this command with a timeout of 330000 ms. When this laptop is not signed in, it opens Desde in the user's browser and waits up to 5 minutes for them to approve:
+Run this command with a timeout of 330000 ms. When this computer is not signed in, it opens Desde in the user's browser and waits up to 5 minutes for them to approve:
 
 `node "${CLAUDE_PLUGIN_ROOT}/dist/desde.mjs" connect $ARGUMENTS`
 

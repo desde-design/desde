@@ -15,7 +15,7 @@
  *
  * **Unconfigured-App shape.** Follows `auth/routes.ts`'s `/auth/me` precedent
  * (`{ user, authEnabled }` — always 200, a flag distinguishes "signed out"
- * from "not configured on this deployment") rather than either 404ing or
+ * from "not configured on this server") rather than either 404ing or
  * simply not registering the routes: "there is no App client" is a
  * deployment-level fact the UI needs to render "install the GitHub App"
  * messaging, and that fact must be checkable WITHOUT signing in first (a

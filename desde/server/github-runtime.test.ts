@@ -22,7 +22,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 /**
@@ -73,7 +73,7 @@ function recordingQueue(events: string[], label: string): BuildQueue {
       return `${label}-dep`
     },
     startFromPush: async () => "dropped",
-    activeDeploymentFor: () => undefined,
+    activeBuildFor: () => undefined,
     isWaiting: () => false,
     pendingCommits: () => new Map(),
     removeBranch: async () => true,
@@ -184,7 +184,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
@@ -212,7 +212,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,

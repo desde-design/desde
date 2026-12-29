@@ -18,7 +18,7 @@ function Fixture({ account, port = 45001, log }: { account: FetchOverrideResult;
 
 export const CONNECT_SURFACE: SurfaceEntry = {
   id: "connect",
-  title: "Sign in on a laptop, from Claude Code",
+  title: "Sign in on a computer, from Claude Code",
   kind: "page",
   sourceFile: "desde/app/connect/connect-card.tsx",
   states: [

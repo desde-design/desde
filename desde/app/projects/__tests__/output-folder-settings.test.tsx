@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
-import { DeploymentDetailDialog } from "../deployment-detail-dialog"
+import { BuildDetailDialog } from "../build-detail-dialog"
 import { FirstBuild } from "../[slug]/first-build"
 import { installFakeEventSource } from "./fake-event-source"
 
-const PROJECT = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" as const }
+const PROJECT = { id: "p1", slug: "checkout", name: "Checkout", activeBuildId: null, access: "all-members" as const }
 const REASON = "More than one folder could be the finished site: a, b. Set Output folder in Repository settings to the right one."
 const REPO = {
   installationId: 7,
@@ -51,9 +51,9 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
     routeTable({
       "GET /api/v1/auth/me": ok(ME),
       "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
-      [`GET ${base}/builds`]: ok({ deployments: [FAILED] }),
+      [`GET ${base}/builds`]: ok({ builds: [FAILED] }),
       [`GET ${base}/members`]: ok({ members: [] }),
-      [`GET ${base}`]: ok({ ...PROJECT, repoConfig: REPO, activeDeployment: null }),
+      [`GET ${base}`]: ok({ ...PROJECT, repoConfig: REPO, activeBuild: null }),
       [`PUT ${base}/repo`]: () => {
         saved()
         return ok({ ...PROJECT, repoConfig: { ...REPO, outputDir: "a" } })
@@ -93,7 +93,7 @@ describe("a failed build's details", () => {
   const open = vi.fn()
   const show = (over: Partial<typeof FAILED>, settings: (() => void) | undefined = open) =>
     render(
-      <DeploymentDetailDialog deployment={{ ...FAILED, ...over }} isLive={false} onClose={() => {}} onOpenRepoSettings={settings} />,
+      <BuildDetailDialog build={{ ...FAILED, ...over }} isLive={false} onClose={() => {}} onOpenRepoSettings={settings} />,
     )
   const button = () => screen.queryByRole("button", { name: "Repository settings" })
 

@@ -21,8 +21,8 @@ afterEach(() => {
   go.mockReset()
 })
 
-describe("signing a laptop in", () => {
-  it("names the laptop and the person, and sends the code to the program that asked", async () => {
+describe("signing a computer in", () => {
+  it("names the local computer and the person, and sends the code to the program that asked", async () => {
     render(<Page routes={{ [ACCOUNT]: SAM, [APPROVE]: ok({ code: "a+b" }) }} />)
     expect(screen.getByText("Sign in to Desde on MacBookPro")).toBeTruthy()
     expect(await screen.findByText("Account: Sam")).toBeTruthy()

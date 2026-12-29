@@ -37,7 +37,7 @@ afterEach(cleanup)
 function Page({ branch, mark = null }: { branch?: string; mark?: string | null }): ReactNode {
   const table = routeTable({
     "GET /api/v1/projects/p1/history": () =>
-      entries ? ok({ versionId: entries.length > 0 ? "v1" : null, entries }) : fail(500, "It broke"),
+      entries ? ok({ draftId: entries.length > 0 ? "v1" : null, entries }) : fail(500, "It broke"),
     "GET /api/v1/drafts/v1/history/c1": () => (isBroken ? fail(500, "It broke") : ok(LINES)),
   })
   useFetchOverride({

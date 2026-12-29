@@ -17,10 +17,10 @@ import {
   resolveReadContext,
 } from "../auth"
 import { pruneSupersededCheckouts } from "./checkouts"
-import { pruneSupersededDeploymentAssets, publishOutputDir } from "./publish-output"
+import { pruneSupersededBuildAssets, publishOutputDir } from "./publish-output"
 import { scanOutputTreeForRootAbsoluteAssets } from "./root-absolute-scan"
 import { withProjectLock } from "../projects"
-import type { Deployment, DeploymentWarning } from "../shared/storage/types"
+import type { Build, BuildWarning } from "../shared/storage/types"
 
 /**
  * Hard cap on the COMPRESSED upload as it arrives over the wire.
@@ -109,7 +109,7 @@ function isUnsafeRelativePath(p: string): boolean {
 async function scanUploadedBundleForWarnings(
   extractDir: string,
   files: string[],
-): Promise<DeploymentWarning[] | null> {
+): Promise<BuildWarning[] | null> {
   const { findings, summary } = await scanOutputTreeForRootAbsoluteAssets(extractDir, files)
   if (findings.length === 0 || summary === null) return null
   return [{ kind: "root-absolute-assets", summary, findings }]
@@ -132,9 +132,9 @@ async function scanUploadedBundleForWarnings(
  * reader who can see that a deployment failed is better served knowing it
  * failed at Install than being told only that it failed.
  */
-function toReaderDeployment(
-  d: Deployment,
-): Omit<Deployment, "buildLog" | "failureReason" | "startedByUserId"> {
+function toReaderBuild(
+  d: Build,
+): Omit<Build, "buildLog" | "failureReason" | "startedByUserId"> {
   const { buildLog: _buildLog, failureReason: _reason, startedByUserId: _starter, ...rest } = d
   return rest
 }
@@ -250,7 +250,7 @@ function resolveRootFrom(files: string[], prefix: string, depth: number): Bundle
 // note as projects/routes.ts: typing the params that way widens `req.params`
 // to Express 5's generic `ParamsDictionary`, which fails strict typecheck.
 // Leaving the callbacks untyped lets TS infer the precise per-route params.
-export function createDeploymentsHandlers(
+export function createBuildsHandlers(
   deps: AppDeps,
   requireWrite: RequestHandler,
 ) {
@@ -289,16 +289,16 @@ export function createDeploymentsHandlers(
     // The project's own builds are the main branch's and uploads. Any other
     // branch is asked for by name, and `?deployment=` adds the one build that a
     // link in an email is about.
-    const all = await deps.storage.listDeployments(project.id)
+    const all = await deps.storage.listBuilds(project.id)
     // Without a repo, the main branch is the one whose build the project still opens.
-    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeDeploymentId)?.branch
-    const deployments = all.filter((d) =>
+    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeBuildId)?.branch
+    const builds = all.filter((d) =>
       branch !== undefined && branch !== main
         ? d.branch === branch
-        : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === req.query.deployment,
+        : d.branch === null || d.branch === main || d.id === project.activeBuildId || d.id === req.query.build,
     )
     res.json({
-      deployments: canManage ? deployments : deployments.map(toReaderDeployment),
+      builds: canManage ? builds : builds.map(toReaderBuild),
     })
   }
 
@@ -324,18 +324,18 @@ export function createDeploymentsHandlers(
     const started = await withProjectLock(projectId, async () => {
       const project = await deps.storage.getProject(projectId)
       if (!project) return null
-      const deployment = await deps.storage.createDeployment({
+      const build = await deps.storage.createBuild({
         projectId: project.id,
         commitSha: typeof commitShaParam === "string" ? commitShaParam : null,
         startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
-      return { project, deployment }
+      return { project, build }
     })
     if (!started) {
       res.status(404).json({ error: "Project not found" })
       return
     }
-    const { project, deployment } = started
+    const { project, build } = started
 
     const workDir = await mkdtemp(join(tmpdir(), "viewer-upload-"))
     const extractDir = join(workDir, "out")
@@ -353,10 +353,10 @@ export function createDeploymentsHandlers(
     const fail = async (message: string): Promise<void> => {
       if (responded) return
       responded = true
-      await deps.storage.updateDeployment(deployment.id, { buildLog: message })
+      await deps.storage.updateBuild(build.id, { buildLog: message })
       // Emailed like any other failed deployment. The response reaches whoever
       // sent the request, but that can be a script nobody is watching.
-      await deps.storage.failDeployment(deployment.id, {
+      await deps.storage.failBuild(build.id, {
         reason: message,
         notify: deps.email?.isConfigured() ?? false,
       })
@@ -367,14 +367,14 @@ export function createDeploymentsHandlers(
       // don't leave them orphaned under a deployment that never activated.
       // A cleanup failure here must not mask the original error/response.
       try {
-        await deps.assets.deleteDeployment(deployment.id)
+        await deps.assets.deleteBuild(build.id)
       } catch (cleanupError) {
         console.error(
-          `[viewer] failed to clean up assets for deployment ${deployment.id}:`,
+          `[viewer] failed to clean up assets for build ${build.id}:`,
           cleanupError,
         )
       }
-      res.status(400).json({ error: message, deploymentId: deployment.id })
+      res.status(400).json({ error: message, buildId: build.id })
     }
 
     // S4: counted OUTSIDE the pipeline so the `catch` below can tell "too
@@ -475,21 +475,21 @@ export function createDeploymentsHandlers(
       // read+put loop — the two lanes converge here on purpose, see this
       // module's own header comment ("Phase 3's build runner will reuse
       // this same extract-and-activate path").
-      await publishOutputDir(deps.assets, deployment.id, publishDir, publishFiles, MAX_PUBLISHED_BYTES)
+      await publishOutputDir(deps.assets, build.id, publishDir, publishFiles, MAX_PUBLISHED_BYTES)
 
       // Never allowed to fail the upload — a scan bug must not turn a
       // successful publish into a reported failure. See this function's own
       // doc comment above for why the RESULT still matters.
-      let warnings: DeploymentWarning[] | null = null
+      let warnings: BuildWarning[] | null = null
       try {
         warnings = await scanUploadedBundleForWarnings(publishDir, publishFiles)
       } catch (scanError) {
         console.error(
-          `[viewer] root-absolute asset scan failed for deployment ${deployment.id} (continuing without warnings):`,
+          `[viewer] root-absolute asset scan failed for build ${build.id} (continuing without warnings):`,
           scanError,
         )
       }
-      const deployed = await deps.storage.updateDeployment(deployment.id, {
+      const deployed = await deps.storage.updateBuild(build.id, {
         status: "deployed",
         // The re-root is stated in the log so an unexpected serving layout
         // is diagnosable from the deployment record, not a mystery.
@@ -498,7 +498,7 @@ export function createDeploymentsHandlers(
       })
       // The pointer and the durable "went live" stamp, as one change (codex
       // rounds 48 and 49); the stamped row is what the response carries.
-      const activated = await deps.storage.activateDeployment(project.id, deployment.id)
+      const activated = await deps.storage.activateBuild(project.id, build.id)
       deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
 
@@ -511,8 +511,8 @@ export function createDeploymentsHandlers(
       // (codex round 32): it held one of the fixed range's ports until the
       // idle reap, and enough rapid uploads left the current deployment
       // with `ports-exhausted`.
-      await pruneSupersededDeploymentAssets(deps.storage, deps.assets, project.id, (id) =>
-        deps.prototypeListeners.closeForDeployment(id),
+      await pruneSupersededBuildAssets(deps.storage, deps.assets, project.id, (id) =>
+        deps.prototypeListeners.closeForBuild(id),
       )
       // Same follow-up the build-queue lane already makes (`build-queue.ts`):
       // a project that had SERVER builds before this upload keeps their
@@ -525,7 +525,7 @@ export function createDeploymentsHandlers(
         join(deps.config.dataDir, "checkouts"),
         project.id,
         async (id) => {
-          await deps.prototypeListeners.closeForDeployment(id)
+          await deps.prototypeListeners.closeForBuild(id)
           await deps.prototypeProcesses.retire(id)
         },
         (id) => deps.prototypeProcesses.forget(id),

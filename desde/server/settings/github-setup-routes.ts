@@ -507,7 +507,7 @@ export function createSetupHandlers(deps: AppDeps) {
     // second App to anyone who reloaded the setup page without restarting —
     // which is the entire scenario the runtime holder exists for.
     if (deps.github.config.githubApp) {
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 
@@ -537,7 +537,7 @@ export function createSetupHandlers(deps: AppDeps) {
       // the credentials on disk are backing a live App the operator has
       // probably already installed, and silently swapping them out would
       // break every project connected through it.
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 
@@ -579,10 +579,10 @@ export function createSetupHandlers(deps: AppDeps) {
     // better than a deployment quietly pointing at the wrong one.
     if (deps.github.config.githubApp) {
       console.warn(
-        "[viewer] discarding a second GitHub App created concurrently — this deployment was " +
+        "[viewer] discarding a second GitHub App created concurrently — this server was " +
           "configured while the conversion was in flight. Delete the unused App on GitHub.",
       )
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 

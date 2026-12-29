@@ -32,9 +32,9 @@
  * `shown` is one word for it (`branches/shown.ts`). When it isn't the word
  * the page was rendered with, the page asks for its new content.
  *
- * ## Where the reader's laptop is
+ * ## Where the reader's computer is
  *
- * `laptop` says which branch it is on, for `follow-laptop.tsx`.
+ * `local` says which branch it is on, for `follow-local.tsx`.
  *
  * ## The reader's own history
  *
@@ -57,22 +57,22 @@
 
 import { useEffect, useState } from "react"
 import { linkAddress } from "../../server/branches/link"
-import type { LaptopState } from "../../server/drafts/service"
+import type { LocalState } from "../../server/drafts/service"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
-import type { WorkingVersionSummary } from "./working-versions"
+import type { DraftSummary } from "./drafts"
 
 /** Mirrors the server's `DeploymentFailureView` (`builds/failure-view.ts`). */
-export interface DeploymentFailure {
-  deploymentId: string
+export interface BuildFailure {
+  buildId: string
   /** When the version still being served was created, or `null` when nothing is live. */
   liveVersionCreatedAt: string | null
 }
 
-function isDeploymentFailure(v: unknown): v is DeploymentFailure {
+function isBuildFailure(v: unknown): v is BuildFailure {
   if (typeof v !== "object" || v === null) return false
   const f = v as Record<string, unknown>
   return (
-    typeof f.deploymentId === "string" &&
+    typeof f.buildId === "string" &&
     (f.liveVersionCreatedAt === null || typeof f.liveVersionCreatedAt === "string")
   )
 }
@@ -82,22 +82,22 @@ export function useLivePrototypeOrigin(
   initial: ReviewEmbedOrigin,
   follow: {
     /** Set when a working version is on screen: its own stream has the same shape, and carries the version too. */
-    versionId?: string
+    draftId?: string
     /** The branch whose link is open. Left out for the project's own link. */
     branch?: string
   } = {},
 ): {
   origin: ReviewEmbedOrigin
-  failure: DeploymentFailure | null
-  version: WorkingVersionSummary | null
+  failure: BuildFailure | null
+  version: DraftSummary | null
   shown: string | null
-  laptop: LaptopState | null
+  local: LocalState | null
   /** Goes up each time the builds of this project changed. */
   buildNews: number
   /** Another value when the reader's own history on this branch changed. */
   historyMark: string | null
 } {
-  const { versionId, branch } = follow
+  const { draftId, branch } = follow
   /**
    * `null` until the first event, rather than seeding with `initial`. Seeding
    * would make a later change to the server-rendered prop invisible, and it
@@ -106,13 +106,13 @@ export function useLivePrototypeOrigin(
    */
   const [live, setLive] = useState<ReviewEmbedOrigin | null>(null)
   /** The standing failure, or `null` for none. */
-  const [failure, setFailure] = useState<DeploymentFailure | null>(null)
+  const [failure, setFailure] = useState<BuildFailure | null>(null)
   /** The working version as its stream last sent it, or `null` before that. */
   const [buildNews, setBuildNews] = useState(0)
   const [historyMark, setHistoryMark] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null)
-  const [laptop, setLaptop] = useState<LaptopState | null>(null)
-  const [version, setVersion] = useState<WorkingVersionSummary | null>(null)
+  const [local, setLocal] = useState<LocalState | null>(null)
+  const [version, setVersion] = useState<DraftSummary | null>(null)
 
   /**
    * The server-rendered body the followed one is an update OF.
@@ -135,14 +135,14 @@ export function useLivePrototypeOrigin(
     setFollowedFrom(initial)
     setLive(null)
     setShown(null)
-    setLaptop(null)
+    setLocal(null)
   }
 
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     const source = new EventSource(
-      versionId
-        ? `/api/v1/drafts/${versionId}/live`
+      draftId
+        ? `/api/v1/drafts/${draftId}/live`
         : `/api/v1${linkAddress(projectId, branch)}/live`,
     )
 
@@ -164,19 +164,19 @@ export function useLivePrototypeOrigin(
       // difference is still visible.
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return
       setLive(readPrototypeOrigin(parsed))
-      if (!versionId) return
-      const own = parsed as { version?: WorkingVersionSummary; shown?: string; laptop?: LaptopState | null; history?: string | null }
+      if (!draftId) return
+      const own = parsed as { version?: DraftSummary; shown?: string; local?: LocalState | null; history?: string | null }
       setVersion(own.version ?? null)
       setShown(own.shown ?? null)
-      setLaptop(own.laptop ?? null)
+      setLocal(own.local ?? null)
       setHistoryMark(own.history ?? null)
     }
 
     const onBuilds = (): void => setBuildNews((n) => n + 1)
     const onShown = (event: Event): void => setShown(JSON.parse((event as MessageEvent<string>).data) as string)
 
-    const onLaptop = (event: Event): void =>
-      setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null)
+    const onLocal = (event: Event): void =>
+      setLocal(JSON.parse((event as MessageEvent<string>).data) as LocalState | null)
 
     const onHistory = (event: Event): void =>
       setHistoryMark(JSON.parse((event as MessageEvent<string>).data) as string | null)
@@ -188,25 +188,25 @@ export function useLivePrototypeOrigin(
       } catch {
         return
       }
-      if (parsed === null || isDeploymentFailure(parsed)) setFailure(parsed)
+      if (parsed === null || isBuildFailure(parsed)) setFailure(parsed)
     }
 
     source.addEventListener("origin", onOrigin)
     source.addEventListener("shown", onShown)
-    source.addEventListener("laptop", onLaptop)
+    source.addEventListener("local", onLocal)
     source.addEventListener("history", onHistory)
     source.addEventListener("builds", onBuilds)
-    source.addEventListener("deployment-failure", onFailure)
+    source.addEventListener("build-failure", onFailure)
     return () => {
       source.removeEventListener("origin", onOrigin)
       source.removeEventListener("shown", onShown)
-      source.removeEventListener("laptop", onLaptop)
+      source.removeEventListener("local", onLocal)
       source.removeEventListener("history", onHistory)
       source.removeEventListener("builds", onBuilds)
-      source.removeEventListener("deployment-failure", onFailure)
+      source.removeEventListener("build-failure", onFailure)
       source.close()
     }
-  }, [projectId, initial, versionId, branch])
+  }, [projectId, initial, draftId, branch])
 
-  return { origin: live ?? initial, failure, version, shown, laptop, buildNews, historyMark }
+  return { origin: live ?? initial, failure, version, shown, local, buildNews, historyMark }
 }

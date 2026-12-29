@@ -8,11 +8,11 @@ import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import { SqliteStorage } from "../../shared/storage/sqlite-storage"
-import type { StorageAdapter, User, WorkingVersion } from "../../shared/storage/types"
+import type { StorageAdapter, User, Draft } from "../../shared/storage/types"
 import { createGitStore, type GitStore } from "../git-store"
 import type { RunnerLauncher } from "../runner-launcher"
-import { createWorkingVersions, type WorkingVersions } from "../service"
-import { liveRef } from "../version-id"
+import { createDrafts, type Drafts } from "../service"
+import { liveRef } from "../draft-id"
 
 for (const who of ["AUTHOR", "COMMITTER"]) {
   process.env[`GIT_${who}_NAME`] = "Test"
@@ -34,16 +34,16 @@ describe.each([
   ["in SQLite", async (): Promise<StorageAdapter> => new SqliteStorage(join(await mkdtemp(join(tmpdir(), "desde-db-")), "viewer.db"))],
 ])("one turn is one entry in History, %s", (_name, makeStorage) => {
   let store: GitStore
-  let versions: WorkingVersions
+  let versions: Drafts
   let user: User
-  let version: WorkingVersion
-  let laptop: string
+  let version: Draft
+  let local: string
 
   beforeEach(async () => {
     const storage = await makeStorage()
     const root = await mkdtemp(join(tmpdir(), "desde-turns-"))
     store = createGitStore(join(root, "git"))
-    versions = createWorkingVersions({ storage, store, launcher, github: testGithubRuntime({}) })
+    versions = createDrafts({ storage, store, launcher, github: testGithubRuntime({}) })
     user = await upsertTestUser(storage, { provider: "github", providerUserId: "mo", email: "mo@example.com", displayName: "Mo", avatarUrl: "", role: "editor" })
     const made = await storage.createProject({ slug: "demo", name: "Demo", access: "all-members" })
     const project = await storage.setProjectRepoConfig(made.id, {
@@ -51,20 +51,20 @@ describe.each([
       ...{ installCommand: "npm ci", buildCommand: "", outputDir: "" },
     })
     version = await versions.findOrCreate(user, project, "feature-x")
-    laptop = join(root, "laptop")
-    await git(root, ["init", "-q", "-b", "feature-x", laptop])
+    local = join(root, "local")
+    await git(root, ["init", "-q", "-b", "feature-x", local])
     for (const name of ["a.txt", "b.txt"]) await write(name, "one\n")
-    await git(laptop, ["add", "."])
-    await git(laptop, ["commit", "-qm", "one"])
+    await git(local, ["add", "."])
+    await git(local, ["commit", "-qm", "one"])
   })
 
-  const write = (name: string, text: string) => writeFile(join(laptop, name), text)
+  const write = (name: string, text: string) => writeFile(join(local, name), text)
   /** Saves the files as they are now, the way a sync does. */
   const save = (turn: Partial<TurnWords> | null, kind: "claude" | "hand" = "claude", at = version) =>
-    takeSnapshot(laptop, at.id, kind, turn && { said: null, stopped: false, ...turn })
+    takeSnapshot(local, at.id, kind, turn && { said: null, stopped: false, ...turn })
   const push = async (at = version) => {
     const ref = liveRef(user.id, at.id)
-    await git(laptop, ["push", "-q", store.dirFor(at.projectId), `${localRef(at.id)}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
+    await git(local, ["push", "-q", store.dirFor(at.projectId), `${localRef(at.id)}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
     await versions.onPushed(at.id)
   }
   const sync = async (turn: Partial<TurnWords> | null, kind: "claude" | "hand" = "claude", at = version) => {
@@ -90,8 +90,8 @@ describe.each([
     const all = await history()
     expect(all).toHaveLength(1)
     expect(all[0]).toMatchObject({ id: ONE, said: "Both are right.", files: ["a.txt", "b.txt"], baseSha: checked!.baseSha })
-    expect(all[0]!.commitSha).toBe(await git(laptop, ["rev-parse", localRef(version.id)]))
-    expect(all[0]!.createdAt).toBe(await git(laptop, ["log", "-1", "--format=%cI", localRef(version.id)]))
+    expect(all[0]!.commitSha).toBe(await git(local, ["rev-parse", localRef(version.id)]))
+    expect(all[0]!.createdAt).toBe(await git(local, ["log", "-1", "--format=%cI", localRef(version.id)]))
     expect(await linesOf(ONE)).toEqual(["a.txt: removed one, added right", "b.txt: removed one, added two"])
   })
 
@@ -155,11 +155,11 @@ describe.each([
     const mine = await save({ turn: ONE })
     // Combined: this turn's file, and `b.txt` from another computer.
     await write("b.txt", "theirs\n")
-    await git(laptop, ["add", "."])
-    const tree = await git(laptop, ["write-tree"])
-    const head = await git(laptop, ["rev-parse", "HEAD"])
-    const combined = await commitTree(laptop, tree, [mine.commit], "combined", head)
-    await git(laptop, ["update-ref", localRef(version.id), combined])
+    await git(local, ["add", "."])
+    const tree = await git(local, ["write-tree"])
+    const head = await git(local, ["rev-parse", "HEAD"])
+    const combined = await commitTree(local, tree, [mine.commit], "combined", head)
+    await git(local, ["update-ref", localRef(version.id), combined])
     await push()
     await write("a.txt", "three\n")
     await sync({ turn: ONE, said: "It is three." })
@@ -208,7 +208,7 @@ describe.each([
     await write("b.txt", "two\n")
     await save({ turn: ONE, said: "Both." })
     const ref = liveRef(user.id, version.id)
-    await git(laptop, ["push", "-q", store.dirFor(version.projectId), `${localRef(version.id)}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
+    await git(local, ["push", "-q", store.dirFor(version.projectId), `${localRef(version.id)}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
     await Promise.all([versions.onPushed(version.id), versions.onPushed(version.id)])
     expect(await history()).toMatchObject([{ id: ONE, said: "Both.", files: ["a.txt", "b.txt"] }])
   })

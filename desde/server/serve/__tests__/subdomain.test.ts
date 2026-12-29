@@ -41,10 +41,10 @@ function protoHost(slug: string): string {
 function assetsWith(files: Record<string, StoredAsset>): AssetStore {
   return {
     async put() {},
-    async get(_deploymentId, relPath) {
+    async get(_buildId, relPath) {
       return files[relPath] ?? null
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 }
 
@@ -201,8 +201,8 @@ describe("subdomain serving end to end", () => {
 
   async function seed(slug: string) {
     const project = await storage.createProject({ slug, name: slug, access: "public-link" })
-    const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: dep.id })
+    const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: dep.id })
     return project
   }
 
@@ -325,8 +325,8 @@ describe("subdomain serving end to end", () => {
       avatarUrl: "",
     })
     await storage.addProjectMember({ projectId: project.id, userId: user.id })
-    const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: dep.id })
+    const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: dep.id })
 
     const built = appWith({ "index.html": html("<!doctype html>") })
     const missing = await request(built).get("/").set("Host", protoHost("nosuchslug"))
@@ -406,13 +406,13 @@ describe("subdomain serving end to end", () => {
         avatarUrl: "",
       })
       await storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateProject(project.id, { activeDeploymentId: dep.id })
-      return { project, deploymentId: dep.id }
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateProject(project.id, { activeBuildId: dep.id })
+      return { project, buildId: dep.id }
     }
 
-    function mint(slug: string, deploymentId: string, now?: number): string {
-      const token = mintPrototypeCapability({ secret: SECRET, slug, deploymentId, now })
+    function mint(slug: string, buildId: string, now?: number): string {
+      const token = mintPrototypeCapability({ secret: SECRET, slug, buildId, now })
       expect(token).not.toBeNull()
       return token as string
     }
@@ -431,8 +431,8 @@ describe("subdomain serving end to end", () => {
     })
 
     it("verifies a `?~c=` query, sets a host-only dsv_cap cookie, and serves index.html at / with no base href", async () => {
-      const { deploymentId } = await seedPrivate("locked")
-      const token = mint("locked", deploymentId)
+      const { buildId } = await seedPrivate("locked")
+      const token = mint("locked", buildId)
       const built = authedAppWith({ "index.html": html("<!doctype html><body>secret</body>") })
       const res = await request(built).get(`/?~c=${token}`).set("Host", protoHost("locked")).expect(200)
       expect(res.text).toContain("secret")
@@ -452,8 +452,8 @@ describe("subdomain serving end to end", () => {
     })
 
     it("sets Secure on the dsv_cap cookie when publicUrl is https", async () => {
-      const { deploymentId } = await seedPrivate("locked")
-      const token = mint("locked", deploymentId)
+      const { buildId } = await seedPrivate("locked")
+      const token = mint("locked", buildId)
       const built = authedHttpsAppWith({ "index.html": html("<!doctype html><body>secret</body>") })
       const res = await request(built)
         .get(`/?~c=${token}`)
@@ -465,8 +465,8 @@ describe("subdomain serving end to end", () => {
     })
 
     it("accepts the dsv_cap cookie on a subsequent subresource request and does not re-set it", async () => {
-      const { deploymentId } = await seedPrivate("locked")
-      const token = mint("locked", deploymentId)
+      const { buildId } = await seedPrivate("locked")
+      const token = mint("locked", buildId)
       const built = authedAppWith({
         "index.html": html("<!doctype html>"),
         "assets/app.js": js("export const a=1"),
@@ -498,9 +498,9 @@ describe("subdomain serving end to end", () => {
     })
 
     it("404s an expired capability token on the query and sets no cookie", async () => {
-      const { deploymentId } = await seedPrivate("locked")
+      const { buildId } = await seedPrivate("locked")
       // Minted an hour ago with the default 30-minute TTL → already expired.
-      const expired = mint("locked", deploymentId, Date.now() - 60 * 60 * 1000)
+      const expired = mint("locked", buildId, Date.now() - 60 * 60 * 1000)
       const built = authedAppWith({ "index.html": html("<!doctype html>") })
       const res = await request(built).get(`/?~c=${expired}`).set("Host", protoHost("locked"))
       expect(res.status).toBe(404)
@@ -532,8 +532,8 @@ describe("subdomain serving end to end", () => {
     })
 
     it("ignores a `?~c=` query on the SHELL host and sets no cookie", async () => {
-      const { deploymentId } = await seedPrivate("locked")
-      const token = mint("locked", deploymentId)
+      const { buildId } = await seedPrivate("locked")
+      const token = mint("locked", buildId)
       const built = authedAppWith({ "index.html": html("<!doctype html><body>secret</body>") })
       // On the shell host the private prototype is reached via /p/{slug}/, and
       // the `?~c=` query is not a credential there.
@@ -543,8 +543,8 @@ describe("subdomain serving end to end", () => {
     })
 
     it("still honours the path `~c/` capability form on the shell host, and never sets the cookie there", async () => {
-      const { deploymentId } = await seedPrivate("locked")
-      const token = mint("locked", deploymentId)
+      const { buildId } = await seedPrivate("locked")
+      const token = mint("locked", buildId)
       const built = authedAppWith({ "index.html": html("<!doctype html><body>secret</body>") })
       const res = await request(built)
         .get(`/p/locked/~c/${token}/`)

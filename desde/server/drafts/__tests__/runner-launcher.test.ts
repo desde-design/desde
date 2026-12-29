@@ -8,10 +8,10 @@ import type { RunnerStatus } from "../../../runner/updater"
 import type { ProcessLaunch, ProcessStatus, PrototypeProcesses } from "../../serve/prototype-processes"
 import { createLocalRunnerLauncher, type RunnerLauncher } from "../runner-launcher"
 import { UNSUPPORTED } from "../unsupported"
-import { newVersionId } from "../version-id"
+import { newDraftId } from "../draft-id"
 
 describe("the local runner launcher", () => {
-  const id = newVersionId()
+  const id = newDraftId()
   let root: string
   let status: ProcessStatus
   let log: string
@@ -45,24 +45,24 @@ describe("the local runner launcher", () => {
   })
 
   it("gives a runner a key that ends with it", async () => {
-    const spec = { versionId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
+    const spec = { draftId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
     expect(launcher.address(id)).toBeNull()
     const at = await launcher.open(spec)
     expect(launcher.address(id)).toEqual(at)
     const first = keyOf(started[0])
-    expect(launcher.versionForKey(first)).toBe(id)
+    expect(launcher.draftForKey(first)).toBe(id)
     tell({ state: "stopped" })
-    expect(launcher.versionForKey(first)).toBeNull()
+    expect(launcher.draftForKey(first)).toBeNull()
     await launcher.open(spec)
     expect(keyOf(started[1])).not.toBe(first)
   })
 
   it("does not start a running one twice, and refuses an odd id", async () => {
-    const spec = { versionId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
+    const spec = { draftId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" }
     await launcher.open(spec)
     await launcher.open(spec)
     expect(started).toHaveLength(1)
-    await expect(launcher.open({ ...spec, versionId: "../../etc" })).rejects.toThrow("Refusing")
+    await expect(launcher.open({ ...spec, draftId: "../../etc" })).rejects.toThrow("Refusing")
   })
 
   it("says that a page load won't start one that can't run live", () => {
@@ -80,7 +80,7 @@ describe("the local runner launcher", () => {
     )
     await new Promise<void>((done) => runner.listen(4000, "127.0.0.1", done))
     try {
-      await launcher.open({ versionId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" })
+      await launcher.open({ draftId: id, ref: "refs/desde/live/u1/x", installCommand: "npm ci" })
       expect(launcher.status(id)).toMatchObject({ state: "running", since: "" })
       await launcher.update(id)
       expect(launcher.status(id)).toMatchObject({ state: "running", since: restartedAt })
@@ -94,7 +94,7 @@ describe("the local runner launcher", () => {
   })
 
   it("removes only the folders nobody used", async () => {
-    const [old, recent] = [newVersionId(), newVersionId()]
+    const [old, recent] = [newDraftId(), newDraftId()]
     for (const name of [old, recent, "something-else"]) await mkdir(join(root, name))
     const longAgo = new Date(Date.now() - 8 * 24 * 60 * 60_000)
     await utimes(join(root, old), longAgo, longAgo)

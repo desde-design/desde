@@ -7,14 +7,14 @@ const live = { status: "deployed" as const, createdAt: hoursAgo(3) }
 describe("projectMetaLine", () => {
   it("is what it always was when no deployment has failed", () => {
     for (const latestFailure of [undefined, null]) {
-      expect(projectMetaLine({ activeDeployment: live, latestFailure })).toBe("Built 3h ago")
-      expect(projectMetaLine({ activeDeployment: null, latestFailure })).toBe("Not built yet")
+      expect(projectMetaLine({ activeBuild: live, latestFailure })).toBe("Built 3h ago")
+      expect(projectMetaLine({ activeBuild: null, latestFailure })).toBe("Not built yet")
       expect(projectMetaLine({ latestFailure })).toBe("Not built yet")
       expect(
-        projectMetaLine({ activeDeployment: { status: "building", createdAt: hoursAgo(0) }, latestFailure }),
+        projectMetaLine({ activeBuild: { status: "building", createdAt: hoursAgo(0) }, latestFailure }),
       ).toBe("Building now")
       expect(
-        projectMetaLine({ activeDeployment: { status: "failed", createdAt: hoursAgo(1) }, latestFailure }),
+        projectMetaLine({ activeBuild: { status: "failed", createdAt: hoursAgo(1) }, latestFailure }),
       ).toBe("Failed 1h ago")
     }
   })
@@ -22,8 +22,8 @@ describe("projectMetaLine", () => {
   it("says the latest deployment failed, over the live version's date", () => {
     expect(
       projectMetaLine({
-        activeDeployment: live,
-        latestFailure: { deploymentId: "d2", liveVersionCreatedAt: live.createdAt },
+        activeBuild: live,
+        latestFailure: { buildId: "d2", liveVersionCreatedAt: live.createdAt },
       }),
     ).toBe("Latest build failed")
   })
@@ -31,8 +31,8 @@ describe("projectMetaLine", () => {
   it("says the first one failed when nothing is live", () => {
     expect(
       projectMetaLine({
-        activeDeployment: null,
-        latestFailure: { deploymentId: "d1", liveVersionCreatedAt: null },
+        activeBuild: null,
+        latestFailure: { buildId: "d1", liveVersionCreatedAt: null },
       }),
     ).toBe("First build failed")
   })

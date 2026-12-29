@@ -74,7 +74,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     name: "Acme",
     repoUrl: null,
     access: "all-members",
-    activeDeploymentId: null,
+    activeBuildId: null,
     repoConfig: null,
     embeddedId: null,
     createdAt: new Date().toISOString(),
@@ -648,7 +648,7 @@ describe("the sync scope", () => {
   it("syncs, and opens nothing else, even for an Admin", async () => {
     const { user, req, deps } = await tokenFor(["sync"])
     expect((await resolveSyncUser(deps, req))?.id).toBe(user.id)
-    expect(await resolveReadContext(deps, req)).toEqual({ error: "This token can only sync working versions" })
+    expect(await resolveReadContext(deps, req)).toEqual({ error: "This token can only sync drafts" })
   })
 
   it("is not part of a read and write token", async () => {

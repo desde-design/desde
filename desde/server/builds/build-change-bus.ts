@@ -23,10 +23,10 @@ import { EventEmitter } from "node:events"
  * concern.
  */
 export interface BuildChangeBus {
-  emit(deploymentId: string): void
-  subscribe(deploymentId: string, listener: () => void): () => void
+  emit(buildId: string): void
+  subscribe(buildId: string, listener: () => void): () => void
   /** Test/observability only — lets a test prove a listener was removed. */
-  listenerCount(deploymentId: string): number
+  listenerCount(buildId: string): number
   /** A push of this project waits, or one of its builds started or ended, and that is stored. */
   emitBuilds(projectId: string): void
   subscribeBuilds(projectId: string, listener: () => void): () => void
@@ -38,15 +38,15 @@ export function createBuildChangeBus(): BuildChangeBus {
   const emitter = new EventEmitter()
   emitter.setMaxListeners(0) // one listener per open SSE connection
   return {
-    emit(deploymentId) {
-      emitter.emit(`build:${deploymentId}`)
+    emit(buildId) {
+      emitter.emit(`build:${buildId}`)
     },
-    subscribe(deploymentId, listener) {
-      emitter.on(`build:${deploymentId}`, listener)
-      return () => emitter.off(`build:${deploymentId}`, listener)
+    subscribe(buildId, listener) {
+      emitter.on(`build:${buildId}`, listener)
+      return () => emitter.off(`build:${buildId}`, listener)
     },
-    listenerCount(deploymentId) {
-      return emitter.listenerCount(`build:${deploymentId}`)
+    listenerCount(buildId) {
+      return emitter.listenerCount(`build:${buildId}`)
     },
     emitBuilds(projectId) {
       emitter.emit(`builds:${projectId}`)

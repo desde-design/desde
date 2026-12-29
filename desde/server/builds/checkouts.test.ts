@@ -56,9 +56,9 @@ describe("reconcileCheckouts", () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    const live = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: live.id })
-    const failed = await storage.createDeployment({ projectId: project.id, status: "failed" })
+    const live = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: live.id })
+    const failed = await storage.createBuild({ projectId: project.id, status: "failed" })
     for (const id of [live.id, failed.id, "no-such-row"]) {
       await mkdir(join(checkoutDirFor(root, id), "node_modules"), { recursive: true })
     }
@@ -78,13 +78,13 @@ describe("reconcileCheckouts", () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    const previous = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+    const previous = await storage.createBuild({ projectId: project.id, status: "deployed" })
     // The durable fact that it once went live (codex round 48).
-    await storage.updateDeployment(previous.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
-    const active = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    const interrupted = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+    await storage.updateBuild(previous.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
+    const active = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    const interrupted = await storage.createBuild({ projectId: project.id, status: "deployed" })
     // Active but not yet stamped: a kill between the two activation writes. It IS live.
-    await storage.updateProject(project.id, { activeDeploymentId: active.id })
+    await storage.updateProject(project.id, { activeBuildId: active.id })
     for (const id of [previous.id, active.id, interrupted.id]) {
       await mkdir(checkoutDirFor(root, id), { recursive: true })
     }
@@ -92,10 +92,10 @@ describe("reconcileCheckouts", () => {
     expect(await exists(checkoutDirFor(root, previous.id))).toBe(true)
     expect(await exists(checkoutDirFor(root, active.id))).toBe(true)
     expect(await exists(checkoutDirFor(root, interrupted.id))).toBe(false)
-    const row = await storage.getDeployment(interrupted.id)
+    const row = await storage.getBuild(interrupted.id)
     expect(row?.status).toBe("failed")
     expect(row?.buildLog).toContain("stopped before this build went live")
-    expect(row?.failureReason).toBe("The Viewer restarted before this deployment finished.")
+    expect(row?.failureReason).toBe("The Viewer restarted before this build finished.")
     expect(await storage.listPendingNotifications(10)).toEqual([])
   })
 
@@ -110,24 +110,24 @@ describe("reconcileCheckouts", () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    const olderBuild = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    const upload = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: upload.id })
-    await storage.updateDeployment(upload.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
+    const olderBuild = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    const upload = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: upload.id })
+    await storage.updateBuild(upload.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
     await mkdir(checkoutDirFor(root, olderBuild.id), { recursive: true })
     expect(await reconcileCheckouts(storage, root)).toBe(1)
     expect(await exists(checkoutDirFor(root, olderBuild.id))).toBe(false)
-    expect((await storage.getDeployment(olderBuild.id))?.status).toBe("failed")
+    expect((await storage.getBuild(olderBuild.id))?.status).toBe("failed")
   })
 
   it("removes a deployed checkout under a project that never activated anything", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    const interrupted = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+    const interrupted = await storage.createBuild({ projectId: project.id, status: "deployed" })
     await mkdir(checkoutDirFor(root, interrupted.id), { recursive: true })
     expect(await reconcileCheckouts(storage, root)).toBe(1)
-    expect((await storage.getDeployment(interrupted.id))?.status).toBe("failed")
+    expect((await storage.getBuild(interrupted.id))?.status).toBe("failed")
   })
 
   it("answers 0 for a checkouts root that does not exist yet", async () => {
@@ -145,21 +145,21 @@ describe("reconcileActivations", () => {
   it("marks a deployed, unstamped, non-active row failed and leaves every other row alone", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
-    const stamped = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateDeployment(stamped.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
-    const active = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: active.id })
-    const abandoned = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    const failed = await storage.createDeployment({ projectId: project.id, status: "failed" })
+    const stamped = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateBuild(stamped.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
+    const active = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: active.id })
+    const abandoned = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    const failed = await storage.createBuild({ projectId: project.id, status: "failed" })
 
     expect(await reconcileActivations(storage)).toBe(1)
-    expect((await storage.getDeployment(stamped.id))?.status).toBe("deployed")
-    expect((await storage.getDeployment(active.id))?.status).toBe("deployed")
-    expect((await storage.getDeployment(failed.id))?.status).toBe("failed")
-    const row = await storage.getDeployment(abandoned.id)
+    expect((await storage.getBuild(stamped.id))?.status).toBe("deployed")
+    expect((await storage.getBuild(active.id))?.status).toBe("deployed")
+    expect((await storage.getBuild(failed.id))?.status).toBe("failed")
+    const row = await storage.getBuild(abandoned.id)
     expect(row?.status).toBe("failed")
     expect(row?.buildLog).toContain("stopped before this build went live")
-    expect(row?.failureReason).toBe("The Viewer restarted before this deployment finished.")
+    expect(row?.failureReason).toBe("The Viewer restarted before this build finished.")
     expect(await storage.listPendingNotifications(10)).toEqual([])
     // Nothing left to do on the next boot.
     expect(await reconcileActivations(storage)).toBe(0)
@@ -168,8 +168,8 @@ describe("reconcileActivations", () => {
 
 /** A deployed row that went live: stamped as activation stamps it (codex rounds 48 and 59). */
 async function deployedAndLive(storage: InMemoryStorage, projectId: string) {
-  const d = await storage.createDeployment({ projectId, status: "deployed" })
-  return storage.updateDeployment(d.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
+  const d = await storage.createBuild({ projectId, status: "deployed" })
+  return storage.updateBuild(d.id, { activatedAt: "2026-09-12T00:00:00.000Z" })
 }
 
 describe("pruneSupersededCheckouts", () => {
@@ -187,7 +187,7 @@ describe("pruneSupersededCheckouts", () => {
     }
     // ids[3] is newest. Make ids[0] (oldest) active: it must survive.
     const removed: string[] = []
-    await storage.activateDeployment(project.id, ids[0]!)
+    await storage.activateBuild(project.id, ids[0]!)
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
       removed.push(id)
     })
@@ -206,7 +206,7 @@ describe("pruneSupersededCheckouts", () => {
     const newer = await deployedAndLive(storage, project.id)
     await mkdir(checkoutDirFor(root, newer.id), { recursive: true })
     const upload = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, upload.id)
+    await storage.activateBuild(project.id, upload.id)
     const removed: string[] = []
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
       removed.push(id)
@@ -221,10 +221,10 @@ describe("pruneSupersededCheckouts", () => {
     const root = await tmp()
     const older = await deployedAndLive(storage, project.id)
     await mkdir(checkoutDirFor(root, older.id), { recursive: true })
-    const activating = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+    const activating = await storage.createBuild({ projectId: project.id, status: "deployed" })
     await mkdir(checkoutDirFor(root, activating.id), { recursive: true })
     const upload = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, upload.id)
+    await storage.activateBuild(project.id, upload.id)
     await pruneSupersededCheckouts(storage, root, project.id)
     // Neither displaced the older checkout nor swept itself.
     expect(await exists(checkoutDirFor(root, older.id))).toBe(true)
@@ -243,10 +243,10 @@ describe("pruneSupersededCheckouts", () => {
     await mkdir(checkoutDirFor(root, older.id), { recursive: true })
     const newer = await deployedAndLive(storage, project.id)
     await mkdir(checkoutDirFor(root, newer.id), { recursive: true })
-    const inFlight = await storage.createDeployment({ projectId: project.id, status: "building" })
+    const inFlight = await storage.createBuild({ projectId: project.id, status: "building" })
     await mkdir(checkoutDirFor(root, inFlight.id), { recursive: true })
     const upload = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, upload.id)
+    await storage.activateBuild(project.id, upload.id)
     const removed: string[] = []
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
       removed.push(id)
@@ -265,9 +265,9 @@ describe("pruneSupersededCheckouts", () => {
     const root = await tmp()
     const previous = await deployedAndLive(storage, project.id)
     await mkdir(checkoutDirFor(root, previous.id), { recursive: true })
-    await storage.createDeployment({ projectId: project.id, status: "failed" }) // failed: no checkout
+    await storage.createBuild({ projectId: project.id, status: "failed" }) // failed: no checkout
     const active = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, active.id)
+    await storage.activateBuild(project.id, active.id)
     await mkdir(checkoutDirFor(root, active.id), { recursive: true })
     const removed: string[] = []
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
@@ -293,10 +293,10 @@ describe("pruneSupersededCheckouts", () => {
     const root = await tmp()
     const previous = await deployedAndLive(storage, project.id)
     await mkdir(checkoutDirFor(root, previous.id), { recursive: true })
-    const failed = await storage.createDeployment({ projectId: project.id, status: "failed" })
+    const failed = await storage.createBuild({ projectId: project.id, status: "failed" })
     await mkdir(checkoutDirFor(root, failed.id), { recursive: true })
     const active = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, active.id)
+    await storage.activateBuild(project.id, active.id)
     await mkdir(checkoutDirFor(root, active.id), { recursive: true })
 
     const removed: string[] = []
@@ -313,9 +313,9 @@ describe("pruneSupersededCheckouts", () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    await storage.createDeployment({ projectId: project.id })
-    await storage.createDeployment({ projectId: project.id })
-    await storage.createDeployment({ projectId: project.id })
+    await storage.createBuild({ projectId: project.id })
+    await storage.createBuild({ projectId: project.id })
+    await storage.createBuild({ projectId: project.id })
     await expect(pruneSupersededCheckouts(storage, root, project.id)).resolves.toBeUndefined()
   })
 
@@ -343,7 +343,7 @@ describe("pruneSupersededCheckouts", () => {
       await mkdir(checkoutDirFor(root, d.id), { recursive: true })
     }
     const sawDirDuring: boolean[] = []
-    await storage.activateDeployment(project.id, ids[0]!)
+    await storage.activateBuild(project.id, ids[0]!)
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
       sawDirDuring.push(await exists(checkoutDirFor(root, id)))
     })
@@ -366,13 +366,13 @@ describe("pruneSupersededCheckouts", () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
-    const active = await storage.createDeployment({ projectId: project.id })
+    const active = await storage.createBuild({ projectId: project.id })
     // A server deployment: it has a checkout, so it takes one of the two
     // retained slots (since codex round 18 an active upload without one
     // takes none, and both others would be kept).
     await mkdir(checkoutDirFor(root, active.id), { recursive: true })
-    const stale = await storage.createDeployment({ projectId: project.id })
-    await storage.createDeployment({ projectId: project.id }) // the "newest other", keeps `stale` in the pruned set
+    const stale = await storage.createBuild({ projectId: project.id })
+    await storage.createBuild({ projectId: project.id }) // the "newest other", keeps `stale` in the pruned set
     // No mkdir for `stale`: its checkout directory never existed.
     const before: string[] = []
     const after: string[] = []
@@ -404,7 +404,7 @@ describe("pruneSupersededCheckouts", () => {
    */
   it("resolves and removes nothing when listDeployments rejects", async () => {
     const storage = new InMemoryStorage()
-    storage.listDeployments = () => Promise.reject(new Error("storage is down"))
+    storage.listBuilds = () => Promise.reject(new Error("storage is down"))
     const root = await tmp()
     const before: string[] = []
     await expect(
@@ -421,7 +421,7 @@ describe("pruneSupersededCheckouts", () => {
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
     const active = await deployedAndLive(storage, project.id)
-    await storage.activateDeployment(project.id, active.id)
+    await storage.activateBuild(project.id, active.id)
     const stale = await deployedAndLive(storage, project.id)
     const newest = await deployedAndLive(storage, project.id)
     // The active deployment is a server one with a checkout, so it takes one

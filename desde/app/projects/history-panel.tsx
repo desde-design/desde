@@ -6,15 +6,15 @@ import { EmptyState, ProjectLoader } from "@/components/blocks"
 import { Button } from "@/components/ui/button"
 import { formatRelativeTime } from "@/lib/relative-time"
 import { cn } from "@/lib/utils"
-import type { WorkingVersionEntry } from "../../server/shared/storage/types"
+import type { DraftEntry } from "../../server/shared/storage/types"
 import type { ChangedFile, ChangedLine, ChangedLines } from "../../server/drafts/changed-lines"
 import { failureMessage, fetchJson } from "../api-client"
 import { LoadFailure } from "../load-failure"
 
-type Entry = Pick<WorkingVersionEntry, "id" | "commitSha" | "kind" | "createdAt" | "files" | "said" | "isStopped">
+type Entry = Pick<DraftEntry, "id" | "commitSha" | "kind" | "createdAt" | "files" | "said" | "isStopped">
 interface History {
   /** The version these are entries of, or null when there are none. */
-  versionId: string | null
+  draftId: string | null
   entries: Entry[]
 }
 
@@ -70,8 +70,8 @@ export function HistoryPanel({
       <ProjectLoader size={80} label="Loading" className="py-6" />
     )
   }
-  const { versionId, entries } = history
-  if (versionId === null || entries.length === 0) {
+  const { draftId, entries } = history
+  if (draftId === null || entries.length === 0) {
     return (
       <EmptyState
         size="sm"
@@ -85,14 +85,14 @@ export function HistoryPanel({
     <ul className="m-2 flex flex-col overflow-hidden rounded-md border border-border" data-testid="history-list">
       {entries.map((entry) => (
         <li key={entry.id} className="border-b border-border last:border-b-0">
-          <HistoryEntry versionId={versionId} entry={entry} />
+          <HistoryEntry draftId={draftId} entry={entry} />
         </li>
       ))}
     </ul>
   )
 }
 
-function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry }) {
+function HistoryEntry({ draftId, entry }: { draftId: string; entry: Entry }) {
   const { id, commitSha, createdAt, files, said, isStopped } = entry
   const [isOpen, setIsOpen] = useState(false)
   /** The lines, and the commit they are of. A turn that goes on moves to another commit. */
@@ -107,7 +107,7 @@ function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry })
   useEffect(() => {
     if (!isOpen || isCurrent) return
     let isCancelled = false
-    fetchJson<ChangedLines>(`/api/v1/drafts/${versionId}/history/${encodeURIComponent(id)}`)
+    fetchJson<ChangedLines>(`/api/v1/drafts/${draftId}/history/${encodeURIComponent(id)}`)
       .then((found) => {
         if (isCancelled) return
         setShown({ commitSha, lines: found })
@@ -119,7 +119,7 @@ function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry })
     return () => {
       isCancelled = true
     }
-  }, [isOpen, isCurrent, versionId, id, commitSha])
+  }, [isOpen, isCurrent, draftId, id, commitSha])
 
   function toggle(): void {
     setIsOpen(!isOpen)

@@ -20,7 +20,7 @@ const stable = createSwappableApp()
 const nullAssets: AssetStore = {
   async put() {},
   async get() { return null },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 describe("participants API", () => {

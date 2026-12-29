@@ -8,7 +8,7 @@ import { linkAddress } from "../../../server/branches/link"
 import type { Opened } from "../../../server/branches/open"
 import { shownKey } from "../../../server/branches/shown-key"
 import { prototypeAnonymouslyReadable } from "../../prototype-origin"
-import type { WorkingVersionSummary } from "../working-versions"
+import type { DraftSummary } from "../drafts"
 import { FirstBuild } from "./first-build"
 import { NoLiveAddress } from "./no-live-address"
 import {
@@ -22,8 +22,8 @@ import {
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./prototype-origin-response"
 import { ReviewShell, type ReviewShellProject } from "./review-shell"
 
-interface OpenVersion {
-  version: WorkingVersionSummary
+interface OpenDraft {
+  version: DraftSummary
   origin: unknown
   key: string | null
 }
@@ -70,22 +70,22 @@ export async function linkTitle(slug: string, branch?: string): Promise<Metadata
 export async function OpenLink({
   slug,
   branch,
-  deployment,
+  build,
 }: {
   slug: string
   branch?: string
   /** `?deployment={id}`: the link in the email about a failed build. */
-  deployment: string | string[] | undefined
+  build: string | string[] | undefined
 }) {
   const link = await loadLink(slug, branch)
   if (!link) notFound()
   const { project, shown, origins, config, ask, publicLinksEnabled } = link
-  const initialDeploymentId = typeof deployment === "string" ? deployment : null
+  const initialBuildId = typeof build === "string" ? build : null
 
   const noAddress = <NoLiveAddress projectId={project.id} slug={slug} />
   if (shown.kind === "no-address") return noAddress
   if (shown.kind === "first-build") {
-    return <FirstBuild project={project} state={shown.state} branch={branch} initialDeploymentId={initialDeploymentId} />
+    return <FirstBuild project={project} state={shown.state} branch={branch} initialBuildId={initialBuildId} />
   }
 
   const base = {
@@ -109,12 +109,12 @@ export async function OpenLink({
       range: origin.range,
       originReason: origin.reason,
       bridgeAssetPath: origin.bridgeAssetPath,
-      deploymentId: origin.deploymentId,
+      buildId: origin.buildId,
     }) satisfies Partial<ReviewShellProject>
 
-  if (shown.kind === "version") {
+  if (shown.kind === "draft") {
     const open = await ask(`/drafts/${shown.id}`).then(
-      async (answer) => (answer.ok ? ((await answer.json()) as OpenVersion) : null),
+      async (answer) => (answer.ok ? ((await answer.json()) as OpenDraft) : null),
       () => null,
     )
     if (!open) notFound()
@@ -123,7 +123,7 @@ export async function OpenLink({
     return (
       <ReviewShell
         key={open.version.id}
-        initialDeploymentId={initialDeploymentId}
+        initialBuildId={initialBuildId}
         project={{ ...base, ...embedded(origin), capability: open.key, version: open.version }}
       />
     )
@@ -143,12 +143,12 @@ export async function OpenLink({
   const origin = readPrototypeOrigin(shown.origin)
 
   // The build the frame loads: the one the address is for, when it named one.
-  const deploymentId = origin.deploymentId ?? shown.deploymentId
+  const buildId = origin.buildId ?? shown.buildId
   const isMain = shown.slug === project.slug
   const capability =
     prototypeAnonymouslyReadable(project.access, publicLinksEnabled)
       ? null
-      : mintPrototypeCapability({ secret: config.sessionSecret, slug: shown.slug, deploymentId })
+      : mintPrototypeCapability({ secret: config.sessionSecret, slug: shown.slug, buildId })
 
   return (
     <ReviewShell
@@ -158,8 +158,8 @@ export async function OpenLink({
       // unless the element's key changes. With the key, a new build remounts
       // the shell and all of it starts from the new server render (codex round
       // 25). The screen inside the prototype outlives it: see `last-screen.tsx`.
-      key={deploymentId}
-      initialDeploymentId={initialDeploymentId}
+      key={buildId}
+      initialBuildId={initialBuildId}
       project={{ ...base, ...embedded(origin), ...(isMain ? {} : { servedAs: shown.slug }), capability }}
     />
   )

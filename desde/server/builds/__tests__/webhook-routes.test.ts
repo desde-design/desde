@@ -33,7 +33,7 @@ const stable = createSwappableApp()
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import type { Project } from "../../shared/storage/types"
 import type { BuildQueue, PushOutcome } from "../build-queue"
-import type { WorkingVersions } from "../../drafts/service"
+import type { Drafts } from "../../drafts/service"
 import { branchFromRef } from "../webhook-routes"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
@@ -43,7 +43,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 const SECRET = "webhook-secret-value"
@@ -104,7 +104,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         started.push({ projectId, branch, commitSha, startedByUserId })
         return "started"
       },
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       async removeBranch(projectId, branch) {
@@ -130,7 +130,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         // webhook secret off `deps.github.config`, not the boot snapshot, so a
         // runtime built from a different config would 503 every delivery.
         github: testGithubRuntime({ config, overrides: { buildQueue: queue } }),
-        workingVersions: { refresh } as unknown as WorkingVersions,
+        drafts: { refresh } as unknown as Drafts,
       }),
     )
     return stable.app
@@ -445,8 +445,8 @@ describe("build log stream (Phase 3c-3)", () => {
     const storage = new InMemoryStorage()
     const bus = createBuildChangeBus()
     const project = await storage.createProject({ slug: "logstream", name: "L" })
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.appendDeploymentLog(dep.id, "first\n", 10_000)
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.appendBuildLog(dep.id, "first\n", 10_000)
 
     stable.use(
       createApp({
@@ -487,9 +487,9 @@ describe("build log stream (Phase 3c-3)", () => {
         })
         .end(() => {})
       setTimeout(async () => {
-        await storage.appendDeploymentLog(dep.id, "second\n", 10_000)
+        await storage.appendBuildLog(dep.id, "second\n", 10_000)
         bus.emit(dep.id)
-        await storage.updateDeployment(dep.id, { status: "deployed" })
+        await storage.updateBuild(dep.id, { status: "deployed" })
         bus.emit(dep.id)
       }, 60)
       setTimeout(() => reject(new Error("timed out waiting for done")), 5_000)
@@ -515,7 +515,7 @@ describe("build log stream (Phase 3c-3)", () => {
       avatarUrl: "",
     })
     await storage.addProjectMember({ projectId: project.id, userId: user.id })
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
 
     stable.use(
       createApp({

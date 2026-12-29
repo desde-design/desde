@@ -83,7 +83,7 @@ describe("reviewShellOrigin", () => {
     prototypeOrigin: null,
   }
 
-  // The zero-config laptop case this whole per-request lookup exists for: a
+  // The zero-config local computer case this whole per-request lookup exists for: a
   // reviewer may type any of the three loopback spellings, and the prototype
   // must be paired against the one they actually used.
   it("uses an allowlisted loopback Host, so a reviewer on 127.0.0.1 is not paired as if on localhost", () => {
@@ -207,7 +207,7 @@ describe("readPrototypeOrigin", () => {
         mode: "loopback",
         origin: null,
         capabilityRequired: false,
-        reason: "no-deployment",
+        reason: "no-build",
         serve: "static",
         range: null,
       }),
@@ -343,11 +343,11 @@ describe("readPrototypeOrigin", () => {
         capabilityRequired: false,
         serve: "static",
         range: null,
-        deploymentId: "dep-7",
-      }).deploymentId,
+        buildId: "dep-7",
+      }).buildId,
     ).toBe("dep-7")
     expect(
-      "deploymentId" in
+      "buildId" in
         readPrototypeOrigin({ mode: "loopback", origin: "http://127.0.0.1:45001", serve: "static" }),
     ).toBe(false)
   })
@@ -457,7 +457,7 @@ describe("readPrototypeOrigin", () => {
 })
 
 describe("findProject", () => {
-  const project: ProjectSummary = { id: "p1", slug: "acme", name: "Acme", activeDeploymentId: null, access: "public-link" }
+  const project: ProjectSummary = { id: "p1", slug: "acme", name: "Acme", activeBuildId: null, access: "public-link" }
 
   it("finds a readable project, also one without a build", () => {
     expect(findProject([project], "acme")).toBe(project)
@@ -469,7 +469,7 @@ describe("findProject", () => {
 })
 
 describe("projectTitle", () => {
-  const project: ProjectSummary = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" }
+  const project: ProjectSummary = { id: "p1", slug: "checkout", name: "Checkout", activeBuildId: null, access: "all-members" }
 
   it("names the project, and the branch when its link is open", () => {
     expect(projectTitle(project)).toEqual({ title: "Checkout" })

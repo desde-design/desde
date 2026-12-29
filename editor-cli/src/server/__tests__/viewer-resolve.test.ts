@@ -253,7 +253,7 @@ function candidate(id: string, branch: string) {
     slug: id,
     name: `Prototype ${id}`,
     repoMatch: { branch },
-    activeDeployment: { status: "deployed", createdAt: "2026-09-13T09:00:00.000Z" },
+    activeBuild: { status: "deployed", createdAt: "2026-09-13T09:00:00.000Z" },
   }
 }
 

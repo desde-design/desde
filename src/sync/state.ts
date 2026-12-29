@@ -272,7 +272,7 @@ export interface Here {
 export interface LastSync {
   branch: string
   outcome: SyncOutcome | { state: "not-connected" } | { state: "signed-out" } | { state: "crashed"; detail: string }
-  /** Package files the last sync wrote to the laptop. */
+  /** Package files the last sync wrote to the local computer. */
   packages: string[]
   at: string
   /** The list of left-out files that was already shown. */

@@ -33,7 +33,7 @@ export interface PrototypeUnavailableProps {
   /** The branch whose page is open. Absent for the main one. */
   branch?: string
   /** The active deployment's id, so a crash panel can fetch its server log. Null before it loads. */
-  deploymentId: string | null
+  buildId: string | null
   /** Whether this caller may manage the project — gates the server log and Rebuild. */
   canManage: boolean
   /** A GitHub repository is connected. Rebuild needs one. */
@@ -44,7 +44,7 @@ export function PrototypeUnavailable({
   embed,
   projectId,
   branch,
-  deploymentId,
+  buildId,
   canManage,
   hasRepo,
 }: PrototypeUnavailableProps) {
@@ -115,7 +115,7 @@ export function PrototypeUnavailable({
           {/* Only a manager sees the log and Rebuild — same gate the server log
               route itself enforces, so this is a courtesy, not the real fence. */}
           {canManage ? (
-            <CrashedControls projectId={projectId} branch={branch} deploymentId={deploymentId} hasRepo={hasRepo} />
+            <CrashedControls projectId={projectId} branch={branch} buildId={buildId} hasRepo={hasRepo} />
           ) : null}
         </EmptyState>
       )
@@ -131,12 +131,12 @@ export function PrototypeUnavailable({
 function CrashedControls({
   projectId,
   branch,
-  deploymentId,
+  buildId,
   hasRepo,
 }: {
   projectId: string
   branch?: string
-  deploymentId: string | null
+  buildId: string | null
   hasRepo: boolean
 }) {
   const [log, setLog] = useState<string | null>(null)
@@ -144,11 +144,11 @@ function CrashedControls({
   const [logFailed, setLogFailed] = useState(false)
 
   useEffect(() => {
-    if (!deploymentId) return
+    if (!buildId) return
     let cancelled = false
     async function loadLog(): Promise<void> {
       try {
-        const body = await fetchJson<{ log: string }>(`/api/v1/projects/${projectId}/builds/${deploymentId}/server-log`)
+        const body = await fetchJson<{ log: string }>(`/api/v1/projects/${projectId}/builds/${buildId}/server-log`)
         if (cancelled) return
         setLog(body.log)
         setLogFailed(false)
@@ -165,7 +165,7 @@ function CrashedControls({
     return () => {
       cancelled = true
     }
-  }, [projectId, deploymentId])
+  }, [projectId, buildId])
 
   const refreshRouter = useRouterRefresh()
   const access = useBuildAccess()
@@ -199,14 +199,14 @@ function CrashedControls({
   const rebuildRequestedRef = useRef(false)
   const sawBuildingRef = useRef(false)
   useEffect(() => {
-    if (build.deployment?.status === "building") sawBuildingRef.current = true
-  }, [build.deployment?.status])
+    if (build.build?.status === "building") sawBuildingRef.current = true
+  }, [build.build?.status])
   useEffect(() => {
     if (
       !shouldRefreshAfterRebuild({
         requested: rebuildRequestedRef.current,
         sawBuilding: sawBuildingRef.current,
-        status: build.deployment?.status,
+        status: build.build?.status,
       })
     ) {
       return
@@ -217,7 +217,7 @@ function CrashedControls({
     rebuildRequestedRef.current = false
     sawBuildingRef.current = false
     refreshRouter()
-  }, [build.deployment?.status, refreshRouter])
+  }, [build.build?.status, refreshRouter])
 
   return (
     <div className="flex w-full max-w-2xl flex-col items-center gap-3">

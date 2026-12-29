@@ -29,7 +29,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function authedConfig() {
@@ -767,8 +767,8 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: async () => {
           rotations++
@@ -1952,8 +1952,8 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: async () => {
           seenDuringRotation.push(await getAllowPublicLinks(storage))

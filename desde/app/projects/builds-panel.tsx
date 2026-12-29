@@ -9,15 +9,15 @@ import { LoadFailure } from "../load-failure"
 import { GithubAppUnreachableBanner } from "../github-app-unreachable-banner"
 import { formatRelativeTime } from "@/lib/relative-time"
 import { ApiError, failureMessage, fetchJson } from "../api-client"
-import { isDeploymentView, presentStatus, type DeploymentView } from "../build-log-utils"
+import { isBuildView, presentStatus, type BuildView } from "../build-log-utils"
 import { repoSourceBase, type ProjectDetail } from "./use-project-detail"
 import { useBuildAccess } from "./use-build-access"
-import { DeploymentDetailDialog } from "./deployment-detail-dialog"
+import { BuildDetailDialog } from "./build-detail-dialog"
 import { Callout } from "@/components/blocks"
 import { UploadBundleDialog } from "../upload-bundle-dialog"
 import { useBuildControls } from "./use-build-controls"
 
-export interface DeploymentsPanelProps {
+export interface BuildsPanelProps {
   projectId: string
   /** The branch whose link is open. Absent for the project's own link, which has the main branch's builds. */
   branch?: string
@@ -30,9 +30,9 @@ export interface DeploymentsPanelProps {
   /** The project fetch's failure, if it failed. */
   error: string | null
   /** The deployment whose details are open. The shell owns it: see there. */
-  openDeploymentId: string | null
-  onOpenDeployment: (id: string) => void
-  onCloseDeployment: () => void
+  openBuildId: string | null
+  onOpenBuild: (id: string) => void
+  onCloseBuild: () => void
   onOpenRepoSettings: () => void
   className?: string
 }
@@ -46,10 +46,10 @@ export interface DeploymentsPanelProps {
  * The list has the main branch's builds. `including` adds one more, which a
  * link in an email about another branch names.
  */
-export async function loadDeployments(projectId: string, including?: string, branch?: string): Promise<DeploymentView[]> {
+export async function loadBuilds(projectId: string, including?: string, branch?: string): Promise<BuildView[]> {
   const query = new URLSearchParams({
     ...(branch === undefined ? {} : { branch }),
-    ...(including === undefined ? {} : { deployment: including }),
+    ...(including === undefined ? {} : { build: including }),
   }).toString()
   const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/builds${query && `?${query}`}`).catch(
     (error: unknown) => {
@@ -58,8 +58,8 @@ export async function loadDeployments(projectId: string, including?: string, bra
       throw error
     },
   )
-  const raw = (body as { deployments?: unknown } | null)?.deployments
-  return Array.isArray(raw) ? raw.filter(isDeploymentView) : []
+  const raw = (body as { builds?: unknown } | null)?.builds
+  return Array.isArray(raw) ? raw.filter(isBuildView) : []
 }
 
 /**
@@ -87,29 +87,29 @@ export async function loadDeployments(projectId: string, including?: string, bra
  * same predicate the repo panel and the server's `hasProjectManageAuthority`
  * use, so the surfaces cannot disagree about who may build.
  */
-export function DeploymentsPanel({
+export function BuildsPanel({
   projectId,
   branch,
   liveId,
   news = 0,
   detail,
   error,
-  openDeploymentId,
-  onOpenDeployment,
-  onCloseDeployment,
+  openBuildId,
+  onOpenBuild,
+  onCloseBuild,
   onOpenRepoSettings,
   className,
-}: DeploymentsPanelProps) {
-  const [deployments, setDeployments] = useState<DeploymentView[] | null>(null)
+}: BuildsPanelProps) {
+  const [builds, setBuilds] = useState<BuildView[] | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const buildAccess = useBuildAccess()
   const [uploadOpen, setUploadOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    loadDeployments(projectId, undefined, branch)
+    loadBuilds(projectId, undefined, branch)
       .then((list) => {
-        if (!cancelled) setDeployments(list)
+        if (!cancelled) setBuilds(list)
       })
       .catch((err: unknown) => {
         if (!cancelled) setListError(failureMessage(err))
@@ -142,16 +142,16 @@ export function DeploymentsPanel({
    * that object on every poll, so an identity-keyed effect would refetch in a
    * loop.
    */
-  const liveStatus = build.deployment?.status
+  const liveStatus = build.build?.status
   useEffect(() => {
     // "building" refreshes too (Mo, 2026-08-30): the separate live-build
     // block is gone, so the running build has to appear as its own card the
     // moment it starts, not only once it settles.
     if (liveStatus !== "building" && liveStatus !== "deployed" && liveStatus !== "failed") return
     let cancelled = false
-    loadDeployments(projectId, undefined, branch)
+    loadBuilds(projectId, undefined, branch)
       .then((list) => {
-        if (!cancelled) setDeployments(list)
+        if (!cancelled) setBuilds(list)
       })
       .catch(() => {
         // Leave the last known list on screen. A stale row is better than an
@@ -163,7 +163,7 @@ export function DeploymentsPanel({
   }, [liveStatus, projectId, branch])
 
   // A build that failed is the one thing to do here: pushes make the rest (X35).
-  const canTryAgain = buildAccess.canManage && deployments?.[0]?.status === "failed" && !build.isBuilding
+  const canTryAgain = buildAccess.canManage && builds?.[0]?.status === "failed" && !build.isBuilding
 
   /**
    * Re-read the list when the deployment being opened is newer than it is.
@@ -172,15 +172,15 @@ export function DeploymentsPanel({
    * building.
    */
   const openIsStale =
-    openDeploymentId !== null &&
-    deployments !== null &&
-    (deployments.find((d) => d.id === openDeploymentId)?.status ?? "building") === "building"
+    openBuildId !== null &&
+    builds !== null &&
+    (builds.find((d) => d.id === openBuildId)?.status ?? "building") === "building"
   useEffect(() => {
     if (!openIsStale) return
     let cancelled = false
-    loadDeployments(projectId, openDeploymentId, branch)
+    loadBuilds(projectId, openBuildId, branch)
       .then((list) => {
-        if (!cancelled) setDeployments(list)
+        if (!cancelled) setBuilds(list)
       })
       .catch(() => {
         // Same as above: keep the last known list.
@@ -188,7 +188,7 @@ export function DeploymentsPanel({
     return () => {
       cancelled = true
     }
-  }, [openIsStale, openDeploymentId, projectId, branch])
+  }, [openIsStale, openBuildId, projectId, branch])
 
   return (
     /* `min-h-full` so the empty state below can centre in the
@@ -305,8 +305,8 @@ export function DeploymentsPanel({
       {!buildAccess.loading &&
       repo === null &&
       buildAccess.canManage &&
-      deployments !== null &&
-      deployments.length > 0 ? (
+      builds !== null &&
+      builds.length > 0 ? (
         <div className="flex items-center gap-2 border-b border-border px-2 py-2">
           <Button
             size="xs"
@@ -348,12 +348,12 @@ export function DeploymentsPanel({
         <LoadFailure size="sm" title="Couldn't load the project" description={error} />
       ) : listError ? (
         <LoadFailure size="sm" title="Couldn't load the builds" description={listError} />
-      ) : deployments === null ? (
+      ) : builds === null ? (
         /* Same wait as the Comments tab beside it: these two panels swap in
            the same rail, so a moving cat on one and a line of grey text on
            the other would read as two different surfaces. */
         <ProjectLoader size={80} label="Loading" className="py-6" />
-      ) : deployments.length === 0 ? (
+      ) : builds.length === 0 ? (
         /* `frame="panel"`, like the inspector's and the comment rail's empty
            states (Mo, 2026-08-30: "this empty state seems a little high —
            make sure it is consistent with the others"): centred in the
@@ -380,8 +380,8 @@ export function DeploymentsPanel({
            corners and the last row's bottom corners without either row knowing
            it is at an end. */
         <ul className="m-2 flex flex-col overflow-hidden rounded-md border border-border">
-          {deployments.map((deployment) => {
-            const status = presentStatus(deployment.status)
+          {builds.map((build) => {
+            const status = presentStatus(build.status)
             return (
               /* Built to the comment rows' recipe (Mo, 2026-08-20): the
                  divider on the `<li>` rather than the row, the same
@@ -393,7 +393,7 @@ export function DeploymentsPanel({
                  `last:border-b-0` because the group is bordered all round now:
                  the last divider and the group's own bottom edge would be two
                  lines 1px apart. */
-              <li key={deployment.id} className="border-b border-border last:border-b-0">
+              <li key={build.id} className="border-b border-border last:border-b-0">
                 {/*
                   A button, because clicking a row opens its detail. That is
                   the original Desde viewer's shape (Mo, 2026-08-21): the
@@ -408,9 +408,9 @@ export function DeploymentsPanel({
                 */}
                 <Button
                   variant="ghost"
-                  onClick={() => onOpenDeployment(deployment.id)}
+                  onClick={() => onOpenBuild(build.id)}
                   className="h-auto w-full flex-col items-stretch gap-1 rounded-none px-3 py-2.5 text-left whitespace-normal"
-                  data-testid={`deployment-${deployment.id}`}
+                  data-testid={`build-${build.id}`}
                 >
                 {/* Top line: status left, age right. The short sha and the
                     LIVE marker are both gone from the row (Mo, 2026-08-31):
@@ -422,14 +422,14 @@ export function DeploymentsPanel({
                     {status.label}
                   </StatusPill>
                   <span className="ml-auto flex-none text-xs text-muted-foreground">
-                    {formatRelativeTime(deployment.createdAt)}
+                    {formatRelativeTime(build.createdAt)}
                   </span>
                 </span>
                 {/* The commit's own words, full width (an upload has none, so
                     the row stays single-line). */}
-                {deployment.commitMessage ? (
+                {build.commitMessage ? (
                   <span className="min-w-0 truncate text-xs text-foreground">
-                    {deployment.commitMessage}
+                    {build.commitMessage}
                   </span>
                 ) : null}
                 </Button>
@@ -439,10 +439,10 @@ export function DeploymentsPanel({
         </ul>
       )}
 
-      <DeploymentDetailDialog
-        deployment={deployments?.find((d) => d.id === openDeploymentId) ?? null}
-        isLive={openDeploymentId === liveId}
-        onClose={onCloseDeployment}
+      <BuildDetailDialog
+        build={builds?.find((d) => d.id === openBuildId) ?? null}
+        isLive={openBuildId === liveId}
+        onClose={onCloseBuild}
         onOpenRepoSettings={onOpenRepoSettings}
       />
     </div>

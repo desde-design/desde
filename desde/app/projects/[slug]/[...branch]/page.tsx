@@ -5,7 +5,7 @@ import { linkTitle, OpenLink } from "../open-link"
 
 interface Props {
   params: Promise<{ slug: string; branch: string[] }>
-  searchParams: Promise<{ deployment?: string | string[] }>
+  searchParams: Promise<{ build?: string | string[] }>
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -19,5 +19,5 @@ export default async function BranchPage({ params, searchParams }: Props) {
   const { slug, branch } = await params
   const name = branchFromLink(branch)
   if (name === null) notFound()
-  return <OpenLink slug={slug} branch={name} deployment={(await searchParams).deployment} />
+  return <OpenLink slug={slug} branch={name} build={(await searchParams).build} />
 }

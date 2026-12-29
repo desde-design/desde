@@ -34,53 +34,53 @@ import {
 } from "@/components/ui/dialog"
 import type { FirstBuildState } from "../../../server/branches/shown-key"
 import { AccountMenu } from "../../account-menu"
-import { asSentence, type DeploymentView } from "../../build-log-utils"
+import { asSentence, type BuildView } from "../../build-log-utils"
 import { clearUrlParams } from "../../github-access-flow"
 import { GithubAppUnreachableBanner } from "../../github-app-unreachable-banner"
 import { canManageProjects } from "../../instance-role"
 import { LoadFailure } from "../../load-failure"
 import { useCurrentUser } from "../../use-current-user"
-import { DeploymentDetailDialog } from "../deployment-detail-dialog"
-import { loadDeployments } from "../deployments-panel"
+import { BuildDetailDialog } from "../build-detail-dialog"
+import { loadBuilds } from "../builds-panel"
 import { RepoSettingsDialog } from "../repo-settings-dialog"
-import { useFollowLaptop } from "../follow-laptop"
-import { LaptopNotice } from "../laptop-notice"
+import { useFollowLocal } from "../follow-local"
+import { LocalNotice } from "../local-notice"
 import { useBuildAccess } from "../use-build-access"
 import { useBuildControls } from "../use-build-controls"
 import { useFollowLink, useShown } from "../use-follow-link"
 import { useProjectDetail } from "../use-project-detail"
 import { VersionMenu } from "../version-menu"
-import { useWorkingVersions } from "../working-versions"
+import { useDrafts } from "../drafts"
 import type { ProjectSummary } from "./project-request"
 
 export function FirstBuild({
   project,
   state,
   branch,
-  initialDeploymentId = null,
+  initialBuildId = null,
 }: {
   project: ProjectSummary
   state: FirstBuildState
   /** The branch whose link is open. Absent for the project's own link. */
   branch?: string
   /** `?deployment={id}`, the link in the email about a failed build. */
-  initialDeploymentId?: string | null
+  initialBuildId?: string | null
 }) {
   const { user, loading } = useCurrentUser()
   const canManage = canManageProjects(user?.role)
   const [menuOpen, setMenuOpen] = useState(false)
-  const list = useWorkingVersions(project.id, menuOpen)
-  const { shown, laptop } = useShown(project.id, branch)
+  const list = useDrafts(project.id, menuOpen)
+  const { shown, local } = useShown(project.id, branch)
   useFollowLink(`first-build:${state}`, shown, false)
-  const laptopLine = useFollowLaptop(project.slug, branch, laptop, false)
+  const localLine = useFollowLocal(project.slug, branch, local, false)
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <AppHeader href="/">
         {list ? (
-          <LaptopNotice line={laptopLine} side="bottom" className="flex min-w-0">
+          <LocalNotice line={localLine} side="bottom" className="flex min-w-0">
             <VersionMenu slug={project.slug} list={list} current={branch ?? null} onOpenChange={setMenuOpen} />
-          </LaptopNotice>
+          </LocalNotice>
         ) : null}
         <AccountMenu size="icon" />
       </AppHeader>
@@ -92,8 +92,8 @@ export function FirstBuild({
       ) : (
         <StateMessage state={state} branch={branch} />
       )}
-      {!loading && canManage && initialDeploymentId ? (
-        <LinkedDeployment projectId={project.id} deploymentId={initialDeploymentId} branch={branch} />
+      {!loading && canManage && initialBuildId ? (
+        <LinkedBuild projectId={project.id} buildId={initialBuildId} branch={branch} />
       ) : null}
     </div>
   )
@@ -108,13 +108,13 @@ function PageLoader() {
  * The deployment a link named, open over the page. The page itself is about
  * the newest one, which after a second failure is not the one in the email.
  */
-function LinkedDeployment({ projectId, deploymentId, branch }: { projectId: string; deploymentId: string; branch?: string }) {
-  const [deployment, setDeployment] = useState<DeploymentView | null>(null)
+function LinkedBuild({ projectId, buildId, branch }: { projectId: string; buildId: string; branch?: string }) {
+  const [build, setBuild] = useState<BuildView | null>(null)
   useEffect(() => {
     let cancelled = false
-    loadDeployments(projectId, deploymentId, branch)
+    loadBuilds(projectId, buildId, branch)
       .then((list) => {
-        if (!cancelled) setDeployment(list.find((d) => d.id === deploymentId) ?? null)
+        if (!cancelled) setBuild(list.find((d) => d.id === buildId) ?? null)
       })
       .catch(() => {
         // The page underneath still shows the newest build and its log.
@@ -122,15 +122,15 @@ function LinkedDeployment({ projectId, deploymentId, branch }: { projectId: stri
     return () => {
       cancelled = true
     }
-  }, [projectId, deploymentId, branch])
+  }, [projectId, buildId, branch])
 
   return (
-    <DeploymentDetailDialog
-      deployment={deployment}
+    <BuildDetailDialog
+      build={build}
       isLive={false}
       onClose={() => {
-        setDeployment(null)
-        clearUrlParams("deployment")
+        setBuild(null)
+        clearUrlParams("build")
       }}
     />
   )
@@ -257,7 +257,7 @@ function WatchedBuild({
     <PageMessage
       tone="failure"
       title="The build failed"
-      description={`${asSentence(build.deployment?.failureReason ?? "The build did not finish")} The log has the details.`}
+      description={`${asSentence(build.build?.failureReason ?? "The build did not finish")} The log has the details.`}
       notice={build.error ? <Callout tone="destructive">{build.error}</Callout> : null}
     >
       <Button

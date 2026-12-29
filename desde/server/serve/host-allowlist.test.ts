@@ -513,7 +513,7 @@ describe("mounted in createApp", () => {
     async get() {
       return null
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 
   const config: ViewerConfig = {

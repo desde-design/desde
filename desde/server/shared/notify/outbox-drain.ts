@@ -22,13 +22,13 @@ import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../../config"
 import type {
-  DeploymentFailedNotification,
+  BuildFailedNotification,
   MentionNotification,
   NotificationOutbox,
   Project,
   StorageAdapter,
 } from "../storage/types"
-import { deploymentFailedEmail, deploymentFailureRecipient } from "../../builds"
+import { buildFailedEmail, buildFailureRecipient } from "../../builds"
 
 /**
  * Human-readable project name for the mention-email subject/body.
@@ -126,33 +126,33 @@ function buildProcessIntentDeps(
  * mention: `error` when the thing it is about is gone or the send failed, and
  * `sent` when there was simply nobody to tell.
  */
-async function processDeploymentFailure(
+async function processBuildFailure(
   storage: StorageAdapter,
   email: EmailProvider,
   config: ViewerConfig,
-  notification: DeploymentFailedNotification,
+  notification: BuildFailedNotification,
 ): Promise<void> {
-  const deployment = await storage.getDeployment(notification.deploymentId)
+  const build = await storage.getBuild(notification.buildId)
   const project = await storage.getProject(notification.projectId)
-  if (!deployment || !project) {
+  if (!build || !project) {
     await storage.setNotificationStatus(notification.id, "error")
     return
   }
-  const shown = deployment.branch === null ? project : await projectAtBranch(storage, project, deployment.branch)
-  const { subject, html } = deploymentFailedEmail({
-    deploymentId: deployment.id,
+  const shown = build.branch === null ? project : await projectAtBranch(storage, project, build.branch)
+  const { subject, html } = buildFailedEmail({
+    buildId: build.id,
     projectName: resolveProjectName(project, project.id),
     projectSlug: project.slug,
-    failedStep: deployment.steps?.find((step) => step.status === "failed")?.name ?? null,
-    failureReason: deployment.failureReason,
-    commitMessage: deployment.commitMessage,
-    commitSha: deployment.commitSha,
-    branch: deployment.branch,
+    failedStep: build.steps?.find((step) => step.status === "failed")?.name ?? null,
+    failureReason: build.failureReason,
+    commitMessage: build.commitMessage,
+    commitSha: build.commitSha,
+    branch: build.branch,
     mainBranch: project.repoConfig?.branch ?? null,
-    hasLiveVersion: Boolean(shown?.activeDeploymentId),
+    hasLiveVersion: Boolean(shown?.activeBuildId),
     baseUrl: config.publicUrl,
   })
-  const user = await deploymentFailureRecipient(storage, deployment, project)
+  const user = await buildFailureRecipient(storage, build, project)
   const ok = user === null || (await email.send(user.email, subject, html))
   await storage.setNotificationStatus(notification.id, ok ? "sent" : "error")
 }
@@ -168,7 +168,7 @@ async function deliver(
       await processIntent(buildProcessIntentDeps(storage, email, config, notification))
       return
     case "deployment-failed":
-      await processDeploymentFailure(storage, email, config, notification)
+      await processBuildFailure(storage, email, config, notification)
       return
     default: {
       const unhandledKind: never = notification

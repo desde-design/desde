@@ -14,7 +14,7 @@ import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-ev
 const router = { refresh: vi.fn(), replace: vi.fn() }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
 
-const PROJECT = { id: "p1", slug: "checkout", name: "Checkout", activeDeploymentId: null, access: "all-members" as const }
+const PROJECT = { id: "p1", slug: "checkout", name: "Checkout", activeBuildId: null, access: "all-members" as const }
 const REPO = {
   installationId: 7,
   owner: "acme",
@@ -50,9 +50,9 @@ function Page({ role, state, branch, repo = REPO }: PageProps): ReactNode {
   const table = routeTable({
     "GET /api/v1/auth/me": ok({ authEnabled: true, signInUrl: "/signin", user }),
     "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
-    [`GET ${base}/builds`]: ok({ deployments: state === "none" ? [] : [build(state)] }),
+    [`GET ${base}/builds`]: ok({ builds: state === "none" ? [] : [build(state)] }),
     [`GET ${base}`]: ok({ ...PROJECT, ...(repo ? { repoConfig: repo } : {}) }),
-    [`POST ${base}/builds`]: ok({ deploymentId: "d2" }),
+    [`POST ${base}/builds`]: ok({ buildId: "d2" }),
   })
   useFetchOverride({
     match: table.match,

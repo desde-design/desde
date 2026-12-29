@@ -55,19 +55,19 @@ export function createBuildHandlers(deps: AppDeps) {
     }
 
     try {
-      const deploymentId = await buildQueue.start(project.id, {
+      const buildId = await buildQueue.start(project.id, {
         branch,
         commitSha,
         startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
-      res.status(202).json({ deploymentId, status: "building" })
+      res.status(202).json({ buildId, status: "building" })
     } catch (error) {
       if (error instanceof BuildInProgressError) {
         // 409 with the id of the build already running — the caller almost
         // always wants to watch that one rather than be told only "no".
         res.status(409).json({
           error: "A build is already running for this project",
-          deploymentId: error.deploymentId,
+          buildId: error.buildId,
         })
         return
       }
@@ -86,7 +86,7 @@ export function createBuildHandlers(deps: AppDeps) {
 
   /** A build of another project isn't there, also for somebody who can manage both. */
   const buildOf = async (projectId: string, buildId: string) => {
-    const build = await deps.storage.getDeployment(buildId)
+    const build = await deps.storage.getBuild(buildId)
     return build?.projectId === projectId ? build : null
   }
 
@@ -120,8 +120,8 @@ export function createBuildHandlers(deps: AppDeps) {
     })
     res.on("error", () => {})
 
-    const deploymentId = req.params.buildId
-    const deployment = await buildOf(req.params.id, deploymentId)
+    const buildId = req.params.buildId
+    const build = await buildOf(req.params.id, buildId)
     if (closed) return
     // S7: manage AUTHORITY, not merely project-read. A build log can carry
     // the operator's install/build command line and the full stdout/stderr of
@@ -140,11 +140,11 @@ export function createBuildHandlers(deps: AppDeps) {
     // mutates nothing, so it does not ask) and authority follows the ROLE
     // (both check `hasProjectManageAuthority`). The manual "trigger a build"
     // route ABOVE does mutate, and keeps the write-scoped guard.
-    const project = deployment
-      ? await requireProjectManageRead(deps, req, res, deployment.projectId, "view the build log")
+    const project = build
+      ? await requireProjectManageRead(deps, req, res, build.projectId, "view the build log")
       : null
     if (closed) return
-    if (!deployment) {
+    if (!build) {
       // The SAME body `requireProjectManageRead` sends for an unreadable
       // project (`readableProjectWithPolicy` in `auth/authorize.ts`), not a
       // distinct "Deployment not found" — a caller who cannot read the
@@ -163,7 +163,7 @@ export function createBuildHandlers(deps: AppDeps) {
 
     let sentBytes = 0
     const send = async (): Promise<void> => {
-      const current = await deps.storage.getDeployment(deploymentId)
+      const current = await deps.storage.getBuild(buildId)
       if (closed || !current) return
       // Send only what is NEW. Re-sending the whole log on every tick would
       // make a long build quadratic in bytes over the wire, and the client
@@ -187,7 +187,7 @@ export function createBuildHandlers(deps: AppDeps) {
       }
     }
 
-    unsubscribe = deps.buildChangeBus?.subscribe(deploymentId, () => void send()) ?? null
+    unsubscribe = deps.buildChangeBus?.subscribe(buildId, () => void send()) ?? null
     // Comment SSE proved this necessary: without a heartbeat an idle stream
     // is indistinguishable from a dead one to any proxy in between.
     heartbeat = setInterval(() => {
@@ -202,12 +202,12 @@ export function createBuildHandlers(deps: AppDeps) {
    * prints, which on a private repo is nobody else's business.
    */
   const serverLog: Handler<"id" | "buildId"> = async (req, res) => {
-    const deploymentId = req.params.buildId
-    const deployment = await buildOf(req.params.id, deploymentId)
-    const project = deployment
-      ? await requireProjectManageRead(deps, req, res, deployment.projectId, "view the server log")
+    const buildId = req.params.buildId
+    const build = await buildOf(req.params.id, buildId)
+    const project = build
+      ? await requireProjectManageRead(deps, req, res, build.projectId, "view the server log")
       : null
-    if (!deployment) {
+    if (!build) {
       // Same body as the log-stream route above, and for the same reason:
       // it must match whatever `requireProjectManageRead` sends for an
       // unreadable project, so an unknown deployment id and a real one on a
@@ -217,8 +217,8 @@ export function createBuildHandlers(deps: AppDeps) {
     }
     if (!project) return
     res.json({
-      log: deps.prototypeProcesses.serverLog(deployment.id),
-      status: deps.prototypeProcesses.status(deployment.id),
+      log: deps.prototypeProcesses.serverLog(build.id),
+      status: deps.prototypeProcesses.status(build.id),
     })
   }
 

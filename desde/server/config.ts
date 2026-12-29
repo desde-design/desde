@@ -318,8 +318,8 @@ export interface ViewerConfig {
    * This is a NARROWER question than `loopbackPortRange` being set. Before
    * this field existed, `loopback-listeners.ts` widened the bind whenever
    * `deps.portRange` was non-null — but an operator can set
-   * `VIEWER_LOOPBACK_PORT_RANGE` on a laptop for reasons that have nothing to
-   * do with being in a container, and that laptop is not behind Docker's
+   * `VIEWER_LOOPBACK_PORT_RANGE` on a computer for reasons that have nothing to
+   * do with being in a container, and that computer is not behind Docker's
    * port-forwarding NAT. Binding `0.0.0.0` there makes a private prototype
    * reachable from anyone else on the LAN, on a predictable port, with
    * `Host: localhost:<port>` — the loopback boundary the whole listener
@@ -329,7 +329,7 @@ export interface ViewerConfig {
    * merely told to behave like one): `"auto"` mode's own container check, or
    * `"on"` mode's container check run for this purpose alone (see
    * `loadConfig`). `"off"` is always false, since no listener opens at all.
-   * `"on"` forced by an operator on a real laptop is also false: forcing
+   * `"on"` forced by an operator on a real local computer is also false: forcing
    * listeners open is not the same statement as forcing the wildcard bind,
    * and only the second one is safe to infer from the first.
    *

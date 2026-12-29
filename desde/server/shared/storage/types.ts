@@ -78,7 +78,7 @@ export interface Project {
   repoUrl: string | null
   access: ProjectAccess
   /** Deployment currently served at /p/{slug}/. Null until the first upload. */
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   /** GitHub App repo + build config. Null until connected — see `ProjectRepoConfig`'s doc comment. */
   repoConfig: ProjectRepoConfig | null
   /**
@@ -109,10 +109,10 @@ export interface ProjectUpdatePatch {
   name?: string
   repoUrl?: string | null
   access?: ProjectAccess
-  activeDeploymentId?: string | null
+  activeBuildId?: string | null
 }
 
-export type DeploymentStatus = "building" | "deployed" | "failed"
+export type BuildStatus = "building" | "deployed" | "failed"
 
 /**
  * A single root-absolute asset reference found by the deploy-time scan
@@ -134,7 +134,7 @@ export interface RootAbsoluteAssetFinding {
  * discriminant so a future warning type can be added without a schema
  * change — today there is exactly one.
  */
-export interface DeploymentWarning {
+export interface BuildWarning {
   kind: "root-absolute-assets"
   summary: string
   findings: RootAbsoluteAssetFinding[]
@@ -166,14 +166,14 @@ export interface BuildStep {
 }
 
 /** How a deployment is served: a folder of files, or a process the Viewer runs and proxies to. */
-export type DeploymentServe = "static" | "server"
+export type BuildServe = "static" | "server"
 
-export interface Deployment {
+export interface Build {
   id: string
   projectId: string
   /** The branch that was built, or `null` for an uploaded one. */
   branch: string | null
-  status: DeploymentStatus
+  status: BuildStatus
   commitSha: string | null
   /**
    * The built commit's SUBJECT line (git's `%s`), or `null` — an uploaded
@@ -193,7 +193,7 @@ export interface Deployment {
    * the deployment is created), not a scan-time one. See
    * `build/root-absolute-scan.ts`.
    */
-  warnings: DeploymentWarning[] | null
+  warnings: BuildWarning[] | null
   /**
    * The build's phases, or `null` for a deployment that never ran one — an
    * uploaded bundle, or a row created before this field existed.
@@ -210,7 +210,7 @@ export interface Deployment {
    * Viewer runs `serverStart` in it, proxying requests. See
    * `docs/superpowers/specs/2026-09-10-server-prototypes-design.md`.
    */
-  serve: DeploymentServe
+  serve: BuildServe
   /**
    * The argv the process manager runs for a `server` deployment, decided by
    * a framework adapter at build time and recorded so what was built is what
@@ -258,7 +258,7 @@ export interface ProjectBranch {
   projectId: string
   branch: string
   /** The build people see. `null` until one succeeds. */
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   /**
    * The newest push the server has dealt with: the last one it built or tried
    * to build, or where the branch was when the repo was connected. A branch
@@ -267,16 +267,16 @@ export interface ProjectBranch {
   lastPushSha: string | null
 }
 
-export interface DeploymentCreateInput {
+export interface BuildCreateInput {
   projectId: string
   branch?: string | null
-  status?: DeploymentStatus
+  status?: BuildStatus
   commitSha?: string | null
   startedByUserId?: string | null
 }
 
-export interface DeploymentUpdatePatch {
-  status?: DeploymentStatus
+export interface BuildUpdatePatch {
+  status?: BuildStatus
   buildLog?: string
   /**
    * The commit actually built. A build triggered on a BRANCH creates its
@@ -289,7 +289,7 @@ export interface DeploymentUpdatePatch {
   commitSha?: string | null
   /** The built commit's subject line — resolved by the runner with the sha. */
   commitMessage?: string | null
-  warnings?: DeploymentWarning[] | null
+  warnings?: BuildWarning[] | null
   /**
    * Replaces the whole list, rather than appending one step.
    *
@@ -298,7 +298,7 @@ export interface DeploymentUpdatePatch {
    * traffic that made `appendDeploymentLog` need its own append path.
    */
   steps?: BuildStep[] | null
-  serve?: DeploymentServe
+  serve?: BuildServe
   serverStart?: string[] | null
   serverCwd?: string | null
   activatedAt?: string | null
@@ -371,12 +371,12 @@ export interface MentionNotification extends NotificationBase {
  * A failed deployment waiting to be emailed. Carries no recipients: who gets
  * it depends on roles, which are read when it is sent, not when it is queued.
  */
-export interface DeploymentFailedNotification extends NotificationBase {
+export interface BuildFailedNotification extends NotificationBase {
   kind: "deployment-failed"
-  deploymentId: string
+  buildId: string
 }
 
-export type NotificationOutbox = MentionNotification | DeploymentFailedNotification
+export type NotificationOutbox = MentionNotification | BuildFailedNotification
 
 export interface EnqueueNotificationInput {
   projectId: string
@@ -621,8 +621,8 @@ export interface DomainRule {
 }
 
 
-/** Why a clone of the repo and its working version differ, in the laptop's own words. */
-export interface WorkingVersionProblem {
+/** Why a clone of the repo and its working version differ, in the local computer's own words. */
+export interface DraftProblem {
   state: "conflict" | "paused" | "needs-choice" | "refused" | "busy" | "crashed"
   /** The files both sides changed, or a short reason. Never file contents. */
   files: string[]
@@ -630,14 +630,14 @@ export interface WorkingVersionProblem {
 }
 
 /** One of a person's clones can have a problem while another one goes on syncing. */
-export interface CloneProblem extends WorkingVersionProblem {
+export interface CloneProblem extends DraftProblem {
   /** Stays the same while the clone goes on reporting the same problem. */
   id: string
   clone: string
 }
 
 /** One person's current files on one branch. */
-export interface WorkingVersion {
+export interface Draft {
   id: string
   projectId: string
   userId: string
@@ -658,7 +658,7 @@ export interface WorkingVersion {
   repo: string | null
 }
 
-export interface WorkingVersionPatch {
+export interface DraftPatch {
   branch?: string
   updatedAt?: string
   commitSha?: string
@@ -670,8 +670,8 @@ export interface WorkingVersionPatch {
 }
 
 /** One saved step in a working version's history. A whole Claude turn is one, however often it synced. */
-export interface WorkingVersionEntry {
-  versionId: string
+export interface DraftEntry {
+  draftId: string
   /** Stays the same while its turn goes on. For anything else it is the commit. */
   id: string
   /** The last commit that belongs to it. */
@@ -710,7 +710,7 @@ export interface StorageAdapter {
    * `NotFoundError` for an unknown project or deployment, and refuses a
    * deployment of another project. Returns the stamped deployment.
    */
-  activateDeployment(projectId: string, deploymentId: string): Promise<Deployment>
+  activateBuild(projectId: string, buildId: string): Promise<Build>
   /**
    * Cascades to every row this project owns, atomically (M4 — SqliteStorage
    * wraps the whole cascade in one transaction, so a mid-delete crash can
@@ -793,8 +793,8 @@ export interface StorageAdapter {
   hasStartingBranches(projectId: string): Promise<boolean>
   recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void>
 
-  createDeployment(input: DeploymentCreateInput): Promise<Deployment>
-  getDeployment(id: string): Promise<Deployment | null>
+  createBuild(input: BuildCreateInput): Promise<Build>
+  getBuild(id: string): Promise<Build | null>
   /**
    * List deployments for a project ordered newest-first by `createdAt`.
    * When two deployments share a `createdAt` value, the impl MUST break the tie by
@@ -802,14 +802,14 @@ export interface StorageAdapter {
    * has millisecond resolution; an impl backed by a real clock needs a deterministic
    * secondary ordering key (e.g., insertion sequence or SQL rowid).
    */
-  listDeployments(projectId: string): Promise<Deployment[]>
+  listBuilds(projectId: string): Promise<Build[]>
   /**
    * The newest deployment that is not still building, or `null`. Same
    * ordering and tie-break as `listDeployments`. Without `branch` it looks at
    * what the project itself opens: uploads, and the branch chosen in the settings.
    */
-  getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null>
-  updateDeployment(id: string, patch: DeploymentUpdatePatch): Promise<Deployment>
+  getLatestFinishedBuild(projectId: string, branch?: string): Promise<Build | null>
+  updateBuild(id: string, patch: BuildUpdatePatch): Promise<Build>
   /**
    * Marks a deployment failed, stores the reason and, when `notify` is true,
    * queues its one email. ONE transaction, so a kill in between can leave
@@ -820,7 +820,7 @@ export interface StorageAdapter {
    * is the real one, and nothing is queued twice. Throws `NotFoundError` on a
    * missing id.
    */
-  failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment>
+  failBuild(id: string, input: { reason: string; notify: boolean }): Promise<Build>
   /**
    * Appends to a deployment's build log, bounded by `maxBytes`.
    *
@@ -835,7 +835,7 @@ export interface StorageAdapter {
    * reading a log that simply stops mid-sentence with no indication that
    * the build kept going.
    */
-  appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void>
+  appendBuildLog(id: string, chunk: string, maxBytes: number): Promise<void>
 
   /**
    * Flip every deployment still `"building"` to `"failed"`, appending
@@ -1097,7 +1097,7 @@ export interface StorageAdapter {
    *
    * The revocation lever `deleteSession` could not provide (audit K09):
    * logout only ever deleted the session whose cookie was presented, so a
-   * session stolen from another browser, or one left live on a lost laptop,
+   * session stolen from another browser, or one left live on a lost local computer,
    * survived every action the user could take. Backs "sign out everywhere",
    * the refused-sign-in revocation (K08), and the admin revocation route.
    */
@@ -1360,21 +1360,21 @@ export interface StorageAdapter {
   /** Set (create or replace) an instance setting's value. */
   setInstanceSetting(key: string, value: string): Promise<void>
 
-  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion>
-  getWorkingVersion(id: string): Promise<WorkingVersion | null>
+  createDraft(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<Draft>
+  getDraft(id: string): Promise<Draft | null>
   /** Most recently changed first. */
-  listWorkingVersions(projectId: string): Promise<WorkingVersion[]>
+  listDrafts(projectId: string): Promise<Draft[]>
   /** Throws `NotFoundError` on an unknown id. */
-  updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion>
+  updateDraft(id: string, patch: DraftPatch): Promise<Draft>
   /**
    * Adds entries, the newest one last, and removes the ones with an id in
    * `gone`. An entry takes the place of an earlier one with its id, as the
    * newest. All of it is one change.
    */
-  saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void>
+  saveDraftEntries(draftId: string, entries: DraftEntry[], gone: string[]): Promise<void>
   /** Newest first. */
-  listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
-  getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null>
+  listDraftEntries(draftId: string, limit: number): Promise<DraftEntry[]>
+  getDraftEntry(draftId: string, id: string): Promise<DraftEntry | null>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>

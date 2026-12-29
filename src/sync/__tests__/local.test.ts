@@ -19,7 +19,7 @@ import { makeRepo } from "./helpers"
 
 let repo: string
 let dir: string
-const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
+const VERSION = { projectId: "p1", draftId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 
 beforeEach(async () => {
   repo = await makeRepo()
@@ -118,7 +118,7 @@ describe("hooks", () => {
     expect(started).toEqual([])
   })
 
-  it("looks for a project when Claude Code opens in a repo that is not connected, once the laptop is signed in", async () => {
+  it("looks for a project when Claude Code opens in a repo that is not connected, once the local computer is signed in", async () => {
     await git(repo, ["config", "--unset", "desde.server"])
     process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))
     await send("SessionStart", { source: "startup" })
@@ -155,12 +155,12 @@ describe("hooks", () => {
   })
 
   const lastKind = async (): Promise<string> =>
-    (await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Entry,valueonly)", localRef(VERSION.versionId)])).trim()
+    (await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Entry,valueonly)", localRef(VERSION.draftId)])).trim()
   /** Someone or something changes a file between two turns. */
   const changeBetweenTurns = (text: string): Promise<void> => writeFile(join(repo, "a.txt"), text)
   /** The entry that the sync after a turn makes, without a server. */
   const save = async (): Promise<void> => {
-    const target = { versionId: VERSION.versionId, gitUrl: "", ref: VERSION.ref, authHeader: null }
+    const target = { draftId: VERSION.draftId, gitUrl: "", ref: VERSION.ref, authHeader: null }
     const ended = await readEnded(dir)
     await syncOnce({ repo, target, kind: "hand", ended, onSaved: () => clearEnded(dir, ended), turnActive: () => anyTurnActive(dir) })
   }
@@ -168,7 +168,7 @@ describe("hooks", () => {
   const NO_AGENTS = { background_tasks: [] }
 
   it("saves hand edits as their own entry when a turn starts", async () => {
-    await takeSnapshot(repo, VERSION.versionId, "claude")
+    await takeSnapshot(repo, VERSION.draftId, "claude")
     await changeBetweenTurns("by hand")
     await send("UserPromptSubmit")
     expect(await lastKind()).toBe("hand")
@@ -177,7 +177,7 @@ describe("hooks", () => {
 
   describe("changes that Claude may have made outside a turn are not called hand edits", () => {
     beforeEach(async () => {
-      await takeSnapshot(repo, VERSION.versionId, "claude")
+      await takeSnapshot(repo, VERSION.draftId, "claude")
       await send("UserPromptSubmit")
     })
 
@@ -231,16 +231,16 @@ describe("hooks", () => {
 
   describe("what a turn's entry says", () => {
     const SAID = { ...NO_AGENTS, last_assistant_message: "The heading is blue now. I also looked at the footer, which is fine." }
-    /** The entries this laptop has made, newest first. */
+    /** The entries this computer has made, newest first. */
     const entries = async () =>
-      (await git(repo, ["log", "--format=%(trailers:key=Desde-Entry,valueonly,separator=)%x09%(trailers:key=Desde-Said,valueonly,separator=)%x09%(trailers:key=Desde-Stopped,valueonly,separator=)", localRef(VERSION.versionId), "--not", "main"]))
+      (await git(repo, ["log", "--format=%(trailers:key=Desde-Entry,valueonly,separator=)%x09%(trailers:key=Desde-Said,valueonly,separator=)%x09%(trailers:key=Desde-Stopped,valueonly,separator=)", localRef(VERSION.draftId), "--not", "main"]))
         .split("\n")
         .map((line) => {
           const [kind, said = "", stopped] = line.split("\t")
           return { kind, said: decodeURIComponent(said), stopped: stopped === "yes" }
         })
     beforeEach(async () => {
-      await takeSnapshot(repo, VERSION.versionId, "claude")
+      await takeSnapshot(repo, VERSION.draftId, "claude")
       await send("UserPromptSubmit", { prompt: "A SECRET WISH" } as never)
       await writeFile(join(repo, "a.txt"), "blue")
     })
@@ -251,7 +251,7 @@ describe("hooks", () => {
       expect(kept).not.toMatch(/SECRET|footer/)
       await save()
       expect((await entries())[0]).toEqual({ kind: "claude", said: "The heading is blue now.", stopped: false })
-      expect(await git(repo, ["log", "--format=%B", localRef(VERSION.versionId)])).not.toMatch(/SECRET|footer/)
+      expect(await git(repo, ["log", "--format=%B", localRef(VERSION.draftId)])).not.toMatch(/SECRET|footer/)
       expect(await readEnded(dir)).toBeNull()
     })
 
@@ -272,7 +272,7 @@ describe("hooks", () => {
       expect((await entries()).slice(0, 2).map((entry) => entry.said)).toEqual(["Now it is green.", "The heading is blue now."])
     })
 
-    it("is saved while the laptop is signed out too, so later work doesn't get it", async () => {
+    it("is saved while the local computer is signed out too, so later work doesn't get it", async () => {
       process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))
       await send("Stop", SAID)
       expect((await runSync({ repo, kind: "claude" }))?.outcome).toEqual({ state: "signed-out" })
@@ -296,7 +296,7 @@ describe("hooks", () => {
     it("is each answer in turn while agents work, in one entry", async () => {
       await send("Stop", { last_assistant_message: "The agent is at work.", ...{ background_tasks: [{ type: "subagent", status: "running" }] } })
       await save()
-      const id = (): Promise<string> => git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Turn,valueonly,separator=)", localRef(VERSION.versionId)])
+      const id = (): Promise<string> => git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Turn,valueonly,separator=)", localRef(VERSION.draftId)])
       expect((await entries())[0]).toEqual({ kind: "claude", said: "The agent is at work.", stopped: false })
       const first = await id()
       await writeFile(join(repo, "a.txt"), "by the agent")
@@ -339,7 +339,7 @@ describe("hooks", () => {
 
   it("does not say who made the changes from before the first sync", async () => {
     await changeBetweenTurns("before connecting")
-    await takeSnapshot(repo, VERSION.versionId, "hand")
+    await takeSnapshot(repo, VERSION.draftId, "hand")
     expect(await lastKind()).toBe("hand-or-claude")
   })
 
@@ -371,7 +371,7 @@ describe("hooks", () => {
     await writeLast(dir, { branch: "main", outcome: { state: "refused", detail: "too big" }, packages: [], at: "" })
     await writeFile(join(repo, "a.txt"), "by hand")
     expect(await send("UserPromptSubmit")).toContain("too big")
-    expect(await readRef(repo, localRef(VERSION.versionId))).toBeNull()
+    expect(await readRef(repo, localRef(VERSION.draftId))).toBeNull()
   })
 
   describe("when sync crashes", () => {
@@ -406,7 +406,7 @@ describe("hooks", () => {
         expect(last?.outcome).toMatchObject({ state: "crashed", detail: expect.stringContaining("locked.txt") })
         expect((await readLast(dir))?.outcome.state).toBe("crashed")
         expect(seen).toEqual([
-          ["PUT", `/api/v1/plugin/drafts/${VERSION.versionId}/problem`, { clone: await git(repo, ["config", "desde.clone"]), problem: { state: "crashed", files: [], detail: "" } }],
+          ["PUT", `/api/v1/plugin/drafts/${VERSION.draftId}/problem`, { clone: await git(repo, ["config", "desde.clone"]), problem: { state: "crashed", files: [], detail: "" } }],
         ])
       } finally {
         server.close()
@@ -434,7 +434,7 @@ it("names the program that is too old, and only that one", () => {
 it("names files that were not sent and packages to install", () => {
   const outcome = { state: "synced", commit: "", written: ["package.json"], sent: true, skipped: [{ path: ".env", reason: "env" }] } as const
   const text = messageFor({ branch: "main", outcome: { ...outcome, written: [], skipped: [...outcome.skipped] }, packages: ["package.json"], at: "" })
-  expect(text).toBe("Desde: package.json changed in Desde. Install your packages again. Not sent to Desde: .env (.env files stay on this laptop).")
+  expect(text).toBe("Desde: package.json changed in Desde. Install your packages again. Not sent to Desde: .env (.env files stay on this computer).")
 })
 
 it("keeps a token in a file only this user can read", async () => {

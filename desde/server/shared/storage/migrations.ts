@@ -360,7 +360,7 @@ const signInTokenIndexes: Migration = {
  * column only ever arrives through this migration, on both a fresh and an
  * upgraded database alike.
  */
-const deploymentWarnings: Migration = {
+const buildWarnings: Migration = {
   version: 5,
   description: "deployments: nullable warnings JSON column (deploy-time root-absolute asset scan)",
   up(db) {
@@ -377,7 +377,7 @@ const deploymentWarnings: Migration = {
  * predates this migration is either an upload or a build whose phases were
  * never recorded, and both are honestly `null`.
  */
-const deploymentSteps: Migration = {
+const buildSteps: Migration = {
   version: 6,
   description: "deployments: nullable steps JSON column (build phase list)",
   up(db) {
@@ -389,7 +389,7 @@ const deploymentSteps: Migration = {
  * Same nullable-column shape again: existing rows honestly read back `null`
  * — an upload has no commit, and older builds never captured a message.
  */
-const deploymentCommitMessage: Migration = {
+const buildCommitMessage: Migration = {
   version: 7,
   description: "deployments: nullable commit_message column (built commit's subject line)",
   up(db) {
@@ -403,7 +403,7 @@ const deploymentCommitMessage: Migration = {
  * every build before this migration published files. `server_start` is a
  * JSON array, nullable for the same reason `steps` is.
  */
-const deploymentServe: Migration = {
+const buildServe: Migration = {
   version: 8,
   description: "deployments: serve mode column and server_start JSON column",
   up(db) {
@@ -417,7 +417,7 @@ const deploymentServe: Migration = {
  * its checkout (codex round 39). Nullable: `NULL` is the checkout root,
  * which is true of every row written before this migration.
  */
-const deploymentServerCwd: Migration = {
+const buildServerCwd: Migration = {
   version: 9,
   description: "deployments: server_cwd column",
   up(db) {
@@ -431,7 +431,7 @@ const deploymentServerCwd: Migration = {
  * activated, which boot's checkout reconcile treats as "keep only if it is
  * the current active deployment".
  */
-const deploymentActivatedAt: Migration = {
+const buildActivatedAt: Migration = {
   version: 10,
   description: "deployments: activated_at column",
   up(db) {
@@ -448,7 +448,7 @@ const deploymentActivatedAt: Migration = {
  * after this is one the Viewer was killed in the middle of activating,
  * which boot marks failed (`reconcileActivations`).
  */
-const deploymentActivationBackfill: Migration = {
+const buildActivationBackfill: Migration = {
   version: 11,
   description: "deployments: stamp every pre-existing deployed row as activated",
   up(db) {
@@ -470,7 +470,7 @@ const deploymentActivationBackfill: Migration = {
  * deployment" rule; SQLite treats `NULL`s as distinct, so mentions are
  * unaffected by it.
  */
-const deploymentFailures: Migration = {
+const buildFailures: Migration = {
   version: 12,
   description: "deployments: starter and failure reason; notification_outbox: a second kind of email",
   up(db) {
@@ -502,7 +502,7 @@ const deploymentFailures: Migration = {
 }
 
 /** Working versions: one person's current files on one branch, and their history. */
-const workingVersions: Migration = {
+const drafts: Migration = {
   version: 13,
   description: "working_versions and working_version_entries",
   up(db) {
@@ -533,7 +533,7 @@ const workingVersions: Migration = {
 }
 
 /** Whether a person still has the branch of a working version checked out. */
-const workingVersionCheckedOut: Migration = {
+const draftCheckedOut: Migration = {
   version: 14,
   description: "working_versions.checked_out",
   up(db) {
@@ -550,7 +550,7 @@ const workingVersionCheckedOut: Migration = {
  * starts at the newest one's commit, so opening the project builds only what
  * was pushed since.
  */
-const deploymentBranches: Migration = {
+const buildBranches: Migration = {
   version: 15,
   description: "deployments.branch, project_branches, project_repo_configs.starting_branches",
   up(db) {
@@ -586,7 +586,7 @@ const dropAutoDeploy: Migration = {
 }
 
 /** Names the branch a person synced last, also when nothing had changed there. */
-const workingVersionSyncedAt: Migration = {
+const draftSyncedAt: Migration = {
   version: 17,
   description: "working_versions.synced_at",
   up(db) {
@@ -595,7 +595,7 @@ const workingVersionSyncedAt: Migration = {
 }
 
 /** A project can get another repo. Work from before it belongs to the repo that the project has now. */
-const workingVersionRepo: Migration = {
+const draftRepo: Migration = {
   version: 18,
   description: "working_versions.repo",
   up(db) {
@@ -620,7 +620,7 @@ const commentBranch: Migration = {
 }
 
 /** A person's clones share a version, and each can have a problem of its own. A clone says its problem again at every sync. */
-const workingVersionProblems: Migration = {
+const draftProblems: Migration = {
   version: 20,
   description: "working_versions.problems, one for each clone",
   up(db) {
@@ -635,7 +635,7 @@ const workingVersionProblems: Migration = {
  * What an entry in History says, and the commit its changed lines are counted
  * from. Entries that changed no file are no longer kept.
  */
-const workingVersionEntryWords: Migration = {
+const draftEntryWords: Migration = {
   version: 21,
   description: "working_version_entries.base_sha, said, is_stopped",
   up(db) {
@@ -652,7 +652,7 @@ const workingVersionEntryWords: Migration = {
  * One Claude turn is one entry, however often it synced. Its commit moves while
  * the turn goes on, so an entry needs a name of its own.
  */
-const workingVersionEntryId: Migration = {
+const draftEntryId: Migration = {
   version: 22,
   description: "working_version_entries.id",
   up(db) {
@@ -679,24 +679,24 @@ export const MIGRATIONS: Migration[] = [
   instanceMembershipTables,
   projectAccessTriState,
   signInTokenIndexes,
-  deploymentWarnings,
-  deploymentSteps,
-  deploymentCommitMessage,
-  deploymentServe,
-  deploymentServerCwd,
-  deploymentActivatedAt,
-  deploymentActivationBackfill,
-  deploymentFailures,
-  workingVersions,
-  workingVersionCheckedOut,
-  deploymentBranches,
+  buildWarnings,
+  buildSteps,
+  buildCommitMessage,
+  buildServe,
+  buildServerCwd,
+  buildActivatedAt,
+  buildActivationBackfill,
+  buildFailures,
+  drafts,
+  draftCheckedOut,
+  buildBranches,
   dropAutoDeploy,
-  workingVersionSyncedAt,
-  workingVersionRepo,
+  draftSyncedAt,
+  draftRepo,
   commentBranch,
-  workingVersionProblems,
-  workingVersionEntryWords,
-  workingVersionEntryId,
+  draftProblems,
+  draftEntryWords,
+  draftEntryId,
 ]
 
 /**

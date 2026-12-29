@@ -9,7 +9,7 @@ import { describeStatus } from "./status"
 import type { ConflictChoice } from "./sync"
 
 const CONFLICT_FLAGS: [flag: string, keep: ConflictChoice][] = [
-  ["--keep-laptop", "laptop"],
+  ["--keep-local", "local"],
   ["--keep-desde", "desde"],
 ]
 
@@ -88,14 +88,14 @@ async function main(): Promise<void> {
       return
     case "sync": {
       const keep = CONFLICT_FLAGS.filter(([flag]) => args.includes(flag)).map(([, side]) => side)
-      if (keep.length > 1) throw new Error("Choose one: --keep-laptop or --keep-desde.")
+      if (keep.length > 1) throw new Error("Choose one: --keep-local or --keep-desde.")
       const last = await runSync({
         repo: cwd,
         kind: "claude",
         inTurn: true,
         session: process.env.CLAUDE_CODE_SESSION_ID,
         keep: keep[0],
-        choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-laptop") ? "keep-laptop" : undefined,
+        choice: args.includes("--bring-in") ? "bring-in" : args.includes("--start-from-local") ? "keep-local" : undefined,
       })
       console.log(JSON.stringify(last?.outcome ?? { state: "running" }, null, 2))
       console.log(last ? (messageFor(last) ?? "Synced.") : "Another sync is running.")

@@ -17,7 +17,7 @@ import {
 import type { SyncProblemText } from "@/lib/sync-problem"
 import { failureMessage, fetchJson } from "../api-client"
 import { readClosedSyncNotes, saveClosedSyncNotes } from "./closed-sync-notes"
-import { versionNotice, type WorkingVersionSummary } from "./working-versions"
+import { draftNotice, type DraftSummary } from "./drafts"
 
 /** "2:32 PM", with the day in front when it was not today. */
 export function clock(iso: string, now = new Date()): string {
@@ -77,20 +77,20 @@ function SyncProblemNote({ problem: { heading, text, files, fix } }: { problem: 
 
 const never = (): (() => void) => () => undefined
 
-export interface VersionNoticeProps {
-  version: WorkingVersionSummary
+export interface DraftNoticeProps {
+  version: DraftSummary
   /** The page in the prototype's place says that it starts. */
   frameSaysStarting?: boolean
   className?: string
 }
 
-export function VersionNotice({ version, frameSaysStarting, className }: VersionNoticeProps) {
+export function DraftNotice({ version, frameSaysStarting, className }: DraftNoticeProps) {
   const [log, setLog] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The server doesn't know the reader's time zone, so only the browser writes a time.
   const inBrowser = useSyncExternalStore(never, () => true, () => false)
   const [closed, setClosed] = useState(() => readClosedSyncNotes(version.id))
-  const notice = inBrowser ? versionNotice(version, clock, { frameSaysStarting, closed }) : null
+  const notice = inBrowser ? draftNotice(version, clock, { frameSaysStarting, closed }) : null
 
   function closeNote(problemId: string): void {
     // Another tab may have closed a note too. A problem that is over never comes back under its id.
@@ -114,7 +114,7 @@ export function VersionNotice({ version, frameSaysStarting, className }: Version
   if (notice === null) return null
   if (typeof notice !== "string") {
     return (
-      <Callout className={className} tone="warning" onDismiss={() => closeNote(notice.id)} data-testid="version-notice">
+      <Callout className={className} tone="warning" onDismiss={() => closeNote(notice.id)} data-testid="draft-notice">
         <SyncProblemNote problem={notice} />
       </Callout>
     )
@@ -122,7 +122,7 @@ export function VersionNotice({ version, frameSaysStarting, className }: Version
   const failed = !version.waitingForMemory && (version.installFailed !== null || version.process.state === "crashed")
   const hasOpenProblem = version.problems.some(({ id }) => !closed.includes(id))
   return (
-    <Callout className={className} tone={failed || hasOpenProblem ? "warning" : "info"} data-testid="version-notice">
+    <Callout className={className} tone={failed || hasOpenProblem ? "warning" : "info"} data-testid="draft-notice">
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 break-words">{notice}</span>
         {failed ? (

@@ -8,10 +8,10 @@ import { duration } from "../../server/serve/memory-wait"
 import type { PausedFor } from "../../server/serve/process-state"
 
 /** The id stays the same while a computer goes on reporting the same problem. */
-export type VersionProblem = SyncProblem & { id: string }
+export type DraftProblem = SyncProblem & { id: string }
 
 /** One working version, as `GET /api/v1/projects/:id/live/branches` sends it. */
-export interface WorkingVersionSummary {
+export interface DraftSummary {
   id: string
   branch: string
   owner: { id: string; name: string }
@@ -20,7 +20,7 @@ export interface WorkingVersionSummary {
   commitsToPull: number
   updatedAt: string
   /** One for each computer whose sync has a problem, the newest first. */
-  problems: VersionProblem[]
+  problems: DraftProblem[]
   process: { state: string }
   waitingForMemory: boolean
   /** Null when it isn't paused, and when the server doesn't know why. */
@@ -30,7 +30,7 @@ export interface WorkingVersionSummary {
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`
 
-export function describeChanges(version: Pick<WorkingVersionSummary, "uncommittedFiles" | "unpushedCommits" | "commitsToPull">): string {
+export function describeChanges(version: Pick<DraftSummary, "uncommittedFiles" | "unpushedCommits" | "commitsToPull">): string {
   const parts: string[] = []
   if (version.uncommittedFiles > 0) parts.push(count(version.uncommittedFiles, "uncommitted file"))
   if (version.unpushedCommits > 0) parts.push(count(version.unpushedCommits, "unpushed commit"))
@@ -48,7 +48,7 @@ const SHORT_PROBLEMS: Record<string, string> = {
 }
 
 /** What the menu says about the reader's own work: what is wrong with the sync, or what is not on GitHub yet. */
-export function versionSummary(version: WorkingVersionSummary): string {
+export function draftSummary(version: DraftSummary): string {
   const [newest] = version.problems
   if (newest) return SHORT_PROBLEMS[newest.state] ?? "The last sync failed"
   return describeChanges(version) || "No changes yet"
@@ -77,8 +77,8 @@ function pausedText(pausedFor: PausedFor | null): string {
 }
 
 /** What the page should say about this version, or null when there is nothing to say. */
-export function versionNotice(
-  version: WorkingVersionSummary,
+export function draftNotice(
+  version: DraftSummary,
   time: (iso: string) => string,
   { frameSaysStarting = false, closed = [] }: {
     /** The page in the prototype's place says that it starts. */
@@ -101,8 +101,8 @@ export function versionNotice(
   return problem ? { id: problem.id, ...syncProblemText(problem, "page") } : null
 }
 
-export interface WorkingVersionList {
-  versions: WorkingVersionSummary[]
+export interface DraftList {
+  versions: DraftSummary[]
   /** Why this project can't have any here, in the server's words. */
   unavailable: string | null
   /** What the project's own link shows. */
@@ -119,13 +119,13 @@ export interface WorkingVersionList {
  * allows about six open connections to one address, all tabs together, and the
  * project page already holds two. Only an open menu needs a third.
  */
-export function useWorkingVersions(projectId: string, follow = true): WorkingVersionList | null {
-  const [versions, setVersions] = useState<WorkingVersionList | null>(null)
+export function useDrafts(projectId: string, follow = true): DraftList | null {
+  const [versions, setVersions] = useState<DraftList | null>(null)
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/live/branches`)
-    source.addEventListener("versions", (event) => {
-      setVersions(JSON.parse((event as MessageEvent<string>).data) as WorkingVersionList)
+    source.addEventListener("drafts", (event) => {
+      setVersions(JSON.parse((event as MessageEvent<string>).data) as DraftList)
       if (!follow) source.close()
     })
     return () => source.close()

@@ -22,7 +22,7 @@ import { loadConfig } from "../config"
 // shape — so building it as the real type is what keeps `prototypeListeners`
 // genuinely present rather than merely assigned to an optional field.
 import type { AppDeps } from "../create-app"
-import { createApp, createTestPrototypeListeners, idleWorkingVersions, nullPrototypeProcesses } from "../__tests__/test-app"
+import { createApp, createTestPrototypeListeners, idleDrafts, nullPrototypeProcesses } from "../__tests__/test-app"
 import { createSwappableApp } from "../__tests__/swappable-app"
 import { tmpViewerDataDir } from "../__tests__/test-config"
 import { testGithubRuntime } from "../__tests__/test-github-runtime"
@@ -574,10 +574,10 @@ describe("prototype-host scoping in the real app", () => {
   function assetsWith(files: Record<string, StoredAsset>): AssetStore {
     return {
       async put() {},
-      async get(_deploymentId, relPath) {
+      async get(_buildId, relPath) {
         return files[relPath] ?? null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
   }
 
@@ -588,13 +588,13 @@ describe("prototype-host scoping in the real app", () => {
       name: "acme",
       access: "public-link",
     })
-    const deployment = await storage.createDeployment({
+    const build = await storage.createBuild({
       projectId: project.id,
       status: "deployed",
     })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets: assetsWith({ "index.html": html("<!doctype html><h1>prototype</h1>") }),
       config: loadConfig({
@@ -807,11 +807,11 @@ describe("prototype-host scoping in the real app", () => {
 
   it("leaves the byte-identical 404 for an unreadable project intact", async () => {
     const locked = await storage.createProject({ slug: "locked", name: "L", access: "invited" })
-    const deployment = await storage.createDeployment({
+    const build = await storage.createBuild({
       projectId: locked.id,
       status: "deployed",
     })
-    await storage.updateProject(locked.id, { activeDeploymentId: deployment.id })
+    await storage.updateProject(locked.id, { activeBuildId: build.id })
 
     const missing = await request(stable.app).get("/").set("Host", `nosuchslug.${DOMAIN}:3100`)
     const unreadable = await request(stable.app).get("/").set("Host", `locked.${DOMAIN}:3100`)
@@ -848,18 +848,18 @@ describe("a server prototype on a subdomain takes writes (task 8b)", () => {
     const childPort = (child.address() as AddressInfo).port
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "srv", name: "srv", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-    await storage.updateDeployment(deployment.id, { serve: "server", serverStart: ["node", "x.js"] })
+    const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
+    await storage.updateBuild(build.id, { serve: "server", serverStart: ["node", "x.js"] })
     const assets: AssetStore = {
       async put() {},
       async get() {
         return null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets,
       config: loadConfig({
@@ -1011,20 +1011,20 @@ describe("prototype-origin host scoping in the real app (VIEWER_PROTOTYPE_ORIGIN
   function assetsWith(files: Record<string, StoredAsset>): AssetStore {
     return {
       async put() {},
-      async get(_deploymentId, relPath) {
+      async get(_buildId, relPath) {
         return files[relPath] ?? null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
   }
 
   beforeEach(async () => {
     storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "acme", name: "acme", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets: assetsWith({ "index.html": html("<!doctype html><head></head><h1>prototype</h1>") }),
       config: loadConfig({

@@ -5,20 +5,20 @@
  *
  * Storage can be blocked. The note then stays closed until a reload.
  */
-const keyFor = (versionId: string): string => `desde:closed-sync-notes:${versionId}`
+const keyFor = (draftId: string): string => `desde:closed-sync-notes:${draftId}`
 
-export function readClosedSyncNotes(versionId: string): string[] {
+export function readClosedSyncNotes(draftId: string): string[] {
   try {
-    const saved = typeof window === "undefined" ? null : window.localStorage.getItem(keyFor(versionId))
+    const saved = typeof window === "undefined" ? null : window.localStorage.getItem(keyFor(draftId))
     return saved === null ? [] : (JSON.parse(saved) as string[])
   } catch {
     return []
   }
 }
 
-export function saveClosedSyncNotes(versionId: string, closed: string[]): void {
+export function saveClosedSyncNotes(draftId: string, closed: string[]): void {
   try {
-    window.localStorage.setItem(keyFor(versionId), JSON.stringify(closed))
+    window.localStorage.setItem(keyFor(draftId), JSON.stringify(closed))
   } catch {
     // Closed for this visit only.
   }

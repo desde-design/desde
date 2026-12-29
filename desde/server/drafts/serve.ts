@@ -24,24 +24,24 @@ import {
 } from "../serve"
 import type { StorageAdapter } from "../shared/storage/types"
 import type { RunnerLauncher } from "./runner-launcher"
-import type { WorkingVersions } from "./service"
+import type { Drafts } from "./service"
 import { unsupportedReason } from "./unsupported"
-import { versionIdFromLabel } from "./version-id"
-import { readVersionKey } from "./version-key"
+import { draftIdFromLabel } from "./draft-id"
+import { readDraftKey } from "./draft-key"
 
-export interface WorkingVersionServeDeps {
+export interface DraftServeDeps {
   config: ViewerConfig
   storage: Pick<StorageAdapter, "getUser">
-  versions: WorkingVersions
+  versions: Drafts
   launcher: RunnerLauncher
   bridgeScript: string
   bridgeVersion: string
   resolveShellOrigin: (req: Request) => string
 }
 
-export function versionIdFromHost(host: string | undefined, serveDomain: string | null): string | null {
+export function draftIdFromHost(host: string | undefined, serveDomain: string | null): string | null {
   const label = slugFromHost(host, serveDomain)?.slug
-  return label === undefined ? null : versionIdFromLabel(label)
+  return label === undefined ? null : draftIdFromLabel(label)
 }
 
 function pageKey(req: IncomingMessage, secure: boolean): { key: string | null; fromAddress: boolean } {
@@ -51,19 +51,19 @@ function pageKey(req: IncomingMessage, secure: boolean): { key: string | null; f
 }
 
 /** The access check for a page load and for a live-reload connection. It is the same one. */
-async function openAs(deps: WorkingVersionServeDeps, req: IncomingMessage, versionId: string) {
+async function openAs(deps: DraftServeDeps, req: IncomingMessage, draftId: string) {
   const secret = deps.config.sessionSecret
   const { key, fromAddress } = pageKey(req, isSecurePublicUrl(deps.config.publicUrl))
-  const opener = secret && key ? readVersionKey({ secret, versionId, key }) : null
+  const opener = secret && key ? readDraftKey({ secret, draftId, key }) : null
   const user = opener === null ? null : await deps.storage.getUser(opener.userId)
-  const found = await deps.versions.readable(user, versionId)
+  const found = await deps.versions.readable(user, draftId)
   // An old key says "reload" only to a person for whom that helps.
   if (found && opener?.expired) return "expired"
   return found ? { ...found, setCookie: fromAddress ? key : null } : null
 }
 
 /** `'self'` does not cover live-reload connections in every browser, so the address is named. */
-export function workingVersionCsp(prototypeCsp: string | null, shellOrigin: string, host: string): string | null {
+export function draftCsp(prototypeCsp: string | null, shellOrigin: string, host: string): string | null {
   const base = resolveIsolatedOriginServerCsp(prototypeCsp, shellOrigin)
   return prototypeCsp === null && base !== null
     ? base.replace("connect-src 'self'", `connect-src 'self' ws://${host} wss://${host}`)
@@ -87,17 +87,17 @@ function isPageLoad(req: Request): boolean {
   return req.method === "GET" && /\btext\/html\b/.test(req.get("accept") ?? "")
 }
 
-export async function serveWorkingVersion(
-  deps: WorkingVersionServeDeps,
+export async function serveDraft(
+  deps: DraftServeDeps,
   req: Request,
   res: Response,
-  versionId: string,
+  draftId: string,
   /** A local address opened for one person's own machine needs no key. */
   opts: { local?: boolean } = {},
 ): Promise<void> {
   const shellOrigin = deps.resolveShellOrigin(req)
   const host = req.headers.host ?? ""
-  const csp = workingVersionCsp(deps.config.prototypeCsp, shellOrigin, host)
+  const csp = draftCsp(deps.config.prototypeCsp, shellOrigin, host)
   const send = (status: number, type: string, body: string): void => {
     res.status(status).type(type)
     res.setHeader("X-Content-Type-Options", "nosniff")
@@ -107,7 +107,7 @@ export async function serveWorkingVersion(
   }
   const sendPage = (status: number, page: PrototypePage): void => 
     sendPrototypePage(res, status, page, { csp, ownPolicy: deps.config.prototypeCsp })
-  const found = opts.local ? await deps.versions.local(versionId) : await openAs(deps, req, versionId)
+  const found = opts.local ? await deps.versions.local(draftId) : await openAs(deps, req, draftId)
   if (found === "expired") return sendPage(401, EXPIRED)
   if (!found) return send(404, "text/plain", "Prototype not found")
   if (req.path === `/${bridgeAssetRelPath(deps.bridgeVersion)}`) return send(200, "application/javascript", deps.bridgeScript)
@@ -119,12 +119,12 @@ export async function serveWorkingVersion(
       ? `${capabilityCookieName(secure)}=${encodeURIComponent(key)}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
       : undefined
   const { launcher } = deps
-  const status = launcher.status(versionId)
+  const status = launcher.status(draftId)
   if (status.state !== "running") {
     // Only opening the page starts it, and a page that waits. A forgotten tab that checks for its server must not.
     if (!isPageLoad(req) && !isAsking(req)) return send(503, "text/plain", "Paused")
     if (setCookie) res.append("Set-Cookie", setCookie)
-    const unsupported = status.state === "crashed" ? unsupportedReason(launcher.log(versionId)) : null
+    const unsupported = status.state === "crashed" ? unsupportedReason(launcher.log(draftId)) : null
     if (unsupported !== null) {
       return sendPage(200, { title: "Not available", text: `This prototype can't run live yet. ${unsupported}` })
     }
@@ -141,11 +141,11 @@ export async function serveWorkingVersion(
     }
     return sendPage(503, STARTING)
   }
-  const runner = launcher.address(versionId)
+  const runner = launcher.address(draftId)
   if (!runner) return sendPage(503, STARTING)
   if (isAsking(req)) return answerReady(res)
-  if (isPageLoad(req)) launcher.touch(versionId)
-  await launcher.withLease(versionId, () =>
+  if (isPageLoad(req)) launcher.touch(draftId)
+  await launcher.withLease(draftId, () =>
     proxyToProcess(req, res, {
       port: runner.port,
       runner,
@@ -160,34 +160,34 @@ export async function serveWorkingVersion(
 }
 
 /** Answers `wv-<id>.<serve domain>`. Mounted before the project addresses. */
-export function createWorkingVersionRoute(deps: WorkingVersionServeDeps): RequestHandler {
+export function createDraftRoute(deps: DraftServeDeps): RequestHandler {
   const serveDomain = effectiveServeDomain(deps.config)
   return (req, res, next) => {
-    const versionId = versionIdFromHost(req.headers.host, serveDomain)
-    if (versionId === null) return next()
-    serveWorkingVersion(deps, req, res, versionId).catch(next)
+    const draftId = draftIdFromHost(req.headers.host, serveDomain)
+    if (draftId === null) return next()
+    serveDraft(deps, req, res, draftId).catch(next)
   }
 }
 
 /** The same page on a local address of its own, for browsers that can't open `.localhost` names. */
-export function createLocalWorkingVersion(deps: WorkingVersionServeDeps, versionId: string): RequestHandler {
+export function createLocalDraft(deps: DraftServeDeps, draftId: string): RequestHandler {
   return (req, res, next) => {
-    serveWorkingVersion(deps, req, res, versionId, { local: true }).catch(next)
+    serveDraft(deps, req, res, draftId, { local: true }).catch(next)
   }
 }
 
-export async function upgradeWorkingVersion(
-  deps: WorkingVersionServeDeps,
-  versionId: string,
+export async function upgradeDraft(
+  deps: DraftServeDeps,
+  draftId: string,
   req: IncomingMessage,
   socket: Duplex,
   head: Buffer,
   opts: { local?: boolean } = {},
 ): Promise<void> {
   if (!sameOrigin(req.headers)) return refuseUpgrade(socket, 403, "Forbidden")
-  const found = opts.local ? await deps.versions.local(versionId) : await openAs(deps, req, versionId)
+  const found = opts.local ? await deps.versions.local(draftId) : await openAs(deps, req, draftId)
   if (!found || found === "expired") return refuseUpgrade(socket, 404, "Not Found")
-  const runner = deps.launcher.address(versionId)
+  const runner = deps.launcher.address(draftId)
   if (!runner) return refuseUpgrade(socket, 503, "Service Unavailable")
   tunnelUpgrade(req, socket, head, runner, childPathFor(req.url ?? "/"))
 }
@@ -198,15 +198,15 @@ export async function upgradeWorkingVersion(
  * listens. Next must not see the others: it closes a socket whose path is also
  * one of its pages, and `/` is one.
  */
-export function attachWorkingVersionUpgrades(server: Server, shell: EventEmitter, deps: WorkingVersionServeDeps): void {
+export function attachDraftUpgrades(server: Server, shell: EventEmitter, deps: DraftServeDeps): void {
   const serveDomain = effectiveServeDomain(deps.config)
   server.on("upgrade", (req, socket, head) => {
-    const versionId = versionIdFromHost(req.headers.host, serveDomain)
-    if (versionId === null) {
+    const draftId = draftIdFromHost(req.headers.host, serveDomain)
+    if (draftId === null) {
       if (!shell.emit("upgrade", req, socket, head)) refuseUpgrade(socket, 404, "Not Found")
       return
     }
-    upgradeWorkingVersion(deps, versionId, req, socket, head).catch((error: unknown) => {
+    upgradeDraft(deps, draftId, req, socket, head).catch((error: unknown) => {
       console.error("[viewer] live reload:", error)
       refuseUpgrade(socket, 500, "Internal Server Error")
     })

@@ -2,7 +2,7 @@ import type { ReadContext } from "../auth"
 import { projectAtBranch } from "../branches"
 import type { Project, StorageAdapter, StoredComment } from "../shared/storage/types"
 
-/** As long as a branch may be when the laptop syncs one. */
+/** As long as a branch may be when the local computer syncs one. */
 const MAX_BRANCH_CHARS = 250
 
 /**
@@ -57,7 +57,7 @@ export async function commentAccess(
     async openBranch(branch) {
       if (branch === undefined || main === undefined || branch === main) return null
       if (branch === "" || branch.length > MAX_BRANCH_CHARS) return undefined
-      // A branch the server doesn't know can still be this person's own, on their laptop.
+      // A branch the server doesn't know can still be this person's own, on their computer.
       return ctx.user !== null || (await isPushed(branch)) ? branch : undefined
     },
     async list(branch) {

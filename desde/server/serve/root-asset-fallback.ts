@@ -142,7 +142,7 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
         const { slug, capability } = refererSlugAndCapability(referer)
         if (slug) {
           const project = await projectAtAddress(deps.storage, slug)
-          if (project?.activeDeploymentId) {
+          if (project?.activeBuildId) {
             // Two ways to authorize the redirect, and they cover two
             // different clients:
             //
@@ -170,12 +170,12 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
                 token: capability,
                 secret: deps.config.sessionSecret,
                 slug,
-                deploymentId: project.activeDeploymentId,
+                buildId: project.activeBuildId,
               })
             const authorized =
               capabilityOk ||
               (await canReadProject(await getCtx(), project, membership, await getPolicy()))
-            if (authorized && (await safeHas(deps.assets, project.activeDeploymentId, relPath))) {
+            if (authorized && (await safeHas(deps.assets, project.activeBuildId, relPath))) {
               return redirect(project.slug, capabilityOk ? capability : null)
             }
           }
@@ -188,10 +188,10 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
       //    root-level assets, e.g. /favicon.ico).
       if (relPath.includes("/")) {
         for (const project of await deps.storage.listProjects()) {
-          if (!project.activeDeploymentId) continue
+          if (!project.activeBuildId) continue
           const ctx = await getCtx()
           if (!(await canReadProject(ctx, project, membership, await getPolicy()))) continue
-          if (await safeHas(deps.assets, project.activeDeploymentId, relPath)) {
+          if (await safeHas(deps.assets, project.activeBuildId, relPath)) {
             return redirect(project.slug, null)
           }
         }
@@ -239,9 +239,9 @@ function refererSlugAndCapability(referer: string): {
 }
 
 /** True if the deployment has the file; unsafe paths count as a miss. */
-async function safeHas(assets: AssetStore, deploymentId: string, relPath: string): Promise<boolean> {
+async function safeHas(assets: AssetStore, buildId: string, relPath: string): Promise<boolean> {
   try {
-    return (await assets.get(deploymentId, relPath)) !== null
+    return (await assets.get(buildId, relPath)) !== null
   } catch (error) {
     if (error instanceof UnsafePathError) return false
     throw error

@@ -139,7 +139,7 @@ export type PrototypeLoopbackHost = "127.0.0.1" | "[::1]" | "localhost"
  *
  * This is keyed on `bindAllInterfaces` and NOT on whether a port range is
  * merely configured: an operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a
- * laptop that is not a container, and there the listener binds the loopback
+ * local computer that is not a container, and there the listener binds the loopback
  * address it was asked for, not the wildcard — `[::1]` answers fine, so
  * there is nothing to avoid.
  *
@@ -333,7 +333,7 @@ export type PrototypeProcessStatus = ProcessStatus
  * `deploymentId` names which deployment the body was computed against, on
  * every mode — see `PrototypeDeployment` below.
  */
-export type PrototypeOriginResponse = PrototypeDeployment &
+export type PrototypeOriginResponse = PrototypeBuild &
   (
     | {
         mode: "loopback"
@@ -348,7 +348,7 @@ export type PrototypeOriginResponse = PrototypeDeployment &
         mode: "loopback"
         origin: null
         capabilityRequired: false
-        reason: "no-deployment"
+        reason: "no-build"
         serve: "static"
         range: { from: number; to: number } | null
         bridgeAssetPath: string
@@ -392,8 +392,8 @@ export type PrototypeOriginResponse = PrototypeDeployment &
  * names no deployment then parses to exactly the object it did before this
  * field existed, which is what keeps an older server's answer readable.
  */
-interface PrototypeDeployment {
-  deploymentId?: string
+interface PrototypeBuild {
+  buildId?: string
 }
 
 /**
@@ -437,7 +437,7 @@ interface PrototypeDeployment {
  * a prototype (`!hostIsPrototype` — the second half of the same defect, on
  * a loopback `publicUrl` with a serve domain configured for local dev), AND
  * `publicUrl`'s own hostname is already a loopback spelling (the
- * zero-config laptop case this whole per-request lookup exists for in the
+ * zero-config local computer case this whole per-request lookup exists for in the
  * first place — see the module header's "Why `shellOrigin` is computed per
  * request, not once at boot"). Whenever any of those three is false,
  * `shellOrigin` is `publicUrl` itself and the mode is decided from
@@ -468,7 +468,7 @@ export function resolveOrigins(input: {
    * This exists for the Docker/remote case: a container reached through a
    * published port (`docker run -p 3100:3100`) with a default loopback
    * `publicUrl` looks, from every other input here, exactly like the
-   * zero-config laptop case that loopback mode is FOR. The difference is
+   * zero-config local computer case that loopback mode is FOR. The difference is
    * invisible to this function — it has no way to know it is inside a
    * container — so the caller has to say so. When `false`, a shell that
    * would otherwise get "loopback" downgrades to "fallback" instead: no
@@ -499,11 +499,11 @@ export function resolveOrigins(input: {
    * an IPv6 prototype origin would refuse the browser's connection.
    * `pairedLoopbackHost` takes the fact and does the rest; see its own doc
    * comment. Optional so the callers that only read `shellOrigin` or `mode`
-   * need no edit — absent reads as `false`, which is the laptop case and the
+   * need no edit — absent reads as `false`, which is the local computer case and the
    * behaviour every one of them had before.
    *
    * Deliberately NOT derived from whether a port range is configured: an
-   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a laptop that is not a
+   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a computer that is not a
    * container, and there the listener binds the loopback address it was
    * asked for, so `[::1]` is fine to offer.
    */

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { failureMessage, fetchJson } from "../api-client"
-import type { DeploymentWarning } from "../build-log-utils"
+import type { BuildWarning } from "../build-log-utils"
 
 /**
  * The subset of `ProjectView` (`projects/routes.ts`) the review
@@ -20,14 +20,14 @@ import type { DeploymentWarning } from "../build-log-utils"
  */
 export interface ProjectDetail {
   /** Which deployment is actually being served — the "Live" marker keys on it. */
-  activeDeploymentId?: string | null
-  activeDeployment?: {
+  activeBuildId?: string | null
+  activeBuild?: {
     status: "building" | "deployed" | "failed"
     createdAt: string
     /** Deploy-time warnings — see the server's `ActiveDeploymentView.warnings`
      * for why these, unlike `commitSha`/`buildLog`, go to every reader. The
      * shell renders the root-absolute one above the rail tabs. */
-    warnings?: DeploymentWarning[] | null
+    warnings?: BuildWarning[] | null
   } | null
   repoConfig?: {
     owner: string

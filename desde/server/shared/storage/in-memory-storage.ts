@@ -4,15 +4,15 @@ import {
   MAX_BUILD_LOG_BYTES,
   appendBounded,
   INTERRUPTED_BUILD_LOG_LINE,
-  INTERRUPTED_DEPLOYMENT_REASON,
+  INTERRUPTED_BUILD_REASON,
 } from "./log-append"
-import { newVersionId } from "../../drafts"
+import { newDraftId } from "../../drafts"
 import { omitUndefined } from "./patch-utils"
 import type {
   CreateUserInput,
-  Deployment,
-  DeploymentCreateInput,
-  DeploymentUpdatePatch,
+  Build,
+  BuildCreateInput,
+  BuildUpdatePatch,
   DomainRule,
   EnqueueNotificationInput,
   InstanceInvite,
@@ -40,9 +40,9 @@ import type {
   UserInstallations,
   UserProfilePatch,
   UserStatus,
-  WorkingVersion,
-  WorkingVersionEntry,
-  WorkingVersionPatch,
+  Draft,
+  DraftEntry,
+  DraftPatch,
 } from "./types"
 
 /**
@@ -51,7 +51,7 @@ import type {
  */
 export class InMemoryStorage implements StorageAdapter {
   private projects = new Map<string, Project>()
-  private deployments = new Map<string, Deployment>()
+  private builds = new Map<string, Build>()
   private branches: ProjectBranch[] = []
   /** Projects whose repo's branches were noted when it was connected. */
   private startingBranches = new Set<string>()
@@ -156,7 +156,7 @@ export class InMemoryStorage implements StorageAdapter {
       name: input.name,
       repoUrl: input.repoUrl ?? null,
       access: input.access ?? "all-members",
-      activeDeploymentId: null,
+      activeBuildId: null,
       repoConfig: null,
       embeddedId: null,
       createdAt: this.nextTimestamp(),
@@ -191,29 +191,29 @@ export class InMemoryStorage implements StorageAdapter {
     return this.cloneProject(updated)
   }
 
-  async activateDeployment(projectId: string, deploymentId: string): Promise<Deployment> {
+  async activateBuild(projectId: string, buildId: string): Promise<Build> {
     const project = this.projects.get(projectId)
     if (!project) throw new NotFoundError("Project", projectId)
-    const deployment = this.deployments.get(deploymentId)
-    if (!deployment) throw new NotFoundError("Deployment", deploymentId)
-    if (deployment.projectId !== projectId) {
-      throw new Error(`Deployment ${deploymentId} does not belong to project ${projectId}`)
+    const build = this.builds.get(buildId)
+    if (!build) throw new NotFoundError("Build", buildId)
+    if (build.projectId !== projectId) {
+      throw new Error(`Build ${buildId} does not belong to project ${projectId}`)
     }
-    const stamped: Deployment = { ...deployment, activatedAt: this.nextTimestamp() }
-    if (deployment.branch === null || deployment.branch === project.repoConfig?.branch) {
-      this.projects.set(projectId, { ...project, activeDeploymentId: deploymentId })
+    const stamped: Build = { ...build, activatedAt: this.nextTimestamp() }
+    if (build.branch === null || build.branch === project.repoConfig?.branch) {
+      this.projects.set(projectId, { ...project, activeBuildId: buildId })
     }
-    if (deployment.branch !== null) {
-      this.patchBranch(projectId, deployment.branch, { activeDeploymentId: deploymentId })
+    if (build.branch !== null) {
+      this.patchBranch(projectId, build.branch, { activeBuildId: buildId })
     }
-    this.deployments.set(deploymentId, stamped)
+    this.builds.set(buildId, stamped)
     return { ...stamped }
   }
 
   private patchBranch(projectId: string, branch: string, patch: Partial<ProjectBranch>): void {
     const found = this.branches.find((b) => b.projectId === projectId && b.branch === branch)
     if (found) Object.assign(found, patch)
-    else this.branches.push({ id: newVersionId(), projectId, branch, activeDeploymentId: null, lastPushSha: null, ...patch })
+    else this.branches.push({ id: newDraftId(), projectId, branch, activeBuildId: null, lastPushSha: null, ...patch })
   }
 
   async listProjectBranches(projectId: string): Promise<ProjectBranch[]> {
@@ -259,17 +259,17 @@ export class InMemoryStorage implements StorageAdapter {
     this.projects.delete(id)
     this.branches = this.branches.filter((b) => b.projectId !== id)
     this.startingBranches.delete(id)
-    for (const [key, deployment] of this.deployments) {
-      if (deployment.projectId === id) this.deployments.delete(key)
+    for (const [key, build] of this.builds) {
+      if (build.projectId === id) this.builds.delete(key)
     }
     this.comments = this.comments.filter((c) => c.projectId !== id)
     this.participants = this.participants.filter((p) => p.projectId !== id)
     this.outbox = this.outbox.filter((o) => o.projectId !== id)
     this.optouts = this.optouts.filter((opt) => opt.projectId !== id) // keep global optouts (projectId === null)
     this.members = this.members.filter((m) => m.projectId !== id)
-    const gone = new Set([...this.workingVersions.values()].filter((v) => v.projectId === id).map((v) => v.id))
-    for (const versionId of gone) this.workingVersions.delete(versionId)
-    this.workingVersionEntries = this.workingVersionEntries.filter((e) => !gone.has(e.versionId))
+    const gone = new Set([...this.drafts.values()].filter((v) => v.projectId === id).map((v) => v.id))
+    for (const draftId of gone) this.drafts.delete(draftId)
+    this.draftEntries = this.draftEntries.filter((e) => !gone.has(e.draftId))
   }
 
   async setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project> {
@@ -341,8 +341,8 @@ export class InMemoryStorage implements StorageAdapter {
     return found.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }
 
-  async createDeployment(input: DeploymentCreateInput): Promise<Deployment> {
-    const deployment: Deployment = {
+  async createBuild(input: BuildCreateInput): Promise<Build> {
+    const build: Build = {
       id: randomUUID(),
       projectId: input.projectId,
       branch: input.branch ?? null,
@@ -362,30 +362,30 @@ export class InMemoryStorage implements StorageAdapter {
       failureReason: null,
       createdAt: this.nextTimestamp(),
     }
-    this.deployments.set(deployment.id, deployment)
-    return { ...deployment }
+    this.builds.set(build.id, build)
+    return { ...build }
   }
 
-  async getDeployment(id: string): Promise<Deployment | null> {
-    const found = this.deployments.get(id)
+  async getBuild(id: string): Promise<Build | null> {
+    const found = this.builds.get(id)
     return found ? { ...found } : null
   }
 
-  async listDeployments(projectId: string): Promise<Deployment[]> {
-    return [...this.deployments.values()]
+  async listBuilds(projectId: string): Promise<Build[]> {
+    return [...this.builds.values()]
       .filter((d) => d.projectId === projectId)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map((d) => ({ ...d }))
   }
 
-  async getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null> {
+  async getLatestFinishedBuild(projectId: string, branch?: string): Promise<Build | null> {
     const main = this.projects.get(projectId)?.repoConfig?.branch
-    const wanted = (d: Deployment) => (branch === undefined ? d.branch === null || d.branch === main : d.branch === branch)
-    return (await this.listDeployments(projectId)).find((d) => d.status !== "building" && wanted(d)) ?? null
+    const wanted = (d: Build) => (branch === undefined ? d.branch === null || d.branch === main : d.branch === branch)
+    return (await this.listBuilds(projectId)).find((d) => d.status !== "building" && wanted(d)) ?? null
   }
 
-  async appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void> {
-    const d = this.deployments.get(id)
+  async appendBuildLog(id: string, chunk: string, maxBytes: number): Promise<void> {
+    const d = this.builds.get(id)
     if (!d) return
     const next = appendBounded(d.buildLog, chunk, maxBytes)
     if (next === null) return
@@ -394,10 +394,10 @@ export class InMemoryStorage implements StorageAdapter {
 
   async markInterruptedBuildsFailed(): Promise<number> {
     let count = 0
-    for (const d of this.deployments.values()) {
+    for (const d of this.builds.values()) {
       if (d.status !== "building") continue
       d.status = "failed"
-      d.failureReason = INTERRUPTED_DEPLOYMENT_REASON
+      d.failureReason = INTERRUPTED_BUILD_REASON
       // Fix wave 10, item 4: through the same bounded-append path every
       // OTHER write to `buildLog` goes through — a raw `+=` here bypassed
       // `MAX_BUILD_LOG_BYTES` entirely, so a log already at (or near) the cap
@@ -412,29 +412,29 @@ export class InMemoryStorage implements StorageAdapter {
     return count
   }
 
-  async updateDeployment(
+  async updateBuild(
     id: string,
-    patch: DeploymentUpdatePatch,
-  ): Promise<Deployment> {
-    const existing = this.deployments.get(id)
-    if (!existing) throw new NotFoundError("Deployment", id)
-    const updated: Deployment = { ...existing, ...omitUndefined(patch) }
-    this.deployments.set(id, updated)
+    patch: BuildUpdatePatch,
+  ): Promise<Build> {
+    const existing = this.builds.get(id)
+    if (!existing) throw new NotFoundError("Build", id)
+    const updated: Build = { ...existing, ...omitUndefined(patch) }
+    this.builds.set(id, updated)
     return { ...updated }
   }
 
-  async failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment> {
-    const existing = this.deployments.get(id)
-    if (!existing) throw new NotFoundError("Deployment", id)
+  async failBuild(id: string, input: { reason: string; notify: boolean }): Promise<Build> {
+    const existing = this.builds.get(id)
+    if (!existing) throw new NotFoundError("Build", id)
     if (existing.status === "failed") return { ...existing }
-    const failed: Deployment = { ...existing, status: "failed", failureReason: input.reason }
-    this.deployments.set(id, failed)
+    const failed: Build = { ...existing, status: "failed", failureReason: input.reason }
+    this.builds.set(id, failed)
     if (input.notify) {
       this.outbox.push({
         id: randomUUID(),
         projectId: existing.projectId,
         kind: "deployment-failed",
-        deploymentId: id,
+        buildId: id,
         status: "pending",
         createdAt: this.nextTimestamp(),
       })
@@ -1160,12 +1160,12 @@ export class InMemoryStorage implements StorageAdapter {
     this.instanceSettings.set(key, value)
   }
 
-  private workingVersions = new Map<string, WorkingVersion>()
-  private workingVersionEntries: WorkingVersionEntry[] = []
+  private drafts = new Map<string, Draft>()
+  private draftEntries: DraftEntry[] = []
 
-  async createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion> {
+  async createDraft(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<Draft> {
     const now = this.nextTimestamp()
-    const version: WorkingVersion = {
+    const version: Draft = {
       ...input,
       createdAt: now,
       updatedAt: now,
@@ -1176,47 +1176,47 @@ export class InMemoryStorage implements StorageAdapter {
       checkedOut: false,
       syncedAt: null,
     }
-    this.workingVersions.set(input.id, version)
+    this.drafts.set(input.id, version)
     return structuredClone(version)
   }
 
-  async getWorkingVersion(id: string): Promise<WorkingVersion | null> {
-    return structuredClone(this.workingVersions.get(id) ?? null)
+  async getDraft(id: string): Promise<Draft | null> {
+    return structuredClone(this.drafts.get(id) ?? null)
   }
 
-  async listWorkingVersions(projectId: string): Promise<WorkingVersion[]> {
+  async listDrafts(projectId: string): Promise<Draft[]> {
     return structuredClone(
-      [...this.workingVersions.values()]
+      [...this.drafts.values()]
         .filter((version) => version.projectId === projectId)
         .reverse()
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     )
   }
 
-  async updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion> {
-    const current = this.workingVersions.get(id)
-    if (!current) throw new NotFoundError("Working version", id)
+  async updateDraft(id: string, patch: DraftPatch): Promise<Draft> {
+    const current = this.drafts.get(id)
+    if (!current) throw new NotFoundError("Draft", id)
     const next = { ...current, ...omitUndefined(structuredClone(patch)) }
-    this.workingVersions.set(id, next)
+    this.drafts.set(id, next)
     return structuredClone(next)
   }
 
-  async saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void> {
+  async saveDraftEntries(draftId: string, entries: DraftEntry[], gone: string[]): Promise<void> {
     const replaced = new Set([...gone, ...entries.map((entry) => entry.id)])
-    this.workingVersionEntries = [
-      ...this.workingVersionEntries.filter((e) => e.versionId !== versionId || !replaced.has(e.id)),
+    this.draftEntries = [
+      ...this.draftEntries.filter((e) => e.draftId !== draftId || !replaced.has(e.id)),
       ...structuredClone(entries),
     ]
   }
 
-  async getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null> {
-    const found = this.workingVersionEntries.find((e) => e.versionId === versionId && e.id === id)
+  async getDraftEntry(draftId: string, id: string): Promise<DraftEntry | null> {
+    const found = this.draftEntries.find((e) => e.draftId === draftId && e.id === id)
     return found ? structuredClone(found) : null
   }
 
-  async listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]> {
+  async listDraftEntries(draftId: string, limit: number): Promise<DraftEntry[]> {
     return structuredClone(
-      this.workingVersionEntries.filter((entry) => entry.versionId === versionId).reverse().slice(0, limit),
+      this.draftEntries.filter((entry) => entry.draftId === draftId).reverse().slice(0, limit),
     )
   }
 

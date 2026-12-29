@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { formatRelativeSpan } from "@/lib/relative-time"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { asSentence, presentStatus, shortSha, stepDuration, type DeploymentView } from "../build-log-utils"
+import { asSentence, presentStatus, shortSha, stepDuration, type BuildView } from "../build-log-utils"
 
 /**
  * One deployment, opened from its row in the list.
@@ -51,21 +51,21 @@ import { asSentence, presentStatus, shortSha, stepDuration, type DeploymentView 
  * private repo's toolchain. Absent means "not shown to you", so this says
  * that, rather than rendering an empty box.
  */
-export function DeploymentDetailDialog({
-  deployment,
+export function BuildDetailDialog({
+  build,
   isLive,
   onClose,
   onOpenRepoSettings,
 }: {
-  deployment: DeploymentView | null
+  build: BuildView | null
   /** This is the build currently being served. */
   isLive: boolean
   onClose: () => void
   /** Where the commands, branch and output folder are changed. Offered on a failed build. */
   onOpenRepoSettings?: () => void
 }) {
-  if (!deployment) return null
-  const status = presentStatus(deployment.status)
+  if (!build) return null
+  const status = presentStatus(build.status)
 
   /*
     The log opens closed, EXCEPT when the build failed (Mo, 2026-08-28).
@@ -82,18 +82,18 @@ export function DeploymentDetailDialog({
     `building` yet, and in that window the reason is already in the log.
   */
   const buildFailed =
-    deployment.status === "failed" ||
-    (deployment.steps?.some((step) => step.status === "failed") ?? false)
+    build.status === "failed" ||
+    (build.steps?.some((step) => step.status === "failed") ?? false)
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="xl" data-testid="deployment-detail">
+      <DialogContent size="xl" data-testid="build-detail">
         <DialogHeader>
           {/* The commit's own words name the deployment when they exist (Mo,
               2026-08-30); the sha stays as the fallback identity for uploads
               and pre-field builds. */}
           <DialogTitle className="truncate">
-            {deployment.commitMessage ?? `Build ${shortSha(deployment.commitSha)}`}
+            {build.commitMessage ?? `Build ${shortSha(build.commitSha)}`}
           </DialogTitle>
           {/*
             One line, not two (Mo, 2026-08-28). The description used to read
@@ -114,13 +114,13 @@ export function DeploymentDetailDialog({
           <DialogDescription asChild>
             <div className="flex items-center gap-2">
               <StatusPill tone={status.tone} pulse={status.active} className="text-base">
-                {status.label} {formatRelativeSpan(deployment.createdAt)}
+                {status.label} {formatRelativeSpan(build.createdAt)}
               </StatusPill>
               {/* With the commit message carrying the title, the sha still
                   has to live somewhere — it is what you paste into git. */}
-              {deployment.commitMessage && deployment.commitSha ? (
+              {build.commitMessage && build.commitSha ? (
                 <span className="font-mono text-code text-muted-foreground">
-                  {shortSha(deployment.commitSha)}
+                  {shortSha(build.commitSha)}
                 </span>
               ) : null}
               {/* "This is the build being served." went with the merge. It
@@ -136,9 +136,9 @@ export function DeploymentDetailDialog({
           </DialogDescription>
           {/* Above the log, whose last line it also is: the log opens at its
               top, so down there it went unread. */}
-          {buildFailed && deployment.failureReason ? (
+          {buildFailed && build.failureReason ? (
             <p className="text-base break-words" data-testid="failure-reason">
-              {asSentence(deployment.failureReason)}
+              {asSentence(build.failureReason)}
             </p>
           ) : null}
         </DialogHeader>
@@ -146,16 +146,16 @@ export function DeploymentDetailDialog({
         {/* Only for a server deployment — a static one says nothing extra,
             because "a folder of files" is the assumption everything else on
             this dialog already makes. */}
-        {deployment.serve === "server" ? (
+        {build.serve === "server" ? (
           <p className="text-sm text-muted-foreground">
             Runs as a server. The viewer starts it when someone opens the prototype and stops it
             when idle.
           </p>
         ) : null}
 
-        {deployment.steps && deployment.steps.length > 0 ? (
-          <ul className="flex flex-col divide-y rounded-md border" data-testid="deployment-steps">
-            {deployment.steps.map((step) => {
+        {build.steps && build.steps.length > 0 ? (
+          <ul className="flex flex-col divide-y rounded-md border" data-testid="build-steps">
+            {build.steps.map((step) => {
               const duration = stepDuration(step)
               return (
                 <li key={step.name} className="flex items-center gap-2 px-3 py-2">
@@ -182,11 +182,11 @@ export function DeploymentDetailDialog({
           </ul>
         ) : null}
 
-        {deployment.buildLog === undefined ? (
+        {build.buildLog === undefined ? (
           <p className="text-sm text-muted-foreground">
             The build log is only shown to editors and admins.
           </p>
-        ) : deployment.buildLog.length === 0 ? (
+        ) : build.buildLog.length === 0 ? (
           <p className="text-sm text-muted-foreground">This build produced no output.</p>
         ) : (
           <Collapsible defaultOpen={buildFailed} className="group/log flex flex-col gap-2">
@@ -214,7 +214,7 @@ export function DeploymentDetailDialog({
             </CollapsibleTrigger>
             <CollapsibleContent>
               <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted p-2 font-mono text-code whitespace-pre-wrap break-words text-foreground">
-                {deployment.buildLog}
+                {build.buildLog}
               </pre>
             </CollapsibleContent>
           </Collapsible>
@@ -223,7 +223,7 @@ export function DeploymentDetailDialog({
         <DialogFooter>
           {/* `steps` is null for an upload, which has no repository to change.
               A missing reason means this reader cannot change it either. */}
-          {buildFailed && deployment.failureReason && deployment.steps && onOpenRepoSettings ? (
+          {buildFailed && build.failureReason && build.steps && onOpenRepoSettings ? (
             <Button
               variant="outline"
               size="sm"

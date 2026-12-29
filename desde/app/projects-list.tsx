@@ -28,7 +28,7 @@ import { clearUrlParams } from "./github-access-flow"
 import { ProjectRepoPanel } from "./project-repo-panel"
 import { failureMessage, fetchJson } from "./api-client"
 import { prototypeAnonymouslyReadable, prototypeHref } from "./prototype-origin"
-import { projectMetaLine, type ProjectDeploymentState } from "./project-meta-line"
+import { projectMetaLine, type ProjectBuildState } from "./project-meta-line"
 import { useCurrentUser } from "./use-current-user"
 import { canManageProjects } from "./instance-role"
 import type { ProjectAccessValue } from "./project-access-copy"
@@ -46,11 +46,11 @@ export interface ProjectsListProps {
   publicUrl: string
 }
 
-interface ProjectSummary extends ProjectDeploymentState {
+interface ProjectSummary extends ProjectBuildState {
   id: string
   slug: string
   name: string
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   access: ProjectAccessValue
   createdAt: string
   /**
@@ -544,7 +544,7 @@ function ProjectCard({
   onSetUp: () => void
   tint: string
 }) {
-  const deployed = project.activeDeploymentId !== null
+  const deployed = project.activeBuildId !== null
 
   /**
    * `?settings=<id>` opens this card's repo dialog, so the combined

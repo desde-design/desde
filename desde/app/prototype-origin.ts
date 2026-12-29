@@ -108,7 +108,7 @@
  * process, not just this one, and two prototypes served on the SAME
  * loopback host (`localhost` vs `127.0.0.1`, whichever one the shell is
  * NOT using) at different ports share that host's cookie jar with each
- * other. Acceptable on a single-user laptop, where the whole point is
+ * other. Acceptable on a single-user local computer, where the whole point is
  * running someone's own dev tools against their own prototypes — but it is
  * not the same guarantee a `{slug}.{serveDomain}` subdomain gives, where
  * every prototype gets a genuinely distinct registrable host.

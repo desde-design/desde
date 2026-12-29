@@ -23,7 +23,7 @@ function project(overrides: Partial<Project> = {}): Project {
     name: "Acme",
     repoUrl: null,
     access: "all-members",
-    activeDeploymentId: null,
+    activeBuildId: null,
     repoConfig: null,
     embeddedId: null,
     createdAt: "2026-08-07T00:00:00.000Z",
@@ -266,7 +266,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 describe("POST /api/v1/projects/resolve", () => {

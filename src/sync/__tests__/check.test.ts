@@ -17,7 +17,7 @@ import { makeRepo, makeWorld, sync, type World } from "./helpers"
 
 /** `/desde:check` sends the work in the middle of a turn, so that Claude can look at it. Rules R3, R5 and R6. */
 
-const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
+const VERSION = { projectId: "p1", draftId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 const PAGE = "/projects/shop/main"
 const PROTOTYPE = "http://wv-abc.apps.desde.localhost:3100"
 const NO_AGENTS = { background_tasks: [] }
@@ -36,10 +36,10 @@ const hook = (event: string, more: Partial<HookInput> = {}, claudePid = process.
 const write = (text: string, name = "page.txt") => writeFile(join(repo, name), text)
 const run = (session: string | undefined = "s1") => check(repo, session, 2, 20)
 const inDesde = async (name = "page.txt") => (await tryGit(world.store, ["show", `${VERSION.ref}:${name}`])).stdout
-/** The other laptop sends its own work to the same version. */
+/** The other computer sends its own work to the same version. */
 const fromTheOther = async (name: string, text: string) => {
   await writeFile(join(world.b, name), text)
-  await sync(world, world.b, { target: { versionId: VERSION.versionId, gitUrl: world.store, ref: VERSION.ref, authHeader: null }, choice: "bring-in" })
+  await sync(world, world.b, { target: { draftId: VERSION.draftId, gitUrl: world.store, ref: VERSION.ref, authHeader: null }, choice: "bring-in" })
 }
 
 beforeEach(async () => {
@@ -65,7 +65,7 @@ beforeEach(async () => {
   await writeRepoLink(repo, { server: url, projectId: "p1" })
   await writeBranchLink(repo, "main", VERSION)
   await saveToken(url, "secret-token")
-  await git(repo, ["config", "--add", `url.${world.store}.insteadOf`, `${url}/git/${VERSION.versionId}.git`])
+  await git(repo, ["config", "--add", `url.${world.store}.insteadOf`, `${url}/git/${VERSION.draftId}.git`])
   await runSync({ repo, kind: "hand" })
   await hook("UserPromptSubmit")
   asked = []
@@ -157,7 +157,7 @@ describe("no check", () => {
   const FINISH =
     "Finish your turn without looking in Desde. Say in one sentence that you didn't look, and why. Don't run another Desde command, don't change anything to solve this, and don't ask the person to choose. The work stays safe on this computer, and the sync at the end of the turn handles it."
 
-  /** Nothing changed on the laptop, in Desde, or in what Claude Code shows the person. */
+  /** Nothing changed on the local computer, in Desde, or in what Claude Code shows the person. */
   async function expectNoCheck(because: string | RegExp, session = "s1"): Promise<string> {
     const files = async () => [await readFile(join(repo, "page.txt"), "utf8"), await git(repo, ["status", "--porcelain"])]
     const before = [...(await files()), await readRef(world.store, VERSION.ref), await readLast(dir)]
@@ -180,7 +180,7 @@ describe("no check", () => {
     await expectNoCheck("Desde can't be reached")
   })
 
-  it("when the laptop is signed out", async () => {
+  it("when the local computer is signed out", async () => {
     await write("mine")
     process.env.XDG_CONFIG_HOME = await mkdtemp(join(tmpdir(), "desde-config-"))
     await expectNoCheck("Signed out")
@@ -219,7 +219,7 @@ describe("no check", () => {
 
   it("when Desde has older work for a branch that never synced here", async () => {
     await fromTheOther("page.txt", "theirs")
-    await git(repo, ["update-ref", "-d", `refs/desde/shared/${VERSION.versionId}`])
+    await git(repo, ["update-ref", "-d", `refs/desde/shared/${VERSION.draftId}`])
     await write("mine")
     await expectNoCheck("Choose what to keep")
   })
@@ -286,7 +286,7 @@ it("belongs to the turn's one entry", async () => {
   await run()
   await hook("Stop", { ...NO_AGENTS, last_assistant_message: "It is right." })
   await runSync({ repo, kind: "claude" })
-  const log = await git(repo, ["log", "-3", "--format=%(trailers:key=Desde-Turn,valueonly,separator=) %(trailers:key=Desde-Said,valueonly,separator=)", localRef(VERSION.versionId)])
+  const log = await git(repo, ["log", "-3", "--format=%(trailers:key=Desde-Turn,valueonly,separator=) %(trailers:key=Desde-Said,valueonly,separator=)", localRef(VERSION.draftId)])
   const [end, second, first] = log.split("\n").map((line) => line.split(" "))
   expect(end![0]).toMatch(/^[0-9a-f-]{36}$/)
   expect([second![0], first![0]]).toEqual([end![0], end![0]])

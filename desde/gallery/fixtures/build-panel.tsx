@@ -9,9 +9,9 @@ import {
   SAMPLE_REPO_CONFIG,
   SAMPLE_ROOT_ABSOLUTE_WARNING,
   SAMPLE_USER,
-  sampleDeployment,
+  sampleBuild,
 } from "../harness/fixture-data"
-import { ReviewShellFixture, openDeploymentsTab } from "./review-shell"
+import { ReviewShellFixture, openBuildsTab } from "./review-shell"
 import { emitNamedEvent, hasOpenStream } from "../harness/fake-event-source"
 import {
   clickLikeUser,
@@ -63,7 +63,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * it survives `JSON.stringify` as an absent key but reads, in the source, as
  * "there is a log and it is empty".
  */
-function omitBuildLog(d: ReturnType<typeof sampleDeployment>) {
+function omitBuildLog(d: ReturnType<typeof sampleBuild>) {
   const { buildLog: _buildLog, ...rest } = d
   return rest
 }
@@ -112,7 +112,7 @@ function accessRoutes({
     }),
   }
 }
-const DEPLOYMENTS_PATH = `GET /api/v1/projects/${PROJECT_ID}/builds`
+const BUILDS_PATH = `GET /api/v1/projects/${PROJECT_ID}/builds`
 const BUILD_PATH = `POST /api/v1/projects/${PROJECT_ID}/builds`
 
 // Three chunks of the same sample log, split so a streaming fixture can
@@ -178,7 +178,7 @@ function ReadyMarker({ testId }: { testId: string }) {
 }
 
 /** The newest build failed, over an older one that worked. */
-const FAILED_AGAIN = sampleDeployment({ id: "dep-430", status: "failed", buildLog: SAMPLE_FAILED_BUILD_LOG })
+const FAILED_AGAIN = sampleBuild({ id: "dep-430", status: "failed", buildLog: SAMPLE_FAILED_BUILD_LOG })
 
 /**
  * Waits for the builds to load, THEN clicks "Try again", so the busy button
@@ -190,11 +190,11 @@ function StartingFromPopulatedFixture() {
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
+        [BUILDS_PATH]: ok({ builds: [FAILED_AGAIN, sampleBuild()] }),
         [BUILD_PATH]: PENDING,
       }}
       run={async (cancelled) => {
-        await openDeploymentsTab(cancelled)
+        await openBuildsTab(cancelled)
         if (cancelled()) return
         // Waits on the status PILL, not on log text. A finished build no
         // longer renders a log box on the tab (its log is in the row's
@@ -204,7 +204,7 @@ function StartingFromPopulatedFixture() {
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
         const loaded = await waitForElement(() =>
-          document.querySelector('[data-testid^="deployment-dep"]'),
+          document.querySelector('[data-testid^="build-dep"]'),
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
@@ -229,21 +229,21 @@ function ErrorOverPopulatedFixture() {
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
+        [BUILDS_PATH]: ok({ builds: [FAILED_AGAIN, sampleBuild()] }),
         /* Plain words, no status code (Mo, 2026-08-30) — the panel renders a
            server error's prose verbatim, so what this mock says is what the
            reviewer grades. */
         [BUILD_PATH]: fail(502, "Couldn't reach GitHub to start the build. Try again."),
       }}
       run={async (cancelled) => {
-        await openDeploymentsTab(cancelled)
+        await openBuildsTab(cancelled)
         if (cancelled()) return
         // Waits for a deployment ROW, which is the "old content" these two
         // states exist to sit the busy/error state over. The status pill is
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
         const loaded = await waitForElement(() =>
-          document.querySelector('[data-testid^="deployment-dep"]'),
+          document.querySelector('[data-testid^="build-dep"]'),
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
@@ -285,8 +285,8 @@ function LiveTransitionFixture() {
   const settled = useRef(false)
   const listResponse = () =>
     ok({
-      deployments: [
-        sampleDeployment({
+      builds: [
+        sampleBuild({
           id: "dep-412",
           status: settled.current ? "deployed" : "building",
           commitSha: settled.current ? "9e21c7f4a83b6d0159eaa2317b6cd9f0483e2711" : null,
@@ -299,9 +299,9 @@ function LiveTransitionFixture() {
   return (
     <>
       <ReviewShellFixture
-        routes={{ ...accessRoutes(), [DEPLOYMENTS_PATH]: listResponse }}
+        routes={{ ...accessRoutes(), [BUILDS_PATH]: listResponse }}
         run={async (cancelled) => {
-          await openDeploymentsTab(cancelled)
+          await openBuildsTab(cancelled)
           if (cancelled()) return
           const opened = await waitForCondition(() => hasOpenStream("/log/live"))
           if (cancelled() || !opened) return
@@ -332,7 +332,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
   id: "build-panel",
   title: "Build panel",
   kind: "inline",
-  sourceFile: "desde/app/projects/deployments-panel.tsx",
+  sourceFile: "desde/app/projects/builds-panel.tsx",
   states: [
     {
       // The upload ROW survives only here: an upload-based project with
@@ -344,8 +344,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       readyWhen: '[data-testid="upload-a-build-button"]',
       render: () => (
         <ReviewShellFixture
-      routes={{ ...accessRoutes({ hasRepo: false }), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes({ hasRepo: false }), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -355,8 +355,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       label: "GitHub can't reach this server: when a push is found",
       render: () => (
         <ReviewShellFixture
-          routes={{ ...accessRoutes({ webhooksReachable: false }), [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) }}
-          run={openDeploymentsTab}
+          routes={{ ...accessRoutes({ webhooksReachable: false }), [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) }}
+          run={openBuildsTab}
           route={null}
         />
       ),
@@ -366,8 +366,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       label: "A reader: no button",
       render: () => (
         <ReviewShellFixture
-      routes={{ ...accessRoutes({ canManage: false }), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes({ canManage: false }), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -382,13 +382,13 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes(), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [
-                sampleDeployment({ id: "dep-410", status: "building", commitSha: null, commitMessage: null, buildLog: "" }),
+            [BUILDS_PATH]: ok({
+              builds: [
+                sampleBuild({ id: "dep-410", status: "building", commitSha: null, commitMessage: null, buildLog: "" }),
               ],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -406,8 +406,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
         // The common steady state: a project that has built before, loaded
         // on mount rather than arriving live.
         <ReviewShellFixture
-      routes={{ ...accessRoutes(), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes(), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -418,9 +418,9 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes(), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [
-                sampleDeployment({
+            [BUILDS_PATH]: ok({
+              builds: [
+                sampleBuild({
                   id: "dep-420",
                   status: "failed",
                   buildLog: SAMPLE_FAILED_BUILD_LOG,
@@ -429,7 +429,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
               ],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -446,11 +446,11 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes({ canManage: false }), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [omitBuildLog(sampleDeployment())],
+            [BUILDS_PATH]: ok({
+              builds: [omitBuildLog(sampleBuild())],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -471,17 +471,17 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
             [`/api/v1/projects/${PROJECT_ID}`]: ok({
               ...SAMPLE_PROJECT,
               repoConfig: SAMPLE_REPO_CONFIG,
-              activeDeployment: {
+              activeBuild: {
                 status: "deployed",
                 createdAt: "2026-08-19T11:00:00.000Z",
                 warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING],
               },
             }),
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [sampleDeployment({ warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING] })],
+            [BUILDS_PATH]: ok({
+              builds: [sampleBuild({ warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING] })],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -494,7 +494,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       readyWhen: "button[aria-busy]",
     },
     {
-      id: "build-panel/error-over-populated-deployment",
+      id: "build-panel/error-over-populated-build",
       label: "Error banner stacked above an untouched prior build",
       render: () => <ErrorOverPopulatedFixture />,
       // `startBuild` sets `error` and returns without ever touching

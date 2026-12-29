@@ -1,7 +1,7 @@
 import { formatRelativeTimeShort } from "@/lib/relative-time"
 
 /** What the project list says about a project's deployments. */
-export interface ProjectDeploymentState {
+export interface ProjectBuildState {
   /**
    * Absent on an older server that predates the field; `null` when there is
    * genuinely no active deployment. Both render as "Not built yet", so the
@@ -9,13 +9,13 @@ export interface ProjectDeploymentState {
    * type, because "the server didn't say" and "there isn't one" are not the
    * same claim and a future card may want to tell them apart.
    */
-  activeDeployment?: {
+  activeBuild?: {
     status: "building" | "deployed" | "failed"
     /** When the build STARTED. No completion time is stored. */
     createdAt: string
   } | null
   /** Set only for a caller who can manage the project. Absent for everyone else. */
-  latestFailure?: { deploymentId: string; liveVersionCreatedAt: string | null } | null
+  latestFailure?: { buildId: string; liveVersionCreatedAt: string | null } | null
 }
 
 /**
@@ -44,14 +44,14 @@ export interface ProjectDeploymentState {
  * do something about the newer one. Only managers are sent `latestFailure`,
  * so everyone else still reads the live version's date.
  */
-export function projectMetaLine(project: ProjectDeploymentState): string {
+export function projectMetaLine(project: ProjectBuildState): string {
   if (project.latestFailure) {
     return project.latestFailure.liveVersionCreatedAt ? "Latest build failed" : "First build failed"
   }
-  const deployment = project.activeDeployment
-  if (!deployment) return "Not built yet"
-  if (deployment.status === "building") return "Building now"
-  const when = formatRelativeTimeShort(deployment.createdAt)
-  const verb = deployment.status === "failed" ? "Failed" : "Built"
+  const build = project.activeBuild
+  if (!build) return "Not built yet"
+  if (build.status === "building") return "Building now"
+  const when = formatRelativeTimeShort(build.createdAt)
+  const verb = build.status === "failed" ? "Failed" : "Built"
   return when ? `${verb} ${when}` : verb
 }

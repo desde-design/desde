@@ -9,7 +9,7 @@ import { mkdtemp, rm, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AssetStore } from "../shared/assets/types"
-import type { BuildStep, DeploymentWarning, ProjectRepoConfig } from "../shared/storage/types"
+import type { BuildStep, BuildWarning, ProjectRepoConfig } from "../shared/storage/types"
 import { INTERRUPTED_BUILD_LOG_LINE } from "../shared/storage/log-append"
 import type { GitHubAppClient } from "../shared/github/types"
 import { checkoutDirFor, keepCheckout } from "./checkouts"
@@ -60,8 +60,8 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
 
   return {
     async run(request: BuildRequest): Promise<BuildResult> {
-      const { repo, deployment, onLog, signal } = request
-      const branch = deployment.branch ?? repo.branch
+      const { repo, build, onLog, signal } = request
+      const branch = build.branch ?? repo.branch
       // Populated once the installation token is minted, below. `say`
       // redacts against whatever this array holds AT CALL TIME — every
       // `say()` call in this function happens after minting, so this is a
@@ -268,7 +268,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             // `frameworks/next.ts`) travels with the move instead of being
             // written to a temp directory that is about to be discarded.
             await shape.prepare?.(checkout)
-            const dest = checkoutDirFor(opts.checkoutsRoot, deployment.id)
+            const dest = checkoutDirFor(opts.checkoutsRoot, build.id)
             // The scratch HOME is not kept; only the repo.
             await keepCheckout(checkout, dest)
             say(`Kept the checkout for ${shape.start.join(" ")}\n`)
@@ -320,7 +320,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         }
         const published = await publishOutputDir(
           opts.assets,
-          deployment.id,
+          build.id,
           outputRoot,
           files,
           maxTotalOutputBytes,
@@ -331,7 +331,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // `root-absolute-scan.ts`'s header comment. Never allowed to fail
         // the build: a scan bug must not turn a successful publish into a
         // reported build failure.
-        let warnings: DeploymentWarning[] | null = null
+        let warnings: BuildWarning[] | null = null
         try {
           const scan = await scanOutputTreeForRootAbsoluteAssets(outputRoot, files)
           if (scan.findings.length > 0 && scan.summary !== null) {
@@ -339,7 +339,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             say(`Warning: ${scan.summary}\n`)
           }
         } catch (scanError) {
-          console.error(`[viewer] root-absolute asset scan failed for deployment ${deployment.id}:`, scanError)
+          console.error(`[viewer] root-absolute asset scan failed for build ${build.id}:`, scanError)
         }
 
         // The last phase closes here rather than in `beginStep`, because
@@ -362,7 +362,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // other throw may carry host detail, so it is logged server-side and
         // reported generically — the same discipline the OAuth provider uses.
         if (error instanceof UnsafeOutputError) return await fail(error.message)
-        console.error(`[viewer] build ${deployment.id} threw:`, error)
+        console.error(`[viewer] build ${build.id} threw:`, error)
         return await fail("Build failed unexpectedly. See the server log.")
       } finally {
         await rm(workRoot, { recursive: true, force: true }).catch(() => {})
@@ -385,14 +385,14 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // directory of orphaned files whose deployment never activates,
         // exactly the upload lane's `fail()` already guards against.
         try {
-          await opts.assets.deleteDeployment(deployment.id)
+          await opts.assets.deleteBuild(build.id)
         } catch (cleanupError) {
-          console.error(`[viewer] failed to clean up assets for failed build ${deployment.id}:`, cleanupError)
+          console.error(`[viewer] failed to clean up assets for failed build ${build.id}:`, cleanupError)
         }
         // Mirrors the assets cleanup above: a failure after `keepCheckout` has
         // already moved a checkout into place (a scan/publish step failing
         // for a `server`-shaped build, once one exists) must not strand it.
-        await rm(checkoutDirFor(opts.checkoutsRoot, deployment.id), { recursive: true, force: true }).catch(() => {})
+        await rm(checkoutDirFor(opts.checkoutsRoot, build.id), { recursive: true, force: true }).catch(() => {})
         return {
           ok: false,
           commitSha,

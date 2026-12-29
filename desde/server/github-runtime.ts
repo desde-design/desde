@@ -62,7 +62,7 @@ export interface CreateGithubRuntimeArgs {
   config: ViewerConfig
   storage: StorageAdapter
   assets: AssetStore
-  onBuildChange: (deploymentId: string) => void
+  onBuildChange: (buildId: string) => void
   /** One of this project's builds has succeeded or failed, and is stored. */
   onBuilds: (projectId: string) => void
   /**
@@ -78,7 +78,7 @@ export interface CreateGithubRuntimeArgs {
    * needs no hook at all, which is every test and every static-only
    * deployment.
    */
-  beforeCheckoutRemove?: (deploymentId: string) => Promise<void>
+  beforeCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Awaited after a superseded checkout is actually removed, so the process
    * manager can drop the permanent, non-retryable entry `beforeCheckoutRemove`
@@ -88,13 +88,13 @@ export interface CreateGithubRuntimeArgs {
    * `beforeCheckoutRemove`) recreates a live map entry for an id whose
    * checkout is long gone.
    */
-  afterCheckoutRemove?: (deploymentId: string) => Promise<void>
+  afterCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Awaited before a superseded deployment's assets are deleted, whatever
    * it was built as. `server/index.ts` passes the listener registry's
    * `closeForDeployment` (codex round 32).
    */
-  beforeAssetsRemove?: (deploymentId: string) => Promise<void>
+  beforeAssetsRemove?: (buildId: string) => Promise<void>
   /** Asked by the build queue when a build fails. See `BuildQueueDeps.emailConfigured`. */
   emailConfigured: () => boolean
   /** Injected fakes. Each one pins its field permanently, including across `reload`. */

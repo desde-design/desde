@@ -39,11 +39,11 @@ const SHELL_ORIGIN_HEADER = "X-Viewer-Shell-Origin"
 function assetsFor(files: Record<string, Record<string, string>>): AssetStore {
   return {
     async put() {},
-    async get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
-      const body = files[deploymentId]?.[relPath]
+    async get(buildId: string, relPath: string): Promise<StoredAsset | null> {
+      const body = files[buildId]?.[relPath]
       return body === undefined ? null : { body: Buffer.from(body), contentType: "text/html" }
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 }
 
@@ -75,7 +75,7 @@ const baseConfig: ViewerConfig = {
   loopbackInContainer: false,
 }
 
-/** A laptop: the shell is reached on a loopback name, no serve domain. */
+/** A computer: the shell is reached on a loopback name, no serve domain. */
 const loopbackConfig = baseConfig
 
 /**
@@ -104,7 +104,7 @@ const subdomainConfig: ViewerConfig = {
 }
 
 /**
- * A laptop with no `VIEWER_SERVE_DOMAIN`, but a `.localhost` public URL —
+ * A computer with no `VIEWER_SERVE_DOMAIN`, but a `.localhost` public URL —
  * local subdomain mode derives `localServeDomain` from it (`config.ts`'s
  * `deriveLocalServeDomain`). A shell reached on the `.localhost` name gets
  * subdomain mode; the bare loopback spellings still fall back to loopback
@@ -169,8 +169,8 @@ function refusingListeners(): LoopbackListenerRegistry {
     touchOrigin: () => {},
     reapIdle: () => Promise.resolve(0),
     closeAll: () => Promise.resolve(),
-    closeForDeployment: () => Promise.resolve(),
-    rotateForDeployment: () => Promise.resolve(),
+    closeForBuild: () => Promise.resolve(),
+    rotateForBuild: () => Promise.resolve(),
     rotateForProject: () => Promise.resolve(),
     rotateAll: () => Promise.resolve(),
     hasOrigin: () => true,
@@ -190,14 +190,14 @@ function refusingListeners(): LoopbackListenerRegistry {
  */
 interface FakePrototypeProcesses extends PrototypeProcesses {
   subscribers: Map<string, Set<(status: ProcessStatus) => void>>
-  emit(deploymentId: string, status: ProcessStatus): void
+  emit(buildId: string, status: ProcessStatus): void
   /**
    * Changes what `status()` answers WITHOUT firing a subscriber, which is
    * the real manager's own behaviour for `retryable`: it is computed when
    * the status is read, so a spent restart budget ages back into a retryable
    * one with no event to notify on.
    */
-  setStatus(deploymentId: string, status: ProcessStatus): void
+  setStatus(buildId: string, status: ProcessStatus): void
 }
 
 function fakePrototypeProcesses(): FakePrototypeProcesses {
@@ -245,13 +245,13 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
 }
 
 /** A server deployment, which is what gives the stream a process to follow. */
-async function makeServerDeployment(ctx: Ctx, project: Project): Promise<string> {
-  const deploymentId = project.activeDeploymentId as string
-  await ctx.storage.updateDeployment(deploymentId, {
+async function makeServerBuild(ctx: Ctx, project: Project): Promise<string> {
+  const buildId = project.activeBuildId as string
+  await ctx.storage.updateBuild(buildId, {
     serve: "server",
     serverStart: ["node", "server.js"],
   })
-  return deploymentId
+  return buildId
 }
 
 /** ONE stable app object for this whole file — see `__tests__/swappable-app.ts`. */
@@ -289,16 +289,16 @@ function setup(
 /** A project with a live active deployment. */
 async function seedProject(
   storage: InMemoryStorage,
-  opts: { slug?: string; access?: Project["access"]; withDeployment?: boolean } = {},
+  opts: { slug?: string; access?: Project["access"]; withBuild?: boolean } = {},
 ): Promise<Project> {
   const project = await storage.createProject({
     slug: opts.slug ?? "acme",
     name: "Acme",
     access: opts.access ?? "all-members",
   })
-  if (opts.withDeployment === false) return project
-  const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-  return await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+  if (opts.withBuild === false) return project
+  const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+  return await storage.updateProject(project.id, { activeBuildId: build.id })
 }
 
 afterEach(async () => {
@@ -384,7 +384,7 @@ describe("GET /projects/:id/latest", () => {
     })
 
     it("says that there is no first build yet, without an origin", async () => {
-      const project = await seedProject(ctx.storage, { withDeployment: false })
+      const project = await seedProject(ctx.storage, { withBuild: false })
 
       const res = await request(ctx.app)
         .get(`/api/v1/projects/${project.id}/latest`)
@@ -410,7 +410,7 @@ describe("GET /projects/:id/latest", () => {
 
     it("carries serve: \"server\" and the process status for a server deployment", async () => {
       const project = await seedProject(ctx.storage)
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -440,7 +440,7 @@ describe("GET /projects/:id/latest", () => {
 
       // The page compares this against the one the live stream sends, which
       // is how it notices a rebuild it has to re-render for.
-      expect(res.body.origin.deploymentId).toBe(project.activeDeploymentId)
+      expect(res.body.origin.buildId).toBe(project.activeBuildId)
     })
 
     it("carries the configured loopback port range", async () => {
@@ -463,7 +463,7 @@ describe("GET /projects/:id/latest", () => {
       // `ensure` this would be a 503, so the 200 IS the assertion. See
       // `refusingListeners`.
       const refusing = setup({ prototypeListeners: refusingListeners() })
-      const project = await seedProject(refusing.storage, { withDeployment: false })
+      const project = await seedProject(refusing.storage, { withBuild: false })
       const res = await request(refusing.app)
         .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
@@ -487,14 +487,14 @@ describe("GET /projects/:id/latest", () => {
     it("serves the pinned deployment at the returned origin", async () => {
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
-      const deployment = await storage.createDeployment({
+      const build = await storage.createBuild({
         projectId: project.id,
         status: "deployed",
       })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
       const ctx = setup(
         { storage },
-        { [deployment.id]: { "index.html": "<!doctype html><title>acme</title>" } },
+        { [build.id]: { "index.html": "<!doctype html><title>acme</title>" } },
       )
 
       const res = await request(ctx.app)
@@ -670,7 +670,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -688,7 +688,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: false,
         serve: "static",
       })
@@ -697,7 +697,7 @@ describe("GET /projects/:id/latest", () => {
     it("carries serve: \"server\" and the process status too", async () => {
       const ctx = setup({ config: subdomainConfig })
       const project = await seedProject(ctx.storage, { access: "all-members" })
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -792,7 +792,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "prototype-origin",
         origin: "https://proto.example.net",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -810,7 +810,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "prototype-origin",
         origin: "https://proto.example.net",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: false,
         serve: "static",
       })
@@ -825,7 +825,7 @@ describe("GET /projects/:id/latest", () => {
     it("carries serve: \"server\" too, even though this mode cannot proxy one", async () => {
       const ctx = setup({ config: prototypeOriginConfig })
       const project = await seedProject(ctx.storage, { access: "all-members" })
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -869,7 +869,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -883,7 +883,7 @@ describe("GET /projects/:id/latest", () => {
     it("reports serve: \"server\" for a server deployment even with no isolated origin to offer", async () => {
       const ctx = setup({ config: fallbackConfig })
       const project = await seedProject(ctx.storage)
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -896,7 +896,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "server",
         process: { state: "stopped" },
@@ -949,7 +949,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -960,7 +960,7 @@ describe("GET /projects/:id/latest", () => {
    * The Docker/remote follow-up (NEXT.md §17). A container reached through a
    * published port (`docker run -p 3100:3100`) with a default loopback
    * publicUrl looks, from the request's point of view, exactly like the
-   * zero-config laptop case that loopback mode exists for. The difference
+   * zero-config local computer case that loopback mode exists for. The difference
    * is `config.loopbackAvailable`, computed at boot from
    * `VIEWER_LOOPBACK_LISTENERS` (see `config.ts` / `container-detect.ts`),
    * and this is where it has to actually take effect: this route is the
@@ -985,7 +985,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -1022,7 +1022,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -1036,8 +1036,8 @@ describe("GET /projects/:id/latest", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: () => Promise.resolve(),
         hasOrigin: () => true,
@@ -1071,7 +1071,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         capabilityRequired: true,
         serve: "static",
       })
@@ -1103,7 +1103,7 @@ describe("GET /projects/:id/latest", () => {
         error: "Prototype origin unavailable",
         reason: "listener-failed",
         serve: "static",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         // The verdict rides on a 503 too (codex round 35); all-members needs one.
         capabilityRequired: true,
       })
@@ -1113,7 +1113,7 @@ describe("GET /projects/:id/latest", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const ctx = setup({ prototypeListeners: refusingListeners() })
       const project = await seedProject(ctx.storage)
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -1128,7 +1128,7 @@ describe("GET /projects/:id/latest", () => {
         error: "Prototype origin unavailable",
         reason: "listener-failed",
         serve: "server",
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
         // The verdict rides on a 503 too (codex round 35); all-members needs one.
         capabilityRequired: true,
       })
@@ -1178,8 +1178,8 @@ describe("GET /projects/:id/latest", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: () => Promise.resolve(),
         hasOrigin: () => true,
@@ -1192,7 +1192,7 @@ describe("GET /projects/:id/latest", () => {
         config: { ...loopbackConfig, loopbackPortRange: { from: 3101, to: 3120 } },
       })
       const project = await seedProject(ctx.storage)
-      await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+      await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
         serverStart: ["node", "server.js"],
       })
@@ -1237,7 +1237,7 @@ describe("GET /projects/:id/latest", () => {
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
-      expect(portsBody.body.origin.deploymentId).toBe(first.activeDeploymentId)
+      expect(portsBody.body.origin.buildId).toBe(first.activeBuildId)
 
       const refusing = setup({ prototypeListeners: refusingListeners() })
       const second = await seedProject(refusing.storage)
@@ -1246,7 +1246,7 @@ describe("GET /projects/:id/latest", () => {
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
-      expect(failedBody.body.origin.deploymentId).toBe(second.activeDeploymentId)
+      expect(failedBody.body.origin.buildId).toBe(second.activeBuildId)
     })
 
   })
@@ -1431,11 +1431,11 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake })
     const project = await seedProject(ctx.storage)
-    await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+    await ctx.storage.updateBuild(project.activeBuildId as string, {
       serve: "server",
       serverStart: ["node", "server.js"],
     })
-    const deploymentId = project.activeDeploymentId as string
+    const buildId = project.activeBuildId as string
     const runningStatus: ProcessStatus = {
       state: "running",
       port: 4321,
@@ -1448,7 +1448,7 @@ describe("GET /projects/:id/latest/live", () => {
         // Fired once the connect event's bytes have arrived, at which point
         // the route has already subscribed (no awaits happen between
         // `send(current)` and `subscribeToProcess` in the handler).
-        fake.emit(deploymentId, runningStatus)
+        fake.emit(buildId, runningStatus)
       },
     })
     destroy()
@@ -1506,7 +1506,7 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake, prototypeOriginStreamPingMs: 20 })
     const project = await seedProject(ctx.storage)
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
     const spent: ProcessStatus = {
       state: "crashed",
       exitCode: 1,
@@ -1516,13 +1516,13 @@ describe("GET /projects/:id/latest/live", () => {
       generation: 1,
     }
     const agedOut: ProcessStatus = { ...spent, reason: "The server exited.", retryable: true }
-    fake.setStatus(deploymentId, spent)
+    fake.setStatus(buildId, spent)
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       onFirstByte: () => {
         // No `emit`: the budget ageing out fires nothing, which is the whole
         // point of this test.
-        fake.setStatus(deploymentId, agedOut)
+        fake.setStatus(buildId, agedOut)
       },
     })
     destroy()
@@ -1543,10 +1543,10 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake, prototypeOriginStreamPingMs: 60_000 })
     const project = await seedProject(ctx.storage)
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
     const starting: ProcessStatus = { state: "starting", generation: 1 }
     const running: ProcessStatus = { state: "running", port: 4321, since: "2026-09-12T00:00:00.000Z", generation: 1 }
-    fake.status = (id) => (id === deploymentId && fake.subscribers.has(id) ? running : starting)
+    fake.status = (id) => (id === buildId && fake.subscribers.has(id) ? running : starting)
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2)
     destroy()
@@ -1569,7 +1569,7 @@ describe("GET /projects/:id/latest/live", () => {
     // listener alive.
     const touch = vi.spyOn(ctx.listeners, "touchOrigin")
     const project = await seedProject(ctx.storage)
-    await makeServerDeployment(ctx, project)
+    await makeServerBuild(ctx, project)
 
     const { received, destroy } = await readUntil(
       ctx.app,
@@ -1598,7 +1598,7 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake })
     const project = await seedProject(ctx.storage)
-    const firstDeployment = await makeServerDeployment(ctx, project)
+    const firstBuild = await makeServerBuild(ctx, project)
     const running: ProcessStatus = {
       state: "running",
       port: 4321,
@@ -1613,33 +1613,33 @@ describe("GET /projects/:id/latest/live", () => {
       retryable: true,
       generation: 1,
     }
-    let secondDeployment = ""
+    let secondBuild = ""
 
     const { destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       onFirstByte: () => {
         void (async () => {
-          const deployment = await ctx.storage.createDeployment({
+          const build = await ctx.storage.createBuild({
             projectId: project.id,
             status: "deployed",
           })
-          await ctx.storage.updateDeployment(deployment.id, {
+          await ctx.storage.updateBuild(build.id, {
             serve: "server",
             serverStart: ["node", "server.js"],
           })
-          await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-          secondDeployment = deployment.id
+          await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+          secondBuild = build.id
           // Back to back, both for the OLD deployment, both after the active
           // one changed: the shape the leak needed.
-          fake.emit(firstDeployment, running)
-          fake.emit(firstDeployment, crashed)
+          fake.emit(firstBuild, running)
+          fake.emit(firstBuild, crashed)
         })()
       },
     })
 
     await vi.waitFor(() => {
-      expect(secondDeployment).not.toBe("")
-      expect(fake.subscribers.get(firstDeployment)?.size ?? 0).toBe(0)
-      expect(fake.subscribers.get(secondDeployment)?.size ?? 0).toBe(1)
+      expect(secondBuild).not.toBe("")
+      expect(fake.subscribers.get(firstBuild)?.size ?? 0).toBe(0)
+      expect(fake.subscribers.get(secondBuild)?.size ?? 0).toBe(1)
     })
 
     destroy()
@@ -1662,37 +1662,37 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake, prototypeOriginStreamPingMs: 20 })
     const project = await seedProject(ctx.storage)
-    const firstDeployment = await makeServerDeployment(ctx, project)
+    const firstBuild = await makeServerBuild(ctx, project)
     const running: ProcessStatus = {
       state: "running",
       port: 4321,
       since: "2026-09-11T00:03:00.000Z",
       generation: 1,
     }
-    let secondDeployment = ""
+    let secondBuild = ""
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       onFirstByte: () => {
         void (async () => {
-          const deployment = await ctx.storage.createDeployment({
+          const build = await ctx.storage.createBuild({
             projectId: project.id,
             status: "deployed",
           })
-          await ctx.storage.updateDeployment(deployment.id, {
+          await ctx.storage.updateBuild(build.id, {
             serve: "server",
             serverStart: ["node", "server.js"],
           })
-          fake.setStatus(deployment.id, running)
-          await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-          secondDeployment = deployment.id
+          fake.setStatus(build.id, running)
+          await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+          secondBuild = build.id
         })()
       },
     })
 
     await vi.waitFor(() => {
-      expect(secondDeployment).not.toBe("")
-      expect(fake.subscribers.get(firstDeployment)?.size ?? 0).toBe(0)
-      expect(fake.subscribers.get(secondDeployment)?.size ?? 0).toBe(1)
+      expect(secondBuild).not.toBe("")
+      expect(fake.subscribers.get(firstBuild)?.size ?? 0).toBe(0)
+      expect(fake.subscribers.get(secondBuild)?.size ?? 0).toBe(1)
     })
     destroy()
 
@@ -1715,7 +1715,7 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake, prototypeOriginStreamPingMs: 20 })
     const project = await seedProject(ctx.storage, { access: "public-link" })
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
     const running: ProcessStatus = {
       state: "running",
       port: 4321,
@@ -1725,7 +1725,7 @@ describe("GET /projects/:id/latest/live", () => {
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       anonymous: true,
-      onFirstByte: () => fake.emit(deploymentId, running),
+      onFirstByte: () => fake.emit(buildId, running),
     })
     destroy()
 
@@ -1747,11 +1747,11 @@ describe("GET /projects/:id/latest/live", () => {
     // request skips the read gate, so the port itself has to go.
     const rotated: string[] = []
     const recording: LoopbackListenerRegistry = {
-      ensure: (deployment, target) =>
+      ensure: (build, target) =>
         Promise.resolve({
-          deploymentId: deployment.id,
-          projectId: deployment.projectId,
-          slug: deployment.slug,
+          buildId: build.id,
+          projectId: build.projectId,
+          slug: build.slug,
           host: "127.0.0.1" as const,
           port: 3101,
           origin: "http://127.0.0.1:3101",
@@ -1764,8 +1764,8 @@ describe("GET /projects/:id/latest/live", () => {
       touchOrigin: () => {},
       reapIdle: () => Promise.resolve(0),
       closeAll: () => Promise.resolve(),
-      closeForDeployment: () => Promise.resolve(),
-      rotateForDeployment: () => Promise.resolve(),
+      closeForBuild: () => Promise.resolve(),
+      rotateForBuild: () => Promise.resolve(),
       rotateForProject: () => Promise.resolve(),
       rotateAll: () => Promise.resolve(),
       hasOrigin: () => true,
@@ -1780,7 +1780,7 @@ describe("GET /projects/:id/latest/live", () => {
     }
     const ctx = setup({ prototypeOriginStreamPingMs: 20, prototypeListeners: recording })
     const project = await seedProject(ctx.storage, { access: "public-link" })
-    const firstDeployment = project.activeDeploymentId
+    const firstBuild = project.activeBuildId
 
     const received = await streamUntilClosed(ctx.app, project, {
       onFirstByte: () => {
@@ -1788,11 +1788,11 @@ describe("GET /projects/:id/latest/live", () => {
           await setPublicLinks(ctx.storage, false)
           // A rebuild, which is exactly what the old code would have followed
           // into a new listener for a caller who may no longer read anything.
-          const deployment = await ctx.storage.createDeployment({
+          const build = await ctx.storage.createBuild({
             projectId: project.id,
             status: "deployed",
           })
-          await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+          await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
         })()
       },
     })
@@ -1802,7 +1802,7 @@ describe("GET /projects/:id/latest/live", () => {
     // access.
     expect(originFrames(received)).toHaveLength(1)
     // And the port the caller already had is gone.
-    expect(firstDeployment).toBeTruthy()
+    expect(firstBuild).toBeTruthy()
     await vi.waitFor(() => expect(rotated).toEqual(["http://127.0.0.1:3101"]))
   })
 
@@ -1817,13 +1817,13 @@ describe("GET /projects/:id/latest/live", () => {
     const rotated: string[] = []
     let storageForRevoke: InMemoryStorage | null = null
     const revokingDuringOpen: LoopbackListenerRegistry = {
-      ensure: async (deployment, target) => {
+      ensure: async (build, target) => {
         // The access change lands while the socket is being bound.
         if (storageForRevoke) await setPublicLinks(storageForRevoke, false)
         return {
-          deploymentId: deployment.id,
-          projectId: deployment.projectId,
-          slug: deployment.slug,
+          buildId: build.id,
+          projectId: build.projectId,
+          slug: build.slug,
           host: "127.0.0.1" as const,
           port: 3101,
           origin: "http://127.0.0.1:3101",
@@ -1837,8 +1837,8 @@ describe("GET /projects/:id/latest/live", () => {
       touchOrigin: () => {},
       reapIdle: () => Promise.resolve(0),
       closeAll: () => Promise.resolve(),
-      closeForDeployment: () => Promise.resolve(),
-      rotateForDeployment: () => Promise.resolve(),
+      closeForBuild: () => Promise.resolve(),
+      rotateForBuild: () => Promise.resolve(),
       rotateForProject: () => Promise.resolve(),
       rotateAll: () => Promise.resolve(),
       hasOrigin: () => true,
@@ -1874,7 +1874,7 @@ describe("GET /projects/:id/latest/live", () => {
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       onFirstByte: () => {
-        void ctx.listeners.rotateForDeployment(project.activeDeploymentId as string)
+        void ctx.listeners.rotateForBuild(project.activeBuildId as string)
       },
     })
     destroy()
@@ -1897,7 +1897,7 @@ describe("GET /projects/:id/latest/live", () => {
     // callback below can end this stream within the test's own timeout.
     const ctx = setup({ prototypeProcesses: fake })
     const project = await seedProject(ctx.storage, { access: "public-link" })
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
     const running: ProcessStatus = {
       state: "running",
       port: 4321,
@@ -1909,7 +1909,7 @@ describe("GET /projects/:id/latest/live", () => {
       onFirstByte: () => {
         void (async () => {
           await setPublicLinks(ctx.storage, false)
-          fake.emit(deploymentId, running)
+          fake.emit(buildId, running)
         })()
       },
     })
@@ -1931,13 +1931,13 @@ describe("GET /projects/:id/latest/live", () => {
     const range = { from: 3101, to: 3120 }
     let attempts = 0
     const freeingUp: LoopbackListenerRegistry = {
-      ensure: (deployment, target) => {
+      ensure: (build, target) => {
         attempts += 1
         if (attempts === 1) return Promise.reject(new LoopbackPortsExhaustedError(range))
         return Promise.resolve({
-          deploymentId: deployment.id,
-          projectId: deployment.projectId,
-          slug: deployment.slug,
+          buildId: build.id,
+          projectId: build.projectId,
+          slug: build.slug,
           host: "127.0.0.1" as const,
           port: range.from,
           origin: `http://127.0.0.1:${range.from}`,
@@ -1951,8 +1951,8 @@ describe("GET /projects/:id/latest/live", () => {
       touchOrigin: () => {},
       reapIdle: () => Promise.resolve(0),
       closeAll: () => Promise.resolve(),
-      closeForDeployment: () => Promise.resolve(),
-      rotateForDeployment: () => Promise.resolve(),
+      closeForBuild: () => Promise.resolve(),
+      rotateForBuild: () => Promise.resolve(),
       rotateForProject: () => Promise.resolve(),
       rotateAll: () => Promise.resolve(),
       hasOrigin: () => true,
@@ -1968,7 +1968,7 @@ describe("GET /projects/:id/latest/live", () => {
       config: { ...loopbackConfig, loopbackPortRange: range },
     })
     const project = await seedProject(ctx.storage)
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2)
     destroy()
@@ -1980,7 +1980,7 @@ describe("GET /projects/:id/latest/live", () => {
     // And the recovered body's process is followed, the same as a body that
     // succeeded on connect.
     await vi.waitFor(() => {
-      expect(fake.subscribers.get(deploymentId)?.size ?? 0).toBe(1)
+      expect(fake.subscribers.get(buildId)?.size ?? 0).toBe(1)
     })
   })
 
@@ -1997,9 +1997,9 @@ describe("GET /projects/:id/latest/live", () => {
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 1)
     destroy()
 
-    const frames = originFrames(received) as { reason?: string; deploymentId?: string }[]
+    const frames = originFrames(received) as { reason?: string; buildId?: string }[]
     expect(frames[0]?.reason).toBe("listener-failed")
-    expect(frames[0]?.deploymentId).toBe(project.activeDeploymentId)
+    expect(frames[0]?.buildId).toBe(project.activeBuildId)
   })
 
   /**
@@ -2052,14 +2052,14 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ config: subdomainConfig, prototypeProcesses: fake, prototypeOriginStreamPingMs: 60_000 })
     const project = await seedProject(ctx.storage, { access: "public-link" })
-    const deploymentId = await makeServerDeployment(ctx, project)
+    const buildId = await makeServerBuild(ctx, project)
     const running: ProcessStatus = { state: "running", port: 4321, since: "2026-09-12T00:00:00.000Z", generation: 1 }
 
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 2, {
       shellOrigin: null,
       onFirstByte: () => {
         void ctx.storage.updateProject(project.id, { access: "invited" }).then(() => {
-          fake.emit(deploymentId, running)
+          fake.emit(buildId, running)
         })
       },
     })
@@ -2107,7 +2107,7 @@ describe("GET /projects/:id/latest/live", () => {
   // review tab already holds two.
   describe("the deployment-failure event", () => {
     function failureFrames(received: string): unknown[] {
-      return [...received.matchAll(/event: deployment-failure\ndata: (.+)\n\n/g)].map((m) =>
+      return [...received.matchAll(/event: build-failure\ndata: (.+)\n\n/g)].map((m) =>
         JSON.parse(m[1] as string),
       )
     }
@@ -2133,11 +2133,11 @@ describe("GET /projects/:id/latest/live", () => {
       const buildChangeBus = createBuildChangeBus()
       const ctx = setup({ buildChangeBus, prototypeOriginStreamPingMs: 20 })
       const project = await seedProject(ctx.storage, { access: "public-link" })
-      const live = await ctx.storage.getDeployment(project.activeDeploymentId as string)
+      const live = await ctx.storage.getBuild(project.activeBuildId as string)
       const settle = async (status: "failed" | "deployed"): Promise<string> => {
-        const d = await ctx.storage.createDeployment({ projectId: project.id, status: "building" })
-        if (status === "failed") await ctx.storage.failDeployment(d.id, { reason: "Install failed", notify: false })
-        else await ctx.storage.updateDeployment(d.id, { status: "deployed" })
+        const d = await ctx.storage.createBuild({ projectId: project.id, status: "building" })
+        if (status === "failed") await ctx.storage.failBuild(d.id, { reason: "Install failed", notify: false })
+        else await ctx.storage.updateBuild(d.id, { status: "deployed" })
         buildChangeBus.emitBuilds(project.id)
         return d.id
       }
@@ -2169,7 +2169,7 @@ describe("GET /projects/:id/latest/live", () => {
       destroy()
       expect(failureFrames(received)).toEqual([
         null,
-        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+        { buildId: failedId, liveVersionCreatedAt: t.live.createdAt },
         null,
       ])
       expect(received).not.toContain("Install failed")
@@ -2182,7 +2182,7 @@ describe("GET /projects/:id/latest/live", () => {
       const { received, destroy } = await readUntil(t.app, t.project, (r) => failureFrames(r).length >= 1, { cookie })
       destroy()
       expect(failureFrames(received)).toEqual([
-        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+        { buildId: failedId, liveVersionCreatedAt: t.live.createdAt },
       ])
     })
 
@@ -2210,7 +2210,7 @@ describe("GET /projects/:id/latest/live", () => {
       destroy()
       expect(failureFrames(received)).toEqual([
         null,
-        { deploymentId: failedId, liveVersionCreatedAt: t.live.createdAt },
+        { buildId: failedId, liveVersionCreatedAt: t.live.createdAt },
       ])
       expect(received).not.toContain("Install failed")
     })
@@ -2243,7 +2243,7 @@ describe("GET /projects/:id/latest/live", () => {
     })
     vi.spyOn(console, "error").mockImplementation(() => {})
     const project = await seedProject(ctx.storage)
-    await makeServerDeployment(ctx, project)
+    await makeServerBuild(ctx, project)
 
     // Three ticks' worth of pings, and still only the connect body.
     const { received, destroy } = await readUntil(ctx.app, project, (r) => r.split(": ping").length > 3)
@@ -2256,18 +2256,18 @@ describe("GET /projects/:id/latest/live", () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake })
     const project = await seedProject(ctx.storage)
-    await ctx.storage.updateDeployment(project.activeDeploymentId as string, {
+    await ctx.storage.updateBuild(project.activeBuildId as string, {
       serve: "server",
       serverStart: ["node", "server.js"],
     })
-    const deploymentId = project.activeDeploymentId as string
+    const buildId = project.activeBuildId as string
 
     const { destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 1)
-    expect(fake.subscribers.get(deploymentId)?.size).toBe(1)
+    expect(fake.subscribers.get(buildId)?.size).toBe(1)
     destroy()
 
     await vi.waitFor(() => {
-      expect(fake.subscribers.get(deploymentId)?.size ?? 0).toBe(0)
+      expect(fake.subscribers.get(buildId)?.size ?? 0).toBe(0)
     })
   })
 })

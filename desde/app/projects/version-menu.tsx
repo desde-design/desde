@@ -11,11 +11,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { branchHref } from "../../server/branches/link"
-import { pushedText, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "./working-versions"
+import { pushedText, draftSummary, type DraftList, type DraftSummary } from "./drafts"
 
 export interface VersionMenuProps {
   slug: string
-  list: WorkingVersionList
+  list: DraftList
   /** The branch whose link is open, or null for the project's own link. */
   current: string | null
   onOpenChange?: (open: boolean) => void
@@ -34,15 +34,15 @@ interface Line {
  * every other branch, the newest change first (X38). A branch with unpushed
  * work shows that work, because its link does too.
  */
-function linesOf(slug: string, { main, versions, branches }: WorkingVersionList, current: string | null): Line[] {
+function linesOf(slug: string, { main, versions, branches }: DraftList, current: string | null): Line[] {
   const pushed = new Set([main, ...branches].map(({ branch }) => branch))
   const own = versions.filter(
     (version) => version.uncommittedFiles > 0 || version.unpushedCommits > 0 || !pushed.has(version.branch),
   )
   const isOwn = (branch: string | null): boolean => own.some((version) => version.branch === branch)
-  const ownLine = (version: WorkingVersionSummary): Line => ({
+  const ownLine = (version: DraftSummary): Line => ({
     name: version.branch,
-    says: `Your work · ${versionSummary(version)}`,
+    says: `Your work · ${draftSummary(version)}`,
     href: branchHref(slug, version.branch),
     isOpen: version.branch === current,
   })

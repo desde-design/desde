@@ -58,7 +58,7 @@ function paragraphs(answer: string): string[] {
 
 /**
  * What Claude says first about its turn. The rest of the answer never leaves
- * the laptop. "Done." alone says nothing, so the next sentence comes along.
+ * the local computer. "Done." alone says nothing, so the next sentence comes along.
  */
 export function firstSentence(answer: string | undefined): string | null {
   const segmenter = new Intl.Segmenter("en", { granularity: "sentence" })

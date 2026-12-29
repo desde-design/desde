@@ -25,8 +25,8 @@
 import { promises as fs } from "node:fs"
 import { join, relative, resolve, sep } from "node:path"
 import type { AssetStore } from "../shared/assets/types"
-import type { Deployment } from "../shared/storage/types"
-import { supersededDeployments, type RetentionStorage } from "./retention"
+import type { Build } from "../shared/storage/types"
+import { supersededBuilds, type RetentionStorage } from "./retention"
 
 /** Thrown when the output directory escapes, or an entry inside it does. */
 export class UnsafeOutputError extends Error {
@@ -126,7 +126,7 @@ export interface PublishResult {
  */
 export async function publishOutputDir(
   assets: AssetStore,
-  deploymentId: string,
+  buildId: string,
   outputRoot: string,
   files: string[],
   maxTotalBytes: number,
@@ -148,7 +148,7 @@ export async function publishOutputDir(
       )
     }
     const body = await fs.readFile(full)
-    await assets.put(deploymentId, relPath, body)
+    await assets.put(buildId, relPath, body)
   }
   return { fileCount: files.length, totalBytes }
 }
@@ -158,7 +158,7 @@ export async function publishOutputDir(
  * project opens. Before this nothing reclaimed them, and every build left a
  * full copy on disk for good (S5).
  */
-export const DEPLOYMENT_RETENTION_COUNT = 5
+export const BUILD_RETENTION_COUNT = 5
 
 /**
  * Deletes the files of builds nobody can open any more. See
@@ -170,30 +170,30 @@ export const DEPLOYMENT_RETENTION_COUNT = 5
  * round 11). One failure does not stop the rest, and the next run tries it
  * again. The deployment's row stays, with its log.
  */
-export async function pruneSupersededDeploymentAssets(
+export async function pruneSupersededBuildAssets(
   storage: RetentionStorage,
-  assets: Pick<AssetStore, "deleteDeployment">,
+  assets: Pick<AssetStore, "deleteBuild">,
   projectId: string,
   /**
    * Awaited before each deletion. `server/index.ts` closes the deployment's
    * loopback listener here, which would otherwise hold one of a container's
    * fixed ports until the idle reap (codex round 32).
    */
-  beforeRemove?: (deploymentId: string) => Promise<void>,
+  beforeRemove?: (buildId: string) => Promise<void>,
 ): Promise<void> {
-  let stale: Deployment[]
+  let stale: Build[]
   try {
-    stale = await supersededDeployments(storage, projectId, DEPLOYMENT_RETENTION_COUNT)
+    stale = await supersededBuilds(storage, projectId, BUILD_RETENTION_COUNT)
   } catch (error) {
-    console.error(`[viewer] failed to prune superseded deployments for project ${projectId}:`, error)
+    console.error(`[viewer] failed to prune superseded builds for project ${projectId}:`, error)
     return
   }
   for (const d of stale) {
     try {
       await beforeRemove?.(d.id)
-      await assets.deleteDeployment(d.id)
+      await assets.deleteBuild(d.id)
     } catch (error) {
-      console.error(`[viewer] failed to prune superseded deployment ${d.id}:`, error)
+      console.error(`[viewer] failed to prune superseded build ${d.id}:`, error)
     }
   }
 }

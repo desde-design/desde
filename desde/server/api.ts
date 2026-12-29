@@ -11,7 +11,7 @@ import { createCommentChangeBus } from "./comments/change-bus"
 import { createCommentsHandlers } from "./comments/routes"
 import { createBranchesHandlers } from "./branches/routes"
 import { createOpenHandlers } from "./branches/open"
-import { createDeploymentsHandlers } from "./builds/routes"
+import { createBuildsHandlers } from "./builds/routes"
 import { createBuildHandlers } from "./builds/start-and-log-routes"
 import { createHistoryHandlers } from "./history/routes"
 import { createMembersHandlers } from "./access/user-routes"
@@ -315,7 +315,7 @@ export function listAddresses(deps: AppDeps): Address[] {
   const comments = createCommentsHandlers({ ...deps, changeBus })
   const branches = createBranchesHandlers(deps, follow)
   const links = createOpenHandlers(deps)
-  const builds = createDeploymentsHandlers(deps, guard)
+  const builds = createBuildsHandlers(deps, guard)
   const buildRuns = createBuildHandlers(deps)
   const history = createHistoryHandlers(deps)
   const accessUsers = createMembersHandlers(deps)

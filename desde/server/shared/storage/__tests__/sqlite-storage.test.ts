@@ -113,14 +113,14 @@ describe("SqliteStorage — corrupt deployments.server_start degrades instead of
     const store = new SqliteStorage(join(dir, "viewer.db"))
     try {
       const project = await store.createProject({ slug: "corrupt-srv", name: "Corrupt Srv" })
-      const deployment = await store.createDeployment({ projectId: project.id })
+      const build = await store.createBuild({ projectId: project.id })
       // Reach past the adapter to corrupt the column the way a hand edit or
       // a future writer that skips `serializeServerStart` would.
       ;(store as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db
         .prepare(`UPDATE deployments SET server_start = ? WHERE id = ?`)
-        .run("{not json", deployment.id)
+        .run("{not json", build.id)
 
-      const readBack = await store.getDeployment(deployment.id)
+      const readBack = await store.getBuild(build.id)
       expect(readBack).not.toBeNull()
       expect(readBack?.serverStart).toBeNull()
     } finally {
@@ -397,7 +397,7 @@ describe("project_repo_configs — deleteProject cascade (whitebox)", () => {
     const store = new SqliteStorage(join(dir, "viewer.db"))
 
     const project = await store.createProject({ slug: "atomic", name: "Atomic" })
-    const deployment = await store.createDeployment({ projectId: project.id })
+    const build = await store.createBuild({ projectId: project.id })
     await store.setProjectEmbeddedId(project.id, "embedded-atomic")
 
     const raw = (
@@ -426,7 +426,7 @@ describe("project_repo_configs — deleteProject cascade (whitebox)", () => {
     // the ones deleted BEFORE the forced failure, proving the rollback
     // undid them too, not just the statement that threw.
     expect(await store.getProject(project.id)).not.toBeNull()
-    expect(await store.getDeployment(deployment.id)).not.toBeNull()
+    expect(await store.getBuild(build.id)).not.toBeNull()
 
     await store.close()
     rmSync(dir, { recursive: true, force: true })

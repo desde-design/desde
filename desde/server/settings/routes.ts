@@ -161,7 +161,7 @@ export function createSettingsHandlers(deps: AppDeps) {
     if (deps.config.emailSource === "env") {
       res.status(409).json({
         error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
+          "This server sets its mail server in the environment, so it cannot be changed here.",
       })
       return
     }
@@ -220,7 +220,7 @@ export function createSettingsHandlers(deps: AppDeps) {
     if (deps.config.emailSource === "env") {
       res.status(409).json({
         error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
+          "This server sets its mail server in the environment, so it cannot be changed here.",
       })
       return
     }

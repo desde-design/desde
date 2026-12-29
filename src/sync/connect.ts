@@ -39,7 +39,7 @@ export function tooOld(gitVersion: string, nodeVersion: string): string | null {
   return null
 }
 
-/** Asks in the browser, then saves the token. It is for this laptop, and says nothing about its repos. */
+/** Asks in the browser, then saves the token. It is for this computer, and says nothing about its repos. */
 async function signIn(server: string, open: (url: string) => void): Promise<string> {
   const state = randomBytes(16).toString("base64url")
   const verifier = randomBytes(32).toString("base64url")
@@ -52,7 +52,7 @@ async function signIn(server: string, open: (url: string) => void): Promise<stri
     const code = new Promise<string>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error("Nobody approved in the browser. Run /desde:connect again.")), WAIT_MS)
       answers.on("request", (req, res) => {
-        // Any program on this laptop, or a page in the browser, can send anything here.
+        // Any program on this computer, or a page in the browser, can send anything here.
         const asked = req.url ?? ""
         const url = URL.canParse(asked, "http://127.0.0.1") ? new URL(asked, "http://127.0.0.1") : null
         if (url?.pathname !== "/connected" || url.searchParams.get("state") !== state) {
@@ -94,7 +94,7 @@ async function chooseServer(repo: string | null, asked: string | undefined): Pro
   if (!first) throw new Error("Say which address: /desde:connect https://desde.example.com")
   if (more.length > 0) {
     const each = [first, ...more].map((server) => `/desde:connect ${server}`)
-    throw new Error(`This laptop uses more than one Desde. Say which: ${each.join(" or ")}`)
+    throw new Error(`This computer uses more than one Desde. Say which: ${each.join(" or ")}`)
   }
   return first
 }
@@ -106,7 +106,7 @@ export type ConnectResult =
   /** Outside a repo. */
   | { state: "signed-in" }
 
-/** Signs this laptop in when it has to, then connects the repo to its project. */
+/** Signs this computer in when it has to, then connects the repo to its project. */
 export async function connect(opts: {
   repo: string | null
   server?: string

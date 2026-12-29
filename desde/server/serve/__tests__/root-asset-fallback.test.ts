@@ -58,10 +58,10 @@ describe("createRootAssetFallback", () => {
 
   async function seedProject(slug: string, relPath: string, body: string) {
     const project = await storage.createProject({ slug, name: slug, repoUrl: null, access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id, commitSha: null })
-    await assets.put(deployment.id, relPath, Buffer.from(body))
-    await storage.updateDeployment(deployment.id, { status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await storage.createBuild({ projectId: project.id, commitSha: null })
+    await assets.put(build.id, relPath, Buffer.from(body))
+    await storage.updateBuild(build.id, { status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
     return project
   }
 
@@ -161,10 +161,10 @@ describe("createRootAssetFallback", () => {
         avatarUrl: "",
       })
       await store.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await store.createDeployment({ projectId: project.id, commitSha: null })
-      await assetStore.put(deployment.id, relPath, Buffer.from(body))
-      await store.updateDeployment(deployment.id, { status: "deployed" })
-      await store.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await store.createBuild({ projectId: project.id, commitSha: null })
+      await assetStore.put(build.id, relPath, Buffer.from(body))
+      await store.updateBuild(build.id, { status: "deployed" })
+      await store.updateProject(project.id, { activeBuildId: build.id })
       return { project, owner }
     }
 
@@ -252,10 +252,10 @@ describe("createRootAssetFallback", () => {
         ["open-scan", "assets/index-HASH999.js", "b"],
       ] as const) {
         const project = await storage.createProject({ slug, name: slug, access: "all-members" })
-        const deployment = await storage.createDeployment({ projectId: project.id, commitSha: null })
-        await assets.put(deployment.id, relPath, Buffer.from(body))
-        await storage.updateDeployment(deployment.id, { status: "deployed" })
-        await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+        const build = await storage.createBuild({ projectId: project.id, commitSha: null })
+        await assets.put(build.id, relPath, Buffer.from(body))
+        await storage.updateBuild(build.id, { status: "deployed" })
+        await storage.updateProject(project.id, { activeBuildId: build.id })
       }
 
       const anonReferer = await request(openApp)
@@ -376,7 +376,7 @@ describe("createRootAssetFallback", () => {
       const token = mintPrototypeCapability({
         secret: authedConfig.sessionSecret,
         slug: project!.slug,
-        deploymentId: project!.activeDeploymentId,
+        buildId: project!.activeBuildId,
       })
       expect(token).not.toBeNull()
 
@@ -394,14 +394,14 @@ describe("createRootAssetFallback", () => {
       stable.use(openInner)
       const openApp = stable.app
       const project = await storage.createProject({ slug: "member-open", name: "member-open", access: "all-members" })
-      const deployment = await storage.createDeployment({ projectId: project.id, commitSha: null })
-      await assets.put(deployment.id, "assets/app.js", Buffer.from("js"))
-      await storage.updateDeployment(deployment.id, { status: "deployed" })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await storage.createBuild({ projectId: project.id, commitSha: null })
+      await assets.put(build.id, "assets/app.js", Buffer.from("js"))
+      await storage.updateBuild(build.id, { status: "deployed" })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
       const token = mintPrototypeCapability({
         secret: authedConfig.sessionSecret,
         slug: project.slug,
-        deploymentId: deployment.id,
+        buildId: build.id,
       })
 
       const res = await request(openApp)
@@ -436,7 +436,7 @@ describe("createRootAssetFallback", () => {
       const wrongToken = mintPrototypeCapability({
         secret: authedConfig.sessionSecret,
         slug: "locked",
-        deploymentId: "some-other-deployment",
+        buildId: "some-other-build",
       })
 
       const res = await request(lockedApp)

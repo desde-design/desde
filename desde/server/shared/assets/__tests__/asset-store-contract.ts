@@ -56,7 +56,7 @@ export function assetStoreContract(
       await store.put("dep-1", "index.html", Buffer.from("one"))
       await store.put("dep-2", "index.html", Buffer.from("two"))
 
-      await store.deleteDeployment("dep-1")
+      await store.deleteBuild("dep-1")
 
       expect(await store.get("dep-1", "index.html")).toBeNull()
       expect((await store.get("dep-2", "index.html"))?.body.toString()).toBe("two")
@@ -113,7 +113,7 @@ export function assetStoreContract(
       await store.put("dep-2", "file.txt", Buffer.from("dep2"))
 
       // Attempting to delete "." should reject, not wipe the whole root
-      await expect(store.deleteDeployment(".")).rejects.toThrow(/invalid asset path/i)
+      await expect(store.deleteBuild(".")).rejects.toThrow(/invalid asset path/i)
 
       // Both deployments should still be readable
       expect((await store.get("dep-1", "file.txt"))?.body.toString()).toBe("dep1")

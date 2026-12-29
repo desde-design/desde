@@ -2,7 +2,7 @@ import type { ServerResponse } from "node:http"
 import {
   SCHEMA_VERSION,
   SCHEMA_VERSION_HEADER,
-  type AheadOfDeployment,
+  type AheadOfBuild,
   type StatusResponse,
 } from "../../../src/editor/mcp/status-schema.js"
 import { getGitStatus, GitError, type GetGitStatusOptions } from "./git-ops.js"
@@ -109,7 +109,7 @@ export async function handleStatusQuery(
   //   - `true` when local has changes deployed doesn't reflect:
   //     dirty OR head_commit !== deployed_head_commit.
   //   - `false` when both agree.
-  let ahead_of_deployment: AheadOfDeployment
+  let ahead_of_deployment: AheadOfBuild
   if (head_commit === null || deployment_id === null || branch === null) {
     ahead_of_deployment = "unknown"
   } else if (dirty || head_commit !== deployed_head_commit) {

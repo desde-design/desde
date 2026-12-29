@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import { fail, ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
-import { DeploymentsPanel } from "../deployments-panel"
+import { BuildsPanel } from "../builds-panel"
 import type { ProjectDetail } from "../use-project-detail"
 import { installFakeEventSource } from "./fake-event-source"
 
@@ -21,7 +21,7 @@ const build = (id: string, status: string) => ({
   createdAt: new Date().toISOString(),
 })
 const DETAIL: ProjectDetail = {
-  activeDeploymentId: "live",
+  activeBuildId: "live",
   repoConfig: { owner: "acme", name: "checkout", branch: "main" },
   webhooksReachable: true,
 }
@@ -43,8 +43,8 @@ function Page({ role = "editor", detail = DETAIL, branch, news = 0 }: PageProps)
       user: { id: "u1", provider: "github", email: "a@example.com", displayName: "A", avatarUrl: "", role, createdAt: "" },
     }),
     "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
-    [`GET ${base}/builds`]: () => (rows ? ok({ deployments: rows }) : fail(404, "Project not found")),
-    [`POST ${base}/builds`]: ok({ deploymentId: "again" }),
+    [`GET ${base}/builds`]: () => (rows ? ok({ builds: rows }) : fail(404, "Project not found")),
+    [`POST ${base}/builds`]: ok({ buildId: "again" }),
   })
   useFetchOverride({
     match: table.match,
@@ -54,16 +54,16 @@ function Page({ role = "editor", detail = DETAIL, branch, news = 0 }: PageProps)
     },
   })
   return (
-    <DeploymentsPanel
+    <BuildsPanel
       projectId="p1"
       branch={branch}
       liveId="live"
       news={news}
       detail={detail}
       error={null}
-      openDeploymentId={null}
-      onOpenDeployment={() => {}}
-      onCloseDeployment={() => {}}
+      openBuildId={null}
+      onOpenBuild={() => {}}
+      onCloseBuild={() => {}}
       onOpenRepoSettings={() => {}}
     />
   )

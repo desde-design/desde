@@ -11,7 +11,7 @@ export function startPackageCleanup(launcher: Pick<RunnerLauncher, "removeUnused
   const run = (): void => {
     launcher.removeUnused(now() - UNUSED_FOR_MS).then(
       (removed) => {
-        if (removed.length > 0) console.log(`[viewer] removed the packages of ${removed.length} unused working versions`)
+        if (removed.length > 0) console.log(`[viewer] removed the packages of ${removed.length} unused drafts`)
       },
       (error: unknown) => console.error("[viewer] could not remove unused packages:", error),
     )

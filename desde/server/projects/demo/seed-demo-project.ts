@@ -35,7 +35,7 @@ import { readdir, readFile, stat } from "node:fs/promises"
 import { join, posix, relative, sep } from "node:path"
 import type { AssetStore } from "../../shared/assets/types"
 import { loadRuntimeConfig, updateRuntimeConfig } from "../../runtime-config"
-import type { Deployment, Project, StorageAdapter } from "../../shared/storage/types"
+import type { Build, Project, StorageAdapter } from "../../shared/storage/types"
 
 import { demoComments } from "./demo-comments"
 
@@ -112,7 +112,7 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
   if (!files.includes("index.html")) return "skipped"
 
   let project: Project | undefined
-  let deployment: Deployment | undefined
+  let build: Build | undefined
   try {
     project = await deps.storage.createProject({
       slug: DEMO_SLUG,
@@ -129,13 +129,13 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
         userId: deps.seedMemberUserId,
       })
     }
-    deployment = await deps.storage.createDeployment({ projectId: project.id })
+    build = await deps.storage.createBuild({ projectId: project.id })
 
     for (const relPath of files) {
-      await deps.assets.put(deployment.id, relPath, await readFile(join(deps.fixtureDir, relPath)))
+      await deps.assets.put(build.id, relPath, await readFile(join(deps.fixtureDir, relPath)))
     }
 
-    await deps.storage.updateDeployment(deployment.id, {
+    await deps.storage.updateBuild(build.id, {
       status: "deployed",
       buildLog: "Seeded from the bundled demo prototype.\n",
     })
@@ -143,7 +143,7 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
     // stamp like any other deployment (codex round 58): the pointer written
     // alone read as never activated once the demo was superseded, and boot
     // marked it failed.
-    await deps.storage.activateDeployment(project.id, deployment.id)
+    await deps.storage.activateBuild(project.id, build.id)
 
     // Inside the same try as everything above, so a failure here takes the
     // cleanup path with the rest. A demo with a prototype and no conversation
@@ -180,9 +180,9 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
     // pre-existing deployment and marks `demoSeededAt` without ever
     // seeding a working demo. Doubly-degraded (both the seed and its own
     // cleanup failed) — accepted rather than engineered around here.
-    if (deployment) {
+    if (build) {
       try {
-        await deps.assets.deleteDeployment(deployment.id)
+        await deps.assets.deleteBuild(build.id)
       } catch {
         // See residual note above.
       }

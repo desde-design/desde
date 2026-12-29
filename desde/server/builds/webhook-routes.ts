@@ -208,7 +208,7 @@ export function createWebhookHandlers(deps: AppDeps) {
       // the same push without knowing who made it.
       const fetchFromGitHub = () => {
         for (const project of matches) {
-          void deps.workingVersions
+          void deps.drafts
             .refresh(project, true)
             .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
         }

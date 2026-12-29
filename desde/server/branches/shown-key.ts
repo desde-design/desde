@@ -4,9 +4,9 @@ export type FirstBuildState = "waiting" | "building" | "failed" | "none"
 /** What a project's or a branch's link shows one person. */
 export type Shown =
   /** Their own unpushed work. */
-  | { kind: "version"; id: string }
+  | { kind: "draft"; id: string }
   /** The last build, served under `slug`. */
-  | { kind: "build"; slug: string; deploymentId: string }
+  | { kind: "build"; slug: string; buildId: string }
   | { kind: "first-build"; state: FirstBuildState }
   /** Only their own unpushed work, on a server that serves every prototype from one address. */
   | { kind: "no-address" }

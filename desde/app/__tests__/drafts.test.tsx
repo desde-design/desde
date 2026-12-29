@@ -7,8 +7,8 @@ import { FirstBuild } from "../projects/[slug]/first-build"
 import { installFakeEventSource, openEventSources } from "../projects/__tests__/fake-event-source"
 import type { PushedLine } from "../../server/branches/pushed"
 import { VersionMenu } from "../projects/version-menu"
-import { VersionNotice } from "../projects/version-notice"
-import { describeChanges, versionNotice, versionSummary, type WorkingVersionList, type WorkingVersionSummary } from "../projects/working-versions"
+import { DraftNotice } from "../projects/draft-notice"
+import { describeChanges, draftNotice, draftSummary, type DraftList, type DraftSummary } from "../projects/drafts"
 
 // A plain link loads the whole page. This marks the ones that go through Next's router.
 vi.mock("next/link", () => ({
@@ -17,7 +17,7 @@ vi.mock("next/link", () => ({
   ),
 }))
 
-const version: WorkingVersionSummary = {
+const version: DraftSummary = {
   id: "abcdefghijklmnop",
   branch: "feature-x",
   owner: { id: "u1", name: "Mo" },
@@ -37,7 +37,7 @@ afterEach(cleanup)
 const HOUR = 3_600_000
 const ago = (hours: number): string => new Date(Date.now() - hours * HOUR).toISOString()
 const main: PushedLine = { branch: "main", state: "built", pushedAt: ago(2) }
-const LIST: WorkingVersionList = { versions: [], unavailable: null, main, branches: [] }
+const LIST: DraftList = { versions: [], unavailable: null, main, branches: [] }
 const openMenu = () => fireEvent.keyDown(screen.getByRole("button", { name: "Choose a branch" }), { key: "Enter" })
 /** Every line that opens something: its name, what it says, where it goes, and a star when it is open now. */
 const lines = async () =>
@@ -114,7 +114,7 @@ describe("the branch menu", () => {
     ["crashed", "The last sync failed"],
     ["something new", "The last sync failed"],
   ])("has a short text for each problem: %s", (state, text) => {
-    expect(versionSummary({ ...version, problems: [{ id: "p1", state, files: [], detail: "" }] })).toBe(text)
+    expect(draftSummary({ ...version, problems: [{ id: "p1", state, files: [], detail: "" }] })).toBe(text)
   })
 
   it("marks the reader's own work on main when that is open", async () => {
@@ -176,11 +176,11 @@ describe("the page of a project without a build", () => {
   function Page({ role }: { role: string | null }) {
     const user = role && { id: "u1", provider: "email", email: "sam@example.com", displayName: "Sam", avatarUrl: "", role, createdAt: "" }
     useFetchOverride(routeTable({ "GET /api/v1/auth/me": ok({ user, authEnabled: true, signInUrl: "/signin", emailSignInEnabled: true }) }))
-    return <FirstBuild project={{ id: "p1", slug: "demo", name: "Demo", activeDeploymentId: null, access: "public-link" }} state="building" />
+    return <FirstBuild project={{ id: "p1", slug: "demo", name: "Demo", activeBuildId: null, access: "public-link" }} state="building" />
   }
   const sendList = () =>
     act(() => {
-      for (const source of openEventSources("/live/branches")) source.dispatch("versions", LIST)
+      for (const source of openEventSources("/live/branches")) source.dispatch("drafts", LIST)
     })
   beforeEach(() => installFakeEventSource())
   afterEach(() => vi.unstubAllGlobals())
@@ -218,18 +218,18 @@ it("counts in plain words", () => {
 
 it("says one thing at a time, the most useful first", () => {
   const time = () => "14:32"
-  expect(versionNotice(version, time)).toBeNull()
-  expect(versionNotice({ ...version, process: { state: "stopped" } }, time)).toBe("Paused. Reload to start.")
-  expect(versionNotice({ ...version, problems: [{ id: "p1", state: "crashed", files: [], detail: "" }] }, time)).toMatchObject({ heading: "Sync failed" })
-  expect(versionNotice({ ...version, installFailed: { showing: "" }, process: { state: "stopped" } }, time)).toBe(
+  expect(draftNotice(version, time)).toBeNull()
+  expect(draftNotice({ ...version, process: { state: "stopped" } }, time)).toBe("Paused. Reload to start.")
+  expect(draftNotice({ ...version, problems: [{ id: "p1", state: "crashed", files: [], detail: "" }] }, time)).toMatchObject({ heading: "Sync failed" })
+  expect(draftNotice({ ...version, installFailed: { showing: "" }, process: { state: "stopped" } }, time)).toBe(
     "Couldn't install the latest packages. Showing the version from 14:32.",
   )
-  expect(versionNotice({ ...version, problems: [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }] }, time)).toMatchObject({ heading: "Sync conflict" })
+  expect(draftNotice({ ...version, problems: [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }] }, time)).toMatchObject({ heading: "Sync conflict" })
 })
 
 it("says why it is paused, when the server knows", () => {
-  const paused = (pausedFor: WorkingVersionSummary["pausedFor"]) =>
-    versionNotice({ ...version, process: { state: "stopped" }, pausedFor }, () => "14:32")
+  const paused = (pausedFor: DraftSummary["pausedFor"]) =>
+    draftNotice({ ...version, process: { state: "stopped" }, pausedFor }, () => "14:32")
   expect(paused("memory")).toBe("Paused, because another prototype needed the memory. Reload to start it again.")
   expect(paused({ unusedMs: 30 * 60_000 })).toBe("Paused, because nobody used it for 30 minutes. Reload to start it again.")
   expect(paused({ unusedMs: 60_000 })).toBe("Paused, because nobody used it for 1 minute. Reload to start it again.")
@@ -242,29 +242,29 @@ it("leaves waiting for memory to the page that shows it, and still says what is 
   // It asks again every few seconds, so its state goes back and forth.
   for (const state of ["stopped", "starting"]) {
     const waiting = { ...version, process: { state }, waitingForMemory: true, installFailed: { showing: "" } }
-    expect(versionNotice(waiting, time)).toBeNull()
-    expect(versionNotice({ ...waiting, problems }, time)).toMatchObject({ heading: "Sync conflict" })
+    expect(draftNotice(waiting, time)).toBeNull()
+    expect(draftNotice({ ...waiting, problems }, time)).toMatchObject({ heading: "Sync conflict" })
   }
 })
 
 it("leaves starting to the page that says it, and still says what else is wrong", () => {
   const time = () => "14:32"
   const starting = { ...version, process: { state: "starting" } }
-  expect(versionNotice(starting, time)).toBe("Starting")
-  expect(versionNotice(starting, time, { frameSaysStarting: true })).toBeNull()
+  expect(draftNotice(starting, time)).toBe("Starting")
+  expect(draftNotice(starting, time, { frameSaysStarting: true })).toBeNull()
   const problems = [{ id: "p1", state: "conflict", files: ["a.tsx"], detail: "" }]
-  expect(versionNotice({ ...starting, problems }, time, { frameSaysStarting: true })).toMatchObject({ heading: "Sync conflict" })
-  expect(versionNotice({ ...starting, installFailed: { showing: "" } }, time, { frameSaysStarting: true })).toContain("Couldn't install")
+  expect(draftNotice({ ...starting, problems }, time, { frameSaysStarting: true })).toMatchObject({ heading: "Sync conflict" })
+  expect(draftNotice({ ...starting, installFailed: { showing: "" } }, time, { frameSaysStarting: true })).toContain("Couldn't install")
   // The page that says it is what starts a paused one, so that one is about to start.
   const paused = { ...version, process: { state: "stopped" }, pausedFor: "memory" } as const
-  expect(versionNotice(paused, time, { frameSaysStarting: true })).toBeNull()
-  expect(versionNotice(paused, time)).toContain("Paused")
+  expect(draftNotice(paused, time, { frameSaysStarting: true })).toBeNull()
+  expect(draftNotice(paused, time)).toContain("Paused")
 })
 
 describe("the note about a sync problem", () => {
   const show = (files: string[], state = "conflict") => {
-    render(<VersionNotice version={{ ...version, problems: [{ id: "p1", state, files, detail: "" }] }} />)
-    return screen.getByTestId("version-notice")
+    render(<DraftNotice version={{ ...version, problems: [{ id: "p1", state, files, detail: "" }] }} />)
+    return screen.getByTestId("draft-notice")
   }
 
   it("has a heading, what happened, and a command to copy", () => {
@@ -282,8 +282,8 @@ describe("the note about a sync problem", () => {
   describe("its close button", () => {
     const conflict = { id: "p1", state: "conflict", files: ["src/a.tsx"], detail: "" }
     const refused = { id: "p2", state: "refused", files: [], detail: "" }
-    const open = (...problems: WorkingVersionSummary["problems"]) => render(<VersionNotice version={{ ...version, problems }} />)
-    const heading = () => screen.queryByTestId("version-notice")?.querySelector("p")?.textContent ?? null
+    const open = (...problems: DraftSummary["problems"]) => render(<DraftNotice version={{ ...version, problems }} />)
+    const heading = () => screen.queryByTestId("draft-notice")?.querySelector("p")?.textContent ?? null
     const close = () => fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
     beforeEach(() => window.localStorage.clear())
 
@@ -299,7 +299,7 @@ describe("the note about a sync problem", () => {
     it("shows a new problem, also when it says the same", () => {
       const { rerender } = open(conflict)
       close()
-      rerender(<VersionNotice version={{ ...version, problems: [{ ...conflict, id: "p3" }] }} />)
+      rerender(<DraftNotice version={{ ...version, problems: [{ ...conflict, id: "p3" }] }} />)
       expect(heading()).toBe("Sync conflict")
     })
 
@@ -307,7 +307,7 @@ describe("the note about a sync problem", () => {
       const { rerender } = open(refused, conflict)
       close()
       expect(heading()).toBe("Sync conflict")
-      rerender(<VersionNotice version={{ ...version, problems: [conflict, refused] }} />)
+      rerender(<DraftNotice version={{ ...version, problems: [conflict, refused] }} />)
       expect(heading()).toBe("Sync conflict")
       close()
       expect(heading()).toBeNull()
@@ -326,9 +326,9 @@ describe("the note about a sync problem", () => {
     })
 
     it("is only on notes about the sync", () => {
-      render(<VersionNotice version={{ ...version, process: { state: "stopped" }, problems: [conflict] }} />)
+      render(<DraftNotice version={{ ...version, process: { state: "stopped" }, problems: [conflict] }} />)
       expect(heading()).toBeNull()
-      expect(screen.getByTestId("version-notice").textContent).toBe("Paused. Reload to start.")
+      expect(screen.getByTestId("draft-notice").textContent).toBe("Paused. Reload to start.")
       expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull()
     })
   })

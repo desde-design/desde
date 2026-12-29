@@ -48,7 +48,7 @@ vi.mock("next/navigation", () => ({
 
 const PROJECT_ID = "proj-embedded-crash"
 /** The deployment the page below was server-rendered against. */
-const DEPLOYMENT_ID = "dep-1"
+const BUILD_ID = "dep-1"
 
 const RUNNING_GENERATION_1: ProcessStatus = {
   state: "running",
@@ -100,7 +100,7 @@ const PROJECT: ReviewShellProject = {
   serve: "server",
   process: RUNNING_GENERATION_1,
   range: null,
-  deploymentId: DEPLOYMENT_ID,
+  buildId: BUILD_ID,
 }
 
 /**
@@ -110,7 +110,7 @@ const PROJECT: ReviewShellProject = {
  */
 function loopbackBody(
   process: ProcessStatus,
-  body: { origin?: string | null; deploymentId?: string; capabilityRequired?: boolean } = {},
+  body: { origin?: string | null; buildId?: string; capabilityRequired?: boolean } = {},
 ): unknown {
   return {
     mode: "loopback",
@@ -118,7 +118,7 @@ function loopbackBody(
     serve: "server",
     process,
     range: null,
-    deploymentId: body.deploymentId ?? DEPLOYMENT_ID,
+    buildId: body.buildId ?? BUILD_ID,
     ...(body.capabilityRequired === undefined ? {} : { capabilityRequired: body.capabilityRequired }),
   }
 }
@@ -164,11 +164,11 @@ function ManagerScenario({ children }: { children: ReactNode }): ReactNode {
         authEnabled: true,
         signInUrl: null,
       }),
-      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ deployments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ builds: [] }),
       [`GET /api/v1/projects/${PROJECT_ID}`]: ok({
         id: PROJECT_ID,
         name: PROJECT.name,
-        activeDeploymentId: DEPLOYMENT_ID,
+        activeBuildId: BUILD_ID,
       }),
     }),
   )
@@ -192,7 +192,7 @@ function stream() {
 /** Push one `origin` event, the way the route sends it. */
 function pushOrigin(
   process: ProcessStatus,
-  body: { origin?: string | null; deploymentId?: string; capabilityRequired?: boolean } = {},
+  body: { origin?: string | null; buildId?: string; capabilityRequired?: boolean } = {},
 ): void {
   act(() => {
     stream().dispatch("origin", loopbackBody(process, body))
@@ -428,7 +428,7 @@ describe("review shell — following the process-state stream", () => {
       </Scenario>,
     )
 
-    pushOrigin(RUNNING_GENERATION_1, { deploymentId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_1, { buildId: "dep-2" })
 
     expect(refresh).toHaveBeenCalledTimes(1)
   })
@@ -461,9 +461,9 @@ describe("review shell — following the process-state stream", () => {
       </Scenario>,
     )
 
-    pushOrigin(RUNNING_GENERATION_1, { deploymentId: "dep-2" })
-    pushOrigin(RUNNING_GENERATION_2, { deploymentId: "dep-2" })
-    pushOrigin(RUNNING_GENERATION_2, { deploymentId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_1, { buildId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_2, { buildId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_2, { buildId: "dep-2" })
 
     expect(refresh).toHaveBeenCalledTimes(1)
   })
@@ -563,7 +563,7 @@ describe("review shell — following the process-state stream", () => {
     const before = frame()
     expect(before).not.toBeNull()
 
-    pushOrigin(RUNNING_GENERATION_1, { deploymentId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_1, { buildId: "dep-2" })
 
     const after = frame()
     expect(after, "no iframe rendered after the rebuild").not.toBeNull()
@@ -588,7 +588,7 @@ describe("review shell — following the process-state stream", () => {
         origin: PROJECT.prototypeOrigin,
         serve: "static",
         range: null,
-        deploymentId: "dep-2",
+        buildId: "dep-2",
       })
     })
 
@@ -618,8 +618,8 @@ describe("review shell — following the process-state stream", () => {
       </ManagerScenario>,
     )
 
-    pushOrigin(RUNNING_GENERATION_1, { deploymentId: "dep-2" })
-    pushOrigin(PERMANENT_CRASH, { deploymentId: "dep-2" })
+    pushOrigin(RUNNING_GENERATION_1, { buildId: "dep-2" })
+    pushOrigin(PERMANENT_CRASH, { buildId: "dep-2" })
 
     await waitFor(() => {
       expect(

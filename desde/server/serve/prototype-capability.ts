@@ -107,11 +107,11 @@ const MAX_TOKEN_LENGTH = 256
  * validation rule enforced somewhere else, because the failure is silent
  * and grants access rather than denying it.
  */
-function signCapability(secret: string, slug: string, deploymentId: string, exp: number): string {
+function signCapability(secret: string, slug: string, buildId: string, exp: number): string {
   const preimage =
     `${CAPABILITY_DOMAIN}\n` +
     `${slug.length}:${slug}\n` +
-    `${deploymentId.length}:${deploymentId}\n` +
+    `${buildId.length}:${buildId}\n` +
     `${exp}`
   return createHmac("sha256", secret).update(preimage).digest("base64url")
 }
@@ -135,7 +135,7 @@ export interface MintCapabilityArgs {
   secret: string | null
   slug: string
   /** The project's `activeDeploymentId`. `null` disables minting. */
-  deploymentId: string | null
+  buildId: string | null
   /** Injectable clock, for tests. */
   now?: number
   /** Injectable TTL, for tests. Defaults to `CAPABILITY_TTL_MS`. */
@@ -163,12 +163,12 @@ export interface MintCapabilityArgs {
  * cannot be mistaken for the gate.
  */
 export function mintPrototypeCapability(args: MintCapabilityArgs): string | null {
-  const { secret, slug, deploymentId } = args
-  if (!secret || !deploymentId) return null
+  const { secret, slug, buildId } = args
+  if (!secret || !buildId) return null
   const now = args.now ?? Date.now()
   const ttlMs = args.ttlMs ?? CAPABILITY_TTL_MS
   const exp = Math.floor((now + ttlMs) / 1000)
-  return `${exp.toString(36)}.${signCapability(secret, slug, deploymentId, exp)}`
+  return `${exp.toString(36)}.${signCapability(secret, slug, buildId, exp)}`
 }
 
 export interface VerifyCapabilityArgs {
@@ -179,7 +179,7 @@ export interface VerifyCapabilityArgs {
   /** The slug from the request path. */
   slug: string
   /** The project's CURRENT `activeDeploymentId`. */
-  deploymentId: string | null
+  buildId: string | null
   /** Injectable clock, for tests. */
   now?: number
 }
@@ -200,8 +200,8 @@ export interface VerifyCapabilityArgs {
  * also have had to reject.
  */
 export function verifyPrototypeCapability(args: VerifyCapabilityArgs): boolean {
-  const { token, secret, slug, deploymentId } = args
-  if (!secret || !deploymentId) return false
+  const { token, secret, slug, buildId } = args
+  if (!secret || !buildId) return false
   if (typeof token !== "string" || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
     return false
   }
@@ -225,5 +225,5 @@ export function verifyPrototypeCapability(args: VerifyCapabilityArgs): boolean {
   const now = args.now ?? Date.now()
   if (exp * 1000 <= now) return false
 
-  return signaturesMatch(signature, signCapability(secret, slug, deploymentId, exp))
+  return signaturesMatch(signature, signCapability(secret, slug, buildId, exp))
 }

@@ -14,7 +14,7 @@ import { makeRepo } from "./helpers"
 
 // Nobody answers there. The command never asks.
 const SERVER = "https://desde.test"
-const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
+const VERSION = { projectId: "p1", draftId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 const NOW = new Date(2026, 11, 27, 18, 0)
 const AT = new Date(2026, 11, 27, 17, 26).toISOString()
 const URL = `${SERVER}/projects/by-hand/main`
@@ -29,7 +29,7 @@ const last = (outcome: LastSync["outcome"], more: Partial<LastSync> = {}): Promi
     outcome,
     packages: [],
     at: AT,
-    here: { version: VERSION.versionId, others: [], shown: [], project: "By hand", address: { branch: "main", url: URL } },
+    here: { version: VERSION.draftId, others: [], shown: [], project: "By hand", address: { branch: "main", url: URL } },
     ...more,
   })
 
@@ -40,7 +40,7 @@ beforeEach(async () => {
   await writeRepoLink(repo, { server: SERVER, projectId: "p1" })
   await writeBranchLink(repo, "main", VERSION)
   await saveToken(SERVER, "secret-token")
-  await git(repo, ["update-ref", sharedRef(VERSION.versionId), (await takeSnapshot(repo, VERSION.versionId, "claude")).commit])
+  await git(repo, ["update-ref", sharedRef(VERSION.draftId), (await takeSnapshot(repo, VERSION.draftId, "claude")).commit])
 })
 
 const FINE = "Connected to By hand, on main. Last synced at 5:26 PM."

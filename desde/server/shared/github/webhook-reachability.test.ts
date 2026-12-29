@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest"
 import { webhooksReachable } from "./webhook-reachability"
 
 describe("webhooksReachable", () => {
-  it("is false on the loopback name, which is what a laptop viewer serves", () => {
+  it("is false on the loopback name, which is what a computer viewer serves", () => {
     expect(webhooksReachable("http://localhost:3100")).toBe(false)
   })
 
   /**
    * Local subdomain mode made this the DEFAULT shell address (2026-09-13), so
-   * a stock laptop viewer lands here rather than on the bare name above.
+   * a stock local computer viewer lands here rather than on the bare name above.
    */
   it("is false under .localhost, the default local shell address", () => {
     expect(webhooksReachable("http://desde.localhost:3100")).toBe(false)

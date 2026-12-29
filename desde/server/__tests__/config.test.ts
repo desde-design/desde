@@ -919,7 +919,7 @@ describe("loadConfig", () => {
    * says whether a listener may open at all; this says whether it binds
    * every interface (`0.0.0.0`) instead of loopback alone. They used to be
    * the SAME question, answered by "is a port range configured" — but an
-   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a laptop, and that laptop
+   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a computer, and that computer
    * is not a container, so binding `0.0.0.0` there would make a private
    * prototype reachable from the LAN on a predictable port. This is only
    * true when the process is ACTUALLY in a container, regardless of which
@@ -935,7 +935,7 @@ describe("loadConfig", () => {
       expect(config.loopbackBindAllInterfaces).toBe(false)
     })
 
-    it("is false on a laptop (not a container) with an explicit port range set by hand", () => {
+    it("is false on a computer (not a container) with an explicit port range set by hand", () => {
       const config = loadConfig(
         { VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_LOOPBACK_PORT_RANGE: "4000-4005" },
         { isLikelyContainerized: () => false },
@@ -960,7 +960,7 @@ describe("loadConfig", () => {
       expect(config.loopbackBindAllInterfaces).toBe(false)
     })
 
-    it("is false for VIEWER_LOOPBACK_LISTENERS=on forced on a laptop that is not a container", () => {
+    it("is false for VIEWER_LOOPBACK_LISTENERS=on forced on a computer that is not a container", () => {
       const config = loadConfig(
         { VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_LOOPBACK_LISTENERS: "on" },
         { isLikelyContainerized: () => false },
@@ -969,7 +969,7 @@ describe("loadConfig", () => {
       expect(config.loopbackBindAllInterfaces).toBe(false)
     })
 
-    it("is false on a plain laptop default (auto, not a container)", () => {
+    it("is false on a plain local computer default (auto, not a container)", () => {
       const config = loadConfig(
         { VIEWER_DATA_DIR: tmpViewerDataDir() },
         { isLikelyContainerized: () => false },
@@ -1016,7 +1016,7 @@ describe("loadConfig", () => {
       expect(config.loopbackInContainer).toBe(true)
     })
 
-    it("all: binds every interface on a plain laptop (not a container)", () => {
+    it("all: binds every interface on a plain local computer (not a container)", () => {
       const config = loadConfig(
         { VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_LOOPBACK_BIND: "all" },
         { isLikelyContainerized: () => false },

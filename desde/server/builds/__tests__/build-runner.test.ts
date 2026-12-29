@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore } from "../../shared/assets/types"
-import type { BuildStep, Deployment, Project, ProjectRepoConfig } from "../../shared/storage/types"
+import type { BuildStep, Build, Project, ProjectRepoConfig } from "../../shared/storage/types"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
 import { createInProcessBuildRunner } from "../in-process-build-runner"
 import type { BuildLogChunk } from "../types"
@@ -68,14 +68,14 @@ function collectingAssets(): AssetStore & { written: Map<string, Buffer>; delete
   return {
     written,
     deleted,
-    async put(deploymentId, relPath, body) {
+    async put(buildId, relPath, body) {
       written.set(relPath, body)
     },
     async get() {
       return null
     },
-    async deleteDeployment(deploymentId) {
-      deleted.push(deploymentId)
+    async deleteBuild(buildId) {
+      deleted.push(buildId)
       // Mirrors what a real `AssetStore` does — proves cleanup actually
       // reclaims what was published, not merely that the method was called.
       written.clear()
@@ -84,7 +84,7 @@ function collectingAssets(): AssetStore & { written: Map<string, Buffer>; delete
 }
 
 const PROJECT = { id: "p1", slug: "s", name: "S" } as unknown as Project
-const DEPLOYMENT = { id: "d1", projectId: "p1" } as unknown as Deployment
+const BUILD = { id: "d1", projectId: "p1" } as unknown as Build
 
 function repoConfig(over: Partial<ProjectRepoConfig> = {}): ProjectRepoConfig {
   return {
@@ -137,7 +137,7 @@ async function build(
   const result = await runnerFor(sourceDir, assets, over).run({
     project: PROJECT,
     repo: config,
-    deployment: DEPLOYMENT,
+    build: BUILD,
     ...(commitSha !== undefined ? { commitSha } : {}),
     onLog: (c) => logs.push(c),
     onSteps: (s) => (steps = s),
@@ -173,7 +173,7 @@ describe("in-process build runner", () => {
     const result = await runnerFor(src, assets).run({
       project: PROJECT,
       repo: repoConfig(),
-      deployment: { ...DEPLOYMENT, branch: "feature/x" },
+      build: { ...BUILD, branch: "feature/x" },
       onLog: (c) => (log += c.text),
     })
     expect(result.commitMessage).toBe("feature work")
@@ -201,7 +201,7 @@ describe("in-process build runner", () => {
     expect(result.ok).toBe(true)
     expect(result.serve).toBe("server")
     expect(result.serverStart).toEqual(["node", "server.js"])
-    expect(await exists(join(checkoutsRoot, DEPLOYMENT.id, "package.json"))).toBe(true)
+    expect(await exists(join(checkoutsRoot, BUILD.id, "package.json"))).toBe(true)
   })
 
   /**
@@ -240,7 +240,7 @@ describe("in-process build runner", () => {
     })
     expect(result.ok).toBe(true)
     expect(prepareCalledWith).not.toBeNull()
-    expect(await exists(join(checkoutsRoot, DEPLOYMENT.id, "prepared.marker"))).toBe(true)
+    expect(await exists(join(checkoutsRoot, BUILD.id, "prepared.marker"))).toBe(true)
   })
 
   /**
@@ -274,7 +274,7 @@ describe("in-process build runner", () => {
     expect(log.trim().split("\n").pop()).toBe(
       "This fake framework build needs a binary this checkout does not have.",
     )
-    expect(await exists(join(checkoutsRoot, DEPLOYMENT.id))).toBe(false)
+    expect(await exists(join(checkoutsRoot, BUILD.id))).toBe(false)
   })
 
   it.each([
@@ -522,7 +522,7 @@ describe("in-process build runner", () => {
     const result = await runnerFor(src, collectingAssets(), {}).run({
       project: PROJECT,
       repo: repoConfig({ installCommand: "sleep 30" }),
-      deployment: DEPLOYMENT,
+      build: BUILD,
       signal: controller.signal,
       onLog: (c) => {
         log += c.text
@@ -574,7 +574,7 @@ describe("in-process build runner", () => {
     })
     expect(result.ok).toBe(false)
     expect(result.failureReason).toMatch(/exceeds the/i)
-    expect(assets.deleted).toEqual([DEPLOYMENT.id])
+    expect(assets.deleted).toEqual([BUILD.id])
     // The index.html that DID publish before the cap tripped is gone too.
     expect(assets.written.size).toBe(0)
   })
@@ -610,7 +610,7 @@ describe("build queue", () => {
     await expect(queue.start(project.id, BRANCH_BUILD)).rejects.toBeInstanceOf(BuildInProgressError)
     // The refusal carries the in-flight id, so a caller can watch the build
     // that already exists instead of being told only "no".
-    await queue.start(project.id, BRANCH_BUILD).catch((e) => expect(e.deploymentId).toBe(first))
+    await queue.start(project.id, BRANCH_BUILD).catch((e) => expect(e.buildId).toBe(first))
     release()
     await new Promise((r) => setTimeout(r, 50))
     // ...and once it finishes, the project is buildable again.
@@ -641,12 +641,12 @@ describe("build queue", () => {
     await storage.setProjectRepoConfig(project.id, repoConfig())
     const checkoutsRoot = await tempDir("viewer-checkouts-")
     // Every terminal write fails: the activation and the failure record.
-    const original = storage.updateDeployment.bind(storage)
-    storage.updateDeployment = (id, patch) =>
+    const original = storage.updateBuild.bind(storage)
+    storage.updateBuild = (id, patch) =>
       patch.status === "deployed" || patch.status === "failed"
         ? Promise.reject(new Error("storage is down"))
         : original(id, patch)
-    storage.failDeployment = () => Promise.reject(new Error("storage is down"))
+    storage.failBuild = () => Promise.reject(new Error("storage is down"))
 
     const forgotten: string[] = []
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -659,8 +659,8 @@ describe("build queue", () => {
         forgotten.push(id)
       },
       runner: {
-        async run({ deployment }) {
-          await fs.mkdir(checkoutDirFor(checkoutsRoot, deployment.id), { recursive: true })
+        async run({ build }) {
+          await fs.mkdir(checkoutDirFor(checkoutsRoot, build.id), { recursive: true })
           return {
             ok: true,
             commitSha: "abc",
@@ -696,7 +696,7 @@ describe("build queue", () => {
     const checkoutsRoot = await tempDir("viewer-checkouts-")
     // The second of the two activation writes: the deployment row is already
     // `deployed` when this rejects, which is the worse half of the window.
-    storage.activateDeployment = () => Promise.reject(new Error("storage is down"))
+    storage.activateBuild = () => Promise.reject(new Error("storage is down"))
 
     const forgotten: string[] = []
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -709,9 +709,9 @@ describe("build queue", () => {
         forgotten.push(id)
       },
       runner: {
-        async run({ deployment }) {
+        async run({ build }) {
           // What a real server build has already done by the time it returns.
-          await fs.mkdir(checkoutDirFor(checkoutsRoot, deployment.id), { recursive: true })
+          await fs.mkdir(checkoutDirFor(checkoutsRoot, build.id), { recursive: true })
           return {
             ok: true,
             commitSha: "abc",
@@ -729,7 +729,7 @@ describe("build queue", () => {
     await queue.shutdown()
     errors.mockRestore()
 
-    expect((await storage.getDeployment(id))?.status).toBe("failed")
+    expect((await storage.getBuild(id))?.status).toBe("failed")
     const left = await fs.stat(checkoutDirFor(checkoutsRoot, id)).then(
       () => true,
       () => false,
@@ -776,7 +776,7 @@ describe("build queue", () => {
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 
-    expect((await storage.getDeployment(id))?.warnings).toEqual(warnings)
+    expect((await storage.getBuild(id))?.warnings).toEqual(warnings)
   })
 
   it("writes warnings: null when the runner reports none", async () => {
@@ -802,7 +802,7 @@ describe("build queue", () => {
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 
-    expect((await storage.getDeployment(id))?.warnings).toBeNull()
+    expect((await storage.getBuild(id))?.warnings).toBeNull()
   })
 
   /**
@@ -849,7 +849,7 @@ describe("build queue", () => {
     await expect(queue.start(overflowProject.id, BRANCH_BUILD)).rejects.toBeInstanceOf(BuildQueueFullError)
     // Rejected BEFORE any storage write for the overflow project — no
     // deployment row was created for a build that never ran.
-    expect(await storage.listDeployments(overflowProject.id)).toEqual([])
+    expect(await storage.listBuilds(overflowProject.id)).toEqual([])
 
     release()
     await new Promise((r) => setTimeout(r, 50))
@@ -866,7 +866,7 @@ describe("build queue", () => {
    */
   it("reclaims a superseded deployment's assets once it falls off the retention window", async () => {
     const { createBuildQueue } = await import("../build-queue")
-    const { DEPLOYMENT_RETENTION_COUNT } = await import("../publish-output")
+    const { BUILD_RETENTION_COUNT } = await import("../publish-output")
     const { InMemoryStorage } = await import("../../shared/storage/in-memory-storage")
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "gc1", name: "GC", repoUrl: null })
@@ -895,7 +895,7 @@ describe("build queue", () => {
       },
     })
 
-    const rounds = DEPLOYMENT_RETENTION_COUNT + 1
+    const rounds = BUILD_RETENTION_COUNT + 1
     const ids: string[] = []
     for (let i = 0; i < rounds; i++) {
       // Refused until the build before it is finished.
@@ -943,9 +943,9 @@ describe("build queue", () => {
     })
 
     const id = await queue.start(project.id, BRANCH_BUILD)
-    expect((await storage.getDeployment(id))?.status).toBe("building")
+    expect((await storage.getBuild(id))?.status).toBe("building")
     await queue.shutdown()
-    expect((await storage.getDeployment(id))?.status).toBe("failed")
+    expect((await storage.getBuild(id))?.status).toBe("failed")
   })
 
   /**
@@ -983,7 +983,7 @@ describe("build queue", () => {
     // Triggered on a BRANCH — no sha is known at create time.
     const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 300))
-    const d = await storage.getDeployment(id)
+    const d = await storage.getBuild(id)
     expect(d?.commitSha).toBe("0123456789abcdef0123456789abcdef01234567")
     expect(d?.status).toBe("deployed")
     await queue.shutdown()
@@ -1010,8 +1010,8 @@ describe("build queue", () => {
     })
     const id = await queue.start(project.id, BRANCH_BUILD)
     await new Promise((r) => setTimeout(r, 500))
-    expect((await storage.getDeployment(id))?.buildLog).toContain("streamed-line")
-    expect((await storage.getDeployment(id))?.status).toBe("deployed")
+    expect((await storage.getBuild(id))?.buildLog).toContain("streamed-line")
+    expect((await storage.getBuild(id))?.status).toBe("deployed")
     await queue.shutdown()
   })
 
@@ -1046,7 +1046,7 @@ describe("build queue", () => {
     await new Promise((r) => setTimeout(r, 50))
     await queue.shutdown()
 
-    const d = await storage.getDeployment(id)
+    const d = await storage.getBuild(id)
     expect(d?.serve).toBe("server")
     expect(d?.serverStart).toEqual(["node", "server.js"])
   })

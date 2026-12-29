@@ -14,7 +14,7 @@ import {
   createPrototypeHostTerminalFence,
   type PrototypeHostRegistry,
 } from "./prototype-host-scope"
-import { createServeRouter, type PinnedDeploymentRequest } from "./serve-router"
+import { createServeRouter, type PinnedBuildRequest } from "./serve-router"
 import type { PrototypeProcesses } from "./prototype-processes"
 import type { LoopbackListenerAppContext } from "./loopback-listeners"
 
@@ -51,7 +51,7 @@ import type { LoopbackListenerAppContext } from "./loopback-listeners"
  * How much that is worth depends on where the viewer runs, and it is worth
  * saying plainly:
  *
- * - On a laptop the port IS the credential: the socket is bound to loopback
+ * - On a computer the port IS the credential: the socket is bound to loopback
  *   only and the port is ephemeral, so only a process on that machine can
  *   reach it at all.
  * - In a container (a configured port range) the socket is on every one of
@@ -62,7 +62,7 @@ import type { LoopbackListenerAppContext } from "./loopback-listeners"
  *   right Host itself. What keeps that client off is the documented run
  *   line, which publishes the range to the Docker host's loopback
  *   (`-p 127.0.0.1:<from>-<to>:<from>-<to>`). A peer on the same Docker
- *   network can still reach it, which is the same trust a laptop already
+ *   network can still reach it, which is the same trust a computer already
  *   extends to another local process. See `loopback-listeners.ts`'s
  *   `open()`.
  */
@@ -81,7 +81,7 @@ export interface LoopbackListenerAppDeps extends LoopbackListenerAppContext {
    */
   prototypeProcesses: PrototypeProcesses
   /** Set when this address shows a working version instead of a deployment. */
-  serveVersion?: RequestHandler
+  serveDraft?: RequestHandler
 }
 
 /**
@@ -99,10 +99,10 @@ export interface LoopbackListenerAppDeps extends LoopbackListenerAppContext {
  * unencoded would change which route matches and where the path ends. The
  * bare-slug redirect in `serve-router.ts` encodes for the same reason.
  */
-function createPinnedDeploymentRewrite(pinned: { deploymentId: string; slug: string }): RequestHandler {
+function createPinnedBuildRewrite(pinned: { buildId: string; slug: string }): RequestHandler {
   const prefix = `/p/${encodeURIComponent(pinned.slug)}`
-  return function pinnedDeploymentRewrite(req: Request, _res: Response, next: NextFunction): void {
-    ;(req as unknown as PinnedDeploymentRequest).pinnedDeployment = pinned
+  return function pinnedBuildRewrite(req: Request, _res: Response, next: NextFunction): void {
+    ;(req as unknown as PinnedBuildRequest).pinnedBuild = pinned
     req.url = `${prefix}${req.url.startsWith("/") ? req.url : `/${req.url}`}`
     next()
   }
@@ -223,12 +223,12 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
     next()
   })
 
-  if (deps.serveVersion) {
-    app.use(deps.serveVersion)
+  if (deps.serveDraft) {
+    app.use(deps.serveDraft)
     app.use(createErrorHandler())
     return app
   }
-  app.use(createPinnedDeploymentRewrite({ deploymentId: deps.deploymentId, slug: deps.slug }))
+  app.use(createPinnedBuildRewrite({ buildId: deps.buildId, slug: deps.slug }))
 
   // Inert after the rewrite, exactly as it is in subdomain mode: every path
   // now starts with `/p/`. Mounted anyway, because the invariant it states —

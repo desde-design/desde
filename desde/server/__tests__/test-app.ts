@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGitStore } from "../drafts/git-store"
 import { createLocalRunnerLauncher, type RunnerLauncher } from "../drafts/runner-launcher"
-import { createWorkingVersions, type WorkingVersions } from "../drafts/service"
+import { createDrafts, type Drafts } from "../drafts/service"
 import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototype-processes"
 
 /**
@@ -27,10 +27,10 @@ import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototy
  * with `createTestPrototypeListeners` and pass it here, so it can close the
  * listeners it opened.
  */
-export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "workingVersions" | "runnerLauncher" | "stopping"> & {
+export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "drafts" | "runnerLauncher" | "stopping"> & {
   prototypeListeners?: LoopbackListenerRegistry
   prototypeProcesses?: PrototypeProcesses
-  workingVersions?: WorkingVersions
+  drafts?: Drafts
   runnerLauncher?: RunnerLauncher
   stopping?: AbortSignal
 }
@@ -106,9 +106,9 @@ export function createTestPrototypeListeners(
 }
 
 /** Working versions over a git store that is never written to, unless a test passes its own. */
-export function idleWorkingVersions(
+export function idleDrafts(
   deps: Pick<AppDeps, "storage" | "github">,
-): Pick<RealAppDeps, "workingVersions" | "runnerLauncher" | "stopping"> {
+): Pick<RealAppDeps, "drafts" | "runnerLauncher" | "stopping"> {
   const root = join(tmpdir(), "desde-test-unused")
   const runnerLauncher = createLocalRunnerLauncher({
     processes: nullPrototypeProcesses(),
@@ -119,7 +119,7 @@ export function idleWorkingVersions(
   return {
     stopping: new AbortController().signal,
     runnerLauncher,
-    workingVersions: createWorkingVersions({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
+    drafts: createDrafts({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
   }
 }
 
@@ -159,7 +159,7 @@ export function createApp(deps: AppDeps): Express {
   // opened on the shell and on its listener shares a single child.
   const prototypeProcesses = deps.prototypeProcesses ?? nullPrototypeProcesses()
   return createRealApp({
-    ...idleWorkingVersions(deps),
+    ...idleDrafts(deps),
     ...deps,
     prototypeProcesses,
     prototypeListeners:

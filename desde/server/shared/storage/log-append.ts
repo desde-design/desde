@@ -33,7 +33,7 @@ export const INTERRUPTED_BUILD_LOG_LINE = "\nBuild interrupted by a server resta
  * both storage impls, the boot reconcile (`build/checkouts.ts`) and the build
  * queue's own shutdown path, so one event reads the same however it was caught.
  */
-export const INTERRUPTED_DEPLOYMENT_REASON = "The Viewer restarted before this deployment finished."
+export const INTERRUPTED_BUILD_REASON = "The Viewer restarted before this build finished."
 
 /**
  * Returns the new log value, or `null` when nothing should change.

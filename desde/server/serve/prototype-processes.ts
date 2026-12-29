@@ -21,7 +21,7 @@ import {
   type ProcessRecord,
   type TransitionResult,
 } from "./process-state"
-import type { Deployment } from "../shared/storage/types"
+import type { Build } from "../shared/storage/types"
 
 /**
  * Runs a server prototype's own server as a child process, on demand.
@@ -132,14 +132,14 @@ export interface ProcessLaunch {
   readyTimeoutMs: number
 }
 
-export type ProcessTarget = Pick<Deployment, "id" | "serverStart"> & {
+export type ProcessTarget = Pick<Build, "id" | "serverStart"> & {
   serverCwd?: string | null
   launch?: ProcessLaunch
 }
 
 export interface PrototypeProcesses {
   ensure(target: ProcessTarget): Promise<{ port: number }>
-  touch(deploymentId: string): void
+  touch(buildId: string): void
   /**
    * Somebody has its page open, or nobody has any more. One that nobody has
    * open makes room for another, however recently it was used. Without a call,
@@ -165,8 +165,8 @@ export interface PrototypeProcesses {
    * on demand, and a lease on an idle record only decides whether a FUTURE
    * reap or eviction skips it.
    */
-  withLease<T>(deploymentId: string, fn: () => Promise<T>): Promise<T>
-  stop(deploymentId: string): Promise<void>
+  withLease<T>(buildId: string, fn: () => Promise<T>): Promise<T>
+  stop(buildId: string): Promise<void>
   /**
    * `stop`, and then forget the deployment entirely — its status, its log,
    * its restart history.
@@ -176,7 +176,7 @@ export interface PrototypeProcesses {
    * leave the entry in the map forever, still reporting a crash reason for
    * something that no longer exists.
    */
-  forget(deploymentId: string): Promise<void>
+  forget(buildId: string): Promise<void>
   /**
    * Stops the process, like `forget`, but does NOT drop the entry —
    * instead it leaves a permanent, non-retryable `crashed` status behind,
@@ -191,7 +191,7 @@ export interface PrototypeProcesses {
    * mid-delete). `retire` closes it by making the SAME entry refuse, before
    * the directory is ever touched.
    */
-  retire(deploymentId: string): Promise<void>
+  retire(buildId: string): Promise<void>
   /**
    * The proxy's own signal that a `running` entry lied: the child gave no
    * response at all — the connection could not be made, or failed before any
@@ -218,15 +218,15 @@ export interface PrototypeProcesses {
    * neither state claims the child is up, so there is nothing to correct.
    * All four of those rows are the machine's, not this file's.
    */
-  markUnreachable(deploymentId: string): Promise<void>
+  markUnreachable(buildId: string): Promise<void>
   /**
    * What this one runs was replaced, so it gets all its tries back. Without
    * this, a working version whose packages could not be installed stayed
    * stopped for minutes after they were put right.
    */
   filesChanged(id: string): Promise<void>
-  status(deploymentId: string): ProcessStatus
-  serverLog(deploymentId: string): string
+  status(buildId: string): ProcessStatus
+  serverLog(buildId: string): string
   /** True while somebody has its page open and there is no memory to start it. */
   waitingForMemory(id: string): boolean
   /** Why it was put away, or null when it wasn't, or when this server doesn't know. */
@@ -241,7 +241,7 @@ export interface PrototypeProcesses {
    * between. A transition that leaves the exposed status identical (the
    * `spawned` acknowledgement, a touch) fires nothing.
    */
-  subscribe(deploymentId: string, listener: (status: ProcessStatus) => void): () => void
+  subscribe(buildId: string, listener: (status: ProcessStatus) => void): () => void
   startReaper(): () => void
   /** How many deployment records the manager holds. For tests and diagnostics; a forgotten deployment must not count. */
   recordCount(): number
@@ -450,7 +450,7 @@ const SETUP_FAILED_REASON = "The server could not be started. See the viewer's l
  * that cannot name one. Fixed and generic on purpose: `checkoutDirFor`'s own
  * message echoes the id, which is not safe to hand back as a crash reason.
  */
-const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Rebuild it."
+const MISSING_CHECKOUT_REASON = "The checkout for this build is missing. Rebuild it."
 
 /**
  * The public message for a failure to reserve a slot at the concurrency cap
@@ -1395,16 +1395,16 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   }
 
   return {
-    async ensure(deployment) {
+    async ensure(build) {
       // Before anything else, including the record lookup: after `shutdown()`
       // there is nothing this manager can honestly promise, and a spawn here
       // outlives the process (children are detached).
       if (closed) throw closedError()
-      const serverStart = deployment.launch?.command ?? deployment.serverStart
+      const serverStart = build.launch?.command ?? build.serverStart
       if (!serverStart) {
-        throw new PrototypeProcessError({ state: "stopped" }, "This deployment is served as files, not as a server.")
+        throw new PrototypeProcessError({ state: "stopped" }, "This build is served as files, not as a server.")
       }
-      const id = deployment.id
+      const id = build.id
       // Under the lock: reuse, join, or start. Only the DECISION is taken
       // here; the cold start itself runs outside (see `startChild`). The
       // decision is returned as a promise WRAPPED IN AN OBJECT rather than
@@ -1430,7 +1430,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
           // Assigned in this same lock hold, so a record that is `starting` is
           // never seen without its `opening` — the room-making loop's leader
           // wait depends on that.
-          const started = startChild(id, serverStart, deployment.serverCwd ?? null, generation, deployment.launch).finally(() => {
+          const started = startChild(id, serverStart, build.serverCwd ?? null, generation, build.launch).finally(() => {
             entry.opening = null
           })
           entry.opening = started

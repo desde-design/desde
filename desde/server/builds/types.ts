@@ -9,7 +9,7 @@
  * onto a resolve-at-the-end interface means changing every impl. The
  * callback is the interface's shape from the start for that reason.
  */
-import type { BuildStep, Deployment, DeploymentWarning, Project, ProjectRepoConfig } from "../shared/storage/types"
+import type { BuildStep, Build, BuildWarning, Project, ProjectRepoConfig } from "../shared/storage/types"
 
 /** A chunk of build output, already scrubbed of credentials. */
 export interface BuildLogChunk {
@@ -21,7 +21,7 @@ export interface BuildLogChunk {
 export interface BuildRequest {
   project: Project
   repo: ProjectRepoConfig
-  deployment: Deployment
+  build: Build
   /** Explicit commit to build. When absent, the newest one of the deployment's branch. */
   commitSha?: string | null
   onLog: (chunk: BuildLogChunk) => void
@@ -56,7 +56,7 @@ export interface BuildResult {
    * build, since `BuildQueue` never reaches the deployment's terminal
    * `updateDeployment` call in that branch.
    */
-  warnings?: DeploymentWarning[] | null
+  warnings?: BuildWarning[] | null
   /** How the published deployment is served. See `Deployment.serve`. */
   serve: "static" | "server"
   /** The argv for a `server` result; `null` otherwise. See `Deployment.serverStart`. */

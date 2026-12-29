@@ -77,7 +77,7 @@ const WIDE_BIND_IN_CONTAINER_LINE =
  * The one line, if any, about the bind. At most one ever applies:
  *
  * - wide bind, in a container → the host-network caution above.
- * - wide bind, not a container (forced by hand on a laptop) → the plain
+ * - wide bind, not a container (forced by hand on a computer) → the plain
  *   informational wide-bind line.
  * - narrow bind under `auto`, in a container → the round-10 line: the
  *   ports need `all` to be published.
@@ -122,7 +122,7 @@ export function originModeBannerLines(
     loopbackBindAllInterfaces?: boolean
     /** The operator's bind mode; absent reads as the default, `auto`. */
     loopbackBind?: ViewerLoopbackBindMode
-    /** A container was detected; absent reads as false (a laptop). */
+    /** A container was detected; absent reads as false (a computer). */
     loopbackInContainer?: boolean
   },
 ): OriginModeBanner {
@@ -174,7 +174,7 @@ export function originModeBannerLines(
     const scheme = shell.protocol
     const serveDomain = resolved.serveDomain
     if (config.serveDomain === null && config.localServeDomain !== null) {
-      // Local subdomain mode: the default on a laptop and in Docker. The
+      // Local subdomain mode: the default on a computer and in Docker. The
       // address needs no DNS in Chrome and Firefox. Safari does not resolve
       // `*.localhost`, so it takes the loopback path on the bare name.
       const port = shell.port ? `:${shell.port}` : ""
@@ -204,7 +204,7 @@ export function originModeBannerLines(
     // The same pairing the route makes, told the same bind-all-interfaces
     // fact — a genuinely detected container binds the IPv4 wildcard, so the
     // pairing never names `[::1]` there and neither may this line. NOT the
-    // same as "a range is configured": an explicit range on a laptop that is
+    // same as "a range is configured": an explicit range on a computer that is
     // not a container leaves the bind on loopback, so `[::1]` still answers.
     const prototypeHost = pairedLoopbackHost(shellHostname, {
       bindAllInterfaces: Boolean(config.loopbackBindAllInterfaces),
@@ -235,10 +235,10 @@ export function originModeBannerLines(
         range
           ? `[viewer] Loopback prototype listeners are meant for a browser on this same machine. ` +
             `Inside a container the socket is on every interface, so publish the ports to this machine's ` +
-            `loopback, as the next line shows. A remote deployment should set VIEWER_SERVE_DOMAIN, or a ` +
+            `loopback, as the next line shows. A remote server should set VIEWER_SERVE_DOMAIN, or a ` +
             `non-loopback VIEWER_PUBLIC_URL.`
           : `[viewer] Loopback prototype listeners are meant for a browser on this same machine. ` +
-            `A containerized or remote deployment should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.`,
+            `A containerized or remote server should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.`,
         ...(range
           ? [
               `[viewer] Loopback prototype ports: ${range.from}-${range.to}. ` +

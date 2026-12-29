@@ -2,10 +2,10 @@ import type { Request } from "express"
 import { expect, it, vi } from "vitest"
 import { loadConfig } from "../config"
 import type { AppDeps } from "../create-app"
-import type { WorkingVersion } from "../shared/storage/types"
-import { createVersionOrigin } from "./version-origin"
+import type { Draft } from "../shared/storage/types"
+import { createDraftOrigin } from "./draft-origin"
 
-const version = { id: "abcdefghijklmnop", projectId: "p1" } as WorkingVersion
+const version = { id: "abcdefghijklmnop", projectId: "p1" } as Draft
 /** A local server whose prototypes open at `origin`. */
 const answerWith = (origin: string) => {
   const deps = {
@@ -15,10 +15,10 @@ const answerWith = (origin: string) => {
   } as unknown as AppDeps
   const headers: Record<string, string> = { host: "localhost:3100" }
   const req = { headers, get: (name: string) => headers[name.toLowerCase()] } as unknown as Request
-  return createVersionOrigin(deps).addressOf(req, version)
+  return createDraftOrigin(deps).addressOf(req, version)
 }
 
-it.each(["http://127.0.0.1:3105", "http://[::1]:3105", "http://localhost:3105"])("gives a laptop %s, which has no key in it", async (origin) => {
+it.each(["http://127.0.0.1:3105", "http://[::1]:3105", "http://localhost:3105"])("gives a computer %s, which has no key in it", async (origin) => {
   expect(await answerWith(origin)).toEqual({ canShow: true, address: origin })
 })
 

@@ -20,9 +20,9 @@ export function readDismissedFailure(projectId: string): string | null {
   }
 }
 
-export function saveDismissedFailure(projectId: string, deploymentId: string): void {
+export function saveDismissedFailure(projectId: string, buildId: string): void {
   try {
-    window.localStorage.setItem(keyFor(projectId), deploymentId)
+    window.localStorage.setItem(keyFor(projectId), buildId)
   } catch {
     // Closed for this visit only.
   }

@@ -9,14 +9,14 @@ import { startSessionSweep } from "./auth/session-sweep"
 import { loadConfig } from "./config"
 import { decideBrowserOpen, openUrl } from "./open-browser"
 import { loadRuntimeConfig, updateRuntimeConfig } from "./runtime-config"
-import { createApp, workingVersionServeDeps, type AppDeps } from "./create-app"
+import { createApp, draftServeDeps, type AppDeps } from "./create-app"
 import { parseMemoryBudget } from "./serve/process-memory"
 import { createGitStore } from "./drafts/git-store"
 import { startPackageCleanup } from "./drafts/package-cleanup"
 import { createLocalRunnerLauncher } from "./drafts/runner-launcher"
-import { attachWorkingVersionUpgrades, createLocalWorkingVersion, upgradeWorkingVersion } from "./drafts/serve"
-import { createWorkingVersions } from "./drafts/service"
-import { isVersionId } from "./drafts/version-id"
+import { attachDraftUpgrades, createLocalDraft, upgradeDraft } from "./drafts/serve"
+import { createDrafts } from "./drafts/service"
+import { isDraftId } from "./drafts/draft-id"
 import { DEMO_SLUG, seedDemoProject } from "./projects/demo/seed-demo-project"
 import { resolveOrigins } from "./serve/prototype-origin-resolve"
 import { createReloadableEmailProvider } from "./shared/notify/reloadable-email-provider"
@@ -132,22 +132,22 @@ async function main(): Promise<void> {
   const buildChangeBus = createBuildChangeBus()
   // Per-deployment loopback listeners: each one an `http.Server` on an
   // ephemeral loopback port serving ONE deployment at `/`, so a prototype
-  // gets an origin of its own on a laptop without DNS. Nothing opens one at
+  // gets an origin of its own on a computer without DNS. Nothing opens one at
   // boot — the prototype-origin API opens one on first review and the reaper
   // below closes it again once nobody is looking. See
   // `serve/loopback-listeners.ts`.
   // Read when a page is asked for, by which time `appDeps` exists.
-  const serveDeps = (resolveShellOrigin: () => string) => workingVersionServeDeps(appDeps, resolveShellOrigin)
+  const serveDeps = (resolveShellOrigin: () => string) => draftServeDeps(appDeps, resolveShellOrigin)
   const prototypeListeners = createLoopbackListenerRegistry({
     onUpgrade: (id, req, socket, head) => {
-      if (!isVersionId(id)) return void socket.destroy()
-      upgradeWorkingVersion(serveDeps(() => ""), id, req, socket, head, { local: true }).catch(() => socket.destroy())
+      if (!isDraftId(id)) return void socket.destroy()
+      upgradeDraft(serveDeps(() => ""), id, req, socket, head, { local: true }).catch(() => socket.destroy())
     },
     makeApp: (context) =>
       createLoopbackListenerApp({
         ...context,
-        ...(isVersionId(context.deploymentId)
-          ? { serveVersion: createLocalWorkingVersion(serveDeps(() => context.shellOrigin), context.deploymentId) }
+        ...(isDraftId(context.buildId)
+          ? { serveDraft: createLocalDraft(serveDeps(() => context.shellOrigin), context.buildId) }
           : {}),
         storage,
         assets,
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
     assets,
     // Every log flush and every status transition emits here, which is what
     // makes the SSE stream live rather than polled.
-    onBuildChange: (deploymentId) => buildChangeBus.emit(deploymentId),
+    onBuildChange: (buildId) => buildChangeBus.emit(buildId),
     // Tells open review pages that the latest deployment failed, or no longer has.
     onBuilds: (projectId) => buildChangeBus.emitBuilds(projectId),
     emailConfigured: () => email.isConfigured(),
@@ -195,20 +195,20 @@ async function main(): Promise<void> {
     // The listener pinned to that deployment closes first (codex round 32):
     // a request landing after this hook is refused by the registry rather
     // than proxied into a directory that is mid-delete.
-    beforeCheckoutRemove: async (deploymentId) => {
-      await prototypeListeners.closeForDeployment(deploymentId)
-      await prototypeProcesses.retire(deploymentId)
+    beforeCheckoutRemove: async (buildId) => {
+      await prototypeListeners.closeForBuild(buildId)
+      await prototypeProcesses.retire(buildId)
     },
     // Once the directory `retire` was guarding is actually gone, drop the
     // permanent map entry it left behind — otherwise every id ever pruned
     // keeps occupying a live entry forever, and every later build re-visits
     // it for nothing (codex round 3, item 4).
-    afterCheckoutRemove: (deploymentId) => prototypeProcesses.forget(deploymentId),
-    // A superseded deployment of EITHER kind loses its assets; the loopback
+    afterCheckoutRemove: (buildId) => prototypeProcesses.forget(buildId),
+    // A superseded build of EITHER kind loses its assets; the loopback
     // listener pinned to it used to outlive them until the idle reap, and in
     // a container that is one of the fixed range's twenty ports held for up
-    // to thirty minutes per superseded deployment (codex round 32).
-    beforeAssetsRemove: (deploymentId) => prototypeListeners.closeForDeployment(deploymentId),
+    // to thirty minutes per superseded build (codex round 32).
+    beforeAssetsRemove: (buildId) => prototypeListeners.closeForBuild(buildId),
   })
 
   const runnerLauncher = createLocalRunnerLauncher({
@@ -216,7 +216,7 @@ async function main(): Promise<void> {
     root: liveRoot,
     serverUrl: `http://127.0.0.1:${config.port}`,
   })
-  const workingVersions = createWorkingVersions({
+  const drafts = createDrafts({
     storage,
     store: createGitStore(resolve(config.dataDir, "git")),
     launcher: runnerLauncher,
@@ -293,7 +293,7 @@ async function main(): Promise<void> {
     // so this wiring cannot be forgotten — see its doc comment.
     prototypeListeners,
     prototypeProcesses,
-    workingVersions,
+    drafts,
     runnerLauncher,
     stopping: stopping.signal,
     buildChangeBus,
@@ -334,7 +334,7 @@ async function main(): Promise<void> {
   // webpack dev bundler instead. Bundler choice only, not a behavior change,
   // and only meaningful in dev — production serves the prebuilt `.next`.
   // Never listens. Next gets its socket upgrades through it, so it only sees
-  // the ones `attachWorkingVersionUpgrades` passes on.
+  // the ones `attachDraftUpgrades` passes on.
   const shellUpgrades = new Server()
   const nextApp = next({
     dev,
@@ -398,7 +398,7 @@ async function main(): Promise<void> {
     // longer occur.
   })
 
-  attachWorkingVersionUpgrades(server, shellUpgrades, workingVersionServeDeps(appDeps, () => ""))
+  attachDraftUpgrades(server, shellUpgrades, draftServeDeps(appDeps, () => ""))
 
   const shutdown = async (): Promise<void> => {
     // Before the prototypes stop, or open pages would take that for a pause.

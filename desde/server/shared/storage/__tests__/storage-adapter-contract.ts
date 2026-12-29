@@ -33,7 +33,7 @@ export function storageAdapterContract(
       expect(created.name).toBe("Acme")
       expect(created.repoUrl).toBeNull()
       expect(created.access).toBe("all-members")
-      expect(created.activeDeploymentId).toBeNull()
+      expect(created.activeBuildId).toBeNull()
       expect(Date.parse(created.createdAt)).not.toBeNaN()
 
       expect(await store.getProject(created.id)).toEqual(created)
@@ -48,7 +48,7 @@ export function storageAdapterContract(
       const store = await fresh()
       expect(await store.getProject("nope")).toBeNull()
       expect(await store.getProjectBySlug("nope")).toBeNull()
-      expect(await store.getDeployment("nope")).toBeNull()
+      expect(await store.getBuild("nope")).toBeNull()
       await store.close()
       await opts.cleanup?.()
     })
@@ -282,12 +282,12 @@ export function storageAdapterContract(
       const a = await store.createProject({ slug: "a", name: "A" })
       const b = await store.createProject({ slug: "b", name: "B" })
 
-      const first = await store.createDeployment({ projectId: a.id })
-      const second = await store.createDeployment({
+      const first = await store.createBuild({ projectId: a.id })
+      const second = await store.createBuild({
         projectId: a.id,
         commitSha: "abc123",
       })
-      await store.createDeployment({ projectId: b.id })
+      await store.createBuild({ projectId: b.id })
 
       expect(first.status).toBe("building")
       expect(first.commitSha).toBeNull()
@@ -296,7 +296,7 @@ export function storageAdapterContract(
       // Born null — only the runner's post-clone update ever sets it.
       expect(second.commitMessage).toBeNull()
 
-      const listed = await store.listDeployments(a.id)
+      const listed = await store.listBuilds(a.id)
       expect(listed.map((d) => d.id)).toEqual([second.id, first.id])
 
       await store.close()
@@ -306,18 +306,18 @@ export function storageAdapterContract(
     it("updates the commit message the runner resolves at clone time, and reads it back", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "msg", name: "Msg" })
-      const deployment = await store.createDeployment({ projectId: project.id })
+      const build = await store.createBuild({ projectId: project.id })
 
-      const updated = await store.updateDeployment(deployment.id, {
+      const updated = await store.updateBuild(build.id, {
         commitSha: "9e21c7f4",
         commitMessage: "Tighten checkout summary spacing",
       })
       expect(updated.commitMessage).toBe("Tighten checkout summary spacing")
 
-      const readBack = await store.getDeployment(deployment.id)
+      const readBack = await store.getBuild(build.id)
       expect(readBack?.commitMessage).toBe("Tighten checkout summary spacing")
       // An update that says nothing about the message leaves it alone.
-      const after = await store.updateDeployment(deployment.id, { status: "deployed" })
+      const after = await store.updateBuild(build.id, { status: "deployed" })
       expect(after.commitMessage).toBe("Tighten checkout summary spacing")
 
       await store.close()
@@ -327,13 +327,13 @@ export function storageAdapterContract(
     it("starts a deployment static, and round-trips serve + serverStart through updateDeployment", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "srv", name: "Srv" })
-      const created = await store.createDeployment({ projectId: project.id })
+      const created = await store.createBuild({ projectId: project.id })
       expect(created.serve).toBe("static")
       expect(created.serverStart).toBeNull()
       expect(created.serverCwd).toBeNull()
       expect(created.activatedAt).toBeNull()
 
-      const updated = await store.updateDeployment(created.id, {
+      const updated = await store.updateBuild(created.id, {
         serve: "server",
         serverStart: ["node_modules/.bin/next", "start", "-p", "$PORT", "-H", "127.0.0.1"],
         serverCwd: "apps/web",
@@ -344,12 +344,12 @@ export function storageAdapterContract(
       expect(updated.serverStart).toEqual(["node_modules/.bin/next", "start", "-p", "$PORT", "-H", "127.0.0.1"])
       expect(updated.serverCwd).toBe("apps/web")
 
-      const readBack = await store.getDeployment(created.id)
+      const readBack = await store.getBuild(created.id)
       expect(readBack?.serve).toBe("server")
       expect(readBack?.serverStart).toEqual(["node_modules/.bin/next", "start", "-p", "$PORT", "-H", "127.0.0.1"])
       expect(readBack?.serverCwd).toBe("apps/web")
       expect(readBack?.activatedAt).toBe("2026-09-12T00:00:00.000Z")
-      const listed = await store.listDeployments(project.id)
+      const listed = await store.listBuilds(project.id)
       expect(listed[0]?.serve).toBe("server")
 
       await store.close()
@@ -360,17 +360,17 @@ export function storageAdapterContract(
       const store = await fresh()
       const project = await store.createProject({ slug: "act", name: "Act" })
       const other = await store.createProject({ slug: "other", name: "Other" })
-      const deployment = await store.createDeployment({ projectId: project.id, status: "deployed" })
-      const stranger = await store.createDeployment({ projectId: other.id, status: "deployed" })
+      const build = await store.createBuild({ projectId: project.id, status: "deployed" })
+      const stranger = await store.createBuild({ projectId: other.id, status: "deployed" })
 
-      const stamped = await store.activateDeployment(project.id, deployment.id)
+      const stamped = await store.activateBuild(project.id, build.id)
       expect(stamped.activatedAt).toBeTypeOf("string")
-      expect((await store.getProject(project.id))?.activeDeploymentId).toBe(deployment.id)
-      expect((await store.getDeployment(deployment.id))?.activatedAt).toBe(stamped.activatedAt)
+      expect((await store.getProject(project.id))?.activeBuildId).toBe(build.id)
+      expect((await store.getBuild(build.id))?.activatedAt).toBe(stamped.activatedAt)
 
-      await expect(store.activateDeployment(project.id, stranger.id)).rejects.toThrow(/does not belong/)
-      await expect(store.activateDeployment(project.id, "no-such-deployment")).rejects.toThrow()
-      expect((await store.getProject(project.id))?.activeDeploymentId).toBe(deployment.id)
+      await expect(store.activateBuild(project.id, stranger.id)).rejects.toThrow(/does not belong/)
+      await expect(store.activateBuild(project.id, "no-such-build")).rejects.toThrow()
+      expect((await store.getProject(project.id))?.activeBuildId).toBe(build.id)
 
       await store.close()
       await opts.cleanup?.()
@@ -379,16 +379,16 @@ export function storageAdapterContract(
     it("updates deployment status and build log", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
-      const deployment = await store.createDeployment({ projectId: project.id })
+      const build = await store.createBuild({ projectId: project.id })
 
-      const updated = await store.updateDeployment(deployment.id, {
+      const updated = await store.updateBuild(build.id, {
         status: "deployed",
         buildLog: "done\n",
       })
 
       expect(updated.status).toBe("deployed")
       expect(updated.buildLog).toBe("done\n")
-      expect(await store.getDeployment(deployment.id)).toEqual(updated)
+      expect(await store.getBuild(build.id)).toEqual(updated)
 
       await store.close()
       await opts.cleanup?.()
@@ -397,7 +397,7 @@ export function storageAdapterContract(
     it("starts a new deployment with warnings: null, and round-trips a warnings array through updateDeployment", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
-      const created = await store.createDeployment({ projectId: project.id })
+      const created = await store.createBuild({ projectId: project.id })
       expect(created.warnings).toBeNull()
 
       const warnings = [
@@ -407,16 +407,16 @@ export function storageAdapterContract(
           findings: [{ file: "index.html", kind: "html-attr" as const, sample: '<script src="/assets/x.js">' }],
         },
       ]
-      const withWarnings = await store.updateDeployment(created.id, { warnings })
+      const withWarnings = await store.updateBuild(created.id, { warnings })
       expect(withWarnings.warnings).toEqual(warnings)
-      expect(await store.getDeployment(created.id)).toEqual(withWarnings)
+      expect(await store.getBuild(created.id)).toEqual(withWarnings)
 
       // Clearing back to null is a distinct, real state — not merely "the
       // patch omitted the field" (`omitUndefined` lets an explicit `null`
       // through; only `undefined` is dropped).
-      const cleared = await store.updateDeployment(created.id, { warnings: null })
+      const cleared = await store.updateBuild(created.id, { warnings: null })
       expect(cleared.warnings).toBeNull()
-      expect(await store.getDeployment(created.id)).toEqual(cleared)
+      expect(await store.getBuild(created.id)).toEqual(cleared)
 
       await store.close()
       await opts.cleanup?.()
@@ -425,7 +425,7 @@ export function storageAdapterContract(
     it("starts a new deployment with steps: null, and round-trips the phase list", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "steps", name: "Steps" })
-      const created = await store.createDeployment({ projectId: project.id })
+      const created = await store.createBuild({ projectId: project.id })
       // `null`, not `[]`. An upload never runs phases and a build has not run
       // one yet; both are "nothing to show" rather than "an empty build".
       expect(created.steps).toBeNull()
@@ -434,9 +434,9 @@ export function storageAdapterContract(
         { name: "Clone" as const, status: "succeeded" as const, startedAt: "2026-08-22T10:00:00.000Z", endedAt: "2026-08-22T10:00:04.000Z" },
         { name: "Install" as const, status: "running" as const, startedAt: "2026-08-22T10:00:04.000Z" },
       ]
-      const mid = await store.updateDeployment(created.id, { steps: running })
+      const mid = await store.updateBuild(created.id, { steps: running })
       expect(mid.steps).toEqual(running)
-      expect(await store.getDeployment(created.id)).toEqual(mid)
+      expect(await store.getBuild(created.id)).toEqual(mid)
 
       // The runner REPLACES the list at each boundary rather than appending,
       // so a later write must not merge with the earlier one.
@@ -444,14 +444,14 @@ export function storageAdapterContract(
         { name: "Clone" as const, status: "succeeded" as const, startedAt: "2026-08-22T10:00:00.000Z", endedAt: "2026-08-22T10:00:04.000Z" },
         { name: "Install" as const, status: "failed" as const, startedAt: "2026-08-22T10:00:04.000Z", endedAt: "2026-08-22T10:00:09.000Z" },
       ]
-      const after = await store.updateDeployment(created.id, { steps: finished })
+      const after = await store.updateBuild(created.id, { steps: finished })
       expect(after.steps).toEqual(finished)
       expect(after.steps).toHaveLength(2)
 
       // Clearing back to null is a real state, same as `warnings` above.
-      const cleared = await store.updateDeployment(created.id, { steps: null })
+      const cleared = await store.updateBuild(created.id, { steps: null })
       expect(cleared.steps).toBeNull()
-      expect(await store.getDeployment(created.id)).toEqual(cleared)
+      expect(await store.getBuild(created.id)).toEqual(cleared)
 
       await store.close()
       await opts.cleanup?.()
@@ -460,13 +460,13 @@ export function storageAdapterContract(
     it("points a project at its active deployment", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
-      const deployment = await store.createDeployment({ projectId: project.id })
+      const build = await store.createBuild({ projectId: project.id })
 
       const updated = await store.updateProject(project.id, {
-        activeDeploymentId: deployment.id,
+        activeBuildId: build.id,
       })
 
-      expect(updated.activeDeploymentId).toBe(deployment.id)
+      expect(updated.activeBuildId).toBe(build.id)
       await store.close()
       await opts.cleanup?.()
     })
@@ -493,15 +493,15 @@ export function storageAdapterContract(
       const store = await fresh()
       const a = await store.createProject({ slug: "a", name: "A" })
       const b = await store.createProject({ slug: "b", name: "B" })
-      const deploymentA = await store.createDeployment({ projectId: a.id })
-      const deploymentB = await store.createDeployment({ projectId: b.id })
+      const buildA = await store.createBuild({ projectId: a.id })
+      const buildB = await store.createBuild({ projectId: b.id })
 
       await store.deleteProject(a.id)
 
-      expect(await store.getDeployment(deploymentA.id)).toBeNull()
-      expect(await store.listDeployments(a.id)).toEqual([])
-      expect(await store.getDeployment(deploymentB.id)).toEqual(deploymentB)
-      expect(await store.listDeployments(b.id)).toEqual([deploymentB])
+      expect(await store.getBuild(buildA.id)).toBeNull()
+      expect(await store.listBuilds(a.id)).toEqual([])
+      expect(await store.getBuild(buildB.id)).toEqual(buildB)
+      expect(await store.listBuilds(b.id)).toEqual([buildB])
 
       await store.close()
       await opts.cleanup?.()
@@ -533,13 +533,13 @@ export function storageAdapterContract(
       expect(updatedProject.repoUrl).toBe("https://github.com/acme/proto")
       expect(await store.getProject(project.id)).toEqual(updatedProject)
 
-      const deployment = await store.createDeployment({ projectId: project.id })
-      const withLog = await store.updateDeployment(deployment.id, { buildLog: "step 1\n" })
-      const updatedDeployment = await store.updateDeployment(deployment.id, {
+      const build = await store.createBuild({ projectId: project.id })
+      const withLog = await store.updateBuild(build.id, { buildLog: "step 1\n" })
+      const updatedBuild = await store.updateBuild(build.id, {
         buildLog: undefined,
       })
-      expect(updatedDeployment.buildLog).toBe(withLog.buildLog)
-      expect(updatedDeployment.status).toBe(withLog.status)
+      expect(updatedBuild.buildLog).toBe(withLog.buildLog)
+      expect(updatedBuild.status).toBe(withLog.status)
 
       await store.close()
       await opts.cleanup?.()
@@ -1914,15 +1914,15 @@ export function storageAdapterContract(
           outputDir: "",
         })
       const deployed = (store: StorageAdapter, projectId: string, branch?: string) =>
-        store.createDeployment({ projectId, branch, status: "deployed" })
+        store.createBuild({ projectId, branch, status: "deployed" })
 
       it("records the branch of a deployment, and null for an uploaded one", async () => {
         const store = await fresh()
         const p = await connected(store)
         const pushed = await deployed(store, p.id, "feature/x")
         const uploaded = await deployed(store, p.id)
-        expect((await store.getDeployment(pushed.id))?.branch).toBe("feature/x")
-        expect((await store.getDeployment(uploaded.id))?.branch).toBeNull()
+        expect((await store.getBuild(pushed.id))?.branch).toBe("feature/x")
+        expect((await store.getBuild(uploaded.id))?.branch).toBeNull()
         await store.close()
         await opts.cleanup?.()
       })
@@ -1931,13 +1931,13 @@ export function storageAdapterContract(
         const store = await fresh()
         const p = await connected(store)
         const main = await deployed(store, p.id, "main")
-        await store.activateDeployment(p.id, main.id)
+        await store.activateBuild(p.id, main.id)
         const feature = await deployed(store, p.id, "feature/x")
-        expect((await store.activateDeployment(p.id, feature.id)).activatedAt).toBeTypeOf("string")
+        expect((await store.activateBuild(p.id, feature.id)).activatedAt).toBeTypeOf("string")
 
-        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(main.id)
+        expect((await store.getProject(p.id))?.activeBuildId).toBe(main.id)
         const branches = await store.listProjectBranches(p.id)
-        expect(branches.map((b) => [b.branch, b.activeDeploymentId])).toEqual([
+        expect(branches.map((b) => [b.branch, b.activeBuildId])).toEqual([
           ["feature/x", feature.id],
           ["main", main.id],
         ])
@@ -1948,12 +1948,12 @@ export function storageAdapterContract(
       it("a branch keeps its id from one build to the next, and can be read by it", async () => {
         const store = await fresh()
         const p = await connected(store)
-        await store.activateDeployment(p.id, (await deployed(store, p.id, "feature/x")).id)
+        await store.activateBuild(p.id, (await deployed(store, p.id, "feature/x")).id)
         const [before] = await store.listProjectBranches(p.id)
         expect(before.id).toMatch(/^[a-z0-9]{16}$/)
         const next = await deployed(store, p.id, "feature/x")
-        await store.activateDeployment(p.id, next.id)
-        expect(await store.getProjectBranch(before.id)).toEqual({ ...before, activeDeploymentId: next.id })
+        await store.activateBuild(p.id, next.id)
+        expect(await store.getProjectBranch(before.id)).toEqual({ ...before, activeBuildId: next.id })
         expect(await store.getProjectBranch("nope")).toBeNull()
         await store.close()
         await opts.cleanup?.()
@@ -1963,11 +1963,11 @@ export function storageAdapterContract(
         const store = await fresh()
         const p = await connected(store)
         const main = await deployed(store, p.id, "main")
-        await store.activateDeployment(p.id, main.id)
+        await store.activateBuild(p.id, main.id)
         const upload = await deployed(store, p.id)
-        await store.activateDeployment(p.id, upload.id)
-        expect((await store.getProject(p.id))?.activeDeploymentId).toBe(upload.id)
-        expect((await store.listProjectBranches(p.id)).map((b) => b.activeDeploymentId)).toEqual([main.id])
+        await store.activateBuild(p.id, upload.id)
+        expect((await store.getProject(p.id))?.activeBuildId).toBe(upload.id)
+        expect((await store.listProjectBranches(p.id)).map((b) => b.activeBuildId)).toEqual([main.id])
         await store.close()
         await opts.cleanup?.()
       })
@@ -1978,12 +1978,12 @@ export function storageAdapterContract(
         await store.setBranchPush(p.id, "feature/x", "sha-1")
         await store.setBranchPush(p.id, "feature/x", "sha-2")
         expect(await store.listProjectBranches(p.id)).toMatchObject([
-          { projectId: p.id, branch: "feature/x", activeDeploymentId: null, lastPushSha: "sha-2" },
+          { projectId: p.id, branch: "feature/x", activeBuildId: null, lastPushSha: "sha-2" },
         ])
         const build = await deployed(store, p.id, "feature/x")
-        await store.activateDeployment(p.id, build.id)
+        await store.activateBuild(p.id, build.id)
         expect(await store.listProjectBranches(p.id)).toMatchObject([
-          { activeDeploymentId: build.id, lastPushSha: "sha-2" },
+          { activeBuildId: build.id, lastPushSha: "sha-2" },
         ])
         await store.close()
         await opts.cleanup?.()
@@ -2003,11 +2003,11 @@ export function storageAdapterContract(
         const store = await fresh()
         const p = await connected(store)
         const build = await deployed(store, p.id, "feature/x")
-        await store.activateDeployment(p.id, build.id)
+        await store.activateBuild(p.id, build.id)
         await store.removeProjectBranch(p.id, "feature/x")
         await store.removeProjectBranch(p.id, "never-there")
         expect(await store.listProjectBranches(p.id)).toEqual([])
-        expect((await store.getDeployment(build.id))?.branch).toBe("feature/x")
+        expect((await store.getBuild(build.id))?.branch).toBe("feature/x")
         await store.close()
         await opts.cleanup?.()
       })
@@ -2034,13 +2034,13 @@ export function storageAdapterContract(
       it("getLatestFinishedDeployment reads what the project opens, or one branch", async () => {
         const store = await fresh()
         const p = await connected(store)
-        const main = await store.createDeployment({ projectId: p.id, branch: "main", status: "failed" })
-        const feature = await store.createDeployment({ projectId: p.id, branch: "feature/x", status: "failed" })
-        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(main.id)
-        expect((await store.getLatestFinishedDeployment(p.id, "feature/x"))?.id).toBe(feature.id)
-        expect(await store.getLatestFinishedDeployment(p.id, "other")).toBeNull()
+        const main = await store.createBuild({ projectId: p.id, branch: "main", status: "failed" })
+        const feature = await store.createBuild({ projectId: p.id, branch: "feature/x", status: "failed" })
+        expect((await store.getLatestFinishedBuild(p.id))?.id).toBe(main.id)
+        expect((await store.getLatestFinishedBuild(p.id, "feature/x"))?.id).toBe(feature.id)
+        expect(await store.getLatestFinishedBuild(p.id, "other")).toBeNull()
         const upload = await deployed(store, p.id)
-        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(upload.id)
+        expect((await store.getLatestFinishedBuild(p.id))?.id).toBe(upload.id)
         await store.close()
         await opts.cleanup?.()
       })
@@ -2064,25 +2064,25 @@ export function storageAdapterContract(
 
       it("creates one, updates it, and lists the most recently changed first", async () => {
         const store = await fresh()
-        const a = await store.createWorkingVersion({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main", repo: "acme/web" })
+        const a = await store.createDraft({ id: "a".repeat(16), projectId: "p1", userId: "u1", branch: "main", repo: "acme/web" })
         expect(a).toMatchObject({ commitSha: null, uncommittedFiles: 0, unpushedCommits: 0, problems: [], checkedOut: false, syncedAt: null, repo: "acme/web" })
-        await store.createWorkingVersion({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
-        await store.createWorkingVersion({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
-        await store.updateWorkingVersion("b".repeat(16), { updatedAt: at(1) })
+        await store.createDraft({ id: "b".repeat(16), projectId: "p1", userId: "u2", branch: "main", repo: null })
+        await store.createDraft({ id: "c".repeat(16), projectId: "p2", userId: "u1", branch: "main", repo: null })
+        await store.updateDraft("b".repeat(16), { updatedAt: at(1) })
         const problems = [{ id: "p1", clone: "one", state: "conflict" as const, files: ["src/App.tsx"], detail: "" }]
-        const updated = await store.updateWorkingVersion("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problems })
+        const updated = await store.updateDraft("a".repeat(16), { updatedAt: at(2), uncommittedFiles: 3, problems })
         expect(updated).toMatchObject({ branch: "main", uncommittedFiles: 3, problems })
-        expect(await store.getWorkingVersion("a".repeat(16))).toEqual(updated)
-        expect((await store.listWorkingVersions("p1")).map((v) => v.id[0])).toEqual(["a", "b"])
-        expect((await store.updateWorkingVersion("a".repeat(16), { problems: [] })).problems).toEqual([])
-        await store.updateWorkingVersion("a".repeat(16), { checkedOut: true })
-        await store.updateWorkingVersion("a".repeat(16), { uncommittedFiles: 4 })
-        expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(true)
-        await store.updateWorkingVersion("a".repeat(16), { checkedOut: false })
-        expect((await store.getWorkingVersion("a".repeat(16)))?.checkedOut).toBe(false)
-        await store.updateWorkingVersion("a".repeat(16), { syncedAt: at(3) })
-        expect(await store.getWorkingVersion("a".repeat(16))).toMatchObject({ syncedAt: at(3), updatedAt: at(2) })
-        await expect(store.updateWorkingVersion("nope", {})).rejects.toBeInstanceOf(NotFoundError)
+        expect(await store.getDraft("a".repeat(16))).toEqual(updated)
+        expect((await store.listDrafts("p1")).map((v) => v.id[0])).toEqual(["a", "b"])
+        expect((await store.updateDraft("a".repeat(16), { problems: [] })).problems).toEqual([])
+        await store.updateDraft("a".repeat(16), { checkedOut: true })
+        await store.updateDraft("a".repeat(16), { uncommittedFiles: 4 })
+        expect((await store.getDraft("a".repeat(16)))?.checkedOut).toBe(true)
+        await store.updateDraft("a".repeat(16), { checkedOut: false })
+        expect((await store.getDraft("a".repeat(16)))?.checkedOut).toBe(false)
+        await store.updateDraft("a".repeat(16), { syncedAt: at(3) })
+        expect(await store.getDraft("a".repeat(16))).toMatchObject({ syncedAt: at(3), updatedAt: at(2) })
+        await expect(store.updateDraft("nope", {})).rejects.toBeInstanceOf(NotFoundError)
         await store.close()
         await opts.cleanup?.()
       })
@@ -2091,24 +2091,24 @@ export function storageAdapterContract(
         const store = await fresh()
         const project = await store.createProject({ slug: "acme", name: "Acme" })
         const id = "a".repeat(16)
-        await store.createWorkingVersion({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
+        await store.createDraft({ id, projectId: project.id, userId: "u1", branch: "main", repo: null })
         const entry = (commitSha: string) => ({
-          ...{ versionId: id, id: `entry ${commitSha}`, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
+          ...{ draftId: id, id: `entry ${commitSha}`, commitSha, kind: "claude" as const, createdAt: at(1), files: ["a"] },
           ...{ baseSha: `before ${commitSha}`, said: commitSha === "3" ? "The button is blue." : null, isStopped: commitSha === "2" },
         })
-        await store.saveWorkingVersionEntries(id, [entry("1"), entry("2")], [])
-        await store.saveWorkingVersionEntries(id, [entry("2"), entry("3")], [])
-        expect(await store.listWorkingVersionEntries(id, 2)).toEqual([entry("3"), entry("2")])
-        expect(await store.getWorkingVersionEntry(id, "entry 3")).toEqual(entry("3"))
-        expect(await store.getWorkingVersionEntry("b".repeat(16), "entry 3")).toBeNull()
+        await store.saveDraftEntries(id, [entry("1"), entry("2")], [])
+        await store.saveDraftEntries(id, [entry("2"), entry("3")], [])
+        expect(await store.listDraftEntries(id, 2)).toEqual([entry("3"), entry("2")])
+        expect(await store.getDraftEntry(id, "entry 3")).toEqual(entry("3"))
+        expect(await store.getDraftEntry("b".repeat(16), "entry 3")).toBeNull()
         // A turn that goes on: the same entry, with another commit. It is the newest one now.
         const more = { ...entry("4"), id: "entry 1" }
-        await store.saveWorkingVersionEntries("b".repeat(16), [{ ...entry("1"), versionId: "b".repeat(16) }], ["entry 2"])
-        await store.saveWorkingVersionEntries(id, [more], ["entry 3", "never there"])
-        expect(await store.listWorkingVersionEntries(id, 9)).toEqual([more, entry("2")])
+        await store.saveDraftEntries("b".repeat(16), [{ ...entry("1"), draftId: "b".repeat(16) }], ["entry 2"])
+        await store.saveDraftEntries(id, [more], ["entry 3", "never there"])
+        expect(await store.listDraftEntries(id, 9)).toEqual([more, entry("2")])
         await store.deleteProject(project.id)
-        expect(await store.getWorkingVersion(id)).toBeNull()
-        expect(await store.listWorkingVersionEntries(id, 10)).toEqual([])
+        expect(await store.getDraft(id)).toBeNull()
+        expect(await store.listDraftEntries(id, 10)).toEqual([])
         await store.close()
         await opts.cleanup?.()
       })
@@ -3557,31 +3557,31 @@ export function storageAdapterContract(
      */
     let logSlug = 1
     describe("deployment build log append", () => {
-      async function seedDeployment(store: StorageAdapter) {
+      async function seedBuild(store: StorageAdapter) {
         const p = await store.createProject({ slug: `log${logSlug++}`, name: "L", repoUrl: null })
-        return store.createDeployment({ projectId: p.id })
+        return store.createBuild({ projectId: p.id })
       }
 
       it("appends chunks in order", async () => {
         const store = await fresh()
-        const d = await seedDeployment(store)
-        await store.appendDeploymentLog(d.id, "one\n", 1000)
-        await store.appendDeploymentLog(d.id, "two\n", 1000)
-        expect((await store.getDeployment(d.id))?.buildLog).toBe("one\ntwo\n")
+        const d = await seedBuild(store)
+        await store.appendBuildLog(d.id, "one\n", 1000)
+        await store.appendBuildLog(d.id, "two\n", 1000)
+        expect((await store.getBuild(d.id))?.buildLog).toBe("one\ntwo\n")
         await store.close()
         await opts.cleanup?.()
       })
 
       it("truncates at the cap and says so, exactly once", async () => {
         const store = await fresh()
-        const d = await seedDeployment(store)
-        await store.appendDeploymentLog(d.id, "abcdefghij", 6)
-        const first = (await store.getDeployment(d.id))?.buildLog ?? ""
+        const d = await seedBuild(store)
+        await store.appendBuildLog(d.id, "abcdefghij", 6)
+        const first = (await store.getBuild(d.id))?.buildLog ?? ""
         expect(first.startsWith("abcdef")).toBe(true)
         expect(first).toContain("truncated")
         // Further chunks are dropped, and the marker is NOT repeated.
-        await store.appendDeploymentLog(d.id, "klmnop", 6)
-        const second = (await store.getDeployment(d.id))?.buildLog ?? ""
+        await store.appendBuildLog(d.id, "klmnop", 6)
+        const second = (await store.getBuild(d.id))?.buildLog ?? ""
         expect(second).toBe(first)
         expect(second.match(/truncated/g)?.length).toBe(1)
         await store.close()
@@ -3590,7 +3590,7 @@ export function storageAdapterContract(
 
       it("is a no-op for an unknown deployment rather than throwing", async () => {
         const store = await fresh()
-        await expect(store.appendDeploymentLog("nope", "x", 100)).resolves.toBeUndefined()
+        await expect(store.appendBuildLog("nope", "x", 100)).resolves.toBeUndefined()
         await store.close()
         await opts.cleanup?.()
       })
@@ -3606,23 +3606,23 @@ export function storageAdapterContract(
       it("flips every 'building' deployment to 'failed' and appends a log line, leaving other statuses alone", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "reconcile-1", name: "R" })
-        const building1 = await store.createDeployment({ projectId: p.id })
-        const building2 = await store.createDeployment({ projectId: p.id })
-        const deployed = await store.createDeployment({ projectId: p.id, status: "deployed" })
-        const failed = await store.createDeployment({ projectId: p.id, status: "failed" })
+        const building1 = await store.createBuild({ projectId: p.id })
+        const building2 = await store.createBuild({ projectId: p.id })
+        const deployed = await store.createBuild({ projectId: p.id, status: "deployed" })
+        const failed = await store.createBuild({ projectId: p.id, status: "failed" })
 
         expect(await store.markInterruptedBuildsFailed()).toBe(2)
 
-        const b1 = await store.getDeployment(building1.id)
-        const b2 = await store.getDeployment(building2.id)
+        const b1 = await store.getBuild(building1.id)
+        const b2 = await store.getBuild(building2.id)
         expect(b1?.status).toBe("failed")
         expect(b2?.status).toBe("failed")
         expect(b1?.buildLog).toContain("interrupted")
         expect(b2?.buildLog).toContain("interrupted")
 
         // Untouched: already-terminal rows keep their status AND their log.
-        const d = await store.getDeployment(deployed.id)
-        const f = await store.getDeployment(failed.id)
+        const d = await store.getBuild(deployed.id)
+        const f = await store.getBuild(failed.id)
         expect(d?.status).toBe("deployed")
         expect(d?.buildLog).toBe("")
         expect(f?.status).toBe("failed")
@@ -3635,7 +3635,7 @@ export function storageAdapterContract(
       it("returns 0 and changes nothing when no deployment is building", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "reconcile-2", name: "R" })
-        await store.createDeployment({ projectId: p.id, status: "deployed" })
+        await store.createBuild({ projectId: p.id, status: "deployed" })
 
         expect(await store.markInterruptedBuildsFailed()).toBe(0)
 
@@ -3646,7 +3646,7 @@ export function storageAdapterContract(
       it("is idempotent — a second call finds nothing left to flip", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "reconcile-3", name: "R" })
-        await store.createDeployment({ projectId: p.id })
+        await store.createBuild({ projectId: p.id })
 
         expect(await store.markInterruptedBuildsFailed()).toBe(1)
         expect(await store.markInterruptedBuildsFailed()).toBe(0)
@@ -3669,34 +3669,34 @@ export function storageAdapterContract(
 
         // Case 1: the log is EXACTLY at the cap, with no truncation marker
         // yet — the marker gets appended exactly once, bounded.
-        const atCap = await store.createDeployment({ projectId: p.id })
-        await store.appendDeploymentLog(atCap.id, "x".repeat(MAX_BUILD_LOG_BYTES), MAX_BUILD_LOG_BYTES)
-        const before = (await store.getDeployment(atCap.id))?.buildLog ?? ""
+        const atCap = await store.createBuild({ projectId: p.id })
+        await store.appendBuildLog(atCap.id, "x".repeat(MAX_BUILD_LOG_BYTES), MAX_BUILD_LOG_BYTES)
+        const before = (await store.getBuild(atCap.id))?.buildLog ?? ""
         expect(before.length).toBe(MAX_BUILD_LOG_BYTES)
         expect(before).not.toContain(LOG_TRUNCATION_MARKER)
 
         // Case 2: the log is ALREADY at the cap AND already carries the
         // marker (as a real streaming build's own overflow would leave it) —
         // nothing should be appended at all, not even the marker again.
-        const atCapWithMarker = await store.createDeployment({ projectId: p.id })
-        await store.appendDeploymentLog(
+        const atCapWithMarker = await store.createBuild({ projectId: p.id })
+        await store.appendBuildLog(
           atCapWithMarker.id,
           "y".repeat(MAX_BUILD_LOG_BYTES + 10),
           MAX_BUILD_LOG_BYTES,
         )
-        const alreadyMarked = (await store.getDeployment(atCapWithMarker.id))?.buildLog ?? ""
+        const alreadyMarked = (await store.getBuild(atCapWithMarker.id))?.buildLog ?? ""
         expect(alreadyMarked.endsWith(LOG_TRUNCATION_MARKER)).toBe(true)
 
         expect(await store.markInterruptedBuildsFailed()).toBe(2)
 
-        const afterAtCap = await store.getDeployment(atCap.id)
+        const afterAtCap = await store.getBuild(atCap.id)
         expect(afterAtCap?.status).toBe("failed")
         // Grew by exactly the marker, once — not by the raw interrupted-log
         // line, and not left ungrown either.
         expect(afterAtCap?.buildLog).toBe(before + LOG_TRUNCATION_MARKER)
         expect(afterAtCap?.buildLog.length).toBe(MAX_BUILD_LOG_BYTES + LOG_TRUNCATION_MARKER.length)
 
-        const afterAlreadyMarked = await store.getDeployment(atCapWithMarker.id)
+        const afterAlreadyMarked = await store.getBuild(atCapWithMarker.id)
         expect(afterAlreadyMarked?.status).toBe("failed")
         // Completely unchanged — a raw `+=` would have grown this every
         // single time `markInterruptedBuildsFailed` ran.
@@ -3718,11 +3718,11 @@ export function storageAdapterContract(
       it("records who started a deployment, and null when nobody is known", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-starter", name: "F" })
-        const started = await store.createDeployment({ projectId: p.id, startedByUserId: "u1" })
-        const unknown = await store.createDeployment({ projectId: p.id })
-        expect((await store.getDeployment(started.id))?.startedByUserId).toBe("u1")
-        expect((await store.getDeployment(unknown.id))?.startedByUserId).toBeNull()
-        expect((await store.getDeployment(unknown.id))?.failureReason).toBeNull()
+        const started = await store.createBuild({ projectId: p.id, startedByUserId: "u1" })
+        const unknown = await store.createBuild({ projectId: p.id })
+        expect((await store.getBuild(started.id))?.startedByUserId).toBe("u1")
+        expect((await store.getBuild(unknown.id))?.startedByUserId).toBeNull()
+        expect((await store.getBuild(unknown.id))?.failureReason).toBeNull()
         await store.close()
         await opts.cleanup?.()
       })
@@ -3730,10 +3730,10 @@ export function storageAdapterContract(
       it("failDeployment marks it failed, stores the reason, and queues exactly one email, even when called twice", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-once", name: "F" })
-        const d = await store.createDeployment({ projectId: p.id, startedByUserId: "u1" })
-        await store.updateDeployment(d.id, { buildLog: "log" })
+        const d = await store.createBuild({ projectId: p.id, startedByUserId: "u1" })
+        await store.updateBuild(d.id, { buildLog: "log" })
 
-        const failed = await store.failDeployment(d.id, { reason: "Install failed", notify: true })
+        const failed = await store.failBuild(d.id, { reason: "Install failed", notify: true })
         expect(failed).toMatchObject({
           id: d.id,
           status: "failed",
@@ -3741,17 +3741,17 @@ export function storageAdapterContract(
           startedByUserId: "u1",
           buildLog: "log",
         })
-        expect(await store.getDeployment(d.id)).toEqual(failed)
+        expect(await store.getBuild(d.id)).toEqual(failed)
 
         // The FIRST reason is the real one; a second call is a late cleanup path.
-        const again = await store.failDeployment(d.id, { reason: "Build failed unexpectedly", notify: true })
+        const again = await store.failBuild(d.id, { reason: "Build failed unexpectedly", notify: true })
         expect(again.failureReason).toBe("Install failed")
 
         const queued = await notices(store)
         expect(queued).toHaveLength(1)
         expect(queued[0]).toMatchObject({
           kind: "deployment-failed",
-          deploymentId: d.id,
+          buildId: d.id,
           projectId: p.id,
           status: "pending",
         })
@@ -3759,7 +3759,7 @@ export function storageAdapterContract(
         // Still one after it was sent: "once for each failed deployment".
         await store.claimNotification(queued[0].id)
         await store.setNotificationStatus(queued[0].id, "sent")
-        await store.failDeployment(d.id, { reason: "x", notify: true })
+        await store.failBuild(d.id, { reason: "x", notify: true })
         expect(await notices(store)).toHaveLength(0)
         await store.close()
         await opts.cleanup?.()
@@ -3768,8 +3768,8 @@ export function storageAdapterContract(
       it("failDeployment with notify: false queues nothing", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-quiet", name: "F" })
-        const d = await store.createDeployment({ projectId: p.id })
-        const failed = await store.failDeployment(d.id, { reason: "Build failed", notify: false })
+        const d = await store.createBuild({ projectId: p.id })
+        const failed = await store.failBuild(d.id, { reason: "Build failed", notify: false })
         expect(failed.status).toBe("failed")
         expect(await notices(store)).toHaveLength(0)
         await store.close()
@@ -3778,7 +3778,7 @@ export function storageAdapterContract(
 
       it("failDeployment rejects an unknown id and queues nothing", async () => {
         const store = await fresh()
-        await expect(store.failDeployment("nope", { reason: "x", notify: true })).rejects.toThrow(/not found/i)
+        await expect(store.failBuild("nope", { reason: "x", notify: true })).rejects.toThrow(/not found/i)
         expect(await notices(store)).toHaveLength(0)
         await store.close()
         await opts.cleanup?.()
@@ -3788,8 +3788,8 @@ export function storageAdapterContract(
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-two", name: "F" })
         for (let i = 0; i < 2; i++) {
-          const d = await store.createDeployment({ projectId: p.id })
-          await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+          const d = await store.createBuild({ projectId: p.id })
+          await store.failBuild(d.id, { reason: "Build failed", notify: true })
         }
         expect(await notices(store)).toHaveLength(2)
         await store.close()
@@ -3800,12 +3800,12 @@ export function storageAdapterContract(
         const store = await fresh()
         const p = await store.createProject({ slug: "latest-1", name: "L" })
         const other = await store.createProject({ slug: "latest-2", name: "L" })
-        expect(await store.getLatestFinishedDeployment(p.id)).toBeNull()
-        await store.createDeployment({ projectId: p.id, status: "deployed" })
-        const failed = await store.createDeployment({ projectId: p.id, status: "failed" })
-        await store.createDeployment({ projectId: p.id, status: "building" })
-        await store.createDeployment({ projectId: other.id, status: "deployed" })
-        expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(failed.id)
+        expect(await store.getLatestFinishedBuild(p.id)).toBeNull()
+        await store.createBuild({ projectId: p.id, status: "deployed" })
+        const failed = await store.createBuild({ projectId: p.id, status: "failed" })
+        await store.createBuild({ projectId: p.id, status: "building" })
+        await store.createBuild({ projectId: other.id, status: "deployed" })
+        expect((await store.getLatestFinishedBuild(p.id))?.id).toBe(failed.id)
         await store.close()
         await opts.cleanup?.()
       })
@@ -3818,9 +3818,9 @@ export function storageAdapterContract(
           const p = await store.createProject({ slug: "latest-tie", name: "L" })
           let last = ""
           for (let i = 0; i < 8; i++) {
-            last = (await store.createDeployment({ projectId: p.id, status: i % 2 ? "failed" : "deployed" })).id
+            last = (await store.createBuild({ projectId: p.id, status: i % 2 ? "failed" : "deployed" })).id
           }
-          expect((await store.getLatestFinishedDeployment(p.id))?.id).toBe(last)
+          expect((await store.getLatestFinishedBuild(p.id))?.id).toBe(last)
           await store.close()
           await opts.cleanup?.()
         } finally {
@@ -3831,10 +3831,10 @@ export function storageAdapterContract(
       it("markInterruptedBuildsFailed stores the restart reason and queues no email", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-restart", name: "F" })
-        const d = await store.createDeployment({ projectId: p.id })
+        const d = await store.createBuild({ projectId: p.id })
         await store.markInterruptedBuildsFailed()
-        expect((await store.getDeployment(d.id))?.failureReason).toBe(
-          "The Viewer restarted before this deployment finished.",
+        expect((await store.getBuild(d.id))?.failureReason).toBe(
+          "The Viewer restarted before this build finished.",
         )
         expect(await notices(store)).toHaveLength(0)
         await store.close()
@@ -3844,8 +3844,8 @@ export function storageAdapterContract(
       it("deleting the project deletes its queued failure email", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-delete", name: "F" })
-        const d = await store.createDeployment({ projectId: p.id })
-        await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+        const d = await store.createBuild({ projectId: p.id })
+        await store.failBuild(d.id, { reason: "Build failed", notify: true })
         await store.deleteProject(p.id)
         expect(await notices(store)).toHaveLength(0)
         await store.close()

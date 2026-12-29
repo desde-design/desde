@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react"
 import { linkAddress } from "../../server/branches/link"
-import type { LaptopState } from "../../server/drafts/service"
+import type { LocalState } from "../../server/drafts/service"
 import { useRouterRefresh } from "./use-router-refresh"
 
 /**
@@ -25,16 +25,16 @@ export function useFollowLink(rendered: string | undefined, now: string | null, 
   }, [rendered, now, isCommentOpen, refresh])
 }
 
-/** What a link shows now, and where the reader's laptop is, for a page without a prototype in it. */
-export function useShown(projectId: string, branch?: string): { shown: string | null; laptop: LaptopState | null } {
+/** What a link shows now, and where the reader's computer is, for a page without a prototype in it. */
+export function useShown(projectId: string, branch?: string): { shown: string | null; local: LocalState | null } {
   const [shown, setShown] = useState<string | null>(null)
-  const [laptop, setLaptop] = useState<LaptopState | null>(null)
+  const [local, setLocal] = useState<LocalState | null>(null)
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     const source = new EventSource(`/api/v1${linkAddress(projectId, branch)}/live`)
     source.addEventListener("shown", (event) => setShown(JSON.parse((event as MessageEvent<string>).data) as string))
-    source.addEventListener("laptop", (event) => setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null))
+    source.addEventListener("local", (event) => setLocal(JSON.parse((event as MessageEvent<string>).data) as LocalState | null))
     return () => source.close()
   }, [projectId, branch])
-  return { shown, laptop }
+  return { shown, local }
 }

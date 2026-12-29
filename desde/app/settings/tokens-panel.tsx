@@ -93,7 +93,7 @@ export function TokensPanel() {
   return (
     <EmptyState
       title="Sign-in isn't configured"
-      description="This deployment has no GitHub OAuth configured, so machine tokens aren't available here. (Machine tokens authenticate as a signed-in user.)"
+      description="This server has no GitHub OAuth configured, so machine tokens aren't available here. (Machine tokens authenticate as a signed-in user.)"
     />
   )
 }

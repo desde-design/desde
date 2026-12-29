@@ -69,14 +69,14 @@ export interface TransitionResult {
  * time of writing). The runtime imports these rather than re-typing them,
  * so the two never drift apart.
  */
-export const RETIRED_REFUSAL = "The checkout for this deployment was removed. Rebuild it."
+export const RETIRED_REFUSAL = "The checkout for this build was removed. Rebuild it."
 export const BUDGET_REFUSAL = "The server kept exiting. See the server log."
 export const STALE_GENERATION_REFUSAL = "The server was stopped before it finished starting."
 
 /** Only tested indirectly (a caller must never see this in practice; the runtime serialises). */
 export const ALREADY_STARTING_REFUSAL = "The server is already starting."
-export const LEASE_HELD_REAP_REFUSAL = "This deployment has an open request and cannot be reaped."
-export const LEASE_HELD_EVICT_REFUSAL = "This deployment has an open request and cannot be evicted."
+export const LEASE_HELD_REAP_REFUSAL = "This build has an open request and cannot be reaped."
+export const LEASE_HELD_EVICT_REFUSAL = "This build has an open request and cannot be evicted."
 
 const EXITED_REASON = "The server exited."
 const UNREACHABLE_REASON = "The server stopped answering."

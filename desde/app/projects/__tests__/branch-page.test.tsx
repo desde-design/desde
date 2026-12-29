@@ -8,7 +8,7 @@ import type { ReactNode } from "react"
 import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
 import { LastScreenProvider } from "../last-screen"
-import type { WorkingVersionSummary } from "../working-versions"
+import type { DraftSummary } from "../drafts"
 import { installFakeEventSource, openEventSources } from "./fake-event-source"
 
 const router = { refresh: vi.fn(), replace: vi.fn() }
@@ -36,9 +36,9 @@ const BUILD: ReviewShellProject = {
   mode: "subdomain",
   serve: "static",
   range: null,
-  deploymentId: "d1",
+  buildId: "d1",
 }
-const VERSION: WorkingVersionSummary = {
+const VERSION: DraftSummary = {
   id: "abcdefghijklmnop",
   branch: BRANCH,
   owner: { id: "u-mo", name: "Mo" },
@@ -55,12 +55,12 @@ const VERSION: WorkingVersionSummary = {
 const OWN_WORK: ReviewShellProject = {
   ...BUILD,
   servedAs: "demo",
-  shown: "version",
+  shown: "draft",
   capability: "own-key",
   prototypeOrigin: VERSION_ORIGIN,
   serve: "server",
   process: { state: "running", port: 4321, since: "2026-12-23T14:32:00Z", generation: 1 },
-  deploymentId: VERSION.id,
+  buildId: VERSION.id,
   version: VERSION,
 }
 const COMMENT = {
@@ -86,8 +86,8 @@ function Page({ children }: { children: ReactNode }): ReactNode {
     }),
     [`GET ${base}/comments`]: ok({ comments: [COMMENT] }),
     [`GET ${base}/participants`]: ok({ participants: [] }),
-    [`GET ${base}/history`]: () => ok({ versionId: "v1", entries: history }),
-    [`GET ${base}/builds`]: ok({ deployments: [] }),
+    [`GET ${base}/history`]: () => ok({ draftId: "v1", entries: history }),
+    [`GET ${base}/builds`]: ok({ builds: [] }),
     [`GET ${base}`]: ok({ id: ID, name: "Demo", canComment: true, repoConfig: { owner: "acme", name: "demo", branch: "main" } }),
   })
   useFetchOverride({
@@ -103,7 +103,7 @@ function Page({ children }: { children: ReactNode }): ReactNode {
 
 const open = (project: ReviewShellProject): ReactNode => (
   <Page>
-    <ReviewShell key={project.deploymentId} project={project} />
+    <ReviewShell key={project.buildId} project={project} />
   </Page>
 )
 const frame = () => document.querySelector("iframe")
@@ -162,7 +162,7 @@ describe("a branch's build", () => {
   it("opens with a key, unless anyone with the link can open the project", async () => {
     const { rerender } = render(open({ ...BUILD, access: "all-members" }))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/?~c=build-key`)
-    rerender(open({ ...BUILD, deploymentId: "d2", capability: null, capabilityRequired: false }))
+    rerender(open({ ...BUILD, buildId: "d2", capability: null, capabilityRequired: false }))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/`)
   })
 
@@ -202,8 +202,8 @@ describe("the comments of a page", () => {
 describe("an open page", () => {
   it("asks for its new content once, when the link shows something else", () => {
     render(open(OWN_WORK))
-    const origin = { mode: "subdomain", origin: VERSION_ORIGIN, serve: "server", process: OWN_WORK.process, deploymentId: VERSION.id, version: VERSION }
-    hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "version" })
+    const origin = { mode: "subdomain", origin: VERSION_ORIGIN, serve: "server", process: OWN_WORK.process, buildId: VERSION.id, version: VERSION }
+    hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "draft" })
     expect(router.refresh).not.toHaveBeenCalled()
     hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "build" })
     hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "build" })
@@ -217,22 +217,22 @@ describe("an open page", () => {
     rerender(open(build))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/workspaces?~c=build-key&tab=all`)
     // Nobody moved since: the next one opens there too.
-    rerender(open({ ...build, deploymentId: "d2", capability: "next-key" }))
+    rerender(open({ ...build, buildId: "d2", capability: "next-key" }))
     expect(frame()?.getAttribute("src")).toBe(`${BUILD_ORIGIN}/workspaces?~c=next-key&tab=all`)
     say(BUILD_ORIGIN, "ROUTE_CHANGED", { url: `${BUILD_ORIGIN}/settings?~c=next-key` })
     rerender(open(OWN_WORK))
     expect(frame()?.getAttribute("src")).toBe(`${VERSION_ORIGIN}/settings?~c=own-key`)
   })
 
-  it("goes along when the branch gets another name on the laptop", () => {
+  it("goes along when the branch gets another name on the local computer", () => {
     render(open(OWN_WORK))
     hear(`/drafts/${VERSION.id}/live`, "origin", {
       mode: "subdomain",
       origin: VERSION_ORIGIN,
       serve: "server",
       process: OWN_WORK.process,
-      deploymentId: VERSION.id,
-      shown: "version",
+      buildId: VERSION.id,
+      shown: "draft",
       version: { ...VERSION, branch: "feat/card" },
     })
     expect(router.replace).toHaveBeenCalledWith("/projects/demo/feat/card")

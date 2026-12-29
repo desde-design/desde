@@ -12,7 +12,7 @@ import { contentTypeFor } from "../mime"
 import { buildHostAllowlist, isAllowedHost } from "../host-allowlist"
 import { resolveOrigins } from "../prototype-origin-resolve"
 import { PrototypeProcessError, type PrototypeProcesses } from "../prototype-processes"
-import { childPathFor, createServeRouter, type PinnedDeploymentRequest } from "../serve-router"
+import { childPathFor, createServeRouter, type PinnedBuildRequest } from "../serve-router"
 import { resolveIsolatedOriginServerCsp, type SubdomainRequest } from "../subdomain"
 import type { PrototypeOriginHostRequest } from "../prototype-host-scope"
 import { mintPrototypeCapability } from "../prototype-capability"
@@ -38,15 +38,15 @@ const authedConfig = loadConfig({
 
 class FakeAssetStore implements AssetStore {
   private files = new Map<string, Buffer>()
-  async put(deploymentId: string, relPath: string, body: Buffer): Promise<void> {
-    this.files.set(`${deploymentId}:${relPath}`, body)
+  async put(buildId: string, relPath: string, body: Buffer): Promise<void> {
+    this.files.set(`${buildId}:${relPath}`, body)
   }
-  async get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
+  async get(buildId: string, relPath: string): Promise<StoredAsset | null> {
     if (relPath.includes("..")) throw new UnsafePathError(`Invalid asset path: ${relPath}`)
-    const body = this.files.get(`${deploymentId}:${relPath}`)
+    const body = this.files.get(`${buildId}:${relPath}`)
     return body ? { body, contentType: contentTypeFor(relPath) } : null
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 /** Simulates a genuine I/O fault (e.g. EACCES) — NOT a path-safety violation. */
@@ -57,7 +57,7 @@ class FaultyAssetStore implements AssetStore {
     err.code = "EACCES"
     throw err
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 const BRIDGE = "console.log('bridge')"
@@ -87,7 +87,7 @@ const stable = createSwappableApp()
  * which is after the app is built. `setup()` clears it, so a test that does
  * not set it sees the ordinary path-mode behaviour.
  */
-let pinnedMarker: { deploymentId: string; slug: string } | null = null
+let pinnedMarker: { buildId: string; slug: string } | null = null
 
 /**
  * The subdomain marker the `createSubdomainRewrite` middleware sets on a
@@ -158,7 +158,7 @@ async function setup(
   const assets = new FakeAssetStore()
   const inner = express()
   inner.use((req, _res, next) => {
-    if (pinnedMarker) (req as unknown as PinnedDeploymentRequest).pinnedDeployment = pinnedMarker
+    if (pinnedMarker) (req as unknown as PinnedBuildRequest).pinnedBuild = pinnedMarker
     if (subdomainMarker) (req as unknown as SubdomainRequest).prototypeSubdomain = subdomainMarker
     if (prototypeOriginMarker) (req as unknown as PrototypeOriginHostRequest).onPrototypeOrigin = true
     next()
@@ -205,7 +205,7 @@ describe("createServeRouter", () => {
   it("404s a project with no active deployment", async () => {
     await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
     const res = await request(ctx.app).get("/p/acme/").expect(404)
-    expect(res.text).toMatch(/no deployment/i)
+    expect(res.text).toMatch(/no build/i)
   })
 
   it("redirects the bare slug to a trailing slash", async () => {
@@ -214,10 +214,10 @@ describe("createServeRouter", () => {
 
   it("serves index.html with base href and an external bridge <script src> — never inlined", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
     await ctx.assets.put(
-      deployment.id,
+      build.id,
       "index.html",
       Buffer.from("<html><head></head><body><h1>hi</h1></body></html>"),
     )
@@ -249,9 +249,9 @@ describe("createServeRouter", () => {
   describe("Access-Control-Allow-Origin", () => {
     it("sends ACAO * on served HTML", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
 
       const res = await request(ctx.app).get("/p/acme/").expect(200)
       expect(res.headers["access-control-allow-origin"]).toBe("*")
@@ -259,9 +259,9 @@ describe("createServeRouter", () => {
 
     it("sends ACAO * on a static asset (the module script CORS blocks without it)", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await ctx.assets.put(deployment.id, "assets/index.js", Buffer.from("export const a=1"))
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await ctx.assets.put(build.id, "assets/index.js", Buffer.from("export const a=1"))
 
       const res = await request(ctx.app).get("/p/acme/assets/index.js").expect(200)
       expect(res.headers["access-control-allow-origin"]).toBe("*")
@@ -269,9 +269,9 @@ describe("createServeRouter", () => {
 
     it("sends ACAO * on the bridge bundle response", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
 
       const res = await request(ctx.app).get(BRIDGE_URL).expect(200)
       expect(res.headers["access-control-allow-origin"]).toBe("*")
@@ -292,9 +292,9 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await locked.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await locked.assets.put(deployment.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
+      await locked.assets.put(build.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
 
       const denied = await request(locked.app).get("/p/locked/").expect(404)
       const missing = await request(locked.app).get("/p/nope/").expect(404)
@@ -306,9 +306,9 @@ describe("createServeRouter", () => {
 
   it("serves a nested static asset untouched", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-    await ctx.assets.put(deployment.id, "assets/app.js", Buffer.from("export const a=1"))
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+    await ctx.assets.put(build.id, "assets/app.js", Buffer.from("export const a=1"))
 
     const res = await request(ctx.app).get("/p/acme/assets/app.js").expect(200)
     expect(res.headers["content-type"]).toMatch(/text\/javascript/)
@@ -326,10 +326,10 @@ describe("createServeRouter", () => {
   describe("CSS url() rewrite (path mode)", () => {
     it("rewrites a root-absolute url() in a standalone .css asset", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "assets/app.css",
         Buffer.from("@font-face { src: url(/fonts/x.woff2); }"),
       )
@@ -350,17 +350,17 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await locked.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
       await locked.assets.put(
-        deployment.id,
+        build.id,
         "assets/app.css",
         Buffer.from("background: url('/img/bg.png');"),
       )
       const token = mintPrototypeCapability({
         secret: authedConfig.sessionSecret,
         slug: "locked",
-        deploymentId: deployment.id,
+        buildId: build.id,
       })
 
       const res = await request(locked.app).get(`/p/locked/~c/${token}/assets/app.css`).expect(200)
@@ -369,15 +369,15 @@ describe("createServeRouter", () => {
 
     it("leaves protocol-relative, absolute, data and relative url() references alone", async () => {
       const project = await ctx.storage.createProject({ slug: "acme2", name: "Acme2", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
       const css = [
         "a{background:url(//cdn.example.com/x.png)}",
         "b{background:url(https://cdn.example.com/y.png)}",
         "c{background:url(data:image/png;base64,AAAA)}",
         "d{background:url(./rel.png)}",
       ].join("")
-      await ctx.assets.put(deployment.id, "assets/other.css", Buffer.from(css))
+      await ctx.assets.put(build.id, "assets/other.css", Buffer.from(css))
 
       const res = await request(ctx.app).get("/p/acme2/assets/other.css").expect(200)
       expect(res.text).toBe(css)
@@ -388,10 +388,10 @@ describe("createServeRouter", () => {
     // time, not in the served text, so it passes through unrewritten.
     it("does NOT rewrite a url() built from a CSS custom property (documented limit)", async () => {
       const project = await ctx.storage.createProject({ slug: "acme3", name: "Acme3", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
       const css = ":root{--u:/x;} .bg{background:url(var(--u));}"
-      await ctx.assets.put(deployment.id, "assets/prop.css", Buffer.from(css))
+      await ctx.assets.put(build.id, "assets/prop.css", Buffer.from(css))
 
       const res = await request(ctx.app).get("/p/acme3/assets/prop.css").expect(200)
       expect(res.text).toBe(css)
@@ -399,10 +399,10 @@ describe("createServeRouter", () => {
 
     it("leaves a non-CSS asset byte-identical even if it contains url(/x)-shaped text", async () => {
       const project = await ctx.storage.createProject({ slug: "acme4", name: "Acme4", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
       const js = `const css = "url(/fonts/x.woff2)"`
-      await ctx.assets.put(deployment.id, "assets/app.js", Buffer.from(js))
+      await ctx.assets.put(build.id, "assets/app.js", Buffer.from(js))
 
       const res = await request(ctx.app).get("/p/acme4/assets/app.js").expect(200)
       expect(res.text).toBe(js)
@@ -411,9 +411,9 @@ describe("createServeRouter", () => {
 
   it("serves an asset whose filename contains a literal %", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-    await ctx.assets.put(deployment.id, "100%.png", Buffer.from("fake-png-bytes"))
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+    await ctx.assets.put(build.id, "100%.png", Buffer.from("fake-png-bytes"))
 
     // .png is a binary content type, so supertest parses the body into
     // `res.body` (a Buffer) rather than `res.text`.
@@ -423,10 +423,10 @@ describe("createServeRouter", () => {
 
   it("falls back to index.html for extensionless SPA routes", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
     await ctx.assets.put(
-      deployment.id,
+      build.id,
       "index.html",
       Buffer.from("<html><head></head><body>app</body></html>"),
     )
@@ -439,17 +439,17 @@ describe("createServeRouter", () => {
 
   it("404s a missing file that has an extension", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-    await ctx.assets.put(deployment.id, "index.html", Buffer.from("<body>app</body>"))
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+    await ctx.assets.put(build.id, "index.html", Buffer.from("<body>app</body>"))
 
     await request(ctx.app).get("/p/acme/missing.js").expect(404)
   })
 
   it("400s a traversal attempt", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
 
     await request(ctx.app).get("/p/acme/..%2F..%2Fetc%2Fpasswd").expect(400)
   })
@@ -476,8 +476,8 @@ describe("createServeRouter", () => {
     const app = stable.app
 
     const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await storage.createBuild({ projectId: project.id })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
 
     const res = await request(app).get("/p/acme/index.html")
     expect(res.status).not.toBe(400)
@@ -486,10 +486,10 @@ describe("createServeRouter", () => {
 
   it("rewrites root-relative asset URLs in served HTML to the prototype prefix", async () => {
     const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-    await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.storage.createBuild({ projectId: project.id })
+    await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
     await ctx.assets.put(
-      deployment.id,
+      build.id,
       "index2.html",
       Buffer.from(`<!doctype html><html><head><script src="/assets/app.js"></script></head><body></body></html>`),
     )
@@ -502,14 +502,14 @@ describe("createServeRouter", () => {
   describe("Content-Security-Policy", () => {
     async function servePage(pageCtx: Awaited<ReturnType<typeof setup>>, path: string) {
       const project = await pageCtx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await pageCtx.storage.createDeployment({ projectId: project.id })
-      await pageCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await pageCtx.storage.createBuild({ projectId: project.id })
+      await pageCtx.storage.updateProject(project.id, { activeBuildId: build.id })
       await pageCtx.assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from("<html><head></head><body>app</body></html>"),
       )
-      await pageCtx.assets.put(deployment.id, "assets/app.js", Buffer.from("export const a=1"))
+      await pageCtx.assets.put(build.id, "assets/app.js", Buffer.from("export const a=1"))
       return request(pageCtx.app).get(path)
     }
 
@@ -572,10 +572,10 @@ describe("createServeRouter", () => {
 
     it("sets the CSP header AND X-Content-Type-Options: nosniff on a served .svg — the scriptable, same-origin bypass this policy must close", async () => {
       const project = await ctx.storage.createProject({ slug: "svgtest", name: "SvgTest", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "payload.svg",
         Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`),
       )
@@ -631,13 +631,13 @@ describe("createServeRouter", () => {
     // content type this policy governs, not just HTML.
     it("denies worker-src on HTML, JS, CSS and SVG", async () => {
       const project = await ctx.storage.createProject({ slug: "workers", name: "Workers", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>app</body></html>"))
-      await ctx.assets.put(deployment.id, "assets/app.js", Buffer.from("export const a=1"))
-      await ctx.assets.put(deployment.id, "assets/app.css", Buffer.from("body{color:red}"))
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><body>app</body></html>"))
+      await ctx.assets.put(build.id, "assets/app.js", Buffer.from("export const a=1"))
+      await ctx.assets.put(build.id, "assets/app.css", Buffer.from("body{color:red}"))
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "payload.svg",
         Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`),
       )
@@ -724,9 +724,9 @@ describe("createServeRouter", () => {
       stable.use(inner)
       const app = stable.app
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await storage.createDeployment({ projectId: project.id })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await assets.put(deployment.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
+      const build = await storage.createBuild({ projectId: project.id })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
+      await assets.put(build.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
       return app
     }
 
@@ -760,11 +760,11 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await storage.createDeployment({ projectId: project.id })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await assets.put(deployment.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
-      await assets.put(deployment.id, "assets/app.js", Buffer.from("console.log('private bundle')"))
-      return { project, owner, deployment }
+      const build = await storage.createBuild({ projectId: project.id })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
+      await assets.put(build.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
+      await assets.put(build.id, "assets/app.js", Buffer.from("console.log('private bundle')"))
+      return { project, owner, build }
     }
 
     /**
@@ -783,11 +783,11 @@ describe("createServeRouter", () => {
     describe("read capability", () => {
       it("authorizes the HTML *and its subresources* with no session cookie at all", async () => {
         const locked = await setup({ config: authedConfig })
-        const { deployment } = await seedLockedProject(locked.storage, locked.assets)
+        const { build } = await seedLockedProject(locked.storage, locked.assets)
         const token = mintPrototypeCapability({
           secret: "sesh-secret",
           slug: "locked",
-          deploymentId: deployment.id,
+          buildId: build.id,
         })
         expect(token).not.toBeNull()
         const prefix = `/p/locked/~c/${token}`
@@ -810,11 +810,11 @@ describe("createServeRouter", () => {
         // browser would request every subresource WITHOUT the capability and
         // get the 404 this whole mechanism exists to avoid.
         const locked = await setup({ config: authedConfig })
-        const { deployment } = await seedLockedProject(locked.storage, locked.assets)
+        const { build } = await seedLockedProject(locked.storage, locked.assets)
         const token = mintPrototypeCapability({
           secret: "sesh-secret",
           slug: "locked",
-          deploymentId: deployment.id,
+          buildId: build.id,
         })
         const res = await request(locked.app).get(`/p/locked/~c/${token}/`).expect(200)
         expect(res.text).toContain(`/p/locked/~c/${token}/`)
@@ -830,11 +830,11 @@ describe("createServeRouter", () => {
 
       it("refuses a capability minted for a different project", async () => {
         const locked = await setup({ config: authedConfig })
-        const { deployment } = await seedLockedProject(locked.storage, locked.assets)
+        const { build } = await seedLockedProject(locked.storage, locked.assets)
         const foreign = mintPrototypeCapability({
           secret: "sesh-secret",
           slug: "some-other-project",
-          deploymentId: deployment.id,
+          buildId: build.id,
         })
         await request(locked.app).get(`/p/locked/~c/${foreign}/assets/app.js`).expect(404)
       })
@@ -887,9 +887,9 @@ describe("createServeRouter", () => {
     it("a project with the default access ('all-members') is NOT fetchable anonymously — it is sign-in gated now", async () => {
       const openCtx = await setup({ config: authedConfig })
       const project = await openCtx.storage.createProject({ slug: "open", name: "Open" })
-      const deployment = await openCtx.storage.createDeployment({ projectId: project.id })
-      await openCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await openCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>open</body></html>"))
+      const build = await openCtx.storage.createBuild({ projectId: project.id })
+      await openCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await openCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>open</body></html>"))
 
       const denied = await request(openCtx.app).get("/p/open/").expect(404)
       const missing = await request(openCtx.app).get("/p/nope/").expect(404)
@@ -924,9 +924,9 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await pubCtx.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await pubCtx.storage.createDeployment({ projectId: project.id })
-      await pubCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await pubCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>public</body></html>"))
+      const build = await pubCtx.storage.createBuild({ projectId: project.id })
+      await pubCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await pubCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>public</body></html>"))
 
       const res = await request(pubCtx.app).get("/p/pub/").expect(200)
       expect(res.text).toContain("public")
@@ -945,9 +945,9 @@ describe("createServeRouter", () => {
     it("an unrecognized bearer is treated as anonymous — a 'public-link' prototype's HTML still serves", async () => {
       const pubCtx = await setup({ config: authedConfig })
       const project = await pubCtx.storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
-      const deployment = await pubCtx.storage.createDeployment({ projectId: project.id })
-      await pubCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await pubCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>public</body></html>"))
+      const build = await pubCtx.storage.createBuild({ projectId: project.id })
+      await pubCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await pubCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>public</body></html>"))
 
       const res = await request(pubCtx.app)
         .get("/p/pub/")
@@ -961,9 +961,9 @@ describe("createServeRouter", () => {
     it("serves a 'public-link' prototype's mock API asset requested with 'Authorization: Bearer demo-token'", async () => {
       const pubCtx = await setup({ config: authedConfig })
       const project = await pubCtx.storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
-      const deployment = await pubCtx.storage.createDeployment({ projectId: project.id })
-      await pubCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await pubCtx.assets.put(deployment.id, "api/models.json", Buffer.from('{"models":["gpt-4"]}'))
+      const build = await pubCtx.storage.createBuild({ projectId: project.id })
+      await pubCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await pubCtx.assets.put(build.id, "api/models.json", Buffer.from('{"models":["gpt-4"]}'))
 
       const res = await request(pubCtx.app)
         .get("/p/pub/api/models.json")
@@ -985,9 +985,9 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await lockedCtx.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await lockedCtx.storage.createDeployment({ projectId: project.id })
-      await lockedCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await lockedCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
+      const build = await lockedCtx.storage.createBuild({ projectId: project.id })
+      await lockedCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await lockedCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
 
       const res = await request(lockedCtx.app)
         .get("/p/locked/")
@@ -1000,10 +1000,10 @@ describe("createServeRouter", () => {
   describe("bridge bundle route (__desde/bridge-<version>.js)", () => {
     async function seedOpenProject(pageCtx: Awaited<ReturnType<typeof setup>>, slug: string) {
       const project = await pageCtx.storage.createProject({ slug, name: slug, access: "public-link" })
-      const deployment = await pageCtx.storage.createDeployment({ projectId: project.id })
-      await pageCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await pageCtx.storage.createBuild({ projectId: project.id })
+      await pageCtx.storage.updateProject(project.id, { activeBuildId: build.id })
       await pageCtx.assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from("<html><head></head><body>app</body></html>"),
       )
@@ -1041,9 +1041,9 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await locked.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await locked.assets.put(deployment.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
+      await locked.assets.put(build.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
 
       const bridgeUrl = `/p/locked/__desde/bridge-${BRIDGE_VERSION}.js`
       const htmlRes = await request(locked.app).get("/p/locked/")
@@ -1064,9 +1064,9 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await pubCtx.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await pubCtx.storage.createDeployment({ projectId: project.id })
-      await pubCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await pubCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>public</body></html>"))
+      const build = await pubCtx.storage.createBuild({ projectId: project.id })
+      await pubCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await pubCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>public</body></html>"))
 
       const bridgeUrl = `/p/pub/__desde/bridge-${BRIDGE_VERSION}.js`
       const res = await request(pubCtx.app).get(bridgeUrl).expect(200)
@@ -1076,7 +1076,7 @@ describe("createServeRouter", () => {
     it("does not shadow a project's own asset serving for an unrelated path", async () => {
       await seedOpenProject(ctx, "acme")
       await ctx.assets.put(
-        (await ctx.storage.getProjectBySlug("acme"))!.activeDeploymentId!,
+        (await ctx.storage.getProjectBySlug("acme"))!.activeBuildId!,
         "assets/app.js",
         Buffer.from("export const a=1"),
       )
@@ -1125,10 +1125,10 @@ describe("createServeRouter", () => {
       stable.use(inner)
       const app = stable.app
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await storage.createDeployment({ projectId: project.id })
-      await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await storage.createBuild({ projectId: project.id })
+      await storage.updateProject(project.id, { activeBuildId: build.id })
       await assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from("<html><head></head><body><h1>hi</h1></body></html>"),
       )
@@ -1169,9 +1169,9 @@ describe("createServeRouter", () => {
      * project at all.
      */
     it("serves without any project record", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/").expect(200)
       expect(res.text).toContain("<h1>pinned</h1>")
@@ -1180,10 +1180,10 @@ describe("createServeRouter", () => {
     it("serves a private project's deployment with no session and no capability", async () => {
       const locked = await setup({ config: authedConfig })
       const project = await locked.storage.createProject({ slug: "acme", name: "Acme", access: "invited" })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await locked.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "acme" }
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
+      await locked.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "acme" }
 
       const res = await request(locked.app).get("/p/acme/").expect(200)
       expect(res.text).toContain("<h1>pinned</h1>")
@@ -1198,12 +1198,12 @@ describe("createServeRouter", () => {
      */
     it("reads assets by the pinned deployment, never the project's active one", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const older = await ctx.storage.createDeployment({ projectId: project.id })
-      const newer = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: newer.id })
+      const older = await ctx.storage.createBuild({ projectId: project.id })
+      const newer = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: newer.id })
       await ctx.assets.put(older.id, "index.html", Buffer.from("<html><body>older</body></html>"))
       await ctx.assets.put(newer.id, "index.html", Buffer.from("<html><body>newer</body></html>"))
-      pinnedMarker = { deploymentId: older.id, slug: "acme" }
+      pinnedMarker = { buildId: older.id, slug: "acme" }
 
       const res = await request(ctx.app).get("/p/acme/").expect(200)
       expect(res.text).toContain("older")
@@ -1211,13 +1211,13 @@ describe("createServeRouter", () => {
     })
 
     it("leaves root-relative URLs alone and injects no <base href>", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from(`<html><head><script src="/assets/app.js"></script></head><body></body></html>`),
       )
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/").expect(200)
       expect(res.text).toContain(`src="/assets/app.js"`)
@@ -1231,26 +1231,26 @@ describe("createServeRouter", () => {
     // Rewriting it would be wrong, and the response must stay byte-identical
     // to what the asset store holds.
     it("leaves a .css asset's url() references byte-identical — the prototype owns the origin root here", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
       const css = "@font-face { src: url(/fonts/x.woff2); }"
-      await ctx.assets.put(deployment.id, "assets/app.css", Buffer.from(css))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      await ctx.assets.put(build.id, "assets/app.css", Buffer.from(css))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/assets/app.css").expect(200)
       expect(res.text).toBe(css)
     })
 
     it("points the bridge <script src> at the origin root", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/").expect(200)
       expect(res.text).toContain(`src="/__desde/bridge-${BRIDGE_VERSION}.js"`)
     })
 
     it("serves the bridge bundle without consulting the project", async () => {
-      pinnedMarker = { deploymentId: "no-such-deployment", slug: "ghost" }
+      pinnedMarker = { buildId: "no-such-build", slug: "ghost" }
       const res = await request(ctx.app)
         .get(`/p/ghost/__desde/bridge-${BRIDGE_VERSION}.js`)
         .expect(200)
@@ -1258,9 +1258,9 @@ describe("createServeRouter", () => {
     })
 
     it("sends the isolated-origin CSP, not the path-scoped one", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/").expect(200)
       const csp = res.headers["content-security-policy"]
@@ -1276,18 +1276,18 @@ describe("createServeRouter", () => {
     // server document (below, in the "server deployments" describe) is
     // allowed to relax this one directive.
     it("keeps form-action 'none' on a static document on an isolated origin", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/").expect(200)
       expect(res.headers["content-security-policy"]).toContain("form-action 'none'")
     })
 
     it("404s a missing file with the shared not-found body", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       const res = await request(ctx.app).get("/p/ghost/missing.css").expect(404)
       expect(res.text).toBe("Not found")
@@ -1302,10 +1302,10 @@ describe("createServeRouter", () => {
      * cross-origin. See `prototype-cors.ts`.
      */
     it("sends no Access-Control-Allow-Origin", async () => {
-      const deployment = await ctx.storage.createDeployment({ projectId: "ghost-project" })
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from(HTML))
-      await ctx.assets.put(deployment.id, "assets/app.js", Buffer.from("export const a=1"))
-      pinnedMarker = { deploymentId: deployment.id, slug: "ghost" }
+      const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
+      await ctx.assets.put(build.id, "index.html", Buffer.from(HTML))
+      await ctx.assets.put(build.id, "assets/app.js", Buffer.from("export const a=1"))
+      pinnedMarker = { buildId: build.id, slug: "ghost" }
 
       for (const path of [
         "/p/ghost/",
@@ -1331,14 +1331,14 @@ describe("createServeRouter", () => {
   describe("prototype-origin host (VIEWER_PROTOTYPE_ORIGIN)", () => {
     async function seedPublic() {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await ctx.storage.createDeployment({ projectId: project.id })
-      await ctx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      return deployment
+      const build = await ctx.storage.createBuild({ projectId: project.id })
+      await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
+      return build
     }
 
     it("sends the isolated-origin CSP, not the path-scoped one", async () => {
-      const deployment = await seedPublic()
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
+      const build = await seedPublic()
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
       prototypeOriginMarker = true
 
       const res = await request(ctx.app).get("/p/acme/").expect(200)
@@ -1351,9 +1351,9 @@ describe("createServeRouter", () => {
     })
 
     it("sends NO Access-Control-Allow-Origin (a real cross-origin needs none)", async () => {
-      const deployment = await seedPublic()
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
-      await ctx.assets.put(deployment.id, "assets/app.js", Buffer.from("export const a=1"))
+      const build = await seedPublic()
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><body>hi</body></html>"))
+      await ctx.assets.put(build.id, "assets/app.js", Buffer.from("export const a=1"))
       prototypeOriginMarker = true
 
       for (const path of [
@@ -1367,9 +1367,9 @@ describe("createServeRouter", () => {
     })
 
     it("STILL rewrites root-absolute URLs and injects a <base href> (path-namespaced)", async () => {
-      const deployment = await seedPublic()
+      const build = await seedPublic()
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from(`<html><head><script src="/assets/app.js"></script></head><body></body></html>`),
       )
@@ -1381,8 +1381,8 @@ describe("createServeRouter", () => {
     })
 
     it("STILL points the bridge <script src> at the PREFIXED path, not the origin root", async () => {
-      const deployment = await seedPublic()
-      await ctx.assets.put(deployment.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
+      const build = await seedPublic()
+      await ctx.assets.put(build.id, "index.html", Buffer.from("<html><head></head><body>hi</body></html>"))
       prototypeOriginMarker = true
 
       const res = await request(ctx.app).get("/p/acme/").expect(200)
@@ -1391,9 +1391,9 @@ describe("createServeRouter", () => {
     })
 
     it("STILL rewrites a root-absolute url() in a standalone .css asset", async () => {
-      const deployment = await seedPublic()
+      const build = await seedPublic()
       await ctx.assets.put(
-        deployment.id,
+        build.id,
         "assets/app.css",
         Buffer.from("@font-face { src: url(/fonts/x.woff2); }"),
       )
@@ -1418,10 +1418,10 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await locked.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await locked.assets.put(deployment.id, "assets/app.js", Buffer.from("console.log('private')"))
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
+      await locked.assets.put(build.id, "assets/app.js", Buffer.from("console.log('private')"))
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       prototypeOriginMarker = true
 
       const res = await request(locked.app).get(`/p/locked/~c/${token}/assets/app.js`).expect(200)
@@ -1441,14 +1441,14 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await locked.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await locked.storage.createDeployment({ projectId: project.id })
-      await locked.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+      const build = await locked.storage.createBuild({ projectId: project.id })
+      await locked.storage.updateProject(project.id, { activeBuildId: build.id })
       await locked.assets.put(
-        deployment.id,
+        build.id,
         "index.html",
         Buffer.from("<html><head></head><body>secret</body></html>"),
       )
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       prototypeOriginMarker = true
 
       const res = await request(locked.app).get(`/p/locked/~c/${token}/`).expect(200)
@@ -1478,17 +1478,17 @@ describe("createServeRouter", () => {
         avatarUrl: "",
       })
       await pageCtx.storage.addProjectMember({ projectId: project.id, userId: owner.id })
-      const deployment = await pageCtx.storage.createDeployment({ projectId: project.id })
-      await pageCtx.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await pageCtx.assets.put(deployment.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
-      await pageCtx.assets.put(deployment.id, "assets/app.js", Buffer.from("console.log('private')"))
-      return deployment
+      const build = await pageCtx.storage.createBuild({ projectId: project.id })
+      await pageCtx.storage.updateProject(project.id, { activeBuildId: build.id })
+      await pageCtx.assets.put(build.id, "index.html", Buffer.from("<html><body>secret</body></html>"))
+      await pageCtx.assets.put(build.id, "assets/app.js", Buffer.from("console.log('private')"))
+      return build
     }
 
     it("sets the __Host-dsv_cap cookie on the HTML document when a verified `?~c=` query arrives on a subdomain (https)", async () => {
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       subdomainMarker = "locked"
 
       const res = await request(locked.app).get(`/p/locked/?~c=${token}`).expect(200)
@@ -1520,8 +1520,8 @@ describe("createServeRouter", () => {
         VIEWER_DATA_DIR: tmpViewerDataDir(),
       })
       const locked = await setup({ config: httpConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       subdomainMarker = "locked"
 
       const res = await request(locked.app).get(`/p/locked/?~c=${token}`).expect(200)
@@ -1533,8 +1533,8 @@ describe("createServeRouter", () => {
 
     it("does NOT re-set the cookie when the capability arrived in the __Host-dsv_cap cookie (https)", async () => {
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       subdomainMarker = "locked"
 
       const res = await request(locked.app)
@@ -1550,8 +1550,8 @@ describe("createServeRouter", () => {
       // only __Host-dsv_cap, so this plain cookie is invisible and the private
       // project 404s exactly as it would with no capability at all.
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       subdomainMarker = "locked"
 
       const res = await request(locked.app)
@@ -1575,8 +1575,8 @@ describe("createServeRouter", () => {
     // the query is invisible and the private project 404s with no Set-Cookie.
     it("ignores the `?~c=` query on the shell host — no marker, 404, no cookie", async () => {
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
       // subdomainMarker stays null.
 
       const res = await request(locked.app).get(`/p/locked/?~c=${token}`).expect(404)
@@ -1585,8 +1585,8 @@ describe("createServeRouter", () => {
 
     it("ignores a `dsv_cap` cookie on the shell host — no marker, 404", async () => {
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
 
       const res = await request(locked.app)
         .get("/p/locked/assets/app.js")
@@ -1599,9 +1599,9 @@ describe("createServeRouter", () => {
     // query and never sets the cookie — even when a valid capability is present.
     it("never sets the cookie on a pinned loopback listener, even with a valid `?~c=` query", async () => {
       const locked = await setup({ config: authedConfig })
-      const deployment = await seedLocked(locked)
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", deploymentId: deployment.id })
-      pinnedMarker = { deploymentId: deployment.id, slug: "locked" }
+      const build = await seedLocked(locked)
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "locked", buildId: build.id })
+      pinnedMarker = { buildId: build.id, slug: "locked" }
 
       const res = await request(locked.app).get(`/p/locked/?~c=${token}`).expect(200)
       // Served because the listener's reachability is the credential.
@@ -1686,11 +1686,11 @@ describe("createServeRouter", () => {
     }) {
       const c = await setup({ prototypeProcesses: opts.prototypeProcesses, prototypeCsp: opts.prototypeCsp })
       const project = await c.storage.createProject({ slug: "srv", name: "Srv", access: "public-link" })
-      const deployment = await c.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await c.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await c.storage.updateDeployment(deployment.id, { serve: "server", serverStart: ["node", "x.js"] })
-      if (opts.pinned !== false) pinnedMarker = { deploymentId: deployment.id, slug: "srv" }
-      return { app: c.app, storage: c.storage, deployment }
+      const build = await c.storage.createBuild({ projectId: project.id, status: "deployed" })
+      await c.storage.updateProject(project.id, { activeBuildId: build.id })
+      await c.storage.updateBuild(build.id, { serve: "server", serverStart: ["node", "x.js"] })
+      if (opts.pinned !== false) pinnedMarker = { buildId: build.id, slug: "srv" }
+      return { app: c.app, storage: c.storage, build }
     }
 
     it("proxies a pinned server deployment on an isolated origin and injects the bridge", async () => {
@@ -1699,7 +1699,7 @@ describe("createServeRouter", () => {
         res.end("<html><body>srv</body></html>")
       })
       const ensured: string[] = []
-      const { app, deployment } = await loopbackAppWith({
+      const { app, build } = await loopbackAppWith({
         prototypeProcesses: fakeProcesses({
           ensure: (d) => {
             ensured.push(d.id)
@@ -1713,7 +1713,7 @@ describe("createServeRouter", () => {
       expect(res.text).toContain("srv")
       expect(res.text).toContain("__DESDE_SHELL_ORIGIN__")
       expect(res.text).toContain(`src="/__desde/bridge-${BRIDGE_VERSION}.js"`)
-      expect(ensured).toEqual([deployment.id])
+      expect(ensured).toEqual([build.id])
       // A proxied response is contained by exactly the SERVER variant of the
       // isolated-origin policy — byte-for-byte, not merely "a CSP is
       // present". Any policy the CHILD sent is dropped on the way through
@@ -1777,10 +1777,10 @@ describe("createServeRouter", () => {
         prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port }) }),
       })
       const project = await c.storage.createProject({ slug: "srv", name: "Srv", access: "invited" })
-      const dep = await c.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await c.storage.updateProject(project.id, { activeDeploymentId: dep.id })
-      await c.storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "srv", deploymentId: dep.id })
+      const dep = await c.storage.createBuild({ projectId: project.id, status: "deployed" })
+      await c.storage.updateProject(project.id, { activeBuildId: dep.id })
+      await c.storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "srv", buildId: dep.id })
       subdomainMarker = "srv"
 
       const res = await request(c.app).get(`/p/srv/?~c=${token}`).expect(200)
@@ -1830,10 +1830,10 @@ describe("createServeRouter", () => {
         prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port }) }),
       })
       const project = await c.storage.createProject({ slug: "srv", name: "Srv", access: "invited" })
-      const dep = await c.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await c.storage.updateProject(project.id, { activeDeploymentId: dep.id })
-      await c.storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
-      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "srv", deploymentId: dep.id })
+      const dep = await c.storage.createBuild({ projectId: project.id, status: "deployed" })
+      await c.storage.updateProject(project.id, { activeBuildId: dep.id })
+      await c.storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const token = mintPrototypeCapability({ secret: "sesh-secret", slug: "srv", buildId: dep.id })
       subdomainMarker = "srv"
 
       await request(c.app).get(`/p/srv/?~c=${token}&page=2`).expect(200)
@@ -1865,10 +1865,10 @@ describe("createServeRouter", () => {
         prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port }) }),
       })
       const project = await c.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await c.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await c.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await c.storage.updateDeployment(deployment.id, { serve: "server", serverStart: ["node", "x.js"] })
-      pinnedMarker = { deploymentId: deployment.id, slug: "acme" }
+      const build = await c.storage.createBuild({ projectId: project.id, status: "deployed" })
+      await c.storage.updateProject(project.id, { activeBuildId: build.id })
+      await c.storage.updateBuild(build.id, { serve: "server", serverStart: ["node", "x.js"] })
+      pinnedMarker = { buildId: build.id, slug: "acme" }
 
       await request(c.app).get("/p/acme/orders?x=1").expect(200)
       expect(seen).toBe("/p/acme/orders?x=1")
@@ -1885,10 +1885,10 @@ describe("createServeRouter", () => {
         prototypeProcesses: fakeProcesses({ ensure: () => Promise.resolve({ port }) }),
       })
       const project = await c.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await c.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await c.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await c.storage.updateDeployment(deployment.id, { serve: "server", serverStart: ["node", "x.js"] })
-      pinnedMarker = { deploymentId: deployment.id, slug: "acme" }
+      const build = await c.storage.createBuild({ projectId: project.id, status: "deployed" })
+      await c.storage.updateProject(project.id, { activeBuildId: build.id })
+      await c.storage.updateBuild(build.id, { serve: "server", serverStart: ["node", "x.js"] })
+      pinnedMarker = { buildId: build.id, slug: "acme" }
 
       await request(c.app).get("/p/acme/orders?~c=some-token&x=1").expect(200)
       expect(seen).toBe("/p/acme/orders?x=1")
@@ -1897,7 +1897,7 @@ describe("createServeRouter", () => {
     it("touches the deployment so an actively reviewed process is not reaped", async () => {
       const port = await child((_req, res) => res.end("ok"))
       const touched: string[] = []
-      const { app, deployment } = await loopbackAppWith({
+      const { app, build } = await loopbackAppWith({
         prototypeProcesses: fakeProcesses({
           ensure: () => Promise.resolve({ port }),
           touch: (id) => {
@@ -1907,7 +1907,7 @@ describe("createServeRouter", () => {
       })
 
       await request(app).get("/p/srv/").expect(200)
-      expect(touched).toEqual([deployment.id])
+      expect(touched).toEqual([build.id])
     })
 
     /**
@@ -2083,7 +2083,7 @@ describe("createServeRouter", () => {
 
     it("marks the process unreachable when the child gives no answer at all", async () => {
       const markedUnreachable: string[] = []
-      const { app, deployment } = await loopbackAppWith({
+      const { app, build } = await loopbackAppWith({
         prototypeProcesses: fakeProcesses({
           // Nothing listens on port 1, so the proxy's `onUnreachable` fires.
           ensure: () => Promise.resolve({ port: 1 }),
@@ -2095,7 +2095,7 @@ describe("createServeRouter", () => {
       })
 
       await request(app).get("/p/srv/").expect(502)
-      expect(markedUnreachable).toEqual([deployment.id])
+      expect(markedUnreachable).toEqual([build.id])
     })
 
     /**
@@ -2251,9 +2251,9 @@ describe("createServeRouter", () => {
         }),
       })
       const project = await c.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const deployment = await c.storage.createDeployment({ projectId: project.id })
-      await c.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-      await c.assets.put(deployment.id, "index.html", Buffer.from("<html><body>files</body></html>"))
+      const build = await c.storage.createBuild({ projectId: project.id })
+      await c.storage.updateProject(project.id, { activeBuildId: build.id })
+      await c.assets.put(build.id, "index.html", Buffer.from("<html><body>files</body></html>"))
 
       const res = await request(c.app).get("/p/acme/").expect(200)
       expect(res.text).toContain("files")
@@ -2285,10 +2285,10 @@ describe("createServeRouter", () => {
           name: "Acme",
           access: "public-link",
         })
-        const deployment = await c.storage.createDeployment({ projectId: project.id })
-        await c.storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-        await c.assets.put(deployment.id, "index.html", Buffer.from("<html><body>files</body></html>"))
-        return { ...c, deploymentId: deployment.id }
+        const build = await c.storage.createBuild({ projectId: project.id })
+        await c.storage.updateProject(project.id, { activeBuildId: build.id })
+        await c.assets.put(build.id, "index.html", Buffer.from("<html><body>files</body></html>"))
+        return { ...c, buildId: build.id }
       }
 
       /**
@@ -2298,7 +2298,7 @@ describe("createServeRouter", () => {
        */
       async function staticPinnedApp() {
         const c = await staticPathModeApp()
-        pinnedMarker = { deploymentId: c.deploymentId, slug: "acme" }
+        pinnedMarker = { buildId: c.buildId, slug: "acme" }
         return c
       }
 
@@ -2559,8 +2559,8 @@ describe("createServeRouter", () => {
       it("falls through identically for an unknown slug and an unreadable project", async () => {
         const c = await setup({ config: authedConfig })
         const locked = await c.storage.createProject({ slug: "locked", name: "L", access: "invited" })
-        const dep = await c.storage.createDeployment({ projectId: locked.id, status: "deployed" })
-        await c.storage.updateProject(locked.id, { activeDeploymentId: dep.id })
+        const dep = await c.storage.createBuild({ projectId: locked.id, status: "deployed" })
+        await c.storage.updateProject(locked.id, { activeBuildId: dep.id })
 
         const unknown = await request(c.app).post("/p/nosuch/")
         const unreadable = await request(c.app).post("/p/locked/")

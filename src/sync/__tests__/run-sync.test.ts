@@ -13,7 +13,7 @@ import { saveToken } from "../server-api"
 import { readLast, setTurn, stateDir, writeLast } from "../state"
 import { makeRepo, makeWorld } from "./helpers"
 
-const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
+const VERSION = { projectId: "p1", draftId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 
 describe("when git can't reach this version", () => {
   let repo: string
@@ -41,11 +41,11 @@ describe("when git can't reach this version", () => {
   })
   afterEach(() => new Promise((done) => server.close(done)))
 
-  it("says the laptop is signed out when the token ran out", async () => {
+  it("says the local computer is signed out when the token ran out", async () => {
     api = { status: 401, error: "Sign in again with /desde:connect" }
     const last = await runSync({ repo, kind: "claude" })
     expect(last?.outcome).toEqual({ state: "signed-out" })
-    expect(messageFor(last!)).toBe("Desde: this laptop is signed out. Run /desde:connect.")
+    expect(messageFor(last!)).toBe("Desde: this computer is signed out. Run /desde:connect.")
   })
 
   it.each([
@@ -73,7 +73,7 @@ describe("when git can't reach this version", () => {
   it("asks without touching the problem the server shows", async () => {
     api = { status: 204 }
     expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("offline")
-    expect(seen).toEqual([`PUT /api/v1/plugin/drafts/${VERSION.versionId}/branch`])
+    expect(seen).toEqual([`PUT /api/v1/plugin/drafts/${VERSION.draftId}/branch`])
   })
 })
 
@@ -143,7 +143,7 @@ describe("when somebody else is working on the branch", () => {
   let server: Server
   /** Who else the server names, for each version. Null when it can't answer. */
   let others: Record<string, (typeof mo)[]> | null
-  /** Each checkout the laptop told the server about: the version it is on, and the one it left. */
+  /** Each checkout the local computer told the server about: the version it is on, and the one it left. */
   let told: [string, string | null][]
   /** The link the server gives for each version. */
   let links: Record<string, string>
@@ -166,7 +166,7 @@ describe("when somebody else is working on the branch", () => {
     store = world.store
     told = []
     links = {}
-    others = { [VERSION.versionId]: [mo] }
+    others = { [VERSION.draftId]: [mo] }
     server = createServer((req, res) => {
       let text = ""
       req.on("data", (chunk) => (text += chunk))
@@ -185,7 +185,7 @@ describe("when somebody else is working on the branch", () => {
     await writeRepoLink(repo, { server: url, projectId: "p1" })
     await writeBranchLink(repo, "main", VERSION)
     await saveToken(url, "secret-token")
-    for (const id of [VERSION.versionId, OWN]) {
+    for (const id of [VERSION.draftId, OWN]) {
       await git(repo, ["config", "--add", `url.${store}.insteadOf`, `${url}/git/${id}.git`])
     }
   })
@@ -201,14 +201,14 @@ describe("when somebody else is working on the branch", () => {
   it("says so again when another person starts, and names everyone", async () => {
     await sync()
     expect(await turn()).toBe(MO)
-    others = { [VERSION.versionId]: [ana, mo] }
+    others = { [VERSION.draftId]: [ana, mo] }
     await sync()
     expect([await turn(), await turn()]).toEqual([
       `Desde: Ana and Mo are also working on main (last change Dec 24). ${rest}`,
       null,
     ])
     // Nobody new, so there is nothing to say.
-    others = { [VERSION.versionId]: [ana] }
+    others = { [VERSION.draftId]: [ana] }
     await sync()
     expect(await turn()).toBeNull()
   })
@@ -219,7 +219,7 @@ describe("when somebody else is working on the branch", () => {
     others = {}
     await sync()
     expect(await turn()).toBeNull()
-    others = { [VERSION.versionId]: [mo] }
+    others = { [VERSION.draftId]: [mo] }
     await sync()
     expect(await turn()).toBe(MO)
   })
@@ -249,13 +249,13 @@ describe("when somebody else is working on the branch", () => {
     others = {}
     await sync()
     await sync()
-    expect(told).toEqual([[VERSION.versionId, null], [OWN, VERSION.versionId], [OWN, null]])
+    expect(told).toEqual([[VERSION.draftId, null], [OWN, VERSION.draftId], [OWN, null]])
   })
 
   describe("the branch's link", () => {
     const at = (branch: string) => `Desde: ${branch} is at ${url}/projects/demo/${branch}`
     beforeEach(() => {
-      links = { [VERSION.versionId]: "/projects/demo/main", [OWN]: "/projects/demo/mine" }
+      links = { [VERSION.draftId]: "/projects/demo/main", [OWN]: "/projects/demo/mine" }
       others = {}
     })
 
@@ -270,7 +270,7 @@ describe("when somebody else is working on the branch", () => {
     })
 
     it("comes under the warning about somebody else", async () => {
-      others = { [VERSION.versionId]: [mo] }
+      others = { [VERSION.draftId]: [mo] }
       await sync()
       expect([await turn(), await turn()]).toEqual([`${MO}\n${at("main")}`, null])
     })
@@ -288,7 +288,7 @@ describe("when somebody else is working on the branch", () => {
     it("comes under the list of files that were left out", async () => {
       await writeFile(join(repo, ".env"), "KEY=1")
       await sync()
-      expect(await turn()).toBe(`Desde: Not sent to Desde: .env (.env files stay on this laptop).\n${at("main")}`)
+      expect(await turn()).toBe(`Desde: Not sent to Desde: .env (.env files stay on this computer).\n${at("main")}`)
     })
 
     it("says nothing about a name that is gone, after a rename since the last sync", async () => {
@@ -303,7 +303,7 @@ describe("when somebody else is working on the branch", () => {
       await sync()
       await turn()
       await git(repo, ["branch", "-m", "main", "card"])
-      links = { [VERSION.versionId]: "/projects/demo/card" }
+      links = { [VERSION.draftId]: "/projects/demo/card" }
       await sync()
       expect([await turn(), await turn()]).toEqual([at("card"), null])
     })
@@ -313,7 +313,7 @@ describe("when somebody else is working on the branch", () => {
     await sync()
     await git(repo, ["branch", "-m", "main", "feature-x"])
     await sync()
-    expect(told).toEqual([[VERSION.versionId, null], [VERSION.versionId, null]])
+    expect(told).toEqual([[VERSION.draftId, null], [VERSION.draftId, null]])
   })
 })
 
@@ -324,7 +324,7 @@ it("writes nothing in a repo that isn't connected, even when asked to sync", asy
   expect(await git(repo, ["for-each-ref", "refs/desde"])).toBe("")
 })
 
-it("says the laptop is signed out when the token is gone", async () => {
+it("says the local computer is signed out when the token is gone", async () => {
   const repo = await makeRepo()
   await writeRepoLink(repo, { server: "https://nobody.test", projectId: "p1" })
   expect((await runSync({ repo, kind: "claude" }))?.outcome).toEqual({ state: "signed-out" })

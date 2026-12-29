@@ -19,8 +19,8 @@ export interface Snapshot {
 }
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024
-export const localRef = (versionId: string): string => `refs/desde/local/${versionId}`
-export const sharedRef = (versionId: string): string => `refs/desde/shared/${versionId}`
+export const localRef = (draftId: string): string => `refs/desde/local/${draftId}`
+export const sharedRef = (draftId: string): string => `refs/desde/shared/${draftId}`
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Desde",
@@ -163,7 +163,7 @@ async function hasNewWords(repo: string, last: string, turn: TurnWords | null): 
  */
 export async function takeSnapshot(
   repo: string,
-  versionId: string,
+  draftId: string,
   kind: EntryKind,
   turn: TurnWords | null = null,
 ): Promise<Snapshot> {
@@ -171,17 +171,17 @@ export async function takeSnapshot(
     const skipped = await findSkipped(repo)
     const tree = await withPrivateIndex(repo, (env) => stageAll(repo, env, skipped))
     const head = await git(repo, ["rev-parse", "HEAD"])
-    const last = await readRef(repo, localRef(versionId))
+    const last = await readRef(repo, localRef(draftId))
     if (last !== null && (await treeOf(repo, last)) === tree) {
       if ((await tryGit(repo, ["merge-base", "--is-ancestor", head, last])).code === 0) {
         const recorded = await git(repo, ["log", "-1", "--format=%(trailers:key=Desde-Head,valueonly)", last])
         if (recorded.trim() === head && !(await hasNewWords(repo, last, turn))) return { commit: last, tree, skipped }
       }
     }
-    const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(versionId)), head])
+    const parents = await minimalParents(repo, [last, await readRef(repo, sharedRef(draftId)), head])
     // Nobody was looking before the first one, so it can hold anybody's work.
     const commit = await commitTree(repo, tree, parents, last === null && kind === "hand" ? "hand-or-claude" : kind, head, turn)
-    const moved = await tryGit(repo, ["update-ref", localRef(versionId), commit, last ?? ""])
+    const moved = await tryGit(repo, ["update-ref", localRef(draftId), commit, last ?? ""])
     if (moved.code === 0) return { commit, tree, skipped }
   }
 }

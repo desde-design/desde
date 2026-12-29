@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react"
 import {
   appendLogDelta,
   buildBlockedReason,
-  isDeploymentView,
-  type DeploymentView,
+  isBuildView,
+  type BuildView,
 } from "../build-log-utils"
 
 /**
@@ -34,7 +34,7 @@ export interface BuildControlsInput {
 
 export interface BuildControls {
   /** The newest deployment, or null before one loads. */
-  deployment: DeploymentView | null
+  build: BuildView | null
   /**
    * The first read of the list has answered. Needed because `deployment` is
    * null BOTH before that read and when there are no builds, and only the
@@ -63,13 +63,13 @@ export function useBuildControls({
   canManage,
   buildsEnabled,
 }: BuildControlsInput): BuildControls {
-  const [deployment, setDeployment] = useState<DeploymentView | null>(null)
+  const [build, setBuild] = useState<BuildView | null>(null)
   const [log, setLog] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const [loaded, setLoaded] = useState(false)
 
-  const isBuilding = deployment?.status === "building"
+  const isBuilding = build?.status === "building"
 
   const loadLatest = useCallback(async () => {
     try {
@@ -78,10 +78,10 @@ export function useBuildControls({
       )
       if (!res.ok) return
       const body: unknown = await res.json()
-      const list = (body as { deployments?: unknown }).deployments
-      const latest = Array.isArray(list) ? list.find(isDeploymentView) : undefined
+      const list = (body as { builds?: unknown }).builds
+      const latest = Array.isArray(list) ? list.find(isBuildView) : undefined
       if (latest) {
-        setDeployment(latest)
+        setBuild(latest)
         setLog(latest.buildLog ?? "")
       }
     } catch {
@@ -101,8 +101,8 @@ export function useBuildControls({
 
   // Follow the log while a build is running.
   useEffect(() => {
-    if (!deployment || deployment.status !== "building") return
-    const es = new EventSource(`/api/v1/projects/${projectId}/builds/${deployment.id}/log/live`)
+    if (!build || build.status !== "building") return
+    const es = new EventSource(`/api/v1/projects/${projectId}/builds/${build.id}/log/live`)
     // The server's `sentBytes` counter (builds/start-and-log-routes.ts) is per-CONNECTION,
     // not per-deployment: a fresh EventSource always starts at 0 and its
     // first `log` event carries the ENTIRE log accumulated so far, not a
@@ -130,10 +130,10 @@ export function useBuildControls({
       const data = JSON.parse((e as MessageEvent).data) as {
         status?: string
         commitSha?: string | null
-        warnings?: DeploymentView["warnings"]
+        warnings?: BuildView["warnings"]
         failureReason?: string | null
       }
-      setDeployment((prev) =>
+      setBuild((prev) =>
         prev
           ? {
               ...prev,
@@ -156,7 +156,7 @@ export function useBuildControls({
     return () => {
       es.close()
     }
-  }, [projectId, deployment, loadLatest])
+  }, [projectId, build, loadLatest])
 
   const blocked = buildBlockedReason({ canManage, hasRepo, buildsEnabled, isBuilding: Boolean(isBuilding) })
 
@@ -174,10 +174,10 @@ export function useBuildControls({
       if (res.status === 409) {
         // The server hands back the id of the build already running, so the
         // user can watch that one instead of just being told "no".
-        const id = (body as { deploymentId?: unknown }).deploymentId
+        const id = (body as { buildId?: unknown }).buildId
         if (typeof id === "string") {
           setLog("")
-          setDeployment({ id, status: "building", commitSha: null, buildLog: "", warnings: null, createdAt: "" })
+          setBuild({ id, status: "building", commitSha: null, buildLog: "", warnings: null, createdAt: "" })
         }
         return
       }
@@ -185,10 +185,10 @@ export function useBuildControls({
         setError((body as { error?: string }).error ?? "Could not start the build")
         return
       }
-      const id = (body as { deploymentId?: unknown }).deploymentId
+      const id = (body as { buildId?: unknown }).buildId
       if (typeof id === "string") {
         setLog("")
-        setDeployment({ id, status: "building", commitSha: null, buildLog: "", warnings: null, createdAt: "" })
+        setBuild({ id, status: "building", commitSha: null, buildLog: "", warnings: null, createdAt: "" })
       }
     } catch {
       setError("Could not reach the server")
@@ -198,7 +198,7 @@ export function useBuildControls({
   }
 
   return {
-    deployment,
+    build,
     loaded,
     log,
     error,

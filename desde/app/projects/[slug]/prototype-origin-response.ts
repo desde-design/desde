@@ -20,7 +20,7 @@
 
 import type { OriginMode } from "../../../server/serve/prototype-origin-resolve"
 import type { ProcessStatus } from "../../../server/serve/prototype-processes"
-import type { DeploymentServe } from "../../../server/shared/storage/types"
+import type { BuildServe } from "../../../server/shared/storage/types"
 
 /**
  * The fields of the prototype-origin answer this page acts on.
@@ -42,7 +42,7 @@ import type { DeploymentServe } from "../../../server/shared/storage/types"
 export interface ReviewEmbedOrigin {
   mode: OriginMode
   origin: string | null
-  serve: DeploymentServe
+  serve: BuildServe
   process?: ProcessStatus
   range: { from: number; to: number } | null
   reason?: "ports-exhausted" | "listener-failed"
@@ -79,7 +79,7 @@ export interface ReviewEmbedOrigin {
    * rebuild has no process, two server builds can both be at generation 1,
    * and a subdomain origin is the same string for every deployment.
    */
-  deploymentId?: string
+  buildId?: string
 }
 
 /** What every unusable answer resolves to. See `readPrototypeOrigin`. */
@@ -119,7 +119,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
     range: rawRange,
     reason: rawReason,
     bridgeAssetPath: rawBridgeAssetPath,
-    deploymentId: rawDeploymentId,
+    buildId: rawBuildId,
     capabilityRequired: rawCapabilityRequired,
   } = value as {
     mode?: unknown
@@ -129,7 +129,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
     range?: unknown
     reason?: unknown
     bridgeAssetPath?: unknown
-    deploymentId?: unknown
+    buildId?: unknown
     capabilityRequired?: unknown
   }
 
@@ -147,7 +147,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
         : undefined
   // `serve` defaults to "static" so an older server's body (no field at all)
   // parses exactly like it used to: a static deployment, no process to show.
-  const serve: DeploymentServe = rawServe === "server" ? "server" : "static"
+  const serve: BuildServe = rawServe === "server" ? "server" : "static"
   const range =
     typeof rawRange === "object" &&
     rawRange !== null &&
@@ -159,7 +159,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
   // server's answer parses to exactly the object it used to — see
   // `ReviewEmbedOrigin.deploymentId`. Read here, alongside `serve` and
   // `reason`, so it survives a body that fails the shape checks below too.
-  const deploymentId = typeof rawDeploymentId === "string" ? rawDeploymentId : null
+  const buildId = typeof rawBuildId === "string" ? rawBuildId : null
   // Omitted rather than defaulted when the body did not say: "this server
   // never reports it" and "this server says no capability is needed" are
   // different answers, and only the first must leave the page alone.
@@ -170,7 +170,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
     serve,
     range,
     ...(reason ? { reason } : {}),
-    ...(deploymentId ? { deploymentId } : {}),
+    ...(buildId ? { buildId } : {}),
     ...capabilityRequired,
   }
 
@@ -212,7 +212,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
     range,
     ...(bridgeAssetPath ? { bridgeAssetPath } : {}),
     ...(reason ? { reason } : {}),
-    ...(deploymentId ? { deploymentId } : {}),
+    ...(buildId ? { buildId } : {}),
     ...capabilityRequired,
   }
 }

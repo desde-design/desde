@@ -18,7 +18,7 @@ interface Pending {
 }
 
 /**
- * Signs a laptop in, so that the plugin there can sync its owner's work.
+ * Signs a computer in, so that the plugin there can sync its owner's work.
  *
  * The person approves in the browser, and the plugin swaps a one-time code for
  * a token. The code is useless without the secret only that plugin has, so a

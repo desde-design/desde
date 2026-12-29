@@ -3,7 +3,7 @@
 import type { MouseEvent } from "react"
 import { Callout } from "@/components/blocks"
 import { formatRelativeTime } from "@/lib/relative-time"
-import type { DeploymentFailure } from "./use-live-prototype-origin"
+import type { BuildFailure } from "./use-live-prototype-origin"
 
 /** "just now" is an answer to "when?", and does not follow "the version from". */
 function versionAge(iso: string): string {
@@ -17,14 +17,14 @@ function versionAge(iso: string): string {
  * failed is for the people who can fix it, so the link only offers that to
  * them.
  */
-export function DeploymentFailedBanner({
+export function BuildFailedBanner({
   failure,
   canSeeReason,
   onOpen,
   onDismiss,
   className,
 }: {
-  failure: DeploymentFailure
+  failure: BuildFailure
   /** Whether the details it opens say why, and have the log. */
   canSeeReason: boolean
   /** Opens the failed deployment's details. */
@@ -45,7 +45,7 @@ export function DeploymentFailedBanner({
       tone="warning"
       className={className}
       onDismiss={onDismiss}
-      data-testid="deployment-failed-banner"
+      data-testid="build-failed-banner"
     >
       The latest build failed.{" "}
       {failure.liveVersionCreatedAt
@@ -54,7 +54,7 @@ export function DeploymentFailedBanner({
       {/* A real link, so it runs on in the sentence like the links in the
           banners beside it. */}
       <a
-        href={`?deployment=${encodeURIComponent(failure.deploymentId)}`}
+        href={`?build=${encodeURIComponent(failure.buildId)}`}
         onClick={handleClick}
         className="underline underline-offset-2 hover:no-underline"
       >

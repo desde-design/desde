@@ -5,7 +5,7 @@ import Link from "next/link"
 import { X } from "lucide-react"
 import { Popper } from "radix-ui/internal"
 import { Button } from "@/components/ui/button"
-import type { LaptopLine } from "./follow-laptop"
+import type { LocalLine } from "./follow-local"
 
 /** From this width on, the note fits over the prototype, to the left of the side panel. */
 const HAS_ROOM_BESIDE = "(min-width: 640px)"
@@ -26,8 +26,8 @@ export function useSideOfPanel(): "left" | "bottom" {
   return hasRoom ? "left" : "bottom"
 }
 
-export interface LaptopNoticeProps {
-  line: LaptopLine | null
+export interface LocalNoticeProps {
+  line: LocalLine | null
   side: "left" | "bottom"
   /** What the note points at. */
   children: ReactNode
@@ -36,7 +36,7 @@ export interface LaptopNoticeProps {
 }
 
 /**
- * The note about the laptop's branch: a dark bubble that points at `children`
+ * The note about the local computer's branch: a dark bubble that points at `children`
  * and stays until somebody closes it, or the branches match again.
  *
  * It only borrows Radix's positioning. A `Tooltip` or `Popover` that stays open
@@ -47,7 +47,7 @@ export interface LaptopNoticeProps {
  * `z-50`: above the page, and below menus and dialogs, so an open branch menu
  * covers it.
  */
-export function LaptopNotice({ line, side, children, className }: LaptopNoticeProps) {
+export function LocalNotice({ line, side, children, className }: LocalNoticeProps) {
   const anchor = useRef<HTMLDivElement>(null)
   const bubble = useRef<HTMLDivElement>(null)
 
@@ -72,7 +72,7 @@ export function LaptopNotice({ line, side, children, className }: LaptopNoticePr
           collisionPadding={8}
           arrowPadding={8}
           className="z-50 flex w-fit max-w-[min(18rem,var(--radix-popper-available-width))] animate-in items-start gap-2 rounded-md bg-foreground py-2 pr-2 pl-3 text-sm text-background shadow-md fade-in-0 zoom-in-95"
-          data-testid="laptop-notice"
+          data-testid="local-notice"
         >
           <span className="min-w-0 flex-1 break-words">
             {line.text}{" "}

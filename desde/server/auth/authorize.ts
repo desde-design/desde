@@ -442,7 +442,7 @@ export async function resolveReadContext(
     }
     // A `sync` token opens the sync routes and the git address, and nothing else.
     if (verified.token.scopes.includes("sync")) {
-      return { error: "This token can only sync working versions" }
+      return { error: "This token can only sync drafts" }
     }
     return { user: verified.user, isAdmin: false, scopes: verified.token.scopes }
   }

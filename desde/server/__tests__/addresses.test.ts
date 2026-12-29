@@ -23,7 +23,7 @@ const deps: AppDeps = {
   config,
   bridgeScript: "",
   github: testGithubRuntime({ overrides: { appClient: {} as never } }),
-  assets: { put: async () => {}, get: async () => null, deleteDeployment: async () => {} },
+  assets: { put: async () => {}, get: async () => null, deleteBuild: async () => {} },
 }
 const stable = createSwappableApp()
 stable.use(createApp(deps))

@@ -11,7 +11,7 @@ const REF = "refs/desde/live/u1/v1"
 const read = (repo: string, file: string): Promise<string> => readFile(join(repo, file), "utf8")
 
 describe("syncOnce", () => {
-  it("sends the laptop's files and leaves the user's git alone", async () => {
+  it("sends the local computer's files and leaves the user's git alone", async () => {
     const w = await makeWorld()
     await writeFile(join(w.a, "staged.txt"), "staged\n")
     await git(w.a, ["add", "staged.txt"])
@@ -33,7 +33,7 @@ describe("syncOnce", () => {
     expect(await git(w.store, ["rev-parse", REF])).toBe(tip)
   })
 
-  it("writes a change from the other side to the laptop, uncommitted", async () => {
+  it("writes a change from the other side to the local computer, uncommitted", async () => {
     const w = await makeWorld()
     await sync(w, w.a)
     await sync(w, w.b)
@@ -69,13 +69,13 @@ describe("syncOnce", () => {
     expect(await sync(w, w.a)).toMatchObject({ state: "conflict", files: ["page.txt"], theirs: tip })
     expect(await read(w.a, "page.txt")).toMatch(/^A\n/)
     expect(await git(w.store, ["rev-parse", REF])).toBe(tip)
-    // Keeping the laptop's version ends it, and the other version stays in the history.
-    expect(await sync(w, w.a, { keep: "laptop" })).toMatchObject({ state: "synced", sent: true })
+    // Keeping the local computer's version ends it, and the other version stays in the history.
+    expect(await sync(w, w.a, { keep: "local" })).toMatchObject({ state: "synced", sent: true })
     expect(await git(w.store, ["show", `${tip}:page.txt`])).toMatch(/^B\n/)
     expect(await git(w.store, ["merge-base", "--is-ancestor", tip, REF])).toBe("")
   })
 
-  it("ends a conflict when the laptop's files already combine both", async () => {
+  it("ends a conflict when the local computer's files already combine both", async () => {
     const w = await makeWorld()
     await sync(w, w.a)
     await sync(w, w.b)
@@ -84,7 +84,7 @@ describe("syncOnce", () => {
     await sync(w, w.b)
     expect(await sync(w, w.a)).toMatchObject({ state: "conflict" })
     await writeFile(join(w.a, "page.txt"), "A and B\n2\n3\n4\n5\n6\n7\n8\n")
-    expect(await sync(w, w.a, { keep: "laptop" })).toMatchObject({ state: "synced" })
+    expect(await sync(w, w.a, { keep: "local" })).toMatchObject({ state: "synced" })
     expect(await sync(w, w.b)).toMatchObject({ state: "synced", written: ["page.txt"] })
     expect(await read(w.b, "page.txt")).toMatch(/^A and B\n/)
   })
@@ -97,7 +97,7 @@ describe("syncOnce", () => {
     await writeFile(join(w.b, "page.txt"), "B\n2\n3\n4\n5\n6\n7\n8\n")
     await writeFile(join(w.b, "other.txt"), "from B\n")
     await sync(w, w.b)
-    expect(await sync(w, w.a, { keep: "laptop" })).toMatchObject({ state: "synced", written: ["other.txt"] })
+    expect(await sync(w, w.a, { keep: "local" })).toMatchObject({ state: "synced", written: ["other.txt"] })
     expect(await read(w.a, "page.txt")).toMatch(/^A\n/)
     expect(await git(w.store, ["show", `${REF}:page.txt`])).toMatch(/^A\n/)
     expect(await git(w.store, ["show", `${REF}:other.txt`])).toBe("from B")
@@ -106,7 +106,7 @@ describe("syncOnce", () => {
   describe("keeping the version in Desde", () => {
     const A = "A\n2\n3\n4\n5\n6\n7\n8\n"
     const B = "B\n2\n3\n4\n5\n6\n7\n8\n"
-    /** Both laptops changed `page.txt` in the same place, and laptop B synced first. */
+    /** Both local computers changed `page.txt` in the same place, and local computer B synced first. */
     const conflicting = async () => {
       const w = await makeWorld()
       await sync(w, w.a)
@@ -127,7 +127,7 @@ describe("syncOnce", () => {
       expect([await read(w.b, "page.txt"), await read(w.b, "only-a.txt")]).toEqual([B, "a\n"])
     })
 
-    it("takes the whole file, also where only this laptop changed it", async () => {
+    it("takes the whole file, also where only this computer changed it", async () => {
       const w = await conflicting()
       await writeFile(join(w.a, "page.txt"), A.replace("8", "EIGHT"))
       await sync(w, w.b)
@@ -135,7 +135,7 @@ describe("syncOnce", () => {
       expect(await read(w.a, "page.txt")).toBe(B)
     })
 
-    it("keeps the laptop's own version in the history on the server", async () => {
+    it("keeps the local computer's own version in the history on the server", async () => {
       const w = await conflicting()
       await sync(w, w.b)
       await sync(w, w.a)
@@ -145,7 +145,7 @@ describe("syncOnce", () => {
       expect(await git(w.store, ["merge-base", "--is-ancestor", mine, REF])).toBe("")
     })
 
-    it("sends the laptop's version along when nothing else is different", async () => {
+    it("sends the local computer's version along when nothing else is different", async () => {
       const w = await conflicting()
       await sync(w, w.b)
       const tip = await git(w.store, ["rev-parse", REF])
@@ -163,7 +163,7 @@ describe("syncOnce", () => {
       expect(existsSync(join(w.a, "page.txt"))).toBe(false)
     })
 
-    it("brings back a file that only the laptop deleted", async () => {
+    it("brings back a file that only the local computer deleted", async () => {
       const w = await conflicting()
       await rm(join(w.a, "page.txt"))
       await sync(w, w.b)
@@ -212,7 +212,7 @@ describe("syncOnce", () => {
   })
 
   it.each([
-    ["laptop", "mine\n"],
+    ["local", "mine\n"],
     ["desde", "older\n"],
   ] as const)("settles a conflict with the older work it brought in, keeping the one of the %s", async (keep, kept) => {
     const w = await makeWorld()
@@ -226,12 +226,12 @@ describe("syncOnce", () => {
     expect([await read(w.b, "page.txt"), await read(w.b, "older.txt")]).toEqual([kept, "older\n"])
   })
 
-  it("keeps older work in the history when the laptop's files win", async () => {
+  it("keeps older work in the history when the local computer's files win", async () => {
     const w = await makeWorld()
     await writeFile(join(w.a, "older.txt"), "older\n")
     await sync(w, w.a)
     const older = await git(w.store, ["rev-parse", REF])
-    expect(await sync(w, w.b, { choice: "keep-laptop" })).toMatchObject({ state: "synced", sent: true })
+    expect(await sync(w, w.b, { choice: "keep-local" })).toMatchObject({ state: "synced", sent: true })
     expect((await git(w.store, ["ls-tree", "--name-only", REF])).includes("older.txt")).toBe(false)
     expect(await git(w.store, ["merge-base", "--is-ancestor", older, REF])).toBe("")
   })

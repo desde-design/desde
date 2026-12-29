@@ -40,8 +40,8 @@ const PROJECTS_WITH_FAILURES = ok({
   projects: SAMPLE_PROJECTS.map((project) => ({
     ...project,
     latestFailure:
-      project.activeDeployment === null || project.id === SAMPLE_PROJECTS[0]?.id
-        ? { deploymentId: "dep-failed", liveVersionCreatedAt: project.activeDeployment?.createdAt ?? null }
+      project.activeBuild === null || project.id === SAMPLE_PROJECTS[0]?.id
+        ? { buildId: "dep-failed", liveVersionCreatedAt: project.activeBuild?.createdAt ?? null }
         : null,
   })),
   publicLinksEnabled: true,
@@ -78,7 +78,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       },
     },
     {
-      id: "dashboard/latest-deployment-failed",
+      id: "dashboard/latest-build-failed",
       label: "Latest and first builds failed: managers only",
       render: () => {
         setGalleryConfig({})

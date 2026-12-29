@@ -3,7 +3,7 @@ import type { Handler } from "../shared/handler"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { AppDeps } from "../create-app"
-import { checkoutDirFor, loadDeploymentFailure, type DeploymentFailureView } from "../builds"
+import { checkoutDirFor, loadBuildFailure, type BuildFailureView } from "../builds"
 import {
   canReadProject,
   getRequestContext,
@@ -24,9 +24,9 @@ import { nextSlugCandidate } from "./free-slug"
 import { deriveSlug } from "../../../src/core/project-identity"
 import { decideResolution, parseRepoRemote } from "./resolve"
 import type {
-  Deployment,
-  DeploymentStatus,
-  DeploymentWarning,
+  Build,
+  BuildStatus,
+  BuildWarning,
   Project,
   ProjectAccess,
   ProjectRepoConfig,
@@ -57,8 +57,8 @@ const ACCESS_VALUES: ProjectAccess[] = ["all-members", "invited", "public-link"]
  * The public half of a `Deployment` — see `ProjectView.activeDeployment` for
  * why it is this narrow.
  */
-export interface ActiveDeploymentView {
-  status: DeploymentStatus
+export interface ActiveBuildView {
+  status: BuildStatus
   /**
    * Deploy-time warnings (viewer-membership row 7 — root-absolute asset
    * references), or `null`. Included here, unlike `commitSha`/`buildLog`:
@@ -67,7 +67,7 @@ export interface ActiveDeploymentView {
    * same information by opening the page — unlike the build LOG, which can
    * carry install/build output from a private repo's toolchain (S2/S7).
    */
-  warnings: DeploymentWarning[] | null
+  warnings: BuildWarning[] | null
   /**
    * When the build was STARTED, not when it finished. `Deployment` stores no
    * completion time, so a long `building` row reads as older than it is. That
@@ -91,7 +91,7 @@ export interface ProjectView {
   slug: string
   name: string
   access: ProjectAccess
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   createdAt: string
   /**
    * The deployment currently served at `/p/{slug}/`, when the route bothered
@@ -112,13 +112,13 @@ export interface ProjectView {
    * S2). Status and a timestamp are already implied by what a reader can see
    * at `/p/{slug}/`, so they add no disclosure.
    */
-  activeDeployment?: ActiveDeploymentView | null
+  activeBuild?: ActiveBuildView | null
   /**
    * Managers only, and only in `GET /projects`, for the project card. `null`
    * when the latest finished deployment did not fail. Absent for everyone
    * else, and on every other route.
    */
-  latestFailure?: DeploymentFailureView | null
+  latestFailure?: BuildFailureView | null
   /** Owner/admin only — carries the GitHub App installation id and the build command line. */
   repoConfig?: ProjectRepoConfig | null
   /** Owner/admin only — free-text repo URL, i.e. the repo's identity. */
@@ -173,9 +173,9 @@ function toProjectView(
      * none". Callers that never load a deployment must pass nothing at all
      * rather than `null` — see `ProjectView.activeDeployment`.
      */
-    activeDeployment?: Deployment | null
+    activeBuild?: Build | null
     /** `undefined` leaves the key out. Never pass it for a caller who cannot manage. */
-    latestFailure?: DeploymentFailureView | null
+    latestFailure?: BuildFailureView | null
     /**
      * Include the `repoMatch` summary. True only when the caller filtered by
      * remote — see `ProjectView.repoMatch`.
@@ -188,15 +188,15 @@ function toProjectView(
     slug: project.slug,
     name: project.name,
     access: project.access,
-    activeDeploymentId: project.activeDeploymentId,
+    activeBuildId: project.activeBuildId,
     createdAt: project.createdAt,
-    ...(opts.activeDeployment !== undefined
+    ...(opts.activeBuild !== undefined
       ? {
-          activeDeployment: opts.activeDeployment
+          activeBuild: opts.activeBuild
             ? {
-                status: opts.activeDeployment.status,
-                warnings: opts.activeDeployment.warnings,
-                createdAt: opts.activeDeployment.createdAt,
+                status: opts.activeBuild.status,
+                warnings: opts.activeBuild.warnings,
+                createdAt: opts.activeBuild.createdAt,
               }
             : null,
         }
@@ -228,12 +228,12 @@ function toProjectView(
  * measured in tens. If that ever stops being true, the fix is a batched
  * `getDeployments(ids)` on the storage adapter, not a cache here.
  */
-async function loadActiveDeployment(
+async function loadActiveBuild(
   storage: AppDeps["storage"],
   project: Project,
-): Promise<Deployment | null> {
-  if (!project.activeDeploymentId) return null
-  return await storage.getDeployment(project.activeDeploymentId)
+): Promise<Build | null> {
+  if (!project.activeBuildId) return null
+  return await storage.getBuild(project.activeBuildId)
 }
 
 /**
@@ -407,8 +407,8 @@ export function createProjectsHandlers(
         readable.push(
           toProjectView(project, {
             includePrivate: canManage,
-            activeDeployment: await loadActiveDeployment(deps.storage, project),
-            latestFailure: canManage ? await loadDeploymentFailure(deps.storage, project) : undefined,
+            activeBuild: await loadActiveBuild(deps.storage, project),
+            latestFailure: canManage ? await loadBuildFailure(deps.storage, project) : undefined,
             repoMatch: remoteUrl !== null,
           }),
         )
@@ -438,7 +438,7 @@ export function createProjectsHandlers(
     const includePrivate = hasProjectManageAuthority(ctx)
     res.json({
       ...toProjectView(project, {
-        activeDeployment: await loadActiveDeployment(deps.storage, project),
+        activeBuild: await loadActiveBuild(deps.storage, project),
         includePrivate,
       }),
       // Task 11: the instance-wide kill-switch state, merged onto the
@@ -742,7 +742,7 @@ export function createProjectsHandlers(
       // Snapshotted BEFORE the DB delete: the deployment ROWS are what name
       // the asset directories, and `deleteProject` below cascades them away,
       // so this is the last moment their ids are readable.
-      const deployments = await deps.storage.listDeployments(project.id)
+      const builds = await deps.storage.listBuilds(project.id)
       // Fix wave 7, item 2: a build in progress writes its OWN asset
       // directory as it goes (`in-process-build-runner.ts`) and, on success,
       // updates the project's `activeDeploymentId` — both AFTER this route
@@ -753,7 +753,7 @@ export function createProjectsHandlers(
       // deleting a directory the build is still writing. Refusing while any
       // deployment is `"building"` closes the race at its source instead of
       // chasing it downstream.
-      if (deployments.some((d) => d.status === "building")) {
+      if (builds.some((d) => d.status === "building")) {
         res.status(409).json({
           error: "A build is in progress. Wait for it to finish, then delete the project.",
         })
@@ -768,7 +768,7 @@ export function createProjectsHandlers(
       // built files were already gone. Doing the DB delete first means a
       // failure here leaves the project exactly as it was, files included,
       // and the request 500s instead of quietly half-deleting it.
-      await deps.workingVersions.removeProject(project.id, () => deps.storage.deleteProject(project.id))
+      await deps.drafts.removeProject(project.id, () => deps.storage.deleteProject(project.id))
       // Asset directories are keyed by DEPLOYMENT id, not project id, and
       // `storage.deleteProject` above only ever cleans DB rows — it never
       // touches `deps.assets`. The only other caller of `assets.deleteDeployment`
@@ -797,20 +797,20 @@ export function createProjectsHandlers(
       // it drops the manager's entry as well as the child.
       const checkoutsRoot = join(deps.config.dataDir, "checkouts")
       const cleanups: { what: string; done: Promise<unknown> }[] = []
-      for (const deployment of deployments) {
+      for (const build of builds) {
         cleanups.push({
-          what: `assets for deployment ${deployment.id}`,
-          done: deps.assets.deleteDeployment(deployment.id),
+          what: `assets for build ${build.id}`,
+          done: deps.assets.deleteBuild(build.id),
         })
         // The pinned loopback listener serves by deployment id without a
         // project lookup, so it outlived the rows (codex round 23). Closed
         // here whatever the asset delete does.
         cleanups.push({
-          what: `listener for deployment ${deployment.id}`,
-          done: deps.prototypeListeners.closeForDeployment(deployment.id),
+          what: `listener for build ${build.id}`,
+          done: deps.prototypeListeners.closeForBuild(build.id),
         })
         cleanups.push({
-          what: `checkout for deployment ${deployment.id}`,
+          what: `checkout for build ${build.id}`,
           done: (async () => {
             // `retire`, not `forget`, goes first. `forget` drops the
             // manager's entry outright, so a request already in flight for
@@ -832,12 +832,12 @@ export function createProjectsHandlers(
             // manager's entry. Whatever each step threw still propagates
             // and is logged by name below.
             try {
-              await deps.prototypeProcesses.retire(deployment.id)
+              await deps.prototypeProcesses.retire(build.id)
             } finally {
               try {
-                await rm(checkoutDirFor(checkoutsRoot, deployment.id), { recursive: true, force: true })
+                await rm(checkoutDirFor(checkoutsRoot, build.id), { recursive: true, force: true })
               } finally {
-                await deps.prototypeProcesses.forget(deployment.id)
+                await deps.prototypeProcesses.forget(build.id)
               }
             }
           })(),

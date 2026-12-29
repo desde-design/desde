@@ -5,7 +5,7 @@ import { branchOf, resolveReadContext } from "../auth"
 const HISTORY = 100
 
 export function createHistoryHandlers(deps: AppDeps) {
-  const { workingVersions: versions } = deps
+  const { drafts: versions } = deps
 
   /**
    * A person's own last changes on a branch, and on the main one without
@@ -17,7 +17,7 @@ export function createHistoryHandlers(deps: AppDeps) {
     const user = "error" in ctx ? null : ctx.user
     const found = await versions.history(user, String(req.params.id), branchOf(req), HISTORY)
     res.json({
-      versionId: found?.versionId ?? null,
+      draftId: found?.draftId ?? null,
       entries: (found?.entries ?? []).map(
         ({ id, commitSha, kind, createdAt, files, said, isStopped }) => ({ id, commitSha, kind, createdAt, files, said, isStopped }),
       ),

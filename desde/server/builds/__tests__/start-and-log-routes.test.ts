@@ -33,7 +33,7 @@ class NullAssetStore implements AssetStore {
   async get(): Promise<StoredAsset | null> {
     return null
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 const authConfig: ViewerConfig = {
@@ -136,7 +136,7 @@ describe("POST /projects/:id/builds", () => {
         throw new BuildQueueFullError()
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
@@ -178,7 +178,7 @@ describe("POST /projects/:id/builds", () => {
         throw new BuildInProgressError("dep-123")
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
@@ -199,7 +199,7 @@ describe("POST /projects/:id/builds", () => {
       .post(`/api/v1/projects/${project.id}/builds`)
       .set(admin)
     expect(res.status).toBe(409)
-    expect(res.body.deploymentId).toBe("dep-123")
+    expect(res.body.buildId).toBe("dep-123")
   })
 })
 
@@ -225,7 +225,7 @@ describe("POST /projects/:id/builds records who started it", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
@@ -286,8 +286,8 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
 
   it("404s an anonymous caller, same as an unreadable project", async () => {
     const { project } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "secret log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "secret log\n" })
 
     const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
     expect(res.status).toBe(404)
@@ -302,7 +302,7 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
   // wins" rule.
   it("answers a byte-identical 404 for an unreadable project and an unknown deployment id", async () => {
     const { project } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
     const requestApp = app()
 
     const denied = await request(requestApp).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
@@ -321,8 +321,8 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
   // `signInAs` defaults to `editor`, so this member has both.
   it("succeeds for any signed-in EDITOR on the access list, owner or not", async () => {
     const { project, member } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "member-visible log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "member-visible log\n" })
 
     const res = await request(app())
       .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
@@ -337,8 +337,8 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
   // carries the install/build command line, which is a manager's concern.
   it("403s a signed-in VIEWER on a project they can read; an EDITOR with no membership row streams it", async () => {
     const project = await storage.createProject({ slug: "open", name: "Open" })
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "secret log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "secret log\n" })
     const { cookie: viewerCookie } = await signInAs(storage, "reader@x.com", "viewer")
     const { cookie: editorCookie } = await signInAs(storage, "stranger@x.com", "editor")
 
@@ -370,8 +370,8 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
    */
   it("streams for an EDITOR's READ-scoped PAT — scope follows the verb, and this route mutates nothing", async () => {
     const { project, member } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "pat-visible log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "pat-visible log\n" })
     const editorPat = await patFor(storage, member.user.id, ["read"])
 
     const streamed = await request(app())
@@ -386,13 +386,13 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
       .get(`/api/v1/projects/${project.id}/builds`)
       .set("Authorization", editorPat)
     expect(listed.status).toBe(200)
-    expect(listed.body.deployments[0].buildLog).toContain("pat-visible log")
+    expect(listed.body.builds[0].buildLog).toContain("pat-visible log")
   })
 
   it("still refuses a VIEWER's write-scoped PAT — dropping the scope check did not drop the role check", async () => {
     const { project } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "secret log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "secret log\n" })
     const reader = await signInAs(storage, "reader@x.com", "viewer")
     await storage.addProjectMember({ projectId: project.id, userId: reader.user.id })
     const readerPat = await patFor(storage, reader.user.id, ["read", "write"])
@@ -406,11 +406,11 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
 
   it("streams for the project OWNER", async () => {
     const { project, owner } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
     // Already terminal (not "building") — `send()`'s first tick writes the
     // `done` event and ends the response immediately, so a plain request
     // resolves instead of hanging on an open SSE connection.
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "owner-visible log\n" })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "owner-visible log\n" })
 
     const res = await request(app())
       .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
@@ -422,16 +422,16 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
 
   it("ends with the reason when the deployment failed", async () => {
     const { project, owner } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.failBuild(dep.id, { reason: "Install failed", notify: false })
     const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`).set("Cookie", owner.cookie)
     expect(res.text).toMatch(/event: done\ndata: .*"failureReason":"Install failed"/)
   })
 
   it("streams for the admin bearer", async () => {
     const { project } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "admin-visible log\n" })
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.updateBuild(dep.id, { status: "deployed", buildLog: "admin-visible log\n" })
 
     const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`).set(admin)
     expect(res.status).toBe(200)
@@ -515,7 +515,7 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
   // handler out from under the first request if issued afterward.
   it("answers a byte-identical 404 for an unreadable project and an unknown deployment id", async () => {
     const { project } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
     const requestApp = app()
 
     // Anonymous caller against an `invited` project with no access-list row.
@@ -530,7 +530,7 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
 
   it("403s a signed-in VIEWER on a project they can read", async () => {
     const project = await storage.createProject({ slug: "open3", name: "Open" })
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
     const { cookie: viewerCookie } = await signInAs(storage, "reader3@x.com", "viewer")
 
     const res = await request(app())
@@ -543,7 +543,7 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
   it.each(["log/live", "server-log"])("has no %s for a build of another project", async (end) => {
     const project = await storage.createProject({ slug: "one", name: "One" })
     const other = await storage.createProject({ slug: "other", name: "Other" })
-    const build = await storage.createDeployment({ projectId: project.id })
+    const build = await storage.createBuild({ projectId: project.id })
     const res = await request(app()).get(`/api/v1/projects/${other.id}/builds/${build.id}/${end}`).set(admin)
     expect(res.status).toBe(404)
     expect(res.body).toEqual({ error: "Project not found" })
@@ -551,7 +551,7 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
 
   it("200s { log, status } for a manager", async () => {
     const { project, member } = await makeMembersProject(storage)
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
 
     const res = await request(app())
       .get(`/api/v1/projects/${project.id}/builds/${dep.id}/server-log`)

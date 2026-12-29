@@ -179,7 +179,7 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
     // If this fails, the sync at the end of the turn fails the same way and says so.
     // A message sent while Claude worked comes right after the turn, before that turn's sync.
     const ended = await readEnded(dir)
-    await takeSnapshot(repo, link.link.versionId, ended ? "claude" : editor, ended)
+    await takeSnapshot(repo, link.link.draftId, ended ? "claude" : editor, ended)
       .then(() => clearEnded(dir, ended))
       .catch(() => undefined)
   }
@@ -194,7 +194,7 @@ async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: 
   let warning: string | null = null
   const { here } = last
   // Only about the branch that is checked out now. Once is enough, until another person starts.
-  if (here && checkout.ready && here.version === link?.link.versionId && here.others.some((other) => !here.shown.includes(other.version))) {
+  if (here && checkout.ready && here.version === link?.link.draftId && here.others.some((other) => !here.shown.includes(other.version))) {
     warning = alsoWorkingMessage(here.others, checkout.branch)
     next = { ...next, here: { ...here, shown: here.others.map((other) => other.version) } }
   }

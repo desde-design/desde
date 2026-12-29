@@ -22,8 +22,8 @@ function Page(): ReactNode {
     }),
     "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
     "GET /api/v1/projects/p1/builds/d1/server-log": ok({ log: "it broke" }),
-    [`GET ${base}`]: ok({ deployments: [] }),
-    [`POST ${base}`]: ok({ deploymentId: "again" }),
+    [`GET ${base}`]: ok({ builds: [] }),
+    [`POST ${base}`]: ok({ buildId: "again" }),
   })
   useFetchOverride({
     match: table.match,
@@ -37,7 +37,7 @@ function Page(): ReactNode {
       embed={{ kind: "crashed", reason: "It stopped" }}
       projectId="p1"
       branch="feature-x"
-      deploymentId="d1"
+      buildId="d1"
       canManage
       hasRepo
     />

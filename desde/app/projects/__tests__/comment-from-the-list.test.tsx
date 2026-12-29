@@ -48,7 +48,7 @@ function Page({ children }: { children: ReactNode }): ReactNode {
     routeTable({
       [`GET ${base}/comments`]: ok({ comments: [HERE, THERE] }),
       [`GET ${base}/participants`]: ok({ participants: [] }),
-      [`GET ${base}/builds`]: ok({ deployments: [] }),
+      [`GET ${base}/builds`]: ok({ builds: [] }),
       [`GET ${base}`]: ok({ id: ID, name: "Demo" }),
     }),
   )

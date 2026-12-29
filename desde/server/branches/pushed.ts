@@ -1,6 +1,6 @@
 import type { BuildQueue } from "../builds"
 import type { FirstBuildState } from "./shown-key"
-import type { Deployment, Project, ProjectBranch, StorageAdapter } from "../shared/storage/types"
+import type { Build, Project, ProjectBranch, StorageAdapter } from "../shared/storage/types"
 
 const LABEL = /^br-([a-z0-9]{16})$/
 
@@ -11,7 +11,7 @@ const LABEL = /^br-([a-z0-9]{16})$/
  * whoever can open the project can open every pushed branch of it.
  */
 export function branchAsProject(project: Project, branch: ProjectBranch): Project {
-  return { ...project, slug: `br-${branch.id}`, activeDeploymentId: branch.activeDeploymentId }
+  return { ...project, slug: `br-${branch.id}`, activeBuildId: branch.activeBuildId }
 }
 
 /** A project's branch by name. The main branch is the project itself, and `null` is no such branch. */
@@ -24,9 +24,9 @@ export async function projectAtBranch(storage: StorageAdapter, project: Project,
 export interface PushedBranch {
   branch: string
   slug: string
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   /** Its newest build. Null while the first one waits for its turn. */
-  latest: Pick<Deployment, "id" | "status" | "createdAt" | "commitSha" | "commitMessage"> | null
+  latest: Pick<Build, "id" | "status" | "createdAt" | "commitSha" | "commitMessage"> | null
 }
 
 /**
@@ -39,9 +39,9 @@ export async function pushedBranches(
   project: Project,
 ): Promise<PushedBranch[]> {
   const rows = (await storage.listProjectBranches(project.id)).filter(({ branch }) => branch !== project.repoConfig?.branch)
-  const builds = rows.length > 0 ? await storage.listDeployments(project.id) : []
+  const builds = rows.length > 0 ? await storage.listBuilds(project.id) : []
   return rows.flatMap((row) => {
-    const { slug, activeDeploymentId } = branchAsProject(project, row)
+    const { slug, activeBuildId } = branchAsProject(project, row)
     const found = builds.find((d) => d.branch === row.branch)
     if (!found && !queue?.isWaiting(project.id, row.branch)) return []
     const latest = found && {
@@ -51,14 +51,14 @@ export async function pushedBranches(
       commitSha: found.commitSha,
       commitMessage: found.commitMessage,
     }
-    return [{ branch: row.branch, slug, activeDeploymentId, latest: latest ?? null }]
+    return [{ branch: row.branch, slug, activeBuildId, latest: latest ?? null }]
   })
 }
 
 /** What the newest push of a branch is doing. `none`: nothing was pushed since the project was connected. */
 export type PushedState = FirstBuildState | "built"
 
-export function newestBuildState(newest: Pick<Deployment, "status"> | undefined, isWaiting: boolean): PushedState {
+export function newestBuildState(newest: Pick<Build, "status"> | undefined, isWaiting: boolean): PushedState {
   if (newest?.status === "building") return "building"
   if (isWaiting) return "waiting"
   if (newest?.status === "failed") return "failed"
@@ -80,7 +80,7 @@ export async function pushedLines(
   queue: Pick<BuildQueue, "isWaiting"> | undefined,
   project: Project,
 ): Promise<{ main: PushedLine; branches: (PushedLine & { branch: string })[] }> {
-  const builds = await storage.listDeployments(project.id)
+  const builds = await storage.listBuilds(project.id)
   const main = project.repoConfig?.branch ?? null
   const line = <T extends string | null>(branch: T) => {
     const own = builds.filter((d) => d.branch === branch || (branch === main && d.branch === null))

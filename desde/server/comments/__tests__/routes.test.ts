@@ -51,7 +51,7 @@ function authorView(a: { uid: string; displayName: string; photoURL: string }) {
 const nullAssets: AssetStore = {
   async put() {},
   async get() { return null },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 describe("comments API", () => {

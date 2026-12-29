@@ -54,7 +54,7 @@ export type StatusScope = "local" | "deployed"
  * The `desde-deployed` server ALWAYS reports `false` — by
  * definition the deployed scope agrees with itself.
  */
-export type AheadOfDeployment = boolean | "unknown"
+export type AheadOfBuild = boolean | "unknown"
 
 /**
  * The full status payload. Shape is symmetric across scopes — both
@@ -93,7 +93,7 @@ export interface StatusResponse {
    */
   dirty: boolean
   /** See {@link AheadOfDeployment}. */
-  ahead_of_deployment: AheadOfDeployment
+  ahead_of_deployment: AheadOfBuild
   /**
    * Most recent edit timestamp.
    * On `local`: most recent commit OR uncommitted save. Null when both absent.
@@ -198,8 +198,8 @@ export function validateStatusResponse(input: unknown): ValidationResult {
   // comparison IS defined and the scope must commit to true/false.
   if (v.ahead_of_deployment === "unknown") {
     const hasLocalCommit = v.head_commit !== null
-    const hasDeployment = v.deployment_id !== null
-    if (hasLocalCommit && hasDeployment && v.scope === "local") {
+    const hasBuild = v.deployment_id !== null
+    if (hasLocalCommit && hasBuild && v.scope === "local") {
       errors.push(
         'ahead_of_deployment cannot be "unknown" when both head_commit and deployment_id are non-null on scope=local',
       )

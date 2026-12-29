@@ -54,7 +54,7 @@ const EDITOR = {
   authEnabled: true,
 }
 
-function deployment(id: string, status: "deployed" | "failed" | "building") {
+function build(id: string, status: "deployed" | "failed" | "building") {
   return {
     id,
     status,
@@ -68,9 +68,9 @@ function deployment(id: string, status: "deployed" | "failed" | "building") {
 }
 
 /** What `GET …/builds` answers. A test replaces it to make the list move. */
-let rows: ReturnType<typeof deployment>[] = []
+let rows: ReturnType<typeof build>[] = []
 /** And with `?deployment=d-branch`, on top of those. */
-let linkedRows: ReturnType<typeof deployment>[] = []
+let linkedRows: ReturnType<typeof build>[] = []
 let repoConfig: unknown = null
 let me: { user: typeof EDITOR.user | null; authEnabled: boolean } = EDITOR
 
@@ -80,8 +80,8 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
     [`${base}/comments`]: ok({ comments: [] }),
     [`${base}/members`]: ok({ members: [] }),
     [`${base}/participants`]: ok({ participants: [] }),
-    [`${base}/builds`]: () => ok({ deployments: rows }),
-    [base]: () => ok({ id: PROJECT_ID, slug: "checkout", name: "Checkout", repoConfig, activeDeploymentId: "live" }),
+    [`${base}/builds`]: () => ok({ builds: rows }),
+    [base]: () => ok({ id: PROJECT_ID, slug: "checkout", name: "Checkout", repoConfig, activeBuildId: "live" }),
     "GET /api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
     "GET /api/v1/auth/me": ok(me),
   }
@@ -89,14 +89,14 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
   useFetchOverride({
     match: table.match,
     respond: (url, init) =>
-      url.endsWith("/builds?deployment=d-branch")
-        ? ok({ deployments: [...linkedRows, ...rows] })
+      url.endsWith("/builds?build=d-branch")
+        ? ok({ builds: [...linkedRows, ...rows] })
         : table.respond(url, init),
   })
   return children
 }
 
-function renderShell(props: { initialDeploymentId?: string | null } = {}) {
+function renderShell(props: { initialBuildId?: string | null } = {}) {
   return render(
     <Routes>
       <ReviewShell project={PROJECT} {...props} />
@@ -104,25 +104,25 @@ function renderShell(props: { initialDeploymentId?: string | null } = {}) {
   )
 }
 
-function sendFailure(failure: { deploymentId: string; liveVersionCreatedAt: string | null } | null): void {
+function sendFailure(failure: { buildId: string; liveVersionCreatedAt: string | null } | null): void {
   act(() => {
     for (const source of openEventSources(LINK_STREAM)) {
-      source.dispatch("deployment-failure", failure)
+      source.dispatch("build-failure", failure)
     }
   })
 }
 
-const failed = (deploymentId: string, ageMs = 3 * DAY) => ({
-  deploymentId,
+const failed = (buildId: string, ageMs = 3 * DAY) => ({
+  buildId,
   liveVersionCreatedAt: new Date(Date.now() - ageMs).toISOString(),
 })
 
-const banner = () => screen.queryByTestId("deployment-failed-banner")
+const banner = () => screen.queryByTestId("build-failed-banner")
 
 beforeEach(() => {
   installFakeEventSource()
   localStorage.clear()
-  rows = [deployment("live", "deployed")]
+  rows = [build("live", "deployed")]
   repoConfig = null
   me = EDITOR
   window.history.replaceState(null, "", "/projects/checkout")
@@ -225,27 +225,27 @@ describe("the failed-deployment banner", () => {
 
 describe("See what went wrong", () => {
   it("opens the Deployments tab with that deployment's details", async () => {
-    rows = [deployment("d1", "failed"), deployment("live", "deployed")]
+    rows = [build("d1", "failed"), build("live", "deployed")]
     renderShell()
     sendFailure(failed("d1"))
     fireEvent.click(await screen.findByText("See what went wrong"))
 
-    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
-    expect(screen.getByTestId("rail-tab-deployments").getAttribute("data-state")).toBe("active")
+    expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d1")
+    expect(screen.getByTestId("rail-tab-builds").getAttribute("data-state")).toBe("active")
   })
 
   it("reloads the list when the tab was already open and does not have it yet, and can be opened twice", async () => {
-    renderShell({ initialDeploymentId: "live" })
-    await screen.findByTestId("deployment-detail")
+    renderShell({ initialBuildId: "live" })
+    await screen.findByTestId("build-detail")
     fireEvent.click(screen.getByText("Close", { selector: "button" }))
 
-    rows = [deployment("d1", "failed"), ...rows]
+    rows = [build("d1", "failed"), ...rows]
     sendFailure(failed("d1"))
     for (let i = 0; i < 2; i += 1) {
       fireEvent.click(await screen.findByText("See what went wrong"))
-      expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
+      expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d1")
       fireEvent.click(screen.getByText("Close", { selector: "button" }))
-      await waitFor(() => expect(screen.queryByTestId("deployment-detail")).toBeNull())
+      await waitFor(() => expect(screen.queryByTestId("build-detail")).toBeNull())
     }
   })
 })
@@ -253,63 +253,63 @@ describe("See what went wrong", () => {
 describe("a link from the email, ?deployment={id}", () => {
   // The list has the main branch's builds. A branch's build is asked for by id.
   it.each(["a project", "a project with nothing built yet"])("opens a failed build of a branch, on %s", async (which) => {
-    rows = [deployment("live", "deployed")]
-    linkedRows = [deployment("d-branch", "failed")]
+    rows = [build("live", "deployed")]
+    linkedRows = [build("d-branch", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
-    if (which === "a project") renderShell({ initialDeploymentId: "d-branch" })
+    if (which === "a project") renderShell({ initialBuildId: "d-branch" })
     else {
       rows = []
       render(
         <Routes>
-          <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d-branch" />
+          <FirstBuild state="failed" project={{ ...PROJECT, activeBuildId: null } as never} initialBuildId="d-branch" />
         </Routes>,
       )
     }
-    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d-branch")
+    expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d-branch")
   })
 
   it("opens that deployment's details, and closing them drops the parameter", async () => {
-    rows = [deployment("d1", "failed"), deployment("live", "deployed")]
-    window.history.replaceState(null, "", "/projects/checkout?deployment=d1")
-    renderShell({ initialDeploymentId: "d1" })
+    rows = [build("d1", "failed"), build("live", "deployed")]
+    window.history.replaceState(null, "", "/projects/checkout?build=d1")
+    renderShell({ initialBuildId: "d1" })
 
-    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
+    expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d1")
     fireEvent.click(screen.getByText("Close", { selector: "button" }))
-    await waitFor(() => expect(screen.queryByTestId("deployment-detail")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("build-detail")).toBeNull())
     expect(window.location.search).toBe("")
   })
 
   it("shows the Deployments tab and no dialog for an id that is not there", async () => {
-    renderShell({ initialDeploymentId: "gone" })
-    await screen.findByTestId("deployment-live")
-    expect(screen.queryByTestId("deployment-detail")).toBeNull()
+    renderShell({ initialBuildId: "gone" })
+    await screen.findByTestId("build-live")
+    expect(screen.queryByTestId("build-detail")).toBeNull()
   })
 })
 
 describe("a project whose first build failed", () => {
   it("is titled 'The build failed'", async () => {
-    rows = [deployment("d1", "failed")]
+    rows = [build("d1", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
     render(
       <Routes>
-        <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} />
+        <FirstBuild state="failed" project={{ ...PROJECT, activeBuildId: null } as never} />
       </Routes>,
     )
     expect(await screen.findByText("The build failed")).not.toBeNull()
   })
 
   it("opens the deployment the email linked to, not the newest one, over that page", async () => {
-    rows = [deployment("d2", "failed"), deployment("d1", "failed")]
+    rows = [build("d2", "failed"), build("d1", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
-    window.history.replaceState(null, "", "/projects/checkout?deployment=d1")
+    window.history.replaceState(null, "", "/projects/checkout?build=d1")
     render(
       <Routes>
-        <FirstBuild state="failed" project={{ ...PROJECT, activeDeploymentId: null } as never} initialDeploymentId="d1" />
+        <FirstBuild state="failed" project={{ ...PROJECT, activeBuildId: null } as never} initialBuildId="d1" />
       </Routes>,
     )
-    expect((await screen.findByTestId("deployment-detail")).textContent).toContain("log of d1")
+    expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d1")
     fireEvent.click(screen.getByText("Close", { selector: "button" }))
-    await waitFor(() => expect(screen.queryByTestId("deployment-detail")).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId("build-detail")).toBeNull())
     expect(window.location.search).toBe("")
   })
 })

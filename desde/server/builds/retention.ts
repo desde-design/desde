@@ -1,6 +1,6 @@
-import type { Deployment, StorageAdapter } from "../shared/storage/types"
+import type { Build, StorageAdapter } from "../shared/storage/types"
 
-export type RetentionStorage = Pick<StorageAdapter, "listDeployments" | "getProject" | "listProjectBranches">
+export type RetentionStorage = Pick<StorageAdapter, "listBuilds" | "getProject" | "listProjectBranches">
 
 /**
  * Which of a project's deployments no longer keep what they built.
@@ -12,20 +12,20 @@ export type RetentionStorage = Pick<StorageAdapter, "listDeployments" | "getProj
  *
  * `has` leaves a deployment with nothing to keep out of the count.
  */
-export async function supersededDeployments(
+export async function supersededBuilds(
   storage: RetentionStorage,
   projectId: string,
   keepMain: number,
-  has: (deployment: Deployment) => Promise<boolean> = async () => true,
-): Promise<Deployment[]> {
+  has: (build: Build) => Promise<boolean> = async () => true,
+): Promise<Build[]> {
   // Read before what is current. The other way around, a build that goes live
   // in between is listed as live and not yet known to be the current one.
-  const listed = await storage.listDeployments(projectId)
+  const listed = await storage.listBuilds(projectId)
   const [project, branches] = await Promise.all([storage.getProject(projectId), storage.listProjectBranches(projectId)])
-  const current = new Set([project?.activeDeploymentId, ...branches.map((b) => b.activeDeploymentId)])
+  const current = new Set([project?.activeBuildId, ...branches.map((b) => b.activeBuildId)])
 
-  const main: Deployment[] = []
-  const superseded: Deployment[] = []
+  const main: Build[] = []
+  const superseded: Build[] = []
   for (const d of listed) {
     // A build in flight owns what it has made so far (codex round 54), and one
     // marked deployed but not yet activated is the same build one write later

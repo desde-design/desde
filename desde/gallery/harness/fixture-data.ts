@@ -155,10 +155,10 @@ export interface SampleProject {
   id: string
   slug: string
   name: string
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   access: "all-members" | "invited" | "public-link"
   createdAt: string
-  activeDeployment?: { status: "building" | "deployed" | "failed"; createdAt: string } | null
+  activeBuild?: { status: "building" | "deployed" | "failed"; createdAt: string } | null
 }
 
 /**
@@ -188,46 +188,46 @@ export const SAMPLE_PROJECTS: SampleProject[] = [
     id: "proj-gateway",
     slug: "ai-gateway",
     name: "AI Gateway",
-    activeDeploymentId: "dep-401",
+    activeBuildId: "dep-401",
     access: "invited",
     createdAt: "2026-05-02T09:00:00.000Z",
-    activeDeployment: { status: "deployed", createdAt: minutesAgo(3 * 60) },
+    activeBuild: { status: "deployed", createdAt: minutesAgo(3 * 60) },
   },
   {
     id: "proj-checkout",
     slug: "checkout-redesign",
     name: "Checkout redesign",
-    activeDeploymentId: "dep-402",
+    activeBuildId: "dep-402",
     access: "public-link",
     createdAt: "2026-06-11T09:00:00.000Z",
-    activeDeployment: { status: "deployed", createdAt: minutesAgo(2 * 24 * 60) },
+    activeBuild: { status: "deployed", createdAt: minutesAgo(2 * 24 * 60) },
   },
   {
     id: "proj-onboarding",
     slug: "onboarding-flow",
     name: "Onboarding flow",
-    activeDeploymentId: "dep-403",
+    activeBuildId: "dep-403",
     access: "all-members",
     createdAt: "2026-07-19T09:00:00.000Z",
-    activeDeployment: { status: "building", createdAt: minutesAgo(1) },
+    activeBuild: { status: "building", createdAt: minutesAgo(1) },
   },
   {
     id: "proj-billing",
     slug: "billing-portal",
     name: "Billing portal",
-    activeDeploymentId: null,
+    activeBuildId: null,
     access: "invited",
     createdAt: "2026-08-14T09:00:00.000Z",
-    activeDeployment: null,
+    activeBuild: null,
   },
   {
     id: "proj-long",
     slug: "quarterly-planning-workspace",
     name: "Quarterly planning workspace, Q4 concepts, revision 3 (do not share externally)",
-    activeDeploymentId: "dep-404",
+    activeBuildId: "dep-404",
     access: "invited",
     createdAt: "2026-08-01T09:00:00.000Z",
-    activeDeployment: { status: "failed", createdAt: minutesAgo(40) },
+    activeBuild: { status: "failed", createdAt: minutesAgo(40) },
   },
 ]
 
@@ -359,7 +359,7 @@ export const SAMPLE_TOKENS = [
   },
   {
     id: "tok-editor",
-    name: "Editor on the review laptop",
+    name: "Editor on the review local computer",
     scopes: ["read"],
     createdAt: "2026-07-12T08:30:00.000Z",
     lastUsedAt: null,
@@ -513,14 +513,14 @@ export const SAMPLE_COMMENTS: Comment[] = [
 ]
 
 /** Matches `DeploymentWarning` (`server/storage/types.ts` / `desde/app/build-log-utils.ts`). */
-export interface SampleDeploymentWarning {
+export interface SampleBuildWarning {
   kind: "root-absolute-assets"
   summary: string
   findings: { file: string; kind: "html-attr" | "css-url" | "js-runtime-base"; sample: string }[]
 }
 
 /** A realistic root-absolute-asset warning, the shape the deploy-time scan records. */
-export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleDeploymentWarning = {
+export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleBuildWarning = {
   kind: "root-absolute-assets",
   summary: "3 root-absolute asset references found in 2 files",
   findings: [
@@ -578,14 +578,14 @@ export function sampleRunningBuildSteps(now: number = Date.now()): SampleBuildSt
   ]
 }
 
-export function sampleDeployment(
+export function sampleBuild(
   overrides: Partial<{
     id: string
     status: "building" | "deployed" | "failed"
     commitSha: string | null
     commitMessage: string | null
     buildLog: string
-    warnings: SampleDeploymentWarning[] | null
+    warnings: SampleBuildWarning[] | null
     steps: SampleBuildStep[] | null
     failureReason: string | null
     createdAt: string
@@ -597,7 +597,7 @@ export function sampleDeployment(
     commitSha: "4f1c9a2e7b30d5c81ea6f3927b04d5c1a8e2f6b9",
     commitMessage: "Tighten checkout summary spacing",
     buildLog: SAMPLE_BUILD_LOG,
-    warnings: null as SampleDeploymentWarning[] | null,
+    warnings: null as SampleBuildWarning[] | null,
     steps: SAMPLE_BUILD_STEPS as SampleBuildStep[] | null,
     createdAt: "2026-08-19T11:42:00.000Z",
     ...overrides,

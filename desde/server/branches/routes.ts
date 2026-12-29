@@ -9,12 +9,12 @@ import { createRequestAddress } from "../serve"
 import type { Handler } from "../shared/handler"
 import type { Project, User } from "../shared/storage/types"
 import { pushedBranches, pushedLines } from "./pushed"
-import { versionsCanRun } from "./shown"
+import { draftsCanRun } from "./shown"
 
 const notFetched = (error: unknown): void => console.error("[viewer] could not fetch from GitHub:", error)
 
 export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
-  const { workingVersions: versions } = deps
+  const { drafts: versions } = deps
   const addressFor = createRequestAddress(deps)
 
   /**
@@ -30,7 +30,7 @@ export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
   /** Why this person can't have working versions of this project here, or null. Somebody without an account has none anywhere. */
   const reasonAgainst = (req: Request, project: Project, user: User | null): string | null => {
     if (!project.repoConfig) return "This project was uploaded, so it has no branches."
-    return user === null || versionsCanRun(addressFor(req))
+    return user === null || draftsCanRun(addressFor(req))
       ? null
       : "Unpushed work needs an address of its own, and every prototype on this server shares one."
   }
@@ -50,7 +50,7 @@ export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
       return
     }
     void versions.refresh(project).catch(notFetched)
-    await stream(req, res, projectId, "versions", async () => {
+    await stream(req, res, projectId, "drafts", async () => {
       const found = user && (await deps.storage.getUser(user.id))
       const now = found?.status === "active" ? found : null
       const current = await versions.readableProject(now, projectId)

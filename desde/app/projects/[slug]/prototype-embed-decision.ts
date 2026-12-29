@@ -22,7 +22,7 @@
 
 import type { OriginMode } from "../../../server/serve/prototype-origin-resolve"
 import type { ProcessStatus } from "../../../server/serve/prototype-processes"
-import type { DeploymentServe } from "../../../server/shared/storage/types"
+import type { BuildServe } from "../../../server/shared/storage/types"
 
 export type PrototypeEmbed =
   | { kind: "embed" }
@@ -65,7 +65,7 @@ export type PrototypeEmbed =
  */
 export function decidePrototypeEmbed(input: {
   mode: OriginMode
-  serve: DeploymentServe
+  serve: BuildServe
   process?: ProcessStatus
   reason?: "ports-exhausted" | "listener-failed"
   /** The configured loopback port range, when the server reported one. */

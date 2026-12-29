@@ -111,20 +111,20 @@ class FlakyAssetStore implements AssetStore {
   private putCount = 0
   constructor(private readonly inner: AssetStore) {}
 
-  put(deploymentId: string, relPath: string, body: Buffer): Promise<void> {
+  put(buildId: string, relPath: string, body: Buffer): Promise<void> {
     this.putCount += 1
     if (this.putCount === 2) {
       return Promise.reject(new Error("simulated disk failure"))
     }
-    return this.inner.put(deploymentId, relPath, body)
+    return this.inner.put(buildId, relPath, body)
   }
 
-  get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
-    return this.inner.get(deploymentId, relPath)
+  get(buildId: string, relPath: string): Promise<StoredAsset | null> {
+    return this.inner.get(buildId, relPath)
   }
 
-  deleteDeployment(deploymentId: string): Promise<void> {
-    return this.inner.deleteDeployment(deploymentId)
+  deleteBuild(buildId: string): Promise<void> {
+    return this.inner.deleteBuild(buildId)
   }
 }
 
@@ -138,13 +138,13 @@ function makeStorageThatFailsMarkingFailedOnce(inner: StorageAdapter): StorageAd
   let thrown = false
   return new Proxy(inner, {
     get(target, prop, receiver) {
-      if (prop === "failDeployment") {
-        return async (...args: Parameters<StorageAdapter["failDeployment"]>) => {
+      if (prop === "failBuild") {
+        return async (...args: Parameters<StorageAdapter["failBuild"]>) => {
           if (!thrown) {
             thrown = true
             throw new Error("simulated storage failure while marking deployment failed")
           }
-          return target.failDeployment(...args)
+          return target.failBuild(...args)
         }
       }
       return Reflect.get(target, prop, receiver)
@@ -252,10 +252,10 @@ describe("deployments API", () => {
     expect(res.body.fileCount).toBe(2)
     // The response carries the activation stamp storage holds (codex round 49).
     expect(res.body.activatedAt).toBeTypeOf("string")
-    expect((await ctx.deps.storage.getDeployment(res.body.id as string))?.activatedAt).toBe(res.body.activatedAt)
+    expect((await ctx.deps.storage.getBuild(res.body.id as string))?.activatedAt).toBe(res.body.activatedAt)
 
     const updated = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(updated.body.activeDeploymentId).toBe(res.body.id)
+    expect(updated.body.activeBuildId).toBe(res.body.id)
 
     const page = await request(ctx.app).get("/p/acme/").expect(200)
     expect(page.text).toContain("<h1>hello</h1>")
@@ -312,7 +312,7 @@ describe("deployments API", () => {
       github: testGithubRuntime(),
     }
     const listeners = createTestPrototypeListeners(listenerDeps)
-    const close = vi.spyOn(listeners, "closeForDeployment")
+    const close = vi.spyOn(listeners, "closeForBuild")
     stable.use(createApp({ ...listenerDeps, prototypeListeners: listeners }))
     const local = { app: stable.app, deps: listenerDeps }
     const project = await createProject(local.app)
@@ -342,7 +342,7 @@ describe("deployments API", () => {
     const list = await request(local.app)
       .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments.map((d: { id: string }) => d.id)).toContain(ids[0])
+    expect(list.body.builds.map((d: { id: string }) => d.id)).toContain(ids[0])
 
     // The 4 before the active one, and the active one itself, are retained.
     for (const id of ids.slice(1)) {
@@ -393,9 +393,9 @@ describe("deployments API", () => {
     // survive and the oldest is pruned.
     const older: string[] = []
     for (let i = 0; i < 3; i++) {
-      const d = await deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
+      const d = await deps.storage.createBuild({ projectId: project.id, status: "deployed" })
       // Builds that went live: stamped as activation stamps them (codex round 59).
-      await deps.storage.updateDeployment(d.id, {
+      await deps.storage.updateBuild(d.id, {
         serve: "server",
         serverStart: ["node", "x.js"],
         activatedAt: "2026-09-12T00:00:00.000Z",
@@ -590,10 +590,10 @@ describe("deployments API", () => {
     const list = await request(ctx.app)
       .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments[0].status).toBe("failed")
+    expect(list.body.builds[0].status).toBe("failed")
 
     const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(project2.body.activeDeploymentId).toBeNull()
+    expect(project2.body.activeBuildId).toBeNull()
   })
 
   it("rejects a corrupt archive", async () => {
@@ -619,8 +619,8 @@ describe("deployments API", () => {
     const res = await request(ctx.app)
       .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(res.body.deployments).toHaveLength(2)
-    expect(res.body.deployments.every((d: { status: string }) => d.status === "deployed")).toBe(true)
+    expect(res.body.builds).toHaveLength(2)
+    expect(res.body.builds.every((d: { status: string }) => d.status === "deployed")).toBe(true)
   })
 
   it(
@@ -646,10 +646,10 @@ describe("deployments API", () => {
       const list = await request(ctx.app)
         .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
-      expect(list.body.deployments[0].status).toBe("failed")
+      expect(list.body.builds[0].status).toBe("failed")
 
       const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-      expect(project2.body.activeDeploymentId).toBeNull()
+      expect(project2.body.activeBuildId).toBeNull()
     },
     // Generating + gzipping a 205 MiB fixture is legitimately slower than
     // vitest's default per-test timeout.
@@ -678,10 +678,10 @@ describe("deployments API", () => {
       const list = await request(ctx.app)
         .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
-      expect(list.body.deployments[0].status).toBe("failed")
+      expect(list.body.builds[0].status).toBe("failed")
 
       const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-      expect(project2.body.activeDeploymentId).toBeNull()
+      expect(project2.body.activeBuildId).toBeNull()
     },
     30_000,
   )
@@ -728,20 +728,20 @@ describe("deployments API", () => {
       .expect(400)
 
     expect(res.body.error).toMatch(/simulated disk failure/i)
-    const deploymentId = res.body.deploymentId as string
+    const buildId = res.body.buildId as string
 
     const list = await request(app)
       .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments[0].status).toBe("failed")
+    expect(list.body.builds[0].status).toBe("failed")
 
     const project2 = await request(app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(project2.body.activeDeploymentId).toBeNull()
+    expect(project2.body.activeBuildId).toBeNull()
 
     // The first file's put() succeeded before the second failed — assert
     // fail()'s cleanup removed it instead of leaving it orphaned on disk.
-    expect(await assets.get(deploymentId, "index.html")).toBeNull()
-    expect(await assets.get(deploymentId, "assets/app.js")).toBeNull()
+    expect(await assets.get(buildId, "index.html")).toBeNull()
+    expect(await assets.get(buildId, "assets/app.js")).toBeNull()
   })
 
   it("responds exactly once when fail() itself throws while marking a bad bundle failed", async () => {
@@ -1011,8 +1011,8 @@ describe("deployments API", () => {
       })
       const outsiderName = sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))
       const outsiderCookie = `${outsiderName}=${signSessionId(authedConfig.sessionSecret, outsiderSession.id)}`
-      const dep = await storage.createDeployment({ projectId: project.id })
-      await storage.updateDeployment(dep.id, {
+      const dep = await storage.createBuild({ projectId: project.id })
+      await storage.updateBuild(dep.id, {
         status: "deployed",
         buildLog: "Installing dependencies\nNPM_TOKEN=super-secret npm ci\n",
       })
@@ -1031,12 +1031,12 @@ describe("deployments API", () => {
         .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", outsiderCookie)
       expect(asOutsider.status).toBe(200)
-      expect(asOutsider.body.deployments).toHaveLength(1)
+      expect(asOutsider.body.builds).toHaveLength(1)
       // The deployment itself (status, id, createdAt) is visible...
-      expect(asOutsider.body.deployments[0].id).toBe(dep.id)
-      expect(asOutsider.body.deployments[0].status).toBe("deployed")
+      expect(asOutsider.body.builds[0].id).toBe(dep.id)
+      expect(asOutsider.body.builds[0].status).toBe("deployed")
       // ...but buildLog is omitted entirely, not blanked, for a viewer.
-      expect(asOutsider.body.deployments[0]).not.toHaveProperty("buildLog")
+      expect(asOutsider.body.builds[0]).not.toHaveProperty("buildLog")
 
       // An EDITOR holding NO membership row sees the real content.
       const memberSession = await storage.createSession({
@@ -1048,7 +1048,7 @@ describe("deployments API", () => {
       const asMember = await request(openApp)
         .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", memberCookie)
-      expect(asMember.body.deployments[0].buildLog).toContain("Installing dependencies")
+      expect(asMember.body.builds[0].buildLog).toContain("Installing dependencies")
     })
 
     // MOD-122 S0. The reason is written for the people who can fix it, and the
@@ -1071,12 +1071,12 @@ describe("deployments API", () => {
         })
         return `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`
       }
-      const dep = await storage.createDeployment({
+      const dep = await storage.createBuild({
         projectId: project.id,
         status: "building",
         startedByUserId: "u-starter",
       })
-      await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
+      await storage.failBuild(dep.id, { reason: "Install failed", notify: false })
       stable.use(
         createApp({
           storage,
@@ -1089,7 +1089,7 @@ describe("deployments API", () => {
       const list = async (cookie?: string) => {
         const pending = request(stable.app).get(`/api/v1/projects/${project.id}/builds`)
         const res = await (cookie ? pending.set("Cookie", cookie) : pending).expect(200)
-        return res.body.deployments[0]
+        return res.body.builds[0]
       }
 
       for (const row of [await list(), await list(await cookieFor("viewer"))]) {
@@ -1157,7 +1157,7 @@ describe("deployments API", () => {
         const { storage, editor, onBuilds, upload } = await uploader()
         const bad = await upload(BAD)
         expect(bad.status).toBe(400)
-        expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
+        expect(await storage.getBuild(bad.body.buildId)).toMatchObject({
           status: "failed",
           startedByUserId: editor.id,
           failureReason: bad.body.error,
@@ -1165,7 +1165,7 @@ describe("deployments API", () => {
         })
         expect(onBuilds).toHaveBeenCalledTimes(1)
         expect(await storage.listPendingNotifications(10)).toMatchObject([
-          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+          { kind: "deployment-failed", buildId: bad.body.buildId },
         ])
       })
 
@@ -1182,9 +1182,9 @@ describe("deployments API", () => {
         })
         const bad = await upload(BAD, { Authorization: `Bearer ${token}` })
         expect(bad.status).toBe(400)
-        expect((await storage.getDeployment(bad.body.deploymentId))?.startedByUserId).toBe(editor.id)
+        expect((await storage.getBuild(bad.body.buildId))?.startedByUserId).toBe(editor.id)
         expect(await storage.listPendingNotifications(10)).toMatchObject([
-          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+          { kind: "deployment-failed", buildId: bad.body.buildId },
         ])
       })
 
@@ -1198,7 +1198,7 @@ describe("deployments API", () => {
         const { storage, editor, onBuilds, upload } = await uploader()
         const good = await upload({ "index.html": "<body>hi</body>" })
         expect(good.status).toBe(201)
-        expect(await storage.getDeployment(good.body.id)).toMatchObject({
+        expect(await storage.getBuild(good.body.id)).toMatchObject({
           status: "deployed",
           startedByUserId: editor.id,
           failureReason: null,

@@ -2,10 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 import { branchHref } from "../../server/branches/link"
-import type { LaptopState } from "../../server/drafts/service"
+import type { LocalState } from "../../server/drafts/service"
 import { useRouterReplace } from "./use-router-refresh"
 
-/** A page that went along with the laptop. */
+/** A page that went along with the local computer. */
 interface Move {
   from: { branch: string; href: string }
   to: string
@@ -20,7 +20,7 @@ interface Seen {
 }
 
 /** A change that this page didn't go to, because a comment was open. */
-type Missed = NonNullable<LaptopState["changed"]>
+type Missed = NonNullable<LocalState["changed"]>
 
 /** The page of a branch. The project's own page has none. */
 interface Place {
@@ -54,7 +54,7 @@ interface Memory {
 type Closed = Readonly<Record<string, string>>
 
 const Context = createContext<Memory | null>(null)
-const CLOSED = "desde:laptop-notes-closed"
+const CLOSED = "desde:local-notes-closed"
 
 /** Storage can be blocked. The note then comes back after a reload. */
 function readClosed(): Closed {
@@ -113,34 +113,34 @@ function useMemory(): Memory {
  * reads only what changes in a line it already knows, and the note itself is
  * new on every page.
  */
-export function FollowLaptopProvider({ children }: { children: ReactNode }) {
+export function FollowLocalProvider({ children }: { children: ReactNode }) {
   const memory = useMemory()
   return (
     <Context value={memory}>
       {children}
-      <div role="status" aria-live="polite" className="sr-only" data-testid="laptop-announcement">
+      <div role="status" aria-live="polite" className="sr-only" data-testid="local-announcement">
         {memory.announced}
       </div>
     </Context>
   )
 }
 
-export interface LaptopLine {
+export interface LocalLine {
   text: string
   link: { href: string; label: string }
   close(): void
 }
 
-/** The laptop's last change, if this page doesn't know of it yet and shows another branch. */
-function changeElsewhere(seen: Seen | null, laptop: LaptopState | null): LaptopState["changed"] {
-  const changed = laptop?.changed ?? null
-  return seen !== null && changed !== null && changed.at > seen.at && changed.branch !== laptop?.page ? changed : null
+/** The local computer's last change, if this page doesn't know of it yet and shows another branch. */
+function changeElsewhere(seen: Seen | null, local: LocalState | null): LocalState["changed"] {
+  const changed = local?.changed ?? null
+  return seen !== null && changed !== null && changed.at > seen.at && changed.branch !== local?.page ? changed : null
 }
 
 /**
- * Takes an open page to the branch where its reader's laptop changes something,
+ * Takes an open page to the branch where its reader's computer changes something,
  * whichever branch it shows, and gives the line that says so (decision 41). A
- * page that was loaded on another branch than the laptop's gets a line too.
+ * page that was loaded on another branch than the local computer's gets a line too.
  *
  * The server says where the last change was, and when. So a page goes along
  * once for each change, and a page the reader went back to stays until the next.
@@ -148,12 +148,12 @@ function changeElsewhere(seen: Seen | null, laptop: LaptopState | null): LaptopS
  * An open comment cancels that, because a half-written one is only in the page.
  * The page stays, also once the comment is closed, and the line has the link.
  */
-export function useFollowLaptop(
+export function useFollowLocal(
   slug: string,
   branch: string | undefined,
-  laptop: LaptopState | null,
+  local: LocalState | null,
   isCommentOpen: boolean,
-): LaptopLine | null {
+): LocalLine | null {
   const alone = useMemory()
   const { lastSeen, lastPlace, move, setMove, missed, setMissed, isPicked, setIsPicked, closed, setClosed, setAnnounced } =
     useContext(Context) ?? alone
@@ -172,11 +172,11 @@ export function useFollowLaptop(
   }, [slug, branch, lastPlace, move, setMove, setMissed, setIsPicked])
 
   useEffect(() => {
-    if (laptop === null) return
-    const { page, changed, since } = laptop
+    if (local === null) return
+    const { page, changed, since } = local
     const last = lastSeen.read()
     const before = last?.slug === slug ? last : null
-    const next = changeElsewhere(before, laptop)
+    const next = changeElsewhere(before, local)
     lastSeen.write({ slug, since, at: Math.max(changed?.at ?? 0, before?.at ?? 0) })
     // A page that was just loaded shows what was asked for.
     if (before === null) return
@@ -191,34 +191,34 @@ export function useFollowLaptop(
     const href = branch === undefined ? `/projects/${encodeURIComponent(slug)}` : branchHref(slug, branch)
     setMove({ from: { branch: page, href }, to: next.branch })
     replace(branchHref(slug, next.branch))
-  }, [slug, branch, laptop, isCommentOpen, lastSeen, setMove, setMissed, setIsPicked, replace])
+  }, [slug, branch, local, isCommentOpen, lastSeen, setMove, setMissed, setIsPicked, replace])
 
   useEffect(() => {
-    if (laptop !== null && closedOn !== null && closedOn !== laptop.page) setClosed(slug, null)
-  }, [slug, laptop, closedOn, setClosed])
+    if (local !== null && closedOn !== null && closedOn !== local.page) setClosed(slug, null)
+  }, [slug, local, closedOn, setClosed])
 
-  let line: LaptopLine | null = null
-  if (laptop !== null && missed !== null && laptop.changed?.at === missed.at) {
+  let line: LocalLine | null = null
+  if (local !== null && missed !== null && local.changed?.at === missed.at) {
     line = {
-      text: `Your laptop is working on branch ${missed.branch}.`,
+      text: `Your computer is working on branch ${missed.branch}.`,
       link: { href: branchHref(slug, missed.branch), label: `Open ${missed.branch}` },
       close: () => {
         setMissed(null)
         // Or the line below would take its place.
-        setClosed(slug, laptop.page)
+        setClosed(slug, local.page)
       },
     }
   } else if (move !== null && branch === move.to) {
     line = {
-      text: `Your laptop is working on branch ${move.to}, so this page opened it.`,
+      text: `Your computer is working on branch ${move.to}, so this page opened it.`,
       link: { href: move.from.href, label: `Back to ${move.from.branch}` },
       close: () => setMove(null),
     }
-  } else if (laptop !== null && !laptop.isCheckedOut && !isPicked && move === null && closedOn !== laptop.page) {
+  } else if (local !== null && !local.isCheckedOut && !isPicked && move === null && closedOn !== local.page) {
     line = {
-      text: `Your laptop is on branch ${laptop.on}.`,
-      link: { href: branchHref(slug, laptop.on), label: `Open ${laptop.on}` },
-      close: () => setClosed(slug, laptop.page),
+      text: `Your computer is on branch ${local.on}.`,
+      link: { href: branchHref(slug, local.on), label: `Open ${local.on}` },
+      close: () => setClosed(slug, local.page),
     }
   }
   const text = line?.text ?? ""

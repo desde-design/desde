@@ -40,37 +40,37 @@ export interface FrameKeyState {
   /** The generation this frame follows, or null before any server body was seen. */
   generation: number | null
   /** The deployment this frame follows, or null before any body named one. */
-  deployment: string | null
+  build: string | null
 }
 
-export const INITIAL_FRAME_KEY: FrameKeyState = { key: "static", generation: null, deployment: null }
+export const INITIAL_FRAME_KEY: FrameKeyState = { key: "static", generation: null, build: null }
 
 export function nextFrameKey(
   previous: FrameKeyState,
   serve: "static" | "server" | undefined,
   status: ProcessStatus | undefined,
-  deploymentId?: string | null,
+  buildId?: string | null,
 ): FrameKeyState {
-  const deployment = deploymentId ?? null
+  const build = buildId ?? null
   const server = serve === "server" && !!status && "generation" in status
 
-  if (deployment !== null && previous.deployment !== null && deployment !== previous.deployment) {
+  if (build !== null && previous.build !== null && build !== previous.build) {
     // A build the frame has never loaded. The key carries the deployment id so
     // it cannot collide with anything the generation rules below produce, and
     // the generation it is paired with is the NEW deployment's, not the one
     // this frame had been counting from.
     const generation = server ? status.generation : null
     return {
-      key: generation === null ? `${deployment}#static` : `${deployment}#${generation}`,
+      key: generation === null ? `${build}#static` : `${build}#${generation}`,
       generation,
-      deployment,
+      build,
     }
   }
 
   // Same deployment (or a body that named none): record the deployment on the
   // first body that does name one, and leave the key to the rules below.
-  const followed = previous.deployment ?? deployment
-  const kept = followed === previous.deployment ? previous : { ...previous, deployment: followed }
+  const followed = previous.build ?? build
+  const kept = followed === previous.build ? previous : { ...previous, build: followed }
 
   if (!server) {
     // A `stopped` body (the idle reaper, an eviction) keeps the key AND
@@ -84,19 +84,19 @@ export function nextFrameKey(
   if (status.state === "crashed") {
     if (!status.retryable) return kept
     const next = status.generation + 1
-    return previous.key === next ? kept : { key: next, generation: next, deployment: followed }
+    return previous.key === next ? kept : { key: next, generation: next, build: followed }
   }
   if (previous.generation === null) {
-    return { key: previous.key, generation: status.generation, deployment: followed }
+    return { key: previous.key, generation: status.generation, build: followed }
   }
   if (status.generation > previous.generation) {
-    return { key: status.generation, generation: status.generation, deployment: followed }
+    return { key: status.generation, generation: status.generation, build: followed }
   }
   return kept
 }
 
-/** The same answer for a working version, which `nextVersionFrameKey` keeps. */
-export interface VersionFrameKeyState {
+/** The same answer for a working version, which `nextDraftFrameKey` keeps. */
+export interface DraftFrameKeyState {
   key: BridgeGeneration
   /** When the server behind this frame started, `DOWN` when there was none, or null before any was seen. */
   since: string | null
@@ -104,7 +104,7 @@ export interface VersionFrameKeyState {
   retrying: boolean
 }
 
-export const INITIAL_VERSION_FRAME_KEY: VersionFrameKeyState = { key: "static", since: null, retrying: false }
+export const INITIAL_DRAFT_FRAME_KEY: DraftFrameKeyState = { key: "static", since: null, retrying: false }
 
 const DOWN = "down"
 
@@ -123,11 +123,11 @@ const DOWN = "down"
  * So does one that begins to wait for memory while the frame still shows old
  * work. What loads says that it waits, and goes on to the version by itself.
  */
-export function nextVersionFrameKey(
-  previous: VersionFrameKeyState,
+export function nextDraftFrameKey(
+  previous: DraftFrameKeyState,
   status: ProcessStatus | undefined,
   waitingForMemory = false,
-): VersionFrameKeyState {
+): DraftFrameKeyState {
   if (waitingForMemory) {
     if (previous.since === null || previous.retrying) return previous
     return { ...previous, key: `${previous.since}#waiting`, retrying: true }
@@ -148,6 +148,6 @@ export function nextVersionFrameKey(
  * That page answers a request of the frame's own. In every other case the
  * frame still holds what it had: an older copy, or why the version stopped.
  */
-export function saysStarting(state: VersionFrameKeyState): boolean {
+export function saysStarting(state: DraftFrameKeyState): boolean {
   return state.since === null || state.retrying
 }

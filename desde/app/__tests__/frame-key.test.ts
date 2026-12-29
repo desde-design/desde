@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
 import {
   INITIAL_FRAME_KEY,
-  INITIAL_VERSION_FRAME_KEY,
+  INITIAL_DRAFT_FRAME_KEY,
   nextFrameKey,
-  nextVersionFrameKey,
+  nextDraftFrameKey,
   saysStarting,
   type FrameKeyState,
 } from "../projects/frame-key"
@@ -29,12 +29,12 @@ const stopped: ProcessStatus = { state: "stopped" }
 function run(
   states: ProcessStatus[],
   from: FrameKeyState = INITIAL_FRAME_KEY,
-  deploymentId?: string,
+  buildId?: string,
 ): FrameKeyState[] {
   const out: FrameKeyState[] = []
   let current = from
   for (const s of states) {
-    current = nextFrameKey(current, "server", s, deploymentId)
+    current = nextFrameKey(current, "server", s, buildId)
     out.push(current)
   }
   return out
@@ -45,7 +45,7 @@ describe("nextFrameKey", () => {
     expect(nextFrameKey(INITIAL_FRAME_KEY, "server", running(3))).toEqual({
       key: "static",
       generation: 3,
-      deployment: null,
+      build: null,
     })
   })
   it("keeps the key through a cold start the frame itself asked for", () => {
@@ -89,30 +89,30 @@ describe("nextFrameKey", () => {
  * asks for the new build at all.
  */
 describe("nextFrameKey — following the deployment", () => {
-  const followingDeploymentOne: FrameKeyState = { key: "static", generation: 1, deployment: "dep-1" }
+  const followingBuildOne: FrameKeyState = { key: "static", generation: 1, build: "dep-1" }
 
   it("records the first deployment it sees without changing the key", () => {
-    expect(nextFrameKey(INITIAL_FRAME_KEY, "server", running(1), "dep-1")).toEqual(followingDeploymentOne)
+    expect(nextFrameKey(INITIAL_FRAME_KEY, "server", running(1), "dep-1")).toEqual(followingBuildOne)
   })
 
   it("changes the key when a new deployment reports the same generation", () => {
-    expect(nextFrameKey(followingDeploymentOne, "server", running(1), "dep-2")).toEqual({
+    expect(nextFrameKey(followingBuildOne, "server", running(1), "dep-2")).toEqual({
       key: "dep-2#1",
       generation: 1,
-      deployment: "dep-2",
+      build: "dep-2",
     })
   })
 
   it("keeps the new deployment's key for every later body of that deployment", () => {
-    const changed = nextFrameKey(followingDeploymentOne, "server", running(1), "dep-2")
+    const changed = nextFrameKey(followingBuildOne, "server", running(1), "dep-2")
     expect(nextFrameKey(changed, "server", running(1), "dep-2")).toBe(changed)
     expect(nextFrameKey(changed, "server", starting(1), "dep-2")).toBe(changed)
   })
 
   it("keys a static deployment on its id alone, so a static rebuild remounts once", () => {
-    const staticOne: FrameKeyState = { key: "static", generation: null, deployment: "dep-1" }
+    const staticOne: FrameKeyState = { key: "static", generation: null, build: "dep-1" }
     const rebuilt = nextFrameKey(staticOne, "static", undefined, "dep-2")
-    expect(rebuilt).toEqual({ key: "dep-2#static", generation: null, deployment: "dep-2" })
+    expect(rebuilt).toEqual({ key: "dep-2#static", generation: null, build: "dep-2" })
     expect(nextFrameKey(rebuilt, "static", undefined, "dep-2")).toBe(rebuilt)
   })
 
@@ -122,9 +122,9 @@ describe("nextFrameKey — following the deployment", () => {
    * under it would not remount at all.
    */
   it("resets the followed generation to the new deployment's own", () => {
-    const late: FrameKeyState = { key: 5, generation: 5, deployment: "dep-1" }
+    const late: FrameKeyState = { key: 5, generation: 5, build: "dep-1" }
     const moved = nextFrameKey(late, "server", running(1), "dep-2")
-    expect(moved).toEqual({ key: "dep-2#1", generation: 1, deployment: "dep-2" })
+    expect(moved).toEqual({ key: "dep-2#1", generation: 1, build: "dep-2" })
     expect(nextFrameKey(moved, "server", running(2), "dep-2").key).toBe(2)
   })
 
@@ -136,7 +136,7 @@ describe("nextFrameKey — following the deployment", () => {
   })
 
   it("ignores a body that names no deployment at all", () => {
-    expect(nextFrameKey(followingDeploymentOne, "server", running(1))).toBe(followingDeploymentOne)
+    expect(nextFrameKey(followingBuildOne, "server", running(1))).toBe(followingBuildOne)
   })
 })
 
@@ -144,7 +144,7 @@ describe("saysStarting", () => {
   const running = (since: string): ProcessStatus => ({ state: "running", port: 4321, since, generation: 1 })
   const crash = (retryable: boolean): ProcessStatus => ({ state: "crashed", exitCode: 1, restarts: 1, reason: "", retryable, generation: 1 })
   const after = (...states: [ProcessStatus, waitingForMemory?: boolean][]) =>
-    saysStarting(states.reduce((state, [status, waits]) => nextVersionFrameKey(state, status, waits), INITIAL_VERSION_FRAME_KEY))
+    saysStarting(states.reduce((state, [status, waits]) => nextDraftFrameKey(state, status, waits), INITIAL_DRAFT_FRAME_KEY))
 
   it("is true for a frame that has never had a running prototype", () => {
     expect(after([starting(1)])).toBe(true)
@@ -164,11 +164,11 @@ describe("saysStarting", () => {
 })
 
 /** A working version is started again by a sync, so its page can't wait for a click in the frame. */
-describe("nextVersionFrameKey", () => {
+describe("nextDraftFrameKey", () => {
   const runningSince = (since: string, generation = 1): ProcessStatus => ({ state: "running", port: 4321, since, generation })
   const keys = (states: ProcessStatus[]) => {
-    let current = INITIAL_VERSION_FRAME_KEY
-    return states.map((state) => (current = nextVersionFrameKey(current, state)).key)
+    let current = INITIAL_DRAFT_FRAME_KEY
+    return states.map((state) => (current = nextDraftFrameKey(current, state)).key)
   }
 
   it("keeps the key through the start the frame itself asked for", () => {
@@ -201,8 +201,8 @@ describe("nextVersionFrameKey", () => {
     expect(all.at(-1)).toBe("b")
   })
   it("loads the page that says it waits for memory, once, and leaves the rest to that page", () => {
-    let current = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
-    const step = (state: ProcessStatus, waiting: boolean) => (current = nextVersionFrameKey(current, state, waiting)).key
+    let current = nextDraftFrameKey(INITIAL_DRAFT_FRAME_KEY, runningSince("a"))
+    const step = (state: ProcessStatus, waiting: boolean) => (current = nextDraftFrameKey(current, state, waiting)).key
     expect(step(stopped, false)).toBe("static")
     const waits = step(stopped, true)
     expect(waits).not.toBe("static")
@@ -210,12 +210,12 @@ describe("nextVersionFrameKey", () => {
     expect(step(runningSince("c", 4), false)).toBe("c")
   })
   it("keeps the frame whose own first request waits for memory", () => {
-    expect(nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, stopped, true)).toBe(INITIAL_VERSION_FRAME_KEY)
+    expect(nextDraftFrameKey(INITIAL_DRAFT_FRAME_KEY, stopped, true)).toBe(INITIAL_DRAFT_FRAME_KEY)
   })
   it("keeps the same state when there is nothing to change", () => {
-    const state = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
-    expect(nextVersionFrameKey(state, runningSince("a"))).toBe(state)
-    expect(nextVersionFrameKey(state, stopped)).toBe(state)
-    expect(nextVersionFrameKey(state, undefined)).toBe(state)
+    const state = nextDraftFrameKey(INITIAL_DRAFT_FRAME_KEY, runningSince("a"))
+    expect(nextDraftFrameKey(state, runningSince("a"))).toBe(state)
+    expect(nextDraftFrameKey(state, stopped)).toBe(state)
+    expect(nextDraftFrameKey(state, undefined)).toBe(state)
   })
 })
