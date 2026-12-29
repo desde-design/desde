@@ -10,7 +10,7 @@ name: Viewer image
 #   push to main       -> :main and :sha-<short>   (the edge of development)
 #   tag v*             -> :<version> and :latest    (a release)
 #
-# The demo viewer at demo.desde.design pulls :latest. See viewer/README.md
+# The demo viewer at demo.desde.design pulls :latest. See desde/README.md
 # for the docker run command a self-hoster uses.
 
 on:
@@ -54,7 +54,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          file: viewer/Dockerfile
+          file: desde/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

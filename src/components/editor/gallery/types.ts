@@ -2,7 +2,7 @@
  * The Editor catalog's types.
  *
  * They live one level up, in `@/components/gallery/types`, because the Viewer
- * has a catalog too (`viewer/gallery/`) and two catalogs with independently
+ * has a catalog too (`desde/gallery/`) and two catalogs with independently
  * drifting shapes could not share the controller that drives both pickers.
  *
  * This module stays as the re-export the ~30 fixtures under `./fixtures/`

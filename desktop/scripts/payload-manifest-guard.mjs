@@ -414,7 +414,7 @@ function checkFreshnessByCommitFallback(manifestResult, current, options) {
  *   - `public/vendor/html2canvas.min.js` — likewise copied verbatim.
  *
  * NOT covered, BY DESIGN: everything else in the repo — docs/, tasks/,
- * viewer/, mcp-server/, desktop/ itself, root scratch files, an unrelated
+ * desde/, mcp-server/, desktop/ itself, root scratch files, an unrelated
  * submodule.
  *
  * This is a DIFFERENT, narrower question than

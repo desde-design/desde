@@ -51,7 +51,7 @@ boundaries:
   back to a wildcard target. That followed a real incident, where the old
   fail-open fallback let a cross-origin page read a prototype's design
   tokens and inspector data.
-- **Viewer access control** (`viewer/server/auth/authorize.ts`). This
+- **Viewer access control** (`desde/server/auth/authorize.ts`). This
   decides who can read or manage a project. A private project is meant to
   404 the same way for anyone who cannot see it, never a 403, because a 403
   would itself confirm the project exists.
@@ -60,7 +60,7 @@ boundaries:
   `editor-cli/src/server/resolve-editable-path.ts`). These stop a write
   request from landing outside the repository the Editor was pointed at,
   including through a symlink.
-- **Machine token handling** (`viewer/server/auth/machine-token.ts`).
+- **Machine token handling** (`desde/server/auth/machine-token.ts`).
   Machine tokens (`dsv_...`) are meant to be stored as a hash only. The raw
   token should never be logged or persisted anywhere after it is shown to
   the user once, at mint time.

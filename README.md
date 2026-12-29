@@ -33,14 +33,14 @@ Desde is in beta. Here are three ways in, depending on what you want to do.
 
   The [Viewer quickstart](https://desde.design/docs/quickstart/viewer) walks through
   signing in. The [deploy guide](https://desde.design/docs/viewer/deploy) sets it up for
-  a team. To run it from this checkout instead, see [viewer/README.md](viewer/README.md).
+  a team. To run it from this checkout instead, see [desde/README.md](desde/README.md).
 - **Contribute.** Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and the checks to
   run before a pull request. Read [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 | Surface | What it is | Install | From a checkout |
 |---|---|---|---|
 | **Editor** | A local app. Starts your prototype's own dev server (Vite, Next.js, Nuxt or React Router), injects the bridge, and edits source through a deterministic-first pipeline. | [Download for macOS](https://github.com/desde-design/desde-editor-releases/releases/latest/download/Desde-arm64.dmg) | `node editor-cli/bin/desde.mjs <repo-path>` |
-| **Viewer** | Self-hostable review app: one Node process, SQLite and local disk, invite-only sign-in. | The Docker image, with the command above | `cd viewer && npm run dev` |
+| **Viewer** | Self-hostable review app: one Node process, SQLite and local disk, invite-only sign-in. | The Docker image, with the command above | `cd desde && npm run dev` |
 
 ---
 
@@ -62,7 +62,7 @@ install:
 ```bash
 npm install
 npm --prefix editor-cli install
-npm --prefix viewer install
+npm --prefix desde install
 ```
 
 Then build the Editor's interface once. It is not committed, and the Editor refuses to
@@ -86,11 +86,11 @@ variables, but nothing loads a root `.env` file for you.
 The **Viewer** needs no configuration to run locally:
 
 ```bash
-cd viewer && npm run dev
+cd desde && npm run dev
 ```
 
 It seeds a demo project and prints a sign-in link. To configure it, copy
-`viewer/.env.example` to `viewer/.env.local`, set what you need, and run
+`desde/.env.example` to `desde/.env.local`, set what you need, and run
 `npm run dev:local` instead, which reads that file. `dev:local` stops at once with
 `.env.local: not found` if the file does not exist.
 
@@ -124,7 +124,7 @@ npm run test:smoke  # Playwright browser smoke (~6s, requires Chrome at /Applica
 For the Viewer, which `npm run verify` does not cover:
 
 ```bash
-cd viewer && npx vitest run && npx tsc --noEmit -p tsconfig.json
+cd desde && npx vitest run && npx tsc --noEmit -p tsconfig.json
 ```
 
 ### Run the Editor from this checkout

@@ -8,7 +8,7 @@ import type { ReactNode } from "react"
  * states that most need design attention are the ones hardest to summon. The
  * Editor's (`src/components/editor/gallery/`) holds its decision and failure
  * modals, each of which needs a specific ambiguity reproduced against a live
- * prototype. The Viewer's (`viewer/gallery/`) holds its screens, which
+ * prototype. The Viewer's (`desde/gallery/`) holds its screens, which
  * otherwise need a running server, a GitHub App, a real repository and a real
  * build before anyone can look at them.
  *

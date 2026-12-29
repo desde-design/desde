@@ -315,8 +315,8 @@ export function useEditorCommentBridge(
           // anything while reading like a placement that exists.
           //
           // Same rule as the viewer's `isRatio` in
-          // `viewer/server/api/comments-routes.ts`. Deliberately duplicated
-          // rather than shared: every import `viewer/server` takes from `src/`
+          // `desde/server/comments/routes.ts`. Deliberately duplicated
+          // rather than shared: every import `desde/server` takes from `src/`
           // today is `import type`, fully erased, and a four-line predicate is
           // not worth making that boundary a runtime one.
           ...(isPinRatio(payload.offsetRatioX) && isPinRatio(payload.offsetRatioY)

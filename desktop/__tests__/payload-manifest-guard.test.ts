@@ -522,8 +522,8 @@ describe("isPayloadInputsDirty", () => {
 
   it("F7: does NOT report dirty for an untracked directory modeling an unrelated dirty submodule (e.g. viewer/)", () => {
     repo = makeScratchRepo()
-    mkdirSync(join(repo, "viewer", "server"), { recursive: true })
-    writeFileSync(join(repo, "viewer", "server", "scratch.ts"), "export {}\n")
+    mkdirSync(join(repo, "desde", "server"), { recursive: true })
+    writeFileSync(join(repo, "desde", "server", "scratch.ts"), "export {}\n")
     expect(isPayloadInputsDirty(repo)).toBe(false)
   })
 

@@ -52,7 +52,7 @@ afterEach(() => {
 })
 
 describe("React mount-root helpers, against real React 19 fibers", () => {
-  it("case 1: function component with a single host root, three levels deep (App > Overview > Button), mirrors viewer/fixtures/demo-react", () => {
+  it("case 1: function component with a single host root, three levels deep (App > Overview > Button), mirrors desde/fixtures/demo-react", () => {
     function Button({ variant, children }: { variant: string; children: React.ReactNode }) {
       return <a className={`button button--${variant}`}>{children}</a>
     }

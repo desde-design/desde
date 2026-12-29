@@ -231,8 +231,8 @@ describe("computePayloadFingerprint", () => {
   it("F9/F7: does NOT change when a new file appears inside an unrelated directory modeling a dirty submodule (viewer/)", () => {
     repo = makeScratchTree()
     const before = computePayloadFingerprint(repo)
-    mkdirSync(join(repo, "viewer", "server"), { recursive: true })
-    writeFileSync(join(repo, "viewer", "server", "scratch.ts"), "export {}\n")
+    mkdirSync(join(repo, "desde", "server"), { recursive: true })
+    writeFileSync(join(repo, "desde", "server", "scratch.ts"), "export {}\n")
     const after = computePayloadFingerprint(repo)
     expect(after).toBe(before)
   })

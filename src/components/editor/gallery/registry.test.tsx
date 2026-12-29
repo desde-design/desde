@@ -112,7 +112,7 @@ describe("SURFACE_REGISTRY", () => {
       it was this repo's other two suites running at the same time, which is
       routine when concurrent sessions share the checkout. At 30s this test
       fails there; at 60s it has room. 60s also matches the Viewer's identical
-      sweep (`viewer/gallery/registry.test.tsx`), which has had that budget
+      sweep (`desde/gallery/registry.test.tsx`), which has had that budget
       all along.
 
       This is a growing cost, not a fixed one. It scales with the number of

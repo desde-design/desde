@@ -8,7 +8,7 @@
     "ai-gateway-prototype/**",
     ".playwright-mcp/**",
     "src/hooks/useColorTheme.ts",
-    "viewer/gallery/harness/shims/next-link.tsx",
+    "desde/gallery/harness/shims/next-link.tsx",
     "scripts/**"
   ],
   "ignoreDependencies": [
@@ -56,7 +56,7 @@
         "self-host/**"
       ]
     },
-    "viewer": {
+    "desde": {
       "entry": [
         "server/index.ts",
         "runner/main.ts",

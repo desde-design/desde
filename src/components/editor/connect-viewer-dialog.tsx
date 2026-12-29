@@ -323,7 +323,7 @@ export function ConnectViewerDialog({
               first control.
 
               The write-scope sentence earns its place because the viewer's own
-              token form (`viewer/app/settings/tokens-panel.tsx`) ticks `read`
+              token form (`desde/app/settings/tokens-panel.tsx`) ticks `read`
               by default and leaves `write` unticked, so the path of least
               resistance produces a token that cannot post a comment.
 

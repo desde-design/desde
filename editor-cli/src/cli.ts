@@ -623,7 +623,7 @@ async function tryOpenBrowser(url: string): Promise<boolean> {
     // convenience feature.
     //
     // Found by a codex review of the viewer's copy of this same shape
-    // (`viewer/server/open-browser.ts`), which was written from this one.
+    // (`desde/server/open-browser.ts`), which was written from this one.
     // The regression test lives there, since this file has no unit suite.
     child.on("error", () => {
       // A machine with no opener is not a boot failure. The URL is on screen.

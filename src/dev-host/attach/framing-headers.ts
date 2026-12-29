@@ -21,7 +21,7 @@ import type { OutgoingHttpHeader, OutgoingHttpHeaders, ServerResponse } from "no
  * sends neither header unless the project asks for it (Vite, the Editor's
  * default host, does not), so this is the framing posture most prototypes
  * already have in the Editor. The Viewer makes the same call for its proxied
- * server prototypes (`viewer/server/serve/proxy-to-process.ts`,
+ * server prototypes (`desde/server/serve/proxy-to-process.ts`,
  * `DROP_RESPONSE`).
  *
  * `Content-Security-Policy-Report-Only` is left alone. It never blocks.

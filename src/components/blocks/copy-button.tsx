@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils"
  * Copy a string to the clipboard, and say so.
  *
  * Extracted 2026-08-28 from three hand-assembled copies of the same button —
- * the one-time token in `viewer/app/settings/tokens-panel.tsx`, and the invite
- * link and the sign-in link in `viewer/app/settings/members-panel.tsx`. Each
+ * the one-time token in `desde/app/settings/tokens-panel.tsx`, and the invite
+ * link and the sign-in link in `desde/app/settings/members-panel.tsx`. Each
  * carried its own `copyOk` state, its own `handleCopy` callback, and its own
  * `<Copy />{copyOk ? "Copied" : "Copy"}` label. Three is past the promotion
  * rule's threshold of two.

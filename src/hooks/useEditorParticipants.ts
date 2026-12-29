@@ -25,7 +25,7 @@
 import { useEffect, useState } from "react"
 import type { MentionParticipant } from "@/components/annotations/mention-encoding"
 
-/** The wire shape of `ParticipantView` (`viewer/server/api/participants-routes.ts`). */
+/** The wire shape of `ParticipantView` (`desde/server/access/participant-routes.ts`). */
 function isParticipant(v: unknown): v is MentionParticipant {
   if (typeof v !== "object" || v === null) return false
   const p = v as Record<string, unknown>
