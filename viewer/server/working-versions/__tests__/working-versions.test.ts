@@ -1450,7 +1450,10 @@ describe("working versions", () => {
 
     it("lists the pushed branches for a person with only the public link, without anything about unpushed work", async () => {
       await counted(mo.id, mo.sync)
-      await storage.createDeployment({ projectId: project.id, branch: "pushed" })
+      // As on GitHub: the server looks there, forgets a branch that is gone, and builds a commit without a build.
+      await git(mo.repo, ["push", "-q", String(onGithub), "HEAD:refs/heads/pushed"])
+      const commitSha = (await git(mo.repo, ["rev-parse", "HEAD"])).trim()
+      await storage.createDeployment({ projectId: project.id, branch: "pushed", commitSha })
       await storage.addProjectBranch(project.id, "pushed")
       const path = `/projects/${project.id}/working-versions/stream`
       expect((await call("GET", `/api/v1${path}`)).status).toBe(404)
