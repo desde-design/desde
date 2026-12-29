@@ -88,7 +88,7 @@ interface ResolveDeps {
 const RESOLVE_TIMEOUT_MS = 5_000
 
 /**
- * Does the viewer accept this token? `/api/v1/me` is the cheapest
+ * Does the viewer accept this token? `/api/v1/auth/me` is the cheapest
  * authenticated endpoint, and the same one `viewer-probe.ts` uses at connect
  * time, so the two paths agree about what a usable credential is.
  */
@@ -100,7 +100,7 @@ async function checkCredential(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), RESOLVE_TIMEOUT_MS)
   try {
-    const res = await (fetchImpl ?? fetch)(`${origin}/api/v1/me`, {
+    const res = await (fetchImpl ?? fetch)(`${origin}/api/v1/auth/me`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
       signal: controller.signal,
     })

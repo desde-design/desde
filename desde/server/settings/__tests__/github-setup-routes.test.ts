@@ -353,23 +353,23 @@ describe("setup routes — GitHub App Manifest flow", () => {
 
   /** Starts the flow and returns the minted state plus the cookie header to send back. */
   async function startFlow(cookie: string): Promise<{ state: string; cookieHeader: string }> {
-    const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+    const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
     expect(res.status).toBe(200)
     const state = res.body.state as string
     return { state, cookieHeader: `${cookie}; viewer_setup_state=${encodeURIComponent(state)}` }
   }
 
-  // --- GET /setup/github/manifest -----------------------------------------
+  // --- GET /settings/github/manifest -----------------------------------------
 
-  describe("GET /setup/github/manifest", () => {
+  describe("GET /settings/github/manifest", () => {
     it("returns a manifest pointing every URL back at this deployment", async () => {
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(200)
       expect(res.body.manifest).toMatchObject({
         url: "http://localhost:3100",
-        redirect_url: "http://localhost:3100/api/v1/setup/github/callback",
+        redirect_url: "http://localhost:3100/api/v1/settings/github/callback",
         callback_urls: ["http://localhost:3100/api/v1/auth/github/callback"],
         // `true`, and this is load-bearing rather than incidental. GitHub
         // uses this one flag for both "who may install this App" and "who
@@ -391,7 +391,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // list". `emails` is what it wants. `contents` is what the build
       // runner clones with; nothing here is write.
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.default_permissions).toEqual({
         contents: "read",
         emails: "read",
@@ -408,7 +408,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
 
     it("omits hook_attributes and default_events for a localhost publicUrl", async () => {
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.hook_attributes).toBeUndefined()
       expect(res.body.manifest.default_events).toBeUndefined()
     })
@@ -416,7 +416,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("omits hook_attributes and default_events for a *.localhost publicUrl", async () => {
       rebuildWith({ VIEWER_PUBLIC_URL: "http://viewer.localhost:3100" })
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.hook_attributes).toBeUndefined()
       expect(res.body.manifest.default_events).toBeUndefined()
     })
@@ -428,21 +428,21 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // rejected manifest would break the zero-config first boot. See
       // buildAppManifest.
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.setup_url).toBeUndefined()
     })
 
     it("sets setup_url to the public URL on a non-loopback deployment, so installing the App returns the person here", async () => {
       rebuildWith({ VIEWER_PUBLIC_URL: "https://viewer.example.com" })
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.setup_url).toBe("https://viewer.example.com")
     })
 
     it("includes hook_attributes and default_events for a public, non-loopback publicUrl", async () => {
       rebuildWith({ VIEWER_PUBLIC_URL: "https://viewer.example.com" })
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.hook_attributes).toEqual({
         url: "https://viewer.example.com/api/v1/webhooks/github",
         active: true,
@@ -452,7 +452,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
 
     it("sets a single-use state cookie that matches the returned state", async () => {
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       const raw = findCookie(setCookies(res), "viewer_setup_state")
       expect(raw).not.toBeNull()
@@ -467,13 +467,13 @@ describe("setup routes — GitHub App Manifest flow", () => {
 
     it("marks the response uncacheable — it carries a per-request nonce", async () => {
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.headers["cache-control"]).toBe("private, no-store")
     })
 
     it("names the App after the deployment host", async () => {
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.name).toBe("Desde Viewer (localhost:3100)")
       expect((res.body.manifest.name as string).length).toBeLessThanOrEqual(34)
     })
@@ -483,7 +483,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
         VIEWER_PUBLIC_URL: "https://viewer.prototypes.a-very-long-company-name.example.com",
       })
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(200)
       const name = res.body.manifest.name as string
@@ -500,14 +500,14 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("409s when a GitHub App is already configured — never a silent second App", async () => {
       configureApp()
       const cookie = await signIn()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(409)
       expect(setCookies(res)).toHaveLength(0)
     })
 
     it("401s an anonymous caller, and tells it nothing about the deployment", async () => {
-      const res = await request(app).get("/api/v1/setup/github/manifest")
+      const res = await request(app).get("/api/v1/settings/github/manifest")
       expect(res.status).toBe(401)
       expect(res.body.manifest).toBeUndefined()
     })
@@ -519,7 +519,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // flow would install THEIR GitHub App as the whole deployment's
       // identity.
       const cookie = await signInAsReviewer()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(403)
       expect(res.body).toEqual({ error: "Only an admin of this viewer can set up the GitHub App." })
@@ -534,7 +534,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       for (const scopes of [["read"], ["read", "write"]] as MachineTokenScope[][]) {
         const bearer = await operatorPat(scopes)
         const res = await request(app)
-          .get("/api/v1/setup/github/manifest")
+          .get("/api/v1/settings/github/manifest")
           .set("Authorization", bearer)
         expect(res.status).toBe(403)
       }
@@ -543,7 +543,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("accepts the admin bearer — the README's operator credential", async () => {
       rebuildWith({ VIEWER_ADMIN_TOKEN: "operator-token" })
       const res = await request(app)
-        .get("/api/v1/setup/github/manifest")
+        .get("/api/v1/settings/github/manifest")
         .set("Authorization", "Bearer operator-token")
 
       expect(res.status).toBe(200)
@@ -559,7 +559,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
      */
     it("admits a signed-in ADMIN session", async () => {
       const cookie = await signInAsAdmin()
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(200)
       expect(res.body.manifest.name).toBe("Desde Viewer (localhost:3100)")
@@ -576,7 +576,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
         role: "editor",
       })
       const cookie = await sessionCookieFor(user.id)
-      const res = await request(app).get("/api/v1/setup/github/manifest").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
       expect(res.status).toBe(403)
       expect(res.body).toEqual({ error: "Only an admin of this viewer can set up the GitHub App." })
@@ -586,7 +586,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       for (const scopes of [["read"], ["read", "write"]] as MachineTokenScope[][]) {
         const bearer = await adminPat(scopes)
         const res = await request(app)
-          .get("/api/v1/setup/github/manifest")
+          .get("/api/v1/settings/github/manifest")
           .set("Authorization", bearer)
         expect(res.status).toBe(403)
       }
@@ -595,22 +595,22 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("is NOT reachable as a document — it is fetched by page JS", async () => {
       const cookie = await signIn()
       const res = await request(app)
-        .get("/api/v1/setup/github/manifest")
+        .get("/api/v1/settings/github/manifest")
         .set("Cookie", cookie)
         .set("Sec-Fetch-Dest", "document")
       expect(res.status).toBe(403)
     })
   })
 
-  // --- GET /setup/github/callback -----------------------------------------
+  // --- GET /settings/github/callback -----------------------------------------
 
-  describe("GET /setup/github/callback", () => {
+  describe("GET /settings/github/callback", () => {
     it("persists the App, reloads once, and sends the operator to install it", async () => {
       const cookie = await signIn()
       const { state, cookieHeader } = await startFlow(cookie)
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(302)
@@ -640,7 +640,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const cookie = await signIn()
       const next = "/?connect=p-1"
       const res0 = await request(app)
-        .get(`/api/v1/setup/github/manifest?next=${encodeURIComponent(next)}`)
+        .get(`/api/v1/settings/github/manifest?next=${encodeURIComponent(next)}`)
         .set("Cookie", cookie)
       expect(res0.status).toBe(200)
       // The path rides its own cookie, minted alongside the state.
@@ -648,7 +648,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const state = res0.body.state as string
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
         .set(
           "Cookie",
           `${cookie}; viewer_setup_state=${encodeURIComponent(state)}; viewer_setup_return=${encodeURIComponent(next)}`,
@@ -663,7 +663,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("refuses a cross-origin `next`: the return cookie is cleared, and even a forged cookie cannot move the redirect off this origin", async () => {
       const cookie = await signIn()
       const res0 = await request(app)
-        .get(`/api/v1/setup/github/manifest?next=${encodeURIComponent("https://evil.example/")}`)
+        .get(`/api/v1/settings/github/manifest?next=${encodeURIComponent("https://evil.example/")}`)
         .set("Cookie", cookie)
       expect(res0.status).toBe(200)
       // A refused `next` clears the return cookie rather than storing it.
@@ -674,7 +674,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // callback, so a hostile value planted directly in the cookie still
       // degrades to the default install-page redirect.
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
         .set(
           "Cookie",
           `${cookie}; viewer_setup_state=${encodeURIComponent(state)}; viewer_setup_return=${encodeURIComponent("https://evil.example/")}`,
@@ -693,7 +693,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const { state, cookieHeader } = await startFlow(cookie)
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(302)
@@ -704,7 +704,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const cookie = await signIn()
       const { state, cookieHeader } = await startFlow(cookie)
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(findCookie(setCookies(res), "viewer_setup_state")).toContain("Max-Age=0")
@@ -715,7 +715,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const { cookieHeader } = await startFlow(cookie)
 
       const res = await request(app)
-        .get("/api/v1/setup/github/callback?code=c&state=not-the-one")
+        .get("/api/v1/settings/github/callback?code=c&state=not-the-one")
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(400)
@@ -729,7 +729,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const cookie = await signIn()
       const { state } = await startFlow(cookie)
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookie)
 
       expect(res.status).toBe(400)
@@ -741,7 +741,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const cookie = await signIn()
       const { state, cookieHeader } = await startFlow(cookie)
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(400)
@@ -758,7 +758,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {})
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(502)
@@ -784,7 +784,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {})
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(502)
@@ -804,7 +804,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {})
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(502)
@@ -820,7 +820,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const error = vi.spyOn(console, "error").mockImplementation(() => {})
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(502)
@@ -834,7 +834,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       configureApp()
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(409)
@@ -858,7 +858,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
 
       expect(res.status).toBe(409)
@@ -876,7 +876,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const reviewer = await signInAsReviewer()
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", `${reviewer}; viewer_setup_state=${encodeURIComponent(state)}`)
 
       expect(res.status).toBe(403)
@@ -898,12 +898,12 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // hand instead. See this route's doc comment.
       rebuildWith({ VIEWER_ADMIN_TOKEN: "operator-token" })
       const start = await request(app)
-        .get("/api/v1/setup/github/manifest")
+        .get("/api/v1/settings/github/manifest")
         .set("Authorization", "Bearer operator-token")
       const state = start.body.state as string
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Authorization", "Bearer operator-token")
         .set("Cookie", `viewer_setup_state=${encodeURIComponent(state)}`)
 
@@ -912,7 +912,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     })
 
     it("401s an anonymous caller, and still clears the state cookie", async () => {
-      const res = await request(app).get("/api/v1/setup/github/callback?code=c&state=s")
+      const res = await request(app).get("/api/v1/settings/github/callback?code=c&state=s")
 
       expect(res.status).toBe(401)
       expect(exchanged).toEqual([])
@@ -930,7 +930,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       const { state, cookieHeader } = await startFlow(cookie)
 
       const res = await request(app)
-        .get(`/api/v1/setup/github/callback?code=c&state=${encodeURIComponent(state)}`)
+        .get(`/api/v1/settings/github/callback?code=c&state=${encodeURIComponent(state)}`)
         .set("Cookie", cookieHeader)
         .set("Sec-Fetch-Dest", "document")
 

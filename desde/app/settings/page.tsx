@@ -36,7 +36,7 @@ import { CurrentUserBoundary } from "../current-user-boundary"
  * `CurrentUserBoundary` (viewer-membership, Fix wave M1 review) wraps the whole
  * surface so `AccountMenu` and every panel inside `SettingsNav` — including
  * the admin-only Members / Domain rules / Instance sections — share ONE
- * `GET /api/v1/me` fetch instead of firing one each.
+ * `GET /api/v1/auth/me` fetch instead of firing one each.
  */
 export default function SettingsPage() {
   return (

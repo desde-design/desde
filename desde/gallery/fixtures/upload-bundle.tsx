@@ -35,7 +35,7 @@ import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/ty
  */
 
 const PROJECT_ID = SAMPLE_PROJECT.id
-const DEPLOYMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/deployments`
+const DEPLOYMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/upload`
 
 function inDialog<T extends Element>(selector: string): T | null {
   return document.querySelector<T>(`[role="dialog"] ${selector}`)

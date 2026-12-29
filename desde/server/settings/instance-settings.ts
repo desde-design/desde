@@ -28,7 +28,7 @@
  * every adapter its own cache, and a `WeakMap` means a discarded storage takes
  * its entry with it.
  *
- * **Any writer that is NOT `PATCH /api/v1/instance/settings` must call
+ * **Any writer that is NOT `PATCH /api/v1/settings` must call
  * `invalidateInstanceSettingsCache(storage)` itself.** The route does (see
  * `users/routes.ts`, immediately after `setInstanceSetting`). A test that
  * pokes `storage.setInstanceSetting` directly is such a writer, and the tests
@@ -79,7 +79,7 @@ const cache = new WeakMap<SettingsStorage, CacheEntry>()
  * case is deliberate: absent means "never configured", which has a documented
  * default, whereas a present value that is neither `"true"` nor `"false"` means
  * the row was written by something other than this product and there is nothing
- * to infer from it. The only writer is `PATCH /api/v1/instance/settings`, which
+ * to infer from it. The only writer is `PATCH /api/v1/settings`, which
  * stores `String(boolean)`. `raw !== "false"` would read a corrupted row as ON,
  * which fails open on a security switch.
  */
@@ -108,7 +108,7 @@ async function getBooleanSetting(
  * Drops the cached settings for one storage adapter, so the next read goes
  * back to the database.
  *
- * Called by `PATCH /api/v1/instance/settings` right after the write. Takes the
+ * Called by `PATCH /api/v1/settings` right after the write. Takes the
  * storage rather than clearing everything, for the same reason the cache is
  * keyed by it: one adapter's write says nothing about another adapter's state,
  * and a global clear would make the cache's isolation depend on nobody ever
@@ -132,7 +132,7 @@ export function invalidateInstanceSettingsCache(storage: SettingsStorage): void 
  * which is a state with a documented default, whereas a present value that
  * is neither `"true"` nor `"false"` means the row was written by something
  * other than this product and there is nothing to infer from it. The only
- * writer is `PATCH /api/v1/instance/settings`, which stores
+ * writer is `PATCH /api/v1/settings`, which stores
  * `String(boolean)`, so an unrecognized value can only reach here from a
  * hand-edited database — and the safe reading of a corrupted kill switch is
  * that the kill switch is ON. `raw !== "false"` would have read the same row

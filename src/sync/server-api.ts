@@ -83,16 +83,16 @@ export interface SyncProject {
 }
 
 export async function listProjects(server: string, token: string): Promise<SyncProject[]> {
-  return (await callServer<{ projects: SyncProject[] }>(server, "GET", "/sync/projects", undefined, token)).projects
+  return (await callServer<{ projects: SyncProject[] }>(server, "GET", "/plugin/projects", undefined, token)).projects
 }
 
 export async function openVersion(server: string, token: string, projectId: string, branch: string): Promise<BranchLink> {
-  const { id, ref } = await callServer<{ id: string; ref: string }>(server, "POST", "/sync/versions", { projectId, branch }, token)
+  const { id, ref } = await callServer<{ id: string; ref: string }>(server, "POST", "/plugin/drafts", { projectId, branch }, token)
   return { projectId, versionId: id, ref }
 }
 
 export function renameVersion(server: string, token: string, id: string, branch: string): Promise<void> {
-  return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token)
+  return callServer(server, "PUT", `/plugin/drafts/${id}/branch`, { branch }, token)
 }
 
 /**
@@ -108,7 +108,7 @@ export function tellCheckout(
   /** Also ask for the prototype's own address. */
   prototype = false,
 ): Promise<{ others: AlsoWorking[]; link?: string; project?: string; prototype?: PrototypeAddress }> {
-  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left, ...(prototype ? { prototype } : {}) }, token)
+  return callServer(server, "PUT", `/plugin/drafts/${id}/checkout`, { left, ...(prototype ? { prototype } : {}) }, token)
 }
 
 /** What the server should show about a sync that did not finish. Null clears what this clone said before. */
@@ -133,5 +133,5 @@ export function problemOf(outcome: LastSync["outcome"]): { state: string; files:
 
 /** `clone` is the one that synced. The server keeps the problems of the other ones. */
 export function reportProblem(server: string, token: string, id: string, clone: string, outcome: LastSync["outcome"]): Promise<void> {
-  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { clone, problem: problemOf(outcome) }, token)
+  return callServer(server, "PUT", `/plugin/drafts/${id}/problem`, { clone, problem: problemOf(outcome) }, token)
 }

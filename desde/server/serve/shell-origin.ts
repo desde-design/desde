@@ -51,11 +51,18 @@ export function acceptableShellOrigins(config: { publicUrl: string; port: number
     const candidate = normalizeOrigin(`${scheme}//${url.hostname.toLowerCase()}:${config.port}`)
     if (candidate) set.add(candidate)
   }
+  // Docker can publish another port than the one this process listens on. The
+  // Host allowlist then takes each local name with that port, so this does too:
+  // the page can't be opened when its own address is refused here.
+  const ports = [`:${config.port}`]
+  if ((LOOPBACK_HOSTS as readonly string[]).includes(url.hostname)) ports.push(url.port ? `:${url.port}` : "")
   for (const spelling of LOOPBACK_HOSTS) {
     // `LOOPBACK_HOSTS` already spells IPv6 bracketed (`[::1]`), which is the
     // only form a URL parses.
-    const candidate = normalizeOrigin(`${scheme}//${spelling}:${config.port}`)
-    if (candidate) set.add(candidate)
+    for (const port of ports) {
+      const candidate = normalizeOrigin(`${scheme}//${spelling}${port}`)
+      if (candidate) set.add(candidate)
+    }
   }
   return set
 }

@@ -8,7 +8,7 @@
  * delivers exactly the events a test asks it to.
  *
  * The stream this serves sends NAMED events (`event: origin`), read with
- * `addEventListener`, which is the shape `prototype-origin-routes.ts` writes.
+ * `addEventListener`, which is the shape `open.ts` writes.
  *
  * Installed through `vi.stubGlobal`, so `desde/vitest.config.ts`'s
  * `unstubGlobals` removes it after each test with no per-suite teardown.
@@ -74,10 +74,13 @@ export function installFakeEventSource(): void {
   vi.stubGlobal("EventSource", FakeEventSource as unknown as typeof EventSource)
 }
 
-/** The sources still open whose URL contains `urlContains`. */
-export function openEventSources(urlContains: string): FakeEventSource[] {
+/** Where the page of a link listens: the project's own one, or a branch's. */
+export const LINK_STREAM = /\/(latest|branches\/[^/]+)\/live$/
+
+/** The sources still open whose URL contains `url`, or matches it. */
+export function openEventSources(url: string | RegExp): FakeEventSource[] {
   return FakeEventSource.instances.filter(
-    (source) => !source.closed && source.url.includes(urlContains),
+    (source) => !source.closed && (typeof url === "string" ? source.url.includes(url) : url.test(source.url)),
   )
 }
 

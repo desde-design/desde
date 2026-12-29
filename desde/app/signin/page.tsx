@@ -112,7 +112,7 @@ function EmailSignInForm() {
  * GitHub is the only configured method (see its own doc comment), so this
  * page only has to earn a visit by having a real choice to offer: GitHub,
  * email, or both. What it shows is read off `useCurrentUser()` — the same
- * `GET /api/v1/me` fetch `AccountMenu` makes — rather than the boot-time
+ * `GET /api/v1/auth/me` fetch `AccountMenu` makes — rather than the boot-time
  * `ViewerConfig`, because `signInUrl` in particular tracks the LIVE GitHub
  * provider (it can appear mid-process via the App Manifest flow; see
  * `auth/routes.ts`'s own doc comment), and this page must agree with the
@@ -191,7 +191,7 @@ export default function SignInPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {/* Blank while `/me` is in flight, rather than guessing: this page
+          {/* Blank while `/auth/me` is in flight, rather than guessing: this page
               never had a server-rendered snapshot to show first, and a wrong
               guess (say, the local-operator sentence while GitHub is still
               loading) is worse than a one-tick blank card. */}

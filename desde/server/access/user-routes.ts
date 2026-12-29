@@ -37,7 +37,7 @@ export interface MemberView {
  * defensive skip here keeps one bad row from breaking the whole list.
  *
  * `includeEmail` (Important fix, whole-branch review): `GET
- * /projects/:id/members` is gated only on project READABILITY, which on a
+ * /projects/:id/access/users` is gated only on project READABILITY, which on a
  * `public-link` project (the anonymous-review product) means any
  * unauthenticated visitor can call it. Unlike `access/participant-routes.ts`'s
  * self-declared display names, a member's `email` is a verified GitHub
@@ -62,10 +62,10 @@ async function toMemberView(
 }
 
 /**
- * `GET /projects/:id/members` (readable-project gated, same rule as every
+ * `GET /projects/:id/access/users` (readable-project gated, same rule as every
  * other read path — see `authorize.ts` — but `email` is FURTHER scoped to
  * any signed-in member of the viewer instance or an admin, see
- * `toMemberView`) and `POST`/`DELETE /projects/:id/members` (manage-gated
+ * `toMemberView`) and `POST`/`DELETE /projects/:id/access/users` (manage-gated
  * via `requireProjectManage`: admin authority, or an `editor` who can read
  * the project).
  *

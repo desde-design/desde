@@ -2,7 +2,7 @@
  * Phase 3c-1b — the one place that answers "which GitHub App installations
  * may THIS caller see".
  *
- * Before 3c-1b there was no such answer. `GET /github/installations` and the
+ * Before 3c-1b there was no such answer. `GET /settings/github/installations` and the
  * connect-repo route both verified the client-supplied installation id
  * against `listInstallations()` — the App's ENTIRE inventory — which
  * confirms that *the App* has the installation, not that *the caller* does.

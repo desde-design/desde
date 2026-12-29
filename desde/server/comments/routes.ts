@@ -229,7 +229,7 @@ function resolveWriteAuthor(
  * across a thread's author and every replier. The comments read path is
  * gated only on project READABILITY, which on a `public-link` project — or
  * any zero-member legacy one — means anyone with the URL. So the redaction
- * applied to `GET /participants` is undone the moment `GET /comments`
+ * applied to `GET …/access/participants` is undone the moment `GET /comments`
  * answers, unless the same rule is applied here.
  *
  * Applied uniformly to reads AND writes. The create/reply/patch responses

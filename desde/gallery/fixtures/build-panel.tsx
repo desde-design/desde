@@ -83,7 +83,7 @@ const PROJECT_ID = SAMPLE_PROJECT.id
  * WOULD conclude, and now the derivation runs.
  *
  * `canManage` is the caller's INSTANCE role (viewer-membership): an admin or
- * editor can manage, a viewer cannot. `useBuildAccess` reads it from `/me`, so
+ * editor can manage, a viewer cannot. `useBuildAccess` reads it from `/auth/me`, so
  * a can't-manage state is the same signed-in user downgraded to `viewer` — a
  * change to what counts as a manager shows up here rather than silently
  * agreeing with a hard-coded prop.
@@ -101,10 +101,10 @@ function accessRoutes({
   webhooksReachable?: boolean
 } = {}) {
   return {
-    "/api/v1/me": ok(
+    "/api/v1/auth/me": ok(
       canManage ? ME_SIGNED_IN : { ...ME_SIGNED_IN, user: { ...SAMPLE_USER, role: "viewer" as const } },
     ),
-    "/api/v1/github/installations": ok({ configured: buildsEnabled, installations: [] }),
+    "/api/v1/settings/github/installations": ok({ configured: buildsEnabled, installations: [] }),
     [`/api/v1/projects/${PROJECT_ID}`]: ok({
       ...SAMPLE_PROJECT,
       webhooksReachable,
@@ -112,8 +112,8 @@ function accessRoutes({
     }),
   }
 }
-const DEPLOYMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/deployments`
-const BUILD_PATH = `POST /api/v1/projects/${PROJECT_ID}/deployments/build`
+const DEPLOYMENTS_PATH = `GET /api/v1/projects/${PROJECT_ID}/builds`
+const BUILD_PATH = `POST /api/v1/projects/${PROJECT_ID}/builds`
 
 // Three chunks of the same sample log, split so a streaming fixture can
 // deliver it as "first event replaces, later events append" — exactly how
@@ -303,11 +303,11 @@ function LiveTransitionFixture() {
         run={async (cancelled) => {
           await openDeploymentsTab(cancelled)
           if (cancelled()) return
-          const opened = await waitForCondition(() => hasOpenStream("/log/stream"))
+          const opened = await waitForCondition(() => hasOpenStream("/log/live"))
           if (cancelled() || !opened) return
 
           settled.current = true
-          emitNamedEvent("/log/stream", "done", {
+          emitNamedEvent("/log/live", "done", {
             status: "deployed",
             commitSha: "9e21c7f4a83b6d0159eaa2317b6cd9f0483e2711",
           })

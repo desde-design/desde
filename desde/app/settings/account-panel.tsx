@@ -124,7 +124,7 @@ export function AccountPanel() {
 
 async function signOut() {
   await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => {})
-  // Reload rather than re-fetch: every hook on the page re-reads `/me` from
+  // Reload rather than re-fetch: every hook on the page re-reads `/auth/me` from
   // scratch, so none can be left holding the signed-in user.
   window.location.reload()
 }

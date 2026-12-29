@@ -1,5 +1,5 @@
 /**
- * `POST /projects/:id/deployments/build` — trigger a build of the connected
+ * `POST /projects/:id/builds` — trigger a build of the connected
  * repository. Push-webhook triggering is Phase 3c-3; this is the manual lane.
  */
 import type { Handler } from "../shared/handler"
@@ -84,6 +84,12 @@ export function createBuildHandlers(deps: AppDeps) {
     }
   }
 
+  /** A build of another project isn't there, also for somebody who can manage both. */
+  const buildOf = async (projectId: string, buildId: string) => {
+    const build = await deps.storage.getDeployment(buildId)
+    return build?.projectId === projectId ? build : null
+  }
+
   /**
    * SSE stream of a deployment's build log.
    *
@@ -94,7 +100,7 @@ export function createBuildHandlers(deps: AppDeps) {
    * clean them up (a leaked listener plus a repeating timer per request).
    * `cleanup()` is idempotent so more than one path may reach it.
    */
-  const liveLog: Handler<"id"> = async (req, res) => {
+  const liveLog: Handler<"id" | "buildId"> = async (req, res) => {
     let closed = false
     let unsubscribe: (() => void) | null = null
     let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -114,8 +120,8 @@ export function createBuildHandlers(deps: AppDeps) {
     })
     res.on("error", () => {})
 
-    const deploymentId = String(req.params.id)
-    const deployment = await deps.storage.getDeployment(deploymentId)
+    const deploymentId = req.params.buildId
+    const deployment = await buildOf(req.params.id, deploymentId)
     if (closed) return
     // S7: manage AUTHORITY, not merely project-read. A build log can carry
     // the operator's install/build command line and the full stdout/stderr of
@@ -127,7 +133,7 @@ export function createBuildHandlers(deps: AppDeps) {
     // `requireProjectManageRead`, NOT `requireProjectManage`, and the
     // difference is load-bearing rather than stylistic. This route is a GET;
     // the identical bytes are also served as `Deployment.buildLog` by `GET
-    // /projects/:id/deployments`, which is scope-blind like every read path.
+    // /projects/:id/builds`, which is scope-blind like every read path.
     // Gating this one on `write` scope therefore refused a read-scoped PAT
     // here while the list handed that same caller the same log — a gate that
     // gated nothing. The two must agree, so scope follows the VERB (this
@@ -195,9 +201,9 @@ export function createBuildHandlers(deps: AppDeps) {
    * buffer. Gated exactly like the build log: it carries whatever the app
    * prints, which on a private repo is nobody else's business.
    */
-  const serverLog: Handler<"id"> = async (req, res) => {
-    const deploymentId = String(req.params.id)
-    const deployment = await deps.storage.getDeployment(deploymentId)
+  const serverLog: Handler<"id" | "buildId"> = async (req, res) => {
+    const deploymentId = req.params.buildId
+    const deployment = await buildOf(req.params.id, deploymentId)
     const project = deployment
       ? await requireProjectManageRead(deps, req, res, deployment.projectId, "view the server log")
       : null

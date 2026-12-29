@@ -7,7 +7,7 @@
  * repo go to `.desde/comments.json` on this machine, where there is nobody
  * to mention. When the repo IS linked to a Viewer prototype, the people worth
  * mentioning are that prototype's participants, so this reads the same
- * `GET /projects/:id/participants` route the Viewer's own picker reads.
+ * `GET /projects/:id/access/participants` route the Viewer's own picker reads.
  *
  * The request goes through the CLI's proxy (`editor-cli/src/server/
  * viewer-proxy.ts`) rather than straight at the viewer, for the reason every
@@ -56,7 +56,7 @@ export function useEditorParticipants(viewerProjectId: string | null): MentionPa
     async function load(projectId: string) {
       try {
         const res = await fetch(
-          `/api/editor/viewer/api/v1/projects/${encodeURIComponent(projectId)}/participants`,
+          `/api/editor/viewer/api/v1/projects/${encodeURIComponent(projectId)}/access/participants`,
         )
         if (!res.ok) throw new Error(`GET participants ${res.status}`)
         const data = (await res.json()) as { participants?: unknown }

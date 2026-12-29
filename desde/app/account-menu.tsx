@@ -31,14 +31,14 @@ import { visibleSettingsSections } from "./settings/settings-nav"
  * second, wider variant for the roomier screen would be two things to keep in
  * step for no gain.
  *
- * Renders NOTHING while `GET /api/v1/me` is in flight.
+ * Renders NOTHING while `GET /api/v1/auth/me` is in flight.
  *
  * Signed out on a deployment with no provider at all (`signInUrl` is `null`
  * AND `emailSignInEnabled` is `false`), it drops the "Sign in" button — a
  * dead button on a deployment that cannot sign anyone in is worse than no
  * button — but KEEPS a link to Settings. That case covers local-mode
- * deployments, whose one way in is the boot console URL that `/me`
- * deliberately never advertises (it carries a secret, and `/me` is a public
+ * deployments, whose one way in is the boot console URL that `/auth/me`
+ * deliberately never advertises (it carries a secret, and `/auth/me` is a public
  * endpoint). Settings is where such a deployment goes to grow a real
  * provider, and this menu's item is its only entry point anywhere, so
  * rendering nothing used to strand the operator on the one deployment shape
@@ -253,7 +253,7 @@ export function AccountMenu({ className, size = "icon-sm", projectActions }: Acc
 
 async function signOut() {
   await fetch("/api/v1/auth/logout", { method: "POST" }).catch(() => {})
-  // Reload rather than re-fetch: every hook on the page re-reads `/me` from
+  // Reload rather than re-fetch: every hook on the page re-reads `/auth/me` from
   // scratch, so none can be left holding the signed-in user.
   window.location.reload()
 }

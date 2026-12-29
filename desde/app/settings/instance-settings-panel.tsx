@@ -17,7 +17,7 @@ import { useCurrentUser } from "../use-current-user"
  * here is a UX courtesy and not the real gate.
  *
  * The switch is LIVE: it reads and writes the real
- * `/api/v1/instance/settings` row, and (as of Task 10) that value is what
+ * `/api/v1/settings` row, and (as of Task 10) that value is what
  * `authorize.ts`'s read policy actually checks (`project.access ===
  * "public-link" && policy.allowPublicLinks`) — turning it off makes every
  * `public-link` project require sign-in immediately, the same instant a
@@ -39,7 +39,7 @@ function SignedInInstanceSettingsPanel() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/instance/settings")
+      const res = await fetch("/api/v1/settings")
       if (!res.ok) throw new Error(`GET instance settings ${res.status}`)
       const data = (await res.json()) as {
         allowPublicLinks?: unknown
@@ -81,7 +81,7 @@ function SignedInInstanceSettingsPanel() {
       setSaving(true)
       setSaveError(null)
       try {
-        const res = await fetch("/api/v1/instance/settings", {
+        const res = await fetch("/api/v1/settings", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [field]: next }),
@@ -180,7 +180,7 @@ function SignedInInstanceSettingsPanel() {
   )
 }
 
-/** What `GET /api/v1/instance/settings` reports about mail. Never a password. */
+/** What `GET /api/v1/settings` reports about mail. Never a password. */
 export interface EmailSettingsView {
   configured: boolean
   source: "env" | "stored" | null
@@ -237,7 +237,7 @@ function MailSettings({
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/instance/email", {
+      const res = await fetch("/api/v1/settings/email", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ host, port: Number(port), user, pass, from }),
@@ -268,7 +268,7 @@ function MailSettings({
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/instance/email", { method: "DELETE" })
+      const res = await fetch("/api/v1/settings/email", { method: "DELETE" })
       const body = (await res.json().catch(() => null)) as
         | (EmailSettingsView & { error?: string })
         | null

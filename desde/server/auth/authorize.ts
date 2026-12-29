@@ -744,7 +744,7 @@ export type ProjectReadOutcome =
  * 404, handed back instead of sent.
  *
  * It exists for a caller that has already answered — the prototype-origin SSE
- * stream (`branches/prototype-origin-routes.ts`). That route flushes a 200 and
+ * stream (`branches/open.ts`). That route flushes a 200 and
  * then holds the connection open for minutes, re-reading the project on every
  * heartbeat. Re-running the gate there is the only thing that stops a stream
  * outliving the access that opened it, and it cannot use the writing guard
@@ -848,7 +848,7 @@ async function readProjectForContext(
  * caller outside this module holding only "is it readable" would be one
  * `res.status(403)` away from re-opening the existence oracle. What actually
  * happened is what always happens to a rule that is unavailable: `GET
- * /projects/:id/members` and `GET /projects/:id/deployments` each hand-inlined
+ * /projects/:id/access/users` and `GET /projects/:id/builds` each hand-inlined
  * a COPY of it, because each needs the resolved `ctx` after the gate to decide
  * field scoping. Two hand-written copies of the disclosure rule is strictly
  * worse than one exported function, so this is the supported way to compose
@@ -1010,14 +1010,14 @@ export async function requireProjectManage(
 /**
  * The READ-shaped sibling of `requireProjectManage`, for a GET whose PAYLOAD
  * is manage-level but which mutates nothing. One caller today: `GET
- * /deployments/:id/log/stream`.
+ * /projects/:id/builds/:buildId/log/live`.
  *
  * Identical in every respect but one — it does NOT require the credential to
  * be `write`-scoped.
  *
  * That difference is a correctness fix, not a convenience. The build log is
  * served twice: streamed by that route, and embedded as `Deployment.buildLog`
- * by `GET /projects/:id/deployments`, which is scope-blind like every read
+ * by `GET /projects/:id/builds`, which is scope-blind like every read
  * path (a `read` PAT reading is exactly what a `read` PAT is for). With the
  * stream on the unconditional-write-scope guard, a read-scoped PAT belonging
  * to an admin was refused `WRITE_SCOPE_REQUIRED` on the stream and handed the

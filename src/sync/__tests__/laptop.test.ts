@@ -406,7 +406,7 @@ describe("hooks", () => {
         expect(last?.outcome).toMatchObject({ state: "crashed", detail: expect.stringContaining("locked.txt") })
         expect((await readLast(dir))?.outcome.state).toBe("crashed")
         expect(seen).toEqual([
-          ["PUT", `/api/v1/sync/versions/${VERSION.versionId}/problem`, { clone: await git(repo, ["config", "desde.clone"]), problem: { state: "crashed", files: [], detail: "" } }],
+          ["PUT", `/api/v1/plugin/drafts/${VERSION.versionId}/problem`, { clone: await git(repo, ["config", "desde.clone"]), problem: { state: "crashed", files: [], detail: "" } }],
         ])
       } finally {
         server.close()

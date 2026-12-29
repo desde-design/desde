@@ -175,12 +175,12 @@ describe("the end of the menu", () => {
 describe("the page of a project without a build", () => {
   function Page({ role }: { role: string | null }) {
     const user = role && { id: "u1", provider: "email", email: "sam@example.com", displayName: "Sam", avatarUrl: "", role, createdAt: "" }
-    useFetchOverride(routeTable({ "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: "/signin", emailSignInEnabled: true }) }))
+    useFetchOverride(routeTable({ "GET /api/v1/auth/me": ok({ user, authEnabled: true, signInUrl: "/signin", emailSignInEnabled: true }) }))
     return <FirstBuild project={{ id: "p1", slug: "demo", name: "Demo", activeDeploymentId: null, access: "public-link" }} state="building" />
   }
   const sendList = () =>
     act(() => {
-      for (const source of openEventSources("/working-versions/stream")) source.dispatch("versions", LIST)
+      for (const source of openEventSources("/live/branches")) source.dispatch("versions", LIST)
     })
   beforeEach(() => installFakeEventSource())
   afterEach(() => vi.unstubAllGlobals())
@@ -190,7 +190,7 @@ describe("the page of a project without a build", () => {
     sendList()
     expect(await screen.findByRole("button", { name: "Choose a branch" })).toBeTruthy()
     // The list needs a connection only while the menu is open.
-    expect(openEventSources("/working-versions/stream")).toHaveLength(0)
+    expect(openEventSources("/live/branches")).toHaveLength(0)
     openMenu()
     expect(await screen.findByRole("menuitem", { name: /^main/ })).toBeTruthy()
   })

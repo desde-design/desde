@@ -405,7 +405,7 @@ describe("admitSignIn — rung 1: an existing account", () => {
 
   /**
    * Fix wave 10, item 1. Reachable via the duplicate-invite race
-   * `POST /instance/invites` documents: two live invites for the same
+   * `POST /users/invites` documents: two live invites for the same
    * address, the first click creates the account (rung 2), the second lands
    * here at rung 1 — an existing account. Before this fix rung 1 returned
    * admitted without ever calling `claimInstanceInvite`, so the SECOND

@@ -69,30 +69,30 @@ class GalleryEventSource {
   }
 }
 
-function live(urlContains: string): GalleryEventSource[] {
+function live(url: string | RegExp): GalleryEventSource[] {
   return GalleryEventSource.instances.filter(
-    (source) => !source.closed && source.url.includes(urlContains),
+    (source) => !source.closed && (typeof url === "string" ? source.url.includes(url) : url.test(source.url)),
   )
 }
 
 /**
- * Push a NAMED event onto every open stream whose URL contains `urlContains` —
+ * Push a NAMED event onto every open stream whose URL contains `url`, or matches it —
  * the build log's shape (`event: log` / `event: done`).
  */
-export function emitNamedEvent(urlContains: string, type: string, data: unknown): void {
-  for (const source of live(urlContains)) source.dispatchNamed(type, data)
+export function emitNamedEvent(url: string | RegExp, type: string, data: unknown): void {
+  for (const source of live(url)) source.dispatchNamed(type, data)
 }
 
 /**
  * Push a bare `data:` frame — the comment stream's shape, read via `onmessage`.
  */
-export function emitMessageEvent(urlContains: string, data: unknown): void {
-  for (const source of live(urlContains)) source.dispatchMessage(data)
+export function emitMessageEvent(url: string | RegExp, data: unknown): void {
+  for (const source of live(url)) source.dispatchMessage(data)
 }
 
-/** True once at least one stream matching `urlContains` is open. */
-export function hasOpenStream(urlContains: string): boolean {
-  return live(urlContains).length > 0
+/** True once at least one stream matching `url` is open. */
+export function hasOpenStream(url: string | RegExp): boolean {
+  return live(url).length > 0
 }
 
 declare global {

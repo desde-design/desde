@@ -90,7 +90,7 @@ describe("mention directory includes instance members", () => {
     })
 
     const listed = await request(app)
-      .get(`/api/v1/projects/${project.id}/participants`)
+      .get(`/api/v1/projects/${project.id}/access/participants`)
       .set("Cookie", await sessionFor(mo.id))
 
     expect(listed.status).toBe(200)
@@ -109,7 +109,7 @@ describe("mention directory includes instance members", () => {
     const cookie = await sessionFor(mo.id)
 
     const directory = (
-      await request(app).get(`/api/v1/projects/${project.id}/participants`).set("Cookie", cookie)
+      await request(app).get(`/api/v1/projects/${project.id}/access/participants`).set("Cookie", cookie)
     ).body.participants as { id: string; displayName: string }[]
     const target = directory.find((p) => p.displayName === "desdedesigner")!
     expect(target.id).toBe(`user:${designer.id}`)
@@ -203,7 +203,7 @@ describe("mention directory includes instance members", () => {
       .send({ position: { anchorSelector: "#x", page: "/" }, body: "first" })
 
     const listed = await request(app)
-      .get(`/api/v1/projects/${project.id}/participants`)
+      .get(`/api/v1/projects/${project.id}/access/participants`)
       .set("Cookie", cookie)
     const rows = listed.body.participants as { id: string; displayName: string }[]
     expect(rows.filter((p) => p.displayName === "Mo")).toHaveLength(1)
@@ -222,7 +222,7 @@ describe("mention directory includes instance members", () => {
     await storage.addProjectMember({ projectId: project.id, userId: mo.id })
 
     const listed = await request(app)
-      .get(`/api/v1/projects/${project.id}/participants`)
+      .get(`/api/v1/projects/${project.id}/access/participants`)
       .set("Cookie", await sessionFor(mo.id))
 
     const names = (listed.body.participants as { displayName: string }[]).map((p) => p.displayName)

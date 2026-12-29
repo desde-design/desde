@@ -19,7 +19,7 @@ import {
 import { FirstBuild } from "../[slug]/first-build"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
 import { PROTOTYPE_ORIGIN } from "./fake-bridge-frame"
-import { installFakeEventSource, openEventSources } from "./fake-event-source"
+import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-event-source"
 
 const PROJECT_ID = "proj-failed"
 const DAY = 24 * 60 * 60 * 1000
@@ -67,7 +67,7 @@ function deployment(id: string, status: "deployed" | "failed" | "building") {
   }
 }
 
-/** What `GET …/deployments` answers. A test replaces it to make the list move. */
+/** What `GET …/builds` answers. A test replaces it to make the list move. */
 let rows: ReturnType<typeof deployment>[] = []
 /** And with `?deployment=d-branch`, on top of those. */
 let linkedRows: ReturnType<typeof deployment>[] = []
@@ -80,16 +80,16 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
     [`${base}/comments`]: ok({ comments: [] }),
     [`${base}/members`]: ok({ members: [] }),
     [`${base}/participants`]: ok({ participants: [] }),
-    [`${base}/deployments`]: () => ok({ deployments: rows }),
+    [`${base}/builds`]: () => ok({ deployments: rows }),
     [base]: () => ok({ id: PROJECT_ID, slug: "checkout", name: "Checkout", repoConfig, activeDeploymentId: "live" }),
-    "GET /api/v1/github/installations": ok({ configured: false, installations: [] }),
-    "GET /api/v1/me": ok(me),
+    "GET /api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
+    "GET /api/v1/auth/me": ok(me),
   }
   const table = routeTable(routes)
   useFetchOverride({
     match: table.match,
     respond: (url, init) =>
-      url.endsWith("/deployments?deployment=d-branch")
+      url.endsWith("/builds?deployment=d-branch")
         ? ok({ deployments: [...linkedRows, ...rows] })
         : table.respond(url, init),
   })
@@ -106,7 +106,7 @@ function renderShell(props: { initialDeploymentId?: string | null } = {}) {
 
 function sendFailure(failure: { deploymentId: string; liveVersionCreatedAt: string | null } | null): void {
   act(() => {
-    for (const source of openEventSources("/prototype-origin/stream")) {
+    for (const source of openEventSources(LINK_STREAM)) {
       source.dispatch("deployment-failure", failure)
     }
   })

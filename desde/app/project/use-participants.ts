@@ -15,7 +15,7 @@ export interface ReviewParticipant {
   /**
    * Absent for callers who are not project insiders.
    *
-   * `GET /projects/:id/participants` omits the field entirely (rather than
+   * `GET /projects/:id/access/participants` omits the field entirely (rather than
    * blanking it) for non-members, so an anonymous reviewer on a public-link
    * project cannot harvest the GitHub-verified email addresses of everyone
    * involved (audit S3).
@@ -49,7 +49,7 @@ export interface UseParticipantsResult {
 
 /**
  * Fetches the project's participant directory (`GET
- * /api/v1/projects/:id/participants`, Task 2) for the @-mention picker.
+ * /api/v1/projects/:id/access/participants`, Task 2) for the @-mention picker.
  * Tolerates fetch failure — falls back to an empty list and a
  * `console.warn`, never throws — since a directory-load hiccup must never
  * block the comment composer. `reload()` re-fetches (used after an inline
@@ -64,7 +64,7 @@ export function useParticipants(projectId: string): UseParticipantsResult {
     let cancelled = false
     async function load() {
       try {
-        const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/participants`)
+        const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/access/participants`)
         if (!res.ok) throw new Error(`GET participants ${res.status}`)
         const data = (await res.json()) as { participants?: unknown }
         const list = Array.isArray(data.participants) ? data.participants.filter(isReviewParticipant) : []

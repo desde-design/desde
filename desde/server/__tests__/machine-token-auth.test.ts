@@ -111,7 +111,7 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       await request(app).get(`/api/v1/projects/${project.id}`).set(adminAuth).expect(200)
     })
 
-    it("/me reports the PAT's own scopes, so a client can tell read-only from read+write", async () => {
+    it("/auth/me reports the PAT's own scopes, so a client can tell read-only from read+write", async () => {
       // Without this a machine client cannot discover what its credential may
       // do: a read-only PAT is indistinguishable from a write-capable one
       // until the first write 403s. The Editor's connect flow accepted
@@ -120,20 +120,20 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       // normal path, not an edge case.
       const { user } = await signInAs("scoped@x.com")
 
-      const readOnly = await request(app).get("/api/v1/me").set("Authorization", await patFor(user, ["read"]))
+      const readOnly = await request(app).get("/api/v1/auth/me").set("Authorization", await patFor(user, ["read"]))
       expect(readOnly.body.scopes).toEqual(["read"])
 
       const readWrite = await request(app)
-        .get("/api/v1/me")
+        .get("/api/v1/auth/me")
         .set("Authorization", await patFor(user, ["read", "write"]))
       expect(readWrite.body.scopes).toEqual(["read", "write"])
     })
 
-    it("/me reports null scopes for a browser session — not [], which would read as 'no permissions'", async () => {
+    it("/auth/me reports null scopes for a browser session — not [], which would read as 'no permissions'", async () => {
       const { cookie, user } = await signInAs("sessioned@x.com")
-      const res = await request(app).get("/api/v1/me").set("Cookie", cookie)
+      const res = await request(app).get("/api/v1/auth/me").set("Cookie", cookie)
       // Assert the session actually resolved. Without this the test passes on
-      // a BROKEN cookie: an unauthenticated /me also reports scopes null, so
+      // a BROKEN cookie: an unauthenticated /auth/me also reports scopes null, so
       // "null" alone cannot distinguish "session, not scope-limited" from
       // "nobody at all" — which is exactly how the first draft of this test
       // passed while sending a malformed cookie.
@@ -211,7 +211,7 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
         .set("Authorization", `Bearer ${gen.token}`)
         .expect(200)
 
-      await request(app).delete(`/api/v1/tokens/${gen.id}`).set("Cookie", cookie).expect(204)
+      await request(app).delete(`/api/v1/auth/tokens/${gen.id}`).set("Cookie", cookie).expect(204)
 
       await request(app).get(`/api/v1/projects/${project.id}`).set("Authorization", `Bearer ${gen.token}`).expect(401)
     })
@@ -342,7 +342,7 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       })
     })
 
-    describe("PATCH /projects/:id and POST /projects/:id/deployments — manage-scoped write PAT", () => {
+    describe("PATCH /projects/:id and POST /projects/:id/upload — manage-scoped write PAT", () => {
       async function seedOwnedProject() {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
         const { user: owner } = await signInAs("owner@x.com")
@@ -501,7 +501,7 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
           .expect(403)
       })
 
-      it("POST /projects/:id/deployments: same manage rule — an editor's PAT passes the gate, a viewer's 403s", async () => {
+      it("POST /projects/:id/upload: same manage rule — an editor's PAT passes the gate, a viewer's 403s", async () => {
         const { project, owner } = await seedOwnedProject()
         const ownerBearer = await patFor(owner, ["write"])
         const { user: outsider } = await signInAs("reader@x.com", "viewer")
@@ -513,13 +513,13 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
         // whereas the owner's request must get PAST the gate (400, not 403,
         // since an empty/invalid body is a client bundle-format error).
         const denied = await request(app)
-          .post(`/api/v1/projects/${project.id}/deployments`)
+          .post(`/api/v1/projects/${project.id}/upload`)
           .set("Authorization", outsiderBearer)
           .expect(403)
         expect(denied.body.error).toMatch(/editors and admins/i)
 
         const ownerAttempt = await request(app)
-          .post(`/api/v1/projects/${project.id}/deployments`)
+          .post(`/api/v1/projects/${project.id}/upload`)
           .set("Authorization", ownerBearer)
           .send(Buffer.from("not a real tarball"))
         expect(ownerAttempt.status).not.toBe(403)
@@ -533,7 +533,7 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
    * OTHER mutating route went through `requireProjectRead` / the
    * project-manage guard, both scope-blind at the time. The concrete exploit
    * that closed: a leaked READ-scoped PAT belonging to a project owner
-   * could `POST /projects/:id/members {"email":"attacker","role":"owner"}`
+   * could `POST /projects/:id/access/users {"email":"attacker","role":"owner"}`
    * and make the attacker a permanent owner — a privilege that SURVIVES
    * revoking the token.
    *
@@ -559,14 +559,14 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       author: { uid: "viewer:1", displayName: "Anon", email: "", photoURL: "" },
     }
 
-    describe("POST /projects/:id/members (the escalation C1 named)", () => {
+    describe("POST /projects/:id/access/users (the escalation C1 named)", () => {
       it("a READ-scoped PAT owned by the project owner is refused 403 — it cannot add an owner", async () => {
         const { project, owner } = await seedOwnedPublicProject()
         await signInAs("attacker@evil.com")
         const bearer = await patFor(owner, ["read"])
 
         const res = await request(app)
-          .post(`/api/v1/projects/${project.id}/members`)
+          .post(`/api/v1/projects/${project.id}/access/users`)
           .set("Authorization", bearer)
           .send({ email: "attacker@evil.com" })
           .expect(403)
@@ -580,21 +580,21 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
         const bearer = await patFor(owner, ["write"])
 
         await request(app)
-          .post(`/api/v1/projects/${project.id}/members`)
+          .post(`/api/v1/projects/${project.id}/access/users`)
           .set("Authorization", bearer)
           .send({ email: "teammate@x.com" })
           .expect(201)
       })
     })
 
-    it("DELETE /projects/:id/members/:userId refuses a READ-scoped PAT with 403", async () => {
+    it("DELETE /projects/:id/access/users/:userId refuses a READ-scoped PAT with 403", async () => {
       const { project, owner } = await seedOwnedPublicProject()
       const { user: other } = await signInAs("other@x.com")
       await storage.addProjectMember({ projectId: project.id, userId: other.id })
       const bearer = await patFor(owner, ["read"])
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${other.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${other.id}`)
         .set("Authorization", bearer)
         .expect(403)
       expect(await storage.listProjectMembers(project.id)).toHaveLength(2)
@@ -670,19 +670,19 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       expect((await storage.getComment(comment.id))?.replies).toHaveLength(0)
     })
 
-    it("POST /projects/:id/participants refuses a READ-scoped PAT with 403, but a WRITE-scoped one invites", async () => {
+    it("POST /projects/:id/access/participants refuses a READ-scoped PAT with 403, but a WRITE-scoped one invites", async () => {
       const project = await seedPublicProject()
       const { user } = await signInAs("pat@x.com")
 
       await request(app)
-        .post(`/api/v1/projects/${project.id}/participants`)
+        .post(`/api/v1/projects/${project.id}/access/participants`)
         .set("Authorization", await patFor(user, ["read"]))
         .send({ email: "invitee@x.com" })
         .expect(403)
       expect(await storage.listParticipants(project.id)).toHaveLength(0)
 
       await request(app)
-        .post(`/api/v1/projects/${project.id}/participants`)
+        .post(`/api/v1/projects/${project.id}/access/participants`)
         .set("Authorization", await patFor(user, ["write"]))
         .send({ email: "invitee@x.com" })
         .expect(201)
@@ -694,8 +694,8 @@ describe("machine-token auth — cross-cutting bearer precedence + write-gate re
       const bearer = await patFor(user, ["read"])
 
       await request(app).get(`/api/v1/projects/${project.id}/comments`).set("Authorization", bearer).expect(200)
-      await request(app).get(`/api/v1/projects/${project.id}/participants`).set("Authorization", bearer).expect(200)
-      await request(app).get(`/api/v1/projects/${project.id}/members`).set("Authorization", bearer).expect(200)
+      await request(app).get(`/api/v1/projects/${project.id}/access/participants`).set("Authorization", bearer).expect(200)
+      await request(app).get(`/api/v1/projects/${project.id}/access/users`).set("Authorization", bearer).expect(200)
     })
 
     it("ANONYMOUS comment writes are unchanged — the public-write model is deliberately untouched", async () => {

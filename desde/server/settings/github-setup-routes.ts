@@ -8,7 +8,7 @@
  *
  * ## The three legs, and who owns each
  *
- * 1. `GET /setup/github/manifest` (here) mints a `state` nonce, pairs it
+ * 1. `GET /settings/github/manifest` (here) mints a `state` nonce, pairs it
  *    with an HttpOnly cookie, and hands the browser a manifest describing
  *    the App we want.
  * 2. The BROWSER posts that manifest to github.com as a real form — see
@@ -16,7 +16,7 @@
  *    github.com in this leg, and the form's target URL is what decides
  *    whether the App lands on a personal account or an organization.
  * 3. GitHub creates the App and navigates the browser back to
- *    `GET /setup/github/callback?code=…&state=…` (here), which exchanges
+ *    `GET /settings/github/callback?code=…&state=…` (here), which exchanges
  *    the code for credentials, persists them, and reloads the GitHub
  *    runtime in place.
  *
@@ -237,7 +237,7 @@ function buildAppManifest(publicUrl: string): Record<string, unknown> {
   return {
     name: buildAppName(publicUrl),
     url: publicUrl,
-    redirect_url: `${publicUrl}/api/v1/setup/github/callback`,
+    redirect_url: `${publicUrl}/api/v1/settings/github/callback`,
     callback_urls: [`${publicUrl}/api/v1/auth/github/callback`],
     // Where GitHub sends the person after they INSTALL the App. Without it
     // the flow ends stranded on github.com's installation-settings page.

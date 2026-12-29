@@ -1,6 +1,6 @@
 /**
  * Phase 3c-1 Task 4 — GitHub App discovery routes (`GET
- * /github/installations`, `GET /github/installations/:id/repos`) and the
+ * /settings/github/installations`, `GET /settings/github/installations/:id/repos`) and the
  * connect/disconnect routes (`PUT`/`DELETE /projects/:id/repo`). Follows
  * `access/__tests__/user-routes.test.ts`'s pattern: fresh `InMemoryStorage` +
  * `createApp` per test, a local `signInAs` minting a cookie via
@@ -211,15 +211,15 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
   /** `.desde/config.json` at the repo the VALID_REPO_BODY connects. */
   const CONFIG_KEY = "acme/widget:.desde/config.json"
 
-  describe("GET /github/installations — unconfigured App", () => {
+  describe("GET /settings/github/installations — unconfigured App", () => {
     it("200s with configured:false and an empty list — never a 500, never signed-in-gated", async () => {
-      const res = await request(app).get("/api/v1/github/installations").expect(200)
+      const res = await request(app).get("/api/v1/settings/github/installations").expect(200)
       expect(res.body).toEqual({ configured: false, appSlug: null, installations: [] })
     })
 
     it("also 200s configured:false for a signed-in caller — the flag, not auth state, tells this story", async () => {
       const { cookie } = await signInAs("someone@x.com")
-      const res = await request(app).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+      const res = await request(app).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
       expect(res.body).toEqual({ configured: false, appSlug: null, installations: [] })
     })
   })
@@ -298,7 +298,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       }),
     )
     const res = await request(stable.app)
-      .get("/api/v1/github/installations")
+      .get("/api/v1/settings/github/installations")
       .set("Cookie", cookie)
       .expect(200)
 
@@ -309,22 +309,22 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
     expect(res.body.installations).toEqual([INSTALLATION])
   })
 
-  describe("GET /github/installations/:id/repos — unconfigured App", () => {
+  describe("GET /settings/github/installations/:id/repos — unconfigured App", () => {
     it("200s with configured:false and an empty list", async () => {
-      const res = await request(app).get(`/api/v1/github/installations/${INSTALLATION.id}/repos`).expect(200)
+      const res = await request(app).get(`/api/v1/settings/github/installations/${INSTALLATION.id}/repos`).expect(200)
       expect(res.body).toEqual({ configured: false, repos: [] })
     })
   })
 
-  describe("GET /github/installations — configured", () => {
+  describe("GET /settings/github/installations — configured", () => {
     it("401s a signed-out caller", async () => {
-      await request(appWithGithub()).get("/api/v1/github/installations").expect(401)
+      await request(appWithGithub()).get("/api/v1/settings/github/installations").expect(401)
     })
 
     it("200s a signed-in (cookie) caller with the installations THAT CALLER can see", async () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("someone@x.com")
-      const res = await request(built).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+      const res = await request(built).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
       expect(res.body).toMatchObject({
         configured: true,
         appSlug: null,
@@ -339,30 +339,30 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       const { user } = await signInAs("ci@x.com")
       const bearer = await patFor(user, ["read"])
       const res = await request(built)
-        .get("/api/v1/github/installations")
+        .get("/api/v1/settings/github/installations")
         .set("Authorization", bearer)
         .expect(200)
       expect(res.body.configured).toBe(true)
     })
 
     it("the bare admin bearer (no cookie) does not count as signed in — 401", async () => {
-      await request(appWithGithub()).get("/api/v1/github/installations").set(adminAuth).expect(401)
+      await request(appWithGithub()).get("/api/v1/settings/github/installations").set(adminAuth).expect(401)
     })
   })
 
   /**
-   * Phase 3c-1b. Before this, `GET /github/installations` returned
+   * Phase 3c-1b. Before this, `GET /settings/github/installations` returned
    * `listInstallations()` verbatim — the App's ENTIRE inventory — so any
    * GitHub account able to sign in could read every installation and every
    * private repo name the App could reach.
    */
-  describe("GET /github/installations — filtered to the caller (Phase 3c-1b)", () => {
+  describe("GET /settings/github/installations — filtered to the caller (Phase 3c-1b)", () => {
     it("omits an installation the caller cannot see, even though the App has it", async () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("acme-person@x.com", [
         { installationId: INSTALLATION.id, repoFullNames: [REPO.fullName] },
       ])
-      const res = await request(built).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+      const res = await request(built).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
       expect(res.body.installations).toEqual([INSTALLATION])
       expect(res.body.installations).not.toContainEqual(FOREIGN_INSTALLATION)
     })
@@ -370,7 +370,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
     it("gives a caller with a captured-but-empty set an empty list that is NOT flagged stale", async () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("nobody@x.com", [])
-      const res = await request(built).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+      const res = await request(built).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
       expect(res.body.installations).toEqual([])
       // "We asked GitHub, you have none" — the UI should say "install the
       // App", not "sign in again".
@@ -394,7 +394,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       })
       const cookie = `viewer_session=${signSessionId(config.sessionSecret, session.id)}`
 
-      const res = await request(built).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+      const res = await request(built).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
       expect(res.body.installations).toEqual([])
       expect(res.body.installationsStale).toBe(true)
       expect(res.body.installationsSyncedAt).toBeNull()
@@ -407,16 +407,16 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       ])
       const bearer = await patFor(user, ["read"])
       const res = await request(built)
-        .get("/api/v1/github/installations")
+        .get("/api/v1/settings/github/installations")
         .set("Authorization", bearer)
         .expect(200)
       expect(res.body.installations).toEqual([FOREIGN_INSTALLATION])
     })
   })
 
-  describe("GET /github/installations/:id/repos/:owner/:name/branches", () => {
+  describe("GET /settings/github/installations/:id/repos/:owner/:name/branches", () => {
     const branchesPath = (installationId: number, owner: string, name: string) =>
-      `/api/v1/github/installations/${installationId}/repos/${owner}/${name}/branches`
+      `/api/v1/settings/github/installations/${installationId}/repos/${owner}/${name}/branches`
 
     it("401s a signed-out caller", async () => {
       await request(appWithGithub()).get(branchesPath(INSTALLATION.id, REPO.owner, REPO.name)).expect(401)
@@ -426,7 +426,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("someone@x.com")
       await request(built)
-        .get(`/api/v1/github/installations/not-a-number/repos/${REPO.owner}/${REPO.name}/branches`)
+        .get(`/api/v1/settings/github/installations/not-a-number/repos/${REPO.owner}/${REPO.name}/branches`)
         .set("Cookie", cookie)
         .expect(400)
     })
@@ -486,22 +486,22 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
     })
   })
 
-  describe("GET /github/installations/:id/repos — configured", () => {
+  describe("GET /settings/github/installations/:id/repos — configured", () => {
     it("401s a signed-out caller", async () => {
-      await request(appWithGithub()).get(`/api/v1/github/installations/${INSTALLATION.id}/repos`).expect(401)
+      await request(appWithGithub()).get(`/api/v1/settings/github/installations/${INSTALLATION.id}/repos`).expect(401)
     })
 
     it("400s a non-numeric installation id", async () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("someone@x.com")
-      await request(built).get("/api/v1/github/installations/not-a-number/repos").set("Cookie", cookie).expect(400)
+      await request(built).get("/api/v1/settings/github/installations/not-a-number/repos").set("Cookie", cookie).expect(400)
     })
 
     it("404s an installation id the App doesn't have — same shape for any unknown id", async () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("someone@x.com")
       const res = await request(built)
-        .get(`/api/v1/github/installations/${OTHER_APP_INSTALLATION_ID}/repos`)
+        .get(`/api/v1/settings/github/installations/${OTHER_APP_INSTALLATION_ID}/repos`)
         .set("Cookie", cookie)
         .expect(404)
       expect(res.body).toEqual({ error: "Installation not found" })
@@ -511,7 +511,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       const built = appWithGithub()
       const { cookie } = await signInAs("someone@x.com")
       const res = await request(built)
-        .get(`/api/v1/github/installations/${INSTALLATION.id}/repos`)
+        .get(`/api/v1/settings/github/installations/${INSTALLATION.id}/repos`)
         .set("Cookie", cookie)
         .expect(200)
       expect(res.body).toEqual({ configured: true, repos: [REPO] })
@@ -531,10 +531,10 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       ])
 
       const foreign = await request(built)
-        .get(`/api/v1/github/installations/${FOREIGN_INSTALLATION.id}/repos`)
+        .get(`/api/v1/settings/github/installations/${FOREIGN_INSTALLATION.id}/repos`)
         .set("Cookie", cookie)
       const nonexistent = await request(built)
-        .get(`/api/v1/github/installations/${OTHER_APP_INSTALLATION_ID}/repos`)
+        .get(`/api/v1/settings/github/installations/${OTHER_APP_INSTALLATION_ID}/repos`)
         .set("Cookie", cookie)
 
       expect(foreign.status).toBe(404)
@@ -561,7 +561,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       const cookie = `viewer_session=${signSessionId(config.sessionSecret, session.id)}`
 
       await request(built)
-        .get(`/api/v1/github/installations/${INSTALLATION.id}/repos`)
+        .get(`/api/v1/settings/github/installations/${INSTALLATION.id}/repos`)
         .set("Cookie", cookie)
         .expect(404)
     })
@@ -1511,7 +1511,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         })
         const cookie = `viewer_session=${signSessionId(wiredConfig.sessionSecret, session.id)}`
 
-        const res = await request(wiredApp).get("/api/v1/github/installations").set("Cookie", cookie).expect(200)
+        const res = await request(wiredApp).get("/api/v1/settings/github/installations").set("Cookie", cookie).expect(200)
         // `appSlug` is the REAL configured slug here, where the DI-injected
         // tests above get `null` — the injected client and the parsed config
         // are independently nullable, and this is the one test that exercises

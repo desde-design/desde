@@ -24,7 +24,7 @@ export function ConnectSteps() {
 
   useEffect(() => {
     let active = true
-    fetchJson<Account>("/api/v1/connect/account").then(
+    fetchJson<Account>("/api/v1/plugin/connect/account").then(
       (account) => {
         if (active) setAnswer({ account })
       },

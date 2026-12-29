@@ -2,7 +2,7 @@
 
 /**
  * `useLivePrototypeOrigin` — the review page's follow of the process-state
- * stream (`GET /api/v1/projects/:id/prototype-origin/stream`, Task 6).
+ * stream (`GET /api/v1/projects/:id/latest/live`, Task 6).
  *
  * The page used to resolve the process once, server-side, and patch around it
  * with polls, a router refresh and a frame-epoch counter. This hook replaces
@@ -54,14 +54,14 @@ describe("useLivePrototypeOrigin", () => {
     expect(result.current.origin).toBe(INITIAL)
     // And it opened the stream for THIS project, not the plain route.
     expect(latestEventSource()?.url).toBe(
-      `/api/v1/projects/${PROJECT_ID}/prototype-origin/stream`,
+      `/api/v1/projects/${PROJECT_ID}/latest/live`,
     )
   })
 
   it("follows the working version's own stream when one is on screen", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { versionId: "abcdefghijkmnpqr" }))
-    expect(latestEventSource()?.url).toBe("/api/v1/working-versions/abcdefghijkmnpqr/stream")
+    expect(latestEventSource()?.url).toBe("/api/v1/drafts/abcdefghijkmnpqr/live")
     expect(result.current.version).toBeNull()
 
     const version = { id: "abcdefghijkmnpqr", branch: "feature-x" }
@@ -72,7 +72,7 @@ describe("useLivePrototypeOrigin", () => {
   it("follows a branch's build, and hears what its link shows now", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { branch: "feat/a b" }))
-    expect(latestEventSource()?.url).toBe(`/api/v1/projects/${PROJECT_ID}/prototype-origin/stream?branch=feat%2Fa%20b`)
+    expect(latestEventSource()?.url).toBe(`/api/v1/projects/${PROJECT_ID}/branches/feat%2Fa%20b/live`)
     expect(result.current.shown).toBeNull()
     act(() => latestEventSource()?.dispatch("shown", "version"))
     expect(result.current.shown).toBe("version")
@@ -175,16 +175,16 @@ describe("useLivePrototypeOrigin", () => {
 
     expect(result.current.origin).toBe(rebuilt)
     // One stream, not two: the old one was closed before the new one opened.
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(1)
+    expect(openEventSources("/latest/live")).toHaveLength(1)
     expect(latestEventSource()).not.toBe(first)
   })
 
   it("closes the stream when the component unmounts", () => {
     installFakeEventSource()
     const { unmount } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL))
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(1)
+    expect(openEventSources("/latest/live")).toHaveLength(1)
 
     unmount()
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(0)
+    expect(openEventSources("/latest/live")).toHaveLength(0)
   })
 })

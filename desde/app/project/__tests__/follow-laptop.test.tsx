@@ -11,7 +11,7 @@ import { FirstBuild } from "../[slug]/first-build"
 import ProjectLayout from "../[slug]/layout"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
 import type { WorkingVersionList, WorkingVersionSummary } from "../working-versions"
-import { installFakeEventSource, openEventSources } from "./fake-event-source"
+import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-event-source"
 
 const router = { refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
@@ -68,10 +68,10 @@ function Page({ children }: { children: ReactNode }): ReactNode {
   const user = { id: "u1", role: "viewer", email: "a@example.com", displayName: "A", avatarUrl: "", provider: "email", createdAt: "" }
   useFetchOverride(
     routeTable({
-      "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: null }),
+      "GET /api/v1/auth/me": ok({ user, authEnabled: true, signInUrl: null }),
       [`GET ${base}/comments`]: ok({ comments: [COMMENT] }),
       [`GET ${base}/participants`]: ok({ participants: [] }),
-      [`GET ${base}/deployments`]: ok({ deployments: [] }),
+      [`GET ${base}/builds`]: ok({ deployments: [] }),
       [`GET ${base}`]: ok({ id: ID, name: "Demo" }),
     }),
   )
@@ -85,7 +85,7 @@ const link = (branch?: string, project: Partial<ReviewShellProject> = {}): React
 )
 const hear = (event: string, data: unknown): void =>
   act(() => {
-    for (const source of openEventSources("/prototype-origin/stream")) source.dispatch(event, data)
+    for (const source of openEventSources(LINK_STREAM)) source.dispatch(event, data)
   })
 const laptop = (page: string, isCheckedOut: boolean, on = page): LaptopState => ({ page, isCheckedOut, on, changed: null, since: "start" })
 /** The same, right after the laptop changed something on `branch`, or went there. */
@@ -94,7 +94,7 @@ const main = { branch: "main", state: "built" as const, pushedAt: "2026-12-23T14
 const LIST: WorkingVersionList = { versions: [], unavailable: null, main, branches: [] }
 const sendBranches = (): void =>
   act(() => {
-    for (const source of openEventSources("/working-versions/stream")) source.dispatch("versions", LIST)
+    for (const source of openEventSources("/live/branches")) source.dispatch("versions", LIST)
   })
 const says = (): string | undefined => screen.queryByTestId("laptop-notice")?.textContent ?? undefined
 const goesTo = (name: string) => screen.getByRole("link", { name }).getAttribute("href")
@@ -179,7 +179,7 @@ describe("a page goes where the laptop changes something", () => {
     render(link("feature-x", { version: VERSION, shown: "version", serve: "server" }))
     const send = (state: LaptopState) =>
       act(() => {
-        for (const source of openEventSources(`/working-versions/${VERSION.id}/stream`)) {
+        for (const source of openEventSources(`/drafts/${VERSION.id}/live`)) {
           source.dispatch("origin", {
             mode: "subdomain",
             origin: BUILD.prototypeOrigin,

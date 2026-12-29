@@ -19,7 +19,7 @@
  * provisioned wildcard DNS and TLS got byte-identical behaviour to one who
  * had not: every reviewer still loaded the prototype on the viewer's own
  * origin, where prototype JS reaches `window.parent` — a realm with no CSP
- * of its own — and `parent.fetch('/api/v1/tokens', …)` mints a durable
+ * of its own — and `parent.fetch('/api/v1/auth/tokens', …)` mints a durable
  * write-scoped credential as that reviewer (B1). A prototype's own CSP
  * cannot close that: a policy binds the document it is delivered with, and
  * says nothing about `window.parent`.
@@ -123,7 +123,7 @@ import { prototypeOriginFor } from "../server/serve/subdomain"
  *
  * The rule it encodes — "public-link, and the instance kill switch is on" —
  * is now needed by a SERVER route as well
- * (`branches/prototype-origin-routes.ts`), and `server/**` must not import
+ * (`branches/open.ts`), and `server/**` must not import
  * `app/**`. So the one definition moved to
  * `server/serve/prototype-origin-resolve.ts`, which is import-free and was
  * already written to be reachable from a `"use client"` module. Every caller
@@ -133,7 +133,7 @@ export { prototypeAnonymouslyReadable } from "../server/serve/prototype-origin-r
 
 /**
  * Which of the three origin modes is in play for one request, as reported by
- * `GET /api/v1/projects/:id/prototype-origin`.
+ * `GET /api/v1/projects/:id/latest`.
  *
  * Re-exported from the same import-free server module for the same reason:
  * one definition, reachable from both a route and a `"use client"` component.

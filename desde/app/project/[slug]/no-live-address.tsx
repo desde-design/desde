@@ -16,7 +16,7 @@ export function NoLiveAddress({ projectId, slug }: { projectId: string; slug: st
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     // The branch has no stream of its own before its first build, so this asks again after any news of the project.
-    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/working-versions/stream`)
+    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/live/branches`)
     const ask = () => latest.current()
     source.addEventListener("versions", ask)
     source.addEventListener("builds", ask)

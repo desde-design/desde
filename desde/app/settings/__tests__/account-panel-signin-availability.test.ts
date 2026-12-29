@@ -3,7 +3,7 @@
 /**
  * `AccountPanel`'s decision order — the third component to carry this defect.
  *
- * `authEnabled` (`/api/v1/me`'s field, mirrored by `use-current-user.tsx`)
+ * `authEnabled` (`/api/v1/auth/me`'s field, mirrored by `use-current-user.tsx`)
  * means ONLY "GitHub sign-in is configured". It says nothing about whether
  * THIS caller is signed in, and nothing about the other three ways into the
  * product: an invite link, a magic link, and the local-operator boot link.
@@ -82,7 +82,7 @@ describe("AccountPanel — signed in wins over authEnabled", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: EMAIL_USER,
               authEnabled: false,
               signInUrl: null,
@@ -106,7 +106,7 @@ describe("AccountPanel — signed in wins over authEnabled", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: LOCAL_OPERATOR,
               authEnabled: false,
               signInUrl: null,
@@ -138,7 +138,7 @@ describe("SettingsNav — the GitHub setup banner is gated on who the server acc
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: LOCAL_OPERATOR,
               authEnabled: false,
               signInUrl: null,
@@ -159,7 +159,7 @@ describe("SettingsNav — the GitHub setup banner is gated on who the server acc
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: LOCAL_OPERATOR,
               authEnabled: false,
               signInUrl: null,
@@ -183,7 +183,7 @@ describe("SettingsNav — the GitHub setup banner is gated on who the server acc
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: EMAIL_USER,
               authEnabled: false,
               signInUrl: null,
@@ -207,7 +207,7 @@ describe("SettingsNav — the GitHub setup banner is gated on who the server acc
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: { ...LOCAL_OPERATOR, role: "admin" as const },
               authEnabled: true,
               signInUrl: "/api/v1/auth/github",
@@ -237,7 +237,7 @@ describe("SettingsNav — signed out collapses the page to one message", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: null,
               authEnabled: false,
               signInUrl: null,
@@ -261,7 +261,7 @@ describe("SettingsNav — signed out collapses the page to one message", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: null,
               authEnabled: false,
               signInUrl: null,

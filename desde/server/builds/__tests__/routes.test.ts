@@ -217,7 +217,7 @@ describe("deployments API", () => {
   it("refuses an anonymous upload with 403", async () => {
     const project = await createProject(ctx.app)
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>hi</body>" }))
       .expect(403)
@@ -225,7 +225,7 @@ describe("deployments API", () => {
 
   it("404s an unknown project", async () => {
     await request(ctx.app)
-      .post("/api/v1/projects/unknown/deployments")
+      .post("/api/v1/projects/unknown/upload")
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>hi</body>" }))
@@ -236,7 +236,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments?commitSha=abc123`)
+      .post(`/api/v1/projects/${project.id}/upload?commitSha=abc123`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -283,14 +283,14 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>first</body>" }))
       .expect(201)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>second</body>" }))
@@ -322,7 +322,7 @@ describe("deployments API", () => {
     // before it are kept; the 6th upload pushes the very first one out.
     for (let i = 0; i < 6; i++) {
       const res = await request(local.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(makeBundle({ "index.html": `<body>${i}</body>` }))
@@ -340,7 +340,7 @@ describe("deployments API", () => {
     // `pruneSupersededDeploymentAssets`'s doc comment for why row pruning is
     // a separate follow-up).
     const list = await request(local.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
     expect(list.body.deployments.map((d: { id: string }) => d.id)).toContain(ids[0])
 
@@ -406,7 +406,7 @@ describe("deployments API", () => {
     const [oldest, , newest] = older
 
     await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>uploaded</body>" }))
@@ -425,7 +425,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -454,7 +454,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -483,7 +483,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -503,7 +503,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -522,7 +522,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -541,7 +541,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -561,7 +561,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -579,7 +579,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "readme.txt": "no entry point" }))
@@ -588,7 +588,7 @@ describe("deployments API", () => {
     expect(res.body.error).toMatch(/index\.html/i)
 
     const list = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
     expect(list.body.deployments[0].status).toBe("failed")
 
@@ -599,7 +599,7 @@ describe("deployments API", () => {
   it("rejects a corrupt archive", async () => {
     const project = await createProject(ctx.app)
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(Buffer.from("this is not a tarball"))
@@ -610,14 +610,14 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
     for (const body of ["one", "two"]) {
       await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(makeBundle({ "index.html": `<body>${body}</body>` }))
         .expect(201)
     }
     const res = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
     expect(res.body.deployments).toHaveLength(2)
     expect(res.body.deployments.every((d: { status: string }) => d.status === "deployed")).toBe(true)
@@ -635,7 +635,7 @@ describe("deployments API", () => {
       expect(bomb.length).toBeLessThan(5 * 1024 * 1024)
 
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(bomb)
@@ -644,7 +644,7 @@ describe("deployments API", () => {
       expect(res.body.error).toMatch(/extracted contents too large/i)
 
       const list = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
       expect(list.body.deployments[0].status).toBe("failed")
 
@@ -667,7 +667,7 @@ describe("deployments API", () => {
       const bundle = makeManyEntriesBundle(20_001)
 
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(bundle)
@@ -676,7 +676,7 @@ describe("deployments API", () => {
       expect(res.body.error).toMatch(/more than 20000 (entries|files)/i)
 
       const list = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
       expect(list.body.deployments[0].status).toBe("failed")
 
@@ -703,7 +703,7 @@ describe("deployments API", () => {
     const bundle = readFileSync(archive)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(bundle)
@@ -716,7 +716,7 @@ describe("deployments API", () => {
     const project = await createProject(app)
 
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -731,7 +731,7 @@ describe("deployments API", () => {
     const deploymentId = res.body.deploymentId as string
 
     const list = await request(app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
     expect(list.body.deployments[0].status).toBe("failed")
 
@@ -762,7 +762,7 @@ describe("deployments API", () => {
     // which used to make the catch block re-run fail() and attempt a
     // second res.json() after the first had (partially) run.
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "readme.txt": "no entry point" }))
@@ -776,7 +776,7 @@ describe("deployments API", () => {
   it("records a warning when the uploaded HTML bakes a root-absolute <script src>", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -799,7 +799,7 @@ describe("deployments API", () => {
   it("records a warning for a CSS url(/...) reference", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -817,7 +817,7 @@ describe("deployments API", () => {
   it("records no warnings for a bundle with no root-absolute references", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -839,7 +839,7 @@ describe("deployments API", () => {
     // flag a generic string literal in app JS — see root-absolute-scan.ts.
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -872,7 +872,7 @@ describe("deployments API", () => {
 
     try {
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(
@@ -930,8 +930,8 @@ describe("deployments API", () => {
       )
       const lockedApp = stable.app
 
-      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/deployments`)
-      const missing = await request(lockedApp).get(`/api/v1/projects/nope/deployments`)
+      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/builds`)
+      const missing = await request(lockedApp).get(`/api/v1/projects/nope/builds`)
       expect(denied.status).toBe(404)
       expect(denied.status).toBe(missing.status)
       expect(denied.body).toEqual(missing.body)
@@ -966,7 +966,7 @@ describe("deployments API", () => {
       )
       const lockedApp = stable.app
 
-      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/deployments`).set("Cookie", cookie)
+      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/builds`).set("Cookie", cookie)
       expect(res.status).toBe(200)
     })
 
@@ -1028,7 +1028,7 @@ describe("deployments API", () => {
       const openApp = stable.app
 
       const asOutsider = await request(openApp)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", outsiderCookie)
       expect(asOutsider.status).toBe(200)
       expect(asOutsider.body.deployments).toHaveLength(1)
@@ -1046,7 +1046,7 @@ describe("deployments API", () => {
       const memberName = sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))
       const memberCookie = `${memberName}=${signSessionId(authedConfig.sessionSecret, memberSession.id)}`
       const asMember = await request(openApp)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", memberCookie)
       expect(asMember.body.deployments[0].buildLog).toContain("Installing dependencies")
     })
@@ -1087,7 +1087,7 @@ describe("deployments API", () => {
         }),
       )
       const list = async (cookie?: string) => {
-        const pending = request(stable.app).get(`/api/v1/projects/${project.id}/deployments`)
+        const pending = request(stable.app).get(`/api/v1/projects/${project.id}/builds`)
         const res = await (cookie ? pending.set("Cookie", cookie) : pending).expect(200)
         return res.body.deployments[0]
       }
@@ -1145,7 +1145,7 @@ describe("deployments API", () => {
         )
         const upload = (files: Record<string, string>, headers: Record<string, string> = bySession) =>
           request(stable.app)
-            .post(`/api/v1/projects/${project.id}/deployments`)
+            .post(`/api/v1/projects/${project.id}/upload`)
             .set(headers)
             .set("Content-Type", "application/gzip")
             .send(makeBundle(files))
@@ -1226,11 +1226,11 @@ describe("deployments API", () => {
         }),
       )
       const openApp = stable.app
-      const denied = await request(openApp).get(`/api/v1/projects/${gated.id}/deployments`)
-      const missing = await request(openApp).get(`/api/v1/projects/nope/deployments`)
+      const denied = await request(openApp).get(`/api/v1/projects/${gated.id}/builds`)
+      const missing = await request(openApp).get(`/api/v1/projects/nope/builds`)
       expect(denied.status).toBe(404)
       expect(denied.body).toEqual(missing.body)
-      expect((await request(openApp).get(`/api/v1/projects/${open.id}/deployments`)).status).toBe(200)
+      expect((await request(openApp).get(`/api/v1/projects/${open.id}/builds`)).status).toBe(200)
     })
   })
 })

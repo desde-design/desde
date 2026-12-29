@@ -49,7 +49,7 @@ export function PrototypeUnavailable({
   hasRepo,
 }: PrototypeUnavailableProps) {
   // No recovery poll of its own any more. This panel used to poll the
-  // prototype-origin route while a crash was on screen and refresh the page
+  // address while a crash was on screen and refresh the page
   // when the manager's answer changed — because `embed` was resolved once,
   // server-side, and the restart budget is a moving five-minute window that
   // nothing on the page could see age out. `review-shell.tsx` now follows the
@@ -148,7 +148,7 @@ function CrashedControls({
     let cancelled = false
     async function loadLog(): Promise<void> {
       try {
-        const body = await fetchJson<{ log: string }>(`/api/v1/deployments/${deploymentId}/server-log`)
+        const body = await fetchJson<{ log: string }>(`/api/v1/projects/${projectId}/builds/${deploymentId}/server-log`)
         if (cancelled) return
         setLog(body.log)
         setLogFailed(false)
@@ -165,7 +165,7 @@ function CrashedControls({
     return () => {
       cancelled = true
     }
-  }, [deploymentId])
+  }, [projectId, deploymentId])
 
   const refreshRouter = useRouterRefresh()
   const access = useBuildAccess()

@@ -13,6 +13,7 @@ import { mintPrototypeCapability } from "../../serve/prototype-capability"
 import { ALLOW_PUBLIC_LINKS_KEY, invalidateInstanceSettingsCache } from "../../settings/instance-settings"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import type { Deployment, Project, User } from "../../shared/storage/types"
+import { linkAddress } from "../../branches/link"
 import type { WorkingVersions } from "../../drafts/service"
 
 const SECRET = "s".repeat(40)
@@ -96,7 +97,7 @@ describe("builds of branches", () => {
         storage,
         overrides: { appClient: {} as never, buildQueue: { start, activeDeploymentFor: () => undefined, isWaiting: (_id: string, name: string) => name === waiting } as unknown as BuildQueue },
       }),
-      workingVersions: { refresh, toShow: async () => null, laptop: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
+      workingVersions: { refresh, readableProject: async () => null, toShow: async () => null, laptop: async () => null, subscribe: () => () => undefined } as unknown as WorkingVersions,
     }))
   }
 
@@ -219,49 +220,48 @@ describe("builds of branches", () => {
   })
 
   describe("where a branch's build is", () => {
-    const origin = (query: string, cookie?: string) => get(`/api/v1/projects/${project.id}/prototype-origin${query}`, cookie)
+    const open = (branch?: string, cookie?: string) => get(`/api/v1${linkAddress(project.id, branch)}`, cookie)
 
     it("is answered per branch, and the main branch is the project itself", async () => {
       await use({ VIEWER_SERVE_DOMAIN: "apps.test" })
       const slug = await addressOf("feature/x")
-      const one = await origin("?branch=feature%2Fx", people.viewer).expect(200)
-      expect(one.body).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, deploymentId: branch.id, capabilityRequired: false })
-      const own = await origin("", people.viewer).expect(200)
-      expect(own.body).toMatchObject({ origin: "http://acme.apps.test", deploymentId: main.id, capabilityRequired: false })
-      expect((await origin("?branch=main", people.viewer).expect(200)).body).toEqual(own.body)
-      expect((await origin("?branch=feature%2Fx").expect(200)).body).toEqual(one.body)
+      const one = await open("feature/x", people.viewer).expect(200)
+      expect(one.body.origin).toMatchObject({ mode: "subdomain", origin: `http://${slug}.apps.test`, deploymentId: branch.id, capabilityRequired: false })
+      const own = await open(undefined, people.viewer).expect(200)
+      expect(own.body.origin).toMatchObject({ origin: "http://acme.apps.test", deploymentId: main.id, capabilityRequired: false })
+      expect((await open("main", people.viewer).expect(200)).body).toEqual(own.body)
+      expect((await open("feature/x").expect(200)).body).toEqual(one.body)
       await storage.updateProject(project.id, { access: "all-members" })
-      expect((await origin("?branch=feature%2Fx", people.viewer).expect(200)).body).toMatchObject({ capabilityRequired: true })
+      expect((await open("feature/x", people.viewer).expect(200)).body.origin).toMatchObject({ capabilityRequired: true })
     })
 
-    it.each(["prototype-origin", "prototype-origin/stream"])("answers %s 404 to a person who may not open the project, and for a branch that isn't there", async (route) => {
+    it.each(["", "/live"])("answers a link%s 404 to a person who may not open the project, and for a branch that isn't there", async (end) => {
       await publicLinksOff()
-      const path = `/api/v1/projects/${project.id}/${route}`
-      const refused = await get(`${path}?branch=feature%2Fx`)
-      const unknown = await get(`${path}?branch=nope`, people.viewer)
-      const noProject = await get(`/api/v1/projects/none/${route}`, people.viewer)
+      const refused = await get(`/api/v1${linkAddress(project.id, "feature/x")}${end}`)
+      const unknown = await get(`/api/v1${linkAddress(project.id, "nope")}${end}`, people.viewer)
+      const noProject = await get(`/api/v1${linkAddress("none")}${end}`, people.viewer)
       expect([refused.status, unknown.status, noProject.status]).toEqual([404, 404, 404])
       expect(new Set([refused.text, unknown.text, noProject.text]).size).toBe(1)
     })
 
     it("tells a page on a branch about that branch's failed build, and a page on main about main's", async () => {
       const failed = await built("feature/x", "failed")
-      const firstEvents = (query: string) =>
-        readUntil(`/api/v1/projects/${project.id}/prototype-origin/stream${query}`, (text) =>
+      const firstEvents = (branch?: string) =>
+        readUntil(`/api/v1${linkAddress(project.id, branch)}/live`, (text) =>
           /event: deployment-failure\ndata: .*\n\n/.test(text),
         )
-      const onBranch = await firstEvents("?branch=feature%2Fx")
+      const onBranch = await firstEvents("feature/x")
       expect(onBranch).toContain(branch.id)
       expect(onBranch).toContain(`"deploymentId":"${failed.id}","liveVersionCreatedAt":"${branch.createdAt}"`)
-      const onMain = await firstEvents("")
+      const onMain = await firstEvents()
       expect(onMain).toContain(main.id)
       expect(onMain).toContain("event: deployment-failure\ndata: null")
     })
 
-    it.each(["prototype-origin", "prototype-origin/stream"])("looks at GitHub when %s is opened, for the project and for a branch", async (route) => {
-      for (const query of ["", "?branch=feature%2Fx"]) {
+    it.each(["", "/live"])("looks at GitHub when a link%s is opened, for the project and for a branch", async (end) => {
+      for (const branch of [undefined, "feature/x"]) {
         refresh.mockClear()
-        await readUntil(`/api/v1/projects/${project.id}/${route}${query}`, () => refresh.mock.calls.length > 0)
+        await readUntil(`/api/v1${linkAddress(project.id, branch)}${end}`, () => refresh.mock.calls.length > 0)
         expect(refresh).toHaveBeenCalledTimes(1)
         // Not forced: the once-a-minute limit applies.
         expect(refresh.mock.calls[0]?.[1]).toBeFalsy()
@@ -272,14 +272,14 @@ describe("builds of branches", () => {
 
   describe("the deployments list", () => {
     const list = async (query = "", cookie?: string) => {
-      const res = await get(`/api/v1/projects/${project.id}/deployments${query}`, cookie).expect(200)
+      const res = await get(`/api/v1/projects/${project.id}/builds${query}`, cookie).expect(200)
       return (res.body.deployments as Deployment[]).map((d) => d.id)
     }
 
     it("still has the main branch's builds after the repo was disconnected", async () => {
       const failed = await built("main", "failed")
       await storage.clearProjectRepoConfig(project.id)
-      const list = (await get(`/api/v1/projects/${project.id}/deployments`, people.viewer).expect(200)).body.deployments as Deployment[]
+      const list = (await get(`/api/v1/projects/${project.id}/builds`, people.viewer).expect(200)).body.deployments as Deployment[]
       expect(list.map((d) => d.id).sort()).toEqual([main.id, failed.id].sort())
     })
 
@@ -303,7 +303,7 @@ describe("builds of branches", () => {
     it("has no log and no reason of a failure for a person with only the public link", async () => {
       const failed = await built("feature/x", "failed")
       await storage.updateDeployment(failed.id, { failureReason: "npm said no" })
-      const res = await get(`/api/v1/projects/${project.id}/deployments?branch=feature%2Fx`).expect(200)
+      const res = await get(`/api/v1/projects/${project.id}/builds?branch=feature%2Fx`).expect(200)
       expect(res.body.deployments[0]).toMatchObject({ id: failed.id, status: "failed" })
       expect(res.text).not.toMatch(/npm said no|buildLog|failureReason|startedByUserId/)
     })
@@ -311,7 +311,7 @@ describe("builds of branches", () => {
 
   describe("Try again", () => {
     const again = (body: object, cookie: string) =>
-      request(app).post(`/api/v1/projects/${project.id}/deployments/build`).set("Host", "desde.test").set("Origin", "http://desde.test").set("Cookie", cookie).send(body)
+      request(app).post(`/api/v1/projects/${project.id}/builds`).set("Host", "desde.test").set("Origin", "http://desde.test").set("Cookie", cookie).send(body)
 
     it("builds the branch that is asked for, and the main branch when none is", async () => {
       await again({ branch: "feature/x" }, people.editor).expect(202)

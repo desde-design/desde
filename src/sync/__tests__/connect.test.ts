@@ -27,7 +27,7 @@ async function startServer(projects: object[]) {
     req.on("end", () => {
       seen.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)} ${body}`)
       res.setHeader("content-type", "application/json")
-      if (req.url === "/api/v1/sync/projects") {
+      if (req.url === "/api/v1/plugin/projects") {
         if (req.headers.authorization !== `Bearer ${state.knows}`) return void res.writeHead(401).end(JSON.stringify({ error: "Sign in again" }))
         return void res.end(JSON.stringify({ projects: state.projects }))
       }
@@ -97,7 +97,7 @@ describe("signing a laptop in", () => {
     expect(savedTooEarly).toBeNull()
     expect(await readRepoLink(repo)).toEqual({ server: desde.url, projectId: "p1" })
     expect(await readToken(desde.url)).toBe("dsv_secret")
-    expect(desde.seen[0]).toContain("POST /api/v1/connect/token")
+    expect(desde.seen[0]).toContain("POST /api/v1/plugin/connect/token")
     expect(desde.seen[0]).toContain('"code":"code-1"')
     expect(printed.join("\n")).not.toContain("dsv_secret")
     expect(await readFile(join(repo, ".git", "config"), "utf8")).not.toContain("dsv_secret")

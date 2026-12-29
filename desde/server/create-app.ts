@@ -166,7 +166,7 @@ export interface AppDeps {
    * factory to each pass the one they hold, instead of a lazily-constructed
    * default quietly appearing wherever the field was omitted.
    *
-   * Nothing opens a listener at boot. `branches/prototype-origin-routes.ts` opens
+   * Nothing opens a listener at boot. `branches/open.ts` opens
    * one on first review, and the reaper closes it again once nobody is
    * looking.
    */
@@ -241,7 +241,7 @@ export interface AppDeps {
   allowAnyLoopbackPort?: boolean
   /**
    * TESTS ONLY: overrides the prototype-origin SSE stream's heartbeat
-   * interval (`branches/prototype-origin-routes.ts`), 25 seconds in production.
+   * interval (`branches/open.ts`), 25 seconds in production.
    * Lets a test see a `: ping\n\n` without a 25-second wait.
    */
   prototypeOriginStreamPingMs?: number

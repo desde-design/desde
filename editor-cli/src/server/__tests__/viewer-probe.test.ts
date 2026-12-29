@@ -139,11 +139,11 @@ describe("viewer probe", () => {
  * Found by codex review 2026-08-09.
  */
 describe("viewer probe — token scope", () => {
-  /** A viewer that answers /api/v1/me and /api/v1/projects differently. */
+  /** A viewer that answers /api/v1/auth/me and /api/v1/projects differently. */
   async function fakeViewerWithScopes(scopes: unknown): Promise<string> {
     viewerServer = createServer((req, res) => {
       res.writeHead(200, { "Content-Type": "application/json" })
-      if ((req.url ?? "").startsWith("/api/v1/me")) {
+      if ((req.url ?? "").startsWith("/api/v1/auth/me")) {
         res.end(JSON.stringify(scopes === undefined ? { user: {} } : { user: {}, scopes }))
         return
       }
@@ -171,7 +171,7 @@ describe("viewer probe — token scope", () => {
   })
 
   it("accepts when the viewer does not report scopes at all", async () => {
-    // An older viewer predating `/me` scopes. Refusing would make it
+    // An older viewer predating `/auth/me` scopes. Refusing would make it
     // impossible to connect to at all — a worse failure than the 403 this
     // check pre-empts — so absence must mean "cannot tell", not "no".
     const baseUrl = await fakeViewerWithScopes(undefined)

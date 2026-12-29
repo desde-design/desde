@@ -85,7 +85,7 @@ export function proxyTargetPath(url: string): string | null {
  * True iff the path addresses the configured project.
  *
  * `/api/v1/projects/{id}/...` must match exactly. Paths that name no project
- * (`/api/v1/me`, `/api/v1/health`) are refused rather than allowed: this
+ * (`/api/v1/auth/me`, `/api/v1/health`) are refused rather than allowed: this
  * proxy exists for one project's comments, and a permissive default is how
  * a narrow credential path becomes a general one.
  */
@@ -168,7 +168,8 @@ export async function handleViewerProxy(
   // A comment belongs to the branch that is open, and here that is the one that
   // is checked out. Asked on each request, because a checkout can come from a
   // terminal at any moment and the page's next poll must already know.
-  if (target.pathname.split("/")[5] === "comments") {
+  // `/projects/p1/comments` and `/projects/p1/live/comments`.
+  if (/^\/api\/v1\/projects\/[^/]+\/(live\/)?comments(\/|$)/.test(target.pathname)) {
     const branch = await openBranch()
     if (branch === null) target.searchParams.delete("branch")
     else target.searchParams.set("branch", branch)

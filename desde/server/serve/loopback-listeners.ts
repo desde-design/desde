@@ -139,7 +139,7 @@ export interface LoopbackListenerAppContext {
   slug: string
   /**
    * How the pinned deployment is served, carried from the deployment row the
-   * caller already had in hand (`branches/prototype-origin-routes.ts`).
+   * caller already had in hand (`branches/open.ts`).
    *
    * A listener fronts exactly ONE deployment for its whole life, so this is
    * fixed at open time and no request on it ever needs a storage lookup to

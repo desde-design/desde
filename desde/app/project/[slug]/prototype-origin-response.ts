@@ -1,5 +1,5 @@
 /**
- * Parsing the `GET /api/v1/projects/:id/prototype-origin` route's body.
+ * Parsing `origin` in the answer of a link (`server/branches/open.ts`).
  *
  * Its own module, split out of `page.tsx` (codex round 2, item 2): `page.tsx`
  * is a Server Component that imports `next/headers` and `server/config.ts` at
@@ -91,7 +91,7 @@ export const FALLBACK_EMBED_ORIGIN: ReviewEmbedOrigin = {
 }
 
 /**
- * The prototype-origin route's body, reduced to the two fields this page acts
+ * That `origin`, reduced to the two fields this page acts
  * on, with every shape it does not recognise collapsed to fallback.
  *
  * Failing closed is the point. Fallback is today's behaviour — the sandboxed

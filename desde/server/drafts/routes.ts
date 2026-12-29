@@ -41,12 +41,12 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
   const opened = async (req: Request, res: Response) => {
     const user = await person(req, res)
     if (!user) return null
-    const found = await versions.readable(user, String(req.params.versionId))
+    const found = await versions.readable(user, String(req.params.id))
     if (!found) res.status(404).json({ error: "Working version not found" })
     return found ? { ...found, user } : null
   }
 
-  const open: Handler<"versionId"> = async (req, res) => {
+  const open: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const secret = config.sessionSecret
@@ -59,7 +59,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
   }
 
   /** The lines one entry of the history changed. `opened` lets only the owner in, also not an admin. */
-  const changedLines: Handler<"versionId" | "entryId"> = async (req, res) => {
+  const changedLines: Handler<"id" | "entryId"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const lines = await versions.changedLines(found.version, String(req.params.entryId))
@@ -67,7 +67,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
     else res.status(404).json({ error: "This change is not in the history" })
   }
 
-  const live: Handler<"versionId"> = async (req, res) => {
+  const live: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const body = async () => {
@@ -89,7 +89,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
     await stream(req, res, project.id, "origin", body, connected, () => markOf(version.id))
   }
 
-  const log: Handler<"versionId"> = async (req, res) => {
+  const log: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     res.json({ log: launcher.log(found.version.id) })

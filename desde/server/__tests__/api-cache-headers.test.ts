@@ -12,7 +12,7 @@
  * which is exactly the shape of "I had to hard-refresh for it to work".
  *
  * `Vary: Cookie` is about who sees what. These responses are per-caller by
- * construction and their URLs carry no user: `/github/installations` returns
+ * construction and their URLs carry no user: `/settings/github/installations` returns
  * the accounts THIS reader may see, which is authorization input for the
  * connect-repo surface. A cache keyed on the URL alone would hand one
  * reader's account list to the next.
@@ -61,7 +61,7 @@ describe("API cache headers", () => {
     // Signed out on purpose: the headers are a property of the PREFIX, not of
     // a route that happened to authenticate. A 401 is as uncacheable as a 200
     // — cache a refusal and the reader stays refused after signing in.
-    const res = await request(setup()).get("/api/v1/github/installations")
+    const res = await request(setup()).get("/api/v1/settings/github/installations")
     expect(res.headers["cache-control"]).toBe("private, no-store")
     expect(res.headers["vary"]).toContain("Cookie")
   })
@@ -77,10 +77,10 @@ describe("API cache headers", () => {
   })
 
   it("composes with a route that varies on something else too", async () => {
-    // `/me` sets `Vary: Authorization` itself, because a bearer caller and a
+    // `/auth/me` sets `Vary: Authorization` itself, because a bearer caller and a
     // cookie caller get different answers from the same URL. `res.vary`
     // appends, so both survive; a `setHeader` would have dropped one.
-    const res = await request(setup()).get("/api/v1/me")
+    const res = await request(setup()).get("/api/v1/auth/me")
     expect(res.headers["vary"]).toContain("Cookie")
     expect(res.headers["vary"]).toContain("Authorization")
   })

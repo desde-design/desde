@@ -169,7 +169,7 @@ export interface ReviewShellProject {
    */
   range: { from: number; to: number } | null
   /**
-   * The two 503 reasons `page.tsx` reads off the prototype-origin route:
+   * The two 503 reasons `page.tsx` reads off `origin`:
    * every loopback port is already in use, or a listener could not be
    * opened for some other reason (codex round 6, Fix 2). Named
    * `originReason`, not `reason`, so it cannot be confused with a crashed
@@ -603,7 +603,7 @@ export function ReviewShell({
   // 2's participants route, reloads the directory, and hands the created
   // participant back so the caller can immediately insert a mention for
   // them — the invite and the mention are one motion for the reviewer.
-  // `POST /projects/:id/participants` requires an identified caller (security
+  // `POST /projects/:id/access/participants` requires an identified caller (security
   // audit B5), so for an anonymous public-link reviewer the invite row is an
   // action that returns 401 every time, clears the address they typed, and
   // says nothing. Same dead end, and the same fix, as the admin affordances
@@ -613,7 +613,7 @@ export function ReviewShell({
   const inviteParticipant = useCallback(
     async (email: string): Promise<ReviewParticipant | null> => {
       try {
-        const res = await fetch(`/api/v1/projects/${encodeURIComponent(project.id)}/participants`, {
+        const res = await fetch(`/api/v1/projects/${encodeURIComponent(project.id)}/access/participants`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ email }),
@@ -773,7 +773,7 @@ export function ReviewShell({
    * milliseconds either way, which is the right signal, because the question
    * is only ever "does this PORT answer". It needs no capability either —
    * see `prototype-origin.ts`'s module doc, "the listener is the credential".
-   * `bridgeAssetPath` comes from the prototype-origin route (the server knows
+   * `bridgeAssetPath` comes from the server (the server knows
    * the version); an older body without it falls back to `/`.
    *
    * State is set from the fetch's own `.then`/`.catch`, never from the

@@ -1,5 +1,5 @@
 /**
- * `GET /api/v1/projects/:id/prototype-origin` — the route the review page
+ * `GET /api/v1/projects/:id/latest` — the route the review page
  * calls to learn which origin to embed a prototype from.
  *
  * ## Why these tests set `Host` and `X-Viewer-Shell-Origin` by hand
@@ -306,7 +306,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
 })
 
-describe("GET /projects/:id/prototype-origin", () => {
+describe("GET /projects/:id/latest", () => {
   describe("loopback mode", () => {
     let ctx: Ctx
 
@@ -318,14 +318,14 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body.mode).toBe("loopback")
-      expect(res.body.capabilityRequired).toBe(false)
-      const origin = new URL(res.body.origin as string)
+      expect(res.body.origin.mode).toBe("loopback")
+      expect(res.body.origin.capabilityRequired).toBe(false)
+      const origin = new URL(res.body.origin.origin as string)
       expect(origin.protocol).toBe("http:")
       expect(origin.hostname).toBe("127.0.0.1")
       expect(Number(origin.port)).toBeGreaterThan(0)
@@ -338,14 +338,14 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
       const call = () =>
         request(ctx.app)
-          .get(`/api/v1/projects/${project.id}/prototype-origin`)
+          .get(`/api/v1/projects/${project.id}/latest`)
           .set(auth)
           .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
           .expect(200)
 
       const first = await call()
       const second = await call()
-      expect(second.body.origin).toBe(first.body.origin)
+      expect(second.body.origin.origin).toBe(first.body.origin.origin)
     })
 
     // NEEDS IPv6 LOOPBACK. Task 4b pairs the two numeric addresses with each
@@ -355,68 +355,57 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const onLocalhost = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
       const onNumeric = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://127.0.0.1:3100")
         .expect(200)
 
-      expect(new URL(onNumeric.body.origin as string).hostname).toBe("[::1]")
-      expect(onNumeric.body.origin).not.toBe(onLocalhost.body.origin)
+      expect(new URL(onNumeric.body.origin.origin as string).hostname).toBe("[::1]")
+      expect(onNumeric.body.origin.origin).not.toBe(onLocalhost.body.origin.origin)
     })
 
     it("derives the shell origin from the request Host when the header is absent", async () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set("Host", "localhost:3100")
         .expect(200)
 
-      expect(res.body.mode).toBe("loopback")
-      expect(new URL(res.body.origin as string).hostname).toBe("127.0.0.1")
+      expect(res.body.origin.mode).toBe("loopback")
+      expect(new URL(res.body.origin.origin as string).hostname).toBe("127.0.0.1")
     })
 
-    it("answers origin: null with reason no-deployment when nothing is built yet", async () => {
+    it("says that there is no first build yet, without an origin", async () => {
       const project = await seedProject(ctx.storage, { withDeployment: false })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body).toEqual({
-        mode: "loopback",
-        origin: null,
-        capabilityRequired: false,
-        reason: "no-deployment",
-        serve: "static",
-        range: null,
-        // Stated on both loopback shapes, so the field describes the MODE
-        // rather than this one answer. Nothing probes it here: there is no
-        // origin yet to probe.
-        bridgeAssetPath: "__desde/bridge-test-bridge.js",
-      })
+      expect(res.body).toEqual({ kind: "first-build", state: "none" })
     })
 
     it("carries serve: \"static\" and no process field for a static deployment", async () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body.serve).toBe("static")
-      expect(res.body.process).toBeUndefined()
+      expect(res.body.origin.serve).toBe("static")
+      expect(res.body.origin.process).toBeUndefined()
     })
 
     it("carries serve: \"server\" and the process status for a server deployment", async () => {
@@ -427,31 +416,31 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body.serve).toBe("server")
+      expect(res.body.origin.serve).toBe("server")
       // The fake process manager `test-app.ts` installs by default
       // (`nullPrototypeProcesses`) never started anything for this id, so
       // its `status` answers "stopped" — proving the field is really wired
       // to `deps.prototypeProcesses.status`, not a hardcoded value.
-      expect(res.body.process).toEqual({ state: "stopped" })
+      expect(res.body.origin.process).toEqual({ state: "stopped" })
     })
 
     it("names the active deployment the answer was computed against", async () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
       // The page compares this against the one the live stream sends, which
       // is how it notices a rebuild it has to re-render for.
-      expect(res.body.deploymentId).toBe(project.activeDeploymentId)
+      expect(res.body.origin.deploymentId).toBe(project.activeDeploymentId)
     })
 
     it("carries the configured loopback port range", async () => {
@@ -461,12 +450,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(withRange.storage)
 
       const res = await request(withRange.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body.range).toEqual({ from: 4100, to: 4110 })
+      expect(res.body.origin.range).toEqual({ from: 4100, to: 4110 })
     })
 
     it("opens no listener for a project with no active deployment", async () => {
@@ -476,21 +465,21 @@ describe("GET /projects/:id/prototype-origin", () => {
       const refusing = setup({ prototypeListeners: refusingListeners() })
       const project = await seedProject(refusing.storage, { withDeployment: false })
       const res = await request(refusing.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
-      expect(res.body.reason).toBe("no-deployment")
+      expect(res.body).toEqual({ kind: "first-build", state: "none" })
     })
 
     it("sets Cache-Control: no-store", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
-      expect(res.headers["cache-control"]).toBe("no-store")
+      expect(res.headers["cache-control"]).toBe("private, no-store")
     })
   })
 
@@ -509,12 +498,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       )
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      const served = await fetch(`${res.body.origin as string}/`)
+      const served = await fetch(`${res.body.origin.origin as string}/`)
       expect(served.status).toBe(200)
       expect(await served.text()).toContain("<title>acme</title>")
     })
@@ -530,7 +519,7 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("refuses an origin outside the set with a constant body", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://evil.com:3100")
         .expect(400)
@@ -540,7 +529,7 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("never echoes the rejected value", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://evil.com:3100")
         .expect(400)
@@ -550,7 +539,7 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("refuses an unparseable header with the same body", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "not a url")
         .expect(400)
@@ -566,7 +555,7 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("refuses an acceptable origin smuggled into the userinfo half", async () => {
       const project = await seedProject(ctx.storage)
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100@evil.com")
         .expect(400)
@@ -575,7 +564,7 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("refuses a non-http scheme", async () => {
       const project = await seedProject(ctx.storage)
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "javascript:alert(1)")
         .expect(400)
@@ -584,17 +573,17 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("sets Cache-Control: no-store on the refusal too", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://evil.com:3100")
         .expect(400)
-      expect(res.headers["cache-control"]).toBe("no-store")
+      expect(res.headers["cache-control"]).toBe("private, no-store")
     })
 
     it("refuses a loopback spelling on the wrong port", async () => {
       const project = await seedProject(ctx.storage)
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:9999")
         .expect(400)
@@ -603,16 +592,29 @@ describe("GET /projects/:id/prototype-origin", () => {
     it("accepts the bracketed IPv6 loopback spelling", async () => {
       const project = await seedProject(ctx.storage)
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://[::1]:3100")
         .expect(200)
-      expect(new URL(res.body.origin as string).hostname).toBe("127.0.0.1")
+      expect(new URL(res.body.origin.origin as string).hostname).toBe("127.0.0.1")
+    })
+
+    it("accepts every local name with the port that Docker publishes, which isn't the one Desde listens on", async () => {
+      const published = setup({ config: { ...loopbackConfig, publicUrl: "http://localhost:8080" } })
+      const project = await seedProject(published.storage)
+      for (const shell of ["http://localhost:8080", "http://127.0.0.1:8080", "http://[::1]:8080"]) {
+        const res = await request(published.app)
+          .get(`/api/v1/projects/${project.id}/latest`)
+          .set(auth)
+          .set(SHELL_ORIGIN_HEADER, shell)
+          .expect(200)
+        expect(res.body.origin.mode, shell).toBe("loopback")
+      }
     })
 
     it("refuses before it looks the project up — a bad header on a missing id is still 400", async () => {
       await request(ctx.app)
-        .get("/api/v1/projects/does-not-exist/prototype-origin")
+        .get("/api/v1/projects/does-not-exist/latest")
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://evil.com:3100")
         .expect(400)
@@ -626,10 +628,10 @@ describe("GET /projects/:id/prototype-origin", () => {
 
       // Anonymous: `invited` with no access-list row is unreadable.
       const unreadable = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
       const missing = await request(ctx.app)
-        .get("/api/v1/projects/no-such-project/prototype-origin")
+        .get("/api/v1/projects/no-such-project/latest")
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
 
       expect(unreadable.status).toBe(404)
@@ -638,8 +640,8 @@ describe("GET /projects/:id/prototype-origin", () => {
       // The header is set before the read gate runs, so the 404 carries it
       // too — and identically for both, which is what keeps them
       // indistinguishable.
-      expect(unreadable.headers["cache-control"]).toBe("no-store")
-      expect(missing.headers["cache-control"]).toBe("no-store")
+      expect(unreadable.headers["cache-control"]).toBe("private, no-store")
+      expect(missing.headers["cache-control"]).toBe("private, no-store")
     })
 
     it("opens no listener for a project the caller may not read", async () => {
@@ -649,7 +651,7 @@ describe("GET /projects/:id/prototype-origin", () => {
       const ctx = setup({ prototypeListeners: refusingListeners() })
       const project = await seedProject(ctx.storage, { access: "invited" })
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(404)
     })
@@ -661,11 +663,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
         deploymentId: project.activeDeploymentId,
@@ -679,11 +681,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "public-link" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
         deploymentId: project.activeDeploymentId,
@@ -701,12 +703,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body.serve).toBe("server")
-      expect(res.body.process).toEqual({ state: "stopped" })
+      expect(res.body.origin.serve).toBe("server")
+      expect(res.body.origin.process).toEqual({ state: "stopped" })
     })
   })
 
@@ -716,23 +718,23 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
 
       const onLocal = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set("Host", "desde.localhost:3100")
         .set(SHELL_ORIGIN_HEADER, "http://desde.localhost:3100")
         .expect(200)
 
-      expect(onLocal.body.mode).toBe("subdomain")
-      expect(onLocal.body.origin).toBe("http://acme.apps.desde.localhost:3100")
+      expect(onLocal.body.origin.mode).toBe("subdomain")
+      expect(onLocal.body.origin.origin).toBe("http://acme.apps.desde.localhost:3100")
 
       const onLoopback = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set("Host", "localhost:3100")
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(onLoopback.body.mode).toBe("loopback")
+      expect(onLoopback.body.origin.mode).toBe("loopback")
     })
 
     it("goes by the address the person opened, when the project page asks from inside as 127.0.0.1", async () => {
@@ -740,18 +742,18 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
       const askedFor = (shell: string) =>
         request(ctx.app)
-          .get(`/api/v1/projects/${project.id}/prototype-origin`)
+          .get(`/api/v1/projects/${project.id}/latest`)
           .set(auth)
           .set("Host", "127.0.0.1:3100")
           .set(SHELL_ORIGIN_HEADER, shell)
           .expect(200)
 
       const named = await askedFor("http://desde.localhost:3100")
-      expect(named.body).toMatchObject({ mode: "subdomain", origin: "http://acme.apps.desde.localhost:3100", capabilityRequired: true })
+      expect(named.body.origin).toMatchObject({ mode: "subdomain", origin: "http://acme.apps.desde.localhost:3100", capabilityRequired: true })
 
       const safari = await askedFor("http://localhost:3100")
-      expect(safari.body.mode).toBe("loopback")
-      expect(safari.body.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+      expect(safari.body.origin.mode).toBe("loopback")
+      expect(safari.body.origin.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
     })
 
     /**
@@ -765,15 +767,15 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set("Host", "desde.localhost:3100")
         .set(SHELL_ORIGIN_HEADER, "http://desde.localhost:3100")
         .expect(200)
 
-      expect(res.body.mode).toBe("subdomain")
+      expect(res.body.origin.mode).toBe("subdomain")
       // Portless public URL, portless prototype origin: a reverse proxy on 80 fronts both.
-      expect(res.body.origin).toBe("http://acme.apps.desde.localhost")
+      expect(res.body.origin.origin).toBe("http://acme.apps.desde.localhost")
     })
   })
 
@@ -783,11 +785,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "prototype-origin",
         origin: "https://proto.example.net",
         deploymentId: project.activeDeploymentId,
@@ -801,11 +803,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "public-link" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "prototype-origin",
         origin: "https://proto.example.net",
         deploymentId: project.activeDeploymentId,
@@ -829,12 +831,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body.serve).toBe("server")
-      expect(res.body.process).toEqual({ state: "stopped" })
+      expect(res.body.origin.serve).toBe("server")
+      expect(res.body.origin.process).toEqual({ state: "stopped" })
     })
 
     it("opens no listener — the shared origin is not a loopback listener", async () => {
@@ -845,12 +847,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "https://viewer.example.com")
         .expect(200)
 
-      expect(res.body.mode).toBe("prototype-origin")
+      expect(res.body.origin.mode).toBe("prototype-origin")
     })
   })
 
@@ -860,11 +862,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
         deploymentId: project.activeDeploymentId,
@@ -887,11 +889,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
         deploymentId: project.activeDeploymentId,
@@ -912,12 +914,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       // its own loopback address is still the deployed shell, and must not flip
       // into loopback mode. See `resolveOrigins`'s task 4b rule.
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "https://localhost:3100")
         .expect(200)
 
-      expect(res.body.mode).toBe("fallback")
+      expect(res.body.origin.mode).toBe("fallback")
     })
   })
 
@@ -939,12 +941,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "https://localhost:3100")
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
         deploymentId: project.activeDeploymentId,
@@ -975,12 +977,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
         deploymentId: project.activeDeploymentId,
@@ -999,12 +1001,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "public-link" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body).toMatchObject({ mode: "fallback", origin: null, capabilityRequired: false })
+      expect(res.body.origin).toMatchObject({ mode: "fallback", origin: null, capabilityRequired: false })
     })
 
     it("downgrades even when the request Host itself is the loopback shell (no header)", async () => {
@@ -1012,12 +1014,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set("Host", "localhost:3100")
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "fallback",
         origin: null,
         deploymentId: project.activeDeploymentId,
@@ -1047,7 +1049,7 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
@@ -1062,11 +1064,11 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage, { access: "all-members" })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         mode: "subdomain",
         origin: "https://acme.desde.test",
         deploymentId: project.activeDeploymentId,
@@ -1092,12 +1094,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
+        .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         error: "Prototype origin unavailable",
         reason: "listener-failed",
         serve: "static",
@@ -1117,12 +1119,12 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
+        .expect(200)
 
-      expect(res.body).toEqual({
+      expect(res.body.origin).toEqual({
         error: "Prototype origin unavailable",
         reason: "listener-failed",
         serve: "server",
@@ -1145,10 +1147,10 @@ describe("GET /projects/:id/prototype-origin", () => {
       const project = await seedProject(ctx.storage)
 
       await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
+        .expect(200)
 
       expect(errors).toHaveBeenCalledTimes(1)
       const logged = errors.mock.calls[0]?.map((arg) => String(arg)).join(" ") ?? ""
@@ -1196,15 +1198,15 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
 
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin`)
+        .get(`/api/v1/projects/${project.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
+        .expect(200)
 
-      expect(res.body.reason).toBe("ports-exhausted")
-      expect(res.body.error).toBe(thrown.message)
-      expect(res.body.serve).toBe("server")
-      expect(res.body.range).toEqual({ from: 3101, to: 3120 })
+      expect(res.body.origin.reason).toBe("ports-exhausted")
+      expect(res.body.origin.error).toBe(thrown.message)
+      expect(res.body.origin.serve).toBe("server")
+      expect(res.body.origin.range).toEqual({ from: 3101, to: 3120 })
     })
 
     /**
@@ -1231,27 +1233,27 @@ describe("GET /projects/:id/prototype-origin", () => {
       })
       const first = await seedProject(withPorts.storage)
       const portsBody = await request(withPorts.app)
-        .get(`/api/v1/projects/${first.id}/prototype-origin`)
+        .get(`/api/v1/projects/${first.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
-      expect(portsBody.body.deploymentId).toBe(first.activeDeploymentId)
+        .expect(200)
+      expect(portsBody.body.origin.deploymentId).toBe(first.activeDeploymentId)
 
       const refusing = setup({ prototypeListeners: refusingListeners() })
       const second = await seedProject(refusing.storage)
       const failedBody = await request(refusing.app)
-        .get(`/api/v1/projects/${second.id}/prototype-origin`)
+        .get(`/api/v1/projects/${second.id}/latest`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
-        .expect(503)
-      expect(failedBody.body.deploymentId).toBe(second.activeDeploymentId)
+        .expect(200)
+      expect(failedBody.body.origin.deploymentId).toBe(second.activeDeploymentId)
     })
 
   })
 })
 
 /**
- * `GET /projects/:id/prototype-origin/stream` — the SSE follow to the plain
+ * `GET /projects/:id/latest/live` — the SSE follow to the plain
  * route above. It answers with the same body, in an `event: origin` frame,
  * once on connect and again whenever the active deployment's process status
  * changes (task 6, `docs/superpowers/specs/2026-09-11-server-prototypes-rework-design.md` § 3).
@@ -1262,7 +1264,7 @@ describe("GET /projects/:id/prototype-origin", () => {
  * stream response never ends and a normal `await request(...)` would hang
  * forever waiting for a body.
  */
-describe("GET /projects/:id/prototype-origin/stream", () => {
+describe("GET /projects/:id/latest/live", () => {
   const DISCONNECT_ERROR = /aborted|socket hang up|ECONNRESET/i
 
   /**
@@ -1298,7 +1300,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
       const timer = setTimeout(() => {
         if (!destroyed) reject(new Error(`predicate never matched; received: ${chunks.join("")}`))
       }, timeoutMs)
-      const pending = request(app).get(`/api/v1/projects/${project.id}/prototype-origin/stream`)
+      const pending = request(app).get(`/api/v1/projects/${project.id}/latest/live`)
       // The admin bearer reads every project, so a test about LOSING access
       // has to send no credential at all — see `streamUntilClosed`.
       if (options.cookie) pending.set("Cookie", options.cookie)
@@ -1373,7 +1375,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
         resolve(chunks.join(""))
       }
       request(app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin/stream`)
+        .get(`/api/v1/projects/${project.id}/latest/live`)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .buffer(false)
         .parse((res, cb) => {
@@ -1414,7 +1416,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
     const project = await seedProject(ctx.storage)
 
     const plain = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/prototype-origin`)
+      .get(`/api/v1/projects/${project.id}/latest`)
       .set(auth)
       .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
       .expect(200)
@@ -1422,7 +1424,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
     const { received, destroy } = await readUntil(ctx.app, project, (r) => originFrames(r).length >= 1)
     destroy()
 
-    expect(originFrames(received)).toEqual([plain.body])
+    expect(originFrames(received)).toEqual([plain.body.origin])
   })
 
   it("sends a second origin event when a subscriber callback reports a changed status", async () => {
@@ -1462,10 +1464,10 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
     const project = await seedProject(ctx.storage, { access: "invited" })
 
     const plain = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/prototype-origin`)
+      .get(`/api/v1/projects/${project.id}/latest`)
       .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
     const stream = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/prototype-origin/stream`)
+      .get(`/api/v1/projects/${project.id}/latest/live`)
       .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
 
     expect(stream.status).toBe(404)
@@ -1481,7 +1483,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
         open.push(await readUntil(ctx.app, project, () => true))
       }
       const res = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/prototype-origin/stream`)
+        .get(`/api/v1/projects/${project.id}/latest/live`)
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(429)
@@ -1853,7 +1855,7 @@ describe("GET /projects/:id/prototype-origin/stream", () => {
 
     // An anonymous reader: public links are what admitted them.
     const res = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/prototype-origin`)
+      .get(`/api/v1/projects/${project.id}/latest`)
       .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
       .expect(404)
     expect(res.body).toEqual({ error: "Project not found" })

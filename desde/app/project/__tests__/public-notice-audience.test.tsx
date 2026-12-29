@@ -70,15 +70,15 @@ function signedInAs(role: "admin" | "editor" | "viewer") {
   }
 }
 
-/** What `/api/v1/me` answers for a visitor who never signed in. */
+/** What `/api/v1/auth/me` answers for a visitor who never signed in. */
 const ANONYMOUS = { user: null, authEnabled: false }
 
 function routes(me: unknown): Record<string, FetchOverrideResult | (() => FetchOverrideResult)> {
   return {
     [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
-    [`GET /api/v1/projects/${PROJECT_ID}/members`]: ok({ members: [] }),
-    [`GET /api/v1/projects/${PROJECT_ID}/participants`]: ok({ participants: [] }),
-    "GET /api/v1/me": ok(me),
+    [`GET /api/v1/projects/${PROJECT_ID}/access/users`]: ok({ members: [] }),
+    [`GET /api/v1/projects/${PROJECT_ID}/access/participants`]: ok({ participants: [] }),
+    "GET /api/v1/auth/me": ok(me),
   }
 }
 
@@ -99,7 +99,7 @@ describe("the public-link notice", () => {
       </Scenario>,
     )
 
-    // `/api/v1/me` resolves on a later tick, so wait for the shell to settle
+    // `/api/v1/auth/me` resolves on a later tick, so wait for the shell to settle
     // rather than asserting on the first frame, which would pass trivially.
     await waitFor(() => {
       expect(screen.queryByTestId("public-notice")).toBeNull()

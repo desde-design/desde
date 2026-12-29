@@ -51,7 +51,7 @@ export async function loadDeployments(projectId: string, including?: string, bra
     ...(branch === undefined ? {} : { branch }),
     ...(including === undefined ? {} : { deployment: including }),
   }).toString()
-  const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/deployments${query && `?${query}`}`).catch(
+  const body = await fetchJson<unknown>(`/api/v1/projects/${projectId}/builds${query && `?${query}`}`).catch(
     (error: unknown) => {
       // Somebody's own branch that they didn't push yet has no builds.
       if (branch !== undefined && error instanceof ApiError && error.status === 404) return null
@@ -132,7 +132,7 @@ export function DeploymentsPanel({
   /**
    * Re-read the list when a live build finishes.
    *
-   * The rows are whatever `/deployments` returned when the tab opened, and
+   * The rows are whatever `/builds` returned when the tab opened, and
    * nothing else re-reads them. Before this, a build you started here
    * completed, the live block unmounted, and the list underneath still said
    * "Building" until you switched tabs and back — the one moment the panel

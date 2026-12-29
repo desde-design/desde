@@ -25,7 +25,7 @@ storageAdapterContract("sqlite", {
  * Fix wave M5. `toMachineToken` used to `JSON.parse(row.scopes)` bare. That
  * failed asymmetrically: `verifyMachineToken` wraps its storage calls in a
  * catch-all, so a corrupt row merely 401'd that one token — but
- * `GET /api/v1/tokens` maps every one of the caller's rows through the same
+ * `GET /api/v1/auth/tokens` maps every one of the caller's rows through the same
  * converter with no such wrapper, so a single corrupt row 500'd the whole
  * list and locked the user out of the very UI they'd use to revoke it. It
  * now degrades to `[]`, which is also the SAFE direction: `[]` authorizes

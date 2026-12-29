@@ -65,7 +65,7 @@ export function UploadBundlePanel({ projectId, onUploaded, onCancel, onBusyChang
     // literal string "deployments" — matches `fetchJson`'s convention
     // (`api-client.ts`) of keeping the real request URL on the error for
     // the console, even though `failureMessage` never renders it.
-    const url = `/api/v1/projects/${encodeURIComponent(projectId)}/deployments`
+    const url = `/api/v1/projects/${encodeURIComponent(projectId)}/upload`
     try {
       let res: Response
       try {

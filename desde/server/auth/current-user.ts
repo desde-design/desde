@@ -1,6 +1,6 @@
 /**
  * Session-cookie → `User` reader. Used by route guards (Task 3's
- * `GET /api/v1/me` and any future auth-gated route) and by anything else
+ * `GET /api/v1/auth/me` and any future auth-gated route) and by anything else
  * that needs "who is this request, if anyone."
  *
  * Deliberately takes `{ storage, config }` rather than the full `AppDeps`

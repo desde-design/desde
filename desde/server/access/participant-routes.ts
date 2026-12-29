@@ -18,7 +18,7 @@ import { MAX_NAME_CHARS, normalizeEmailInput } from "../shared/validate-email"
  * `normalizeEmailInput` (viewer-membership post-review follow-up) rather
  * than a raw `isValidEmail` check, so this write path can no longer store an
  * address carrying interior whitespace or a control character the way
- * `POST /instance/invites` and `POST /projects/:id/members` used to before
+ * `POST /users/invites` and `POST /projects/:id/access/users` used to before
  * X5 — see that constant's doc comment in `validate-email.ts`.
  */
 function validateInvite(body: unknown): { email: string; displayName?: string } | string {
@@ -44,7 +44,7 @@ function validateInvite(body: unknown): { email: string; displayName?: string } 
  * stamps their server-derived, GitHub-verified address onto the comment, and
  * `upsertAuthorParticipant` copies it straight into this directory. So this
  * route was handing anonymous callers exactly the verified addresses
- * `GET /projects/:id/members` deliberately withholds, plus every
+ * `GET /projects/:id/access/users` deliberately withholds, plus every
  * invited-but-never-confirmed address. It was a missed route, not a
  * considered exemption.
  *

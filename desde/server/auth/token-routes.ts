@@ -21,7 +21,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
 /**
  * Per-user cap on live machine tokens. Without one, a signed-in user (or
  * anything driving their session) can mint unboundedly many rows, each of
- * which is a live credential the `GET /tokens` UI then has to render and
+ * which is a live credential the `GET /auth/tokens` UI then has to render and
  * the owner has to reason about. 50 is far above any plausible legitimate
  * use (one per machine / CI job) and far below "a problem." Revoking frees
  * a slot — the cap is on tokens that currently EXIST, not on lifetime
@@ -110,7 +110,7 @@ type SessionAuthResult = { user: User } | { status: 401 | 403; error: string }
  * 2. `ctx.scopes !== null` (the bearer resolved AS a live machine token,
  *    read- or write-scoped, doesn't matter) → 403, explicitly, with a
  *    message naming the reason. This is the specific case Task 4 requires
- *    a test for: a PAT presented to `/tokens` doesn't quietly 401 as "not
+ *    a test for: a PAT presented to `/auth/tokens` doesn't quietly 401 as "not
  *    signed in" (which would look like a generic auth failure) — it 403s
  *    as "this credential specifically isn't allowed here," which is a
  *    different, more actionable signal for whoever wrote the CI script.
@@ -133,7 +133,7 @@ async function resolveSessionOnlyUser(
 }
 
 /**
- * `/api/v1/tokens` — user-owned, named, scoped, revocable personal access
+ * `/api/v1/auth/tokens` — user-owned, named, scoped, revocable personal access
  * tokens (Phase 3b-2 Task 4). Every route is session-authenticated only —
  * see `resolveSessionOnlyUser` above for why the admin bearer and PATs are
  * BOTH excluded, not just PATs.
@@ -236,7 +236,7 @@ export function createTokensHandlers(deps: AppDeps) {
    *
    * Audit S17: `deleteMachineTokensForUser` existed in both storage impls and
    * had zero callers, so there was no way for the person running the viewer to
-   * retire a compromised credential — `/tokens` is session-cookie-only, which
+   * retire a compromised credential — `/auth/tokens` is session-cookie-only, which
    * means revocation required the holder to cooperate. That is the wrong actor
    * when the credential has leaked or the person has left.
    *

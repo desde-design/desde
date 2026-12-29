@@ -49,9 +49,9 @@ function Routes({ children }: { children: ReactNode }): ReactNode {
   const base = "/api/v1/projects/p1"
   useFetchOverride(
     routeTable({
-      "GET /api/v1/me": ok(ME),
-      "GET /api/v1/github/installations": ok({ configured: true, installations: [] }),
-      [`GET ${base}/deployments`]: ok({ deployments: [FAILED] }),
+      "GET /api/v1/auth/me": ok(ME),
+      "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
+      [`GET ${base}/builds`]: ok({ deployments: [FAILED] }),
       [`GET ${base}/members`]: ok({ members: [] }),
       [`GET ${base}`]: ok({ ...PROJECT, repoConfig: REPO, activeDeployment: null }),
       [`PUT ${base}/repo`]: () => {

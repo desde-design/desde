@@ -35,7 +35,7 @@ import {
  * `MemberView`) — declared here rather than imported, same reasoning as
  * `use-participants.ts`'s `ReviewParticipant`: server-only code isn't reachable
  * from app code via the `@/*` alias, so this component only ever needs the
- * wire shape `GET /api/v1/projects/:id/members` returns.
+ * wire shape `GET /api/v1/projects/:id/access/users` returns.
  *
  * `email` is OPTIONAL: the server omits it entirely — never sends `""` — for
  * a caller who isn't themselves a member/admin of the project, since it's a
@@ -139,7 +139,7 @@ export interface ProjectAccessProps {
  * review). `AccessList` used to hold its own `members` state and fetch on
  * mount — and it is mounted only while `pendingAccess === "invited"`, so
  * clicking between the three cards before saving unmounted and remounted it,
- * re-fetching `GET /members` on every toggle. Lifting the state up means the
+ * re-fetching `GET …/access/users` on every toggle. Lifting the state up means the
  * list is loaded once per dialog opening and survives the picker being moved
  * around; `AccessList` is now a presentational component over what it is
  * given, plus the two mutations, which re-load through the same callback.
@@ -201,7 +201,7 @@ export function ProjectAccess({
 
   const loadMembers = useCallback(async () => {
     try {
-      const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/members`)
+      const res = await fetch(`/api/v1/projects/${encodeURIComponent(projectId)}/access/users`)
       if (!res.ok) throw new Error(`GET members ${res.status}`)
       const data = (await res.json()) as { members?: unknown }
       const list = Array.isArray(data.members) ? data.members.filter(isProjectMemberView) : []
@@ -332,7 +332,7 @@ export function ProjectAccess({
         const email = draft.email.trim()
         try {
           const res = await fetch(
-            `/api/v1/projects/${encodeURIComponent(projectId)}/members`,
+            `/api/v1/projects/${encodeURIComponent(projectId)}/access/users`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -642,14 +642,14 @@ interface AccessListProps {
 /**
  * The invite-by-email access list, shown only while the pending pick is
  * `"invited"`. Readable by anyone who can read the project (same gate as `GET
- * /api/v1/projects/:id/members`), but this component is only ever mounted from
+ * /api/v1/projects/:id/access/users`), but this component is only ever mounted from
  * the `canManage` branch above — a `viewer` sees the plain summary sentence
  * instead, never this list.
  *
  * Holds no list DATA of its own (Fix wave M2 review): `members`, its load
  * error, and the reload callback all come from `ProjectAccess`, because this
  * component unmounts every time the user clicks a different card and a
- * fetch-on-mount here meant one `GET /members` per click. What it does still
+ * fetch-on-mount here meant one `GET …/access/users` per click. What it does still
  * own is the transient state of its own two controls — the invite draft, and
  * which row is mid-removal — which are meaningless once it is off screen.
  */
@@ -674,7 +674,7 @@ function AccessList({
       onLoadError(null)
       try {
         const res = await fetch(
-          `/api/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`,
+          `/api/v1/projects/${encodeURIComponent(projectId)}/access/users/${encodeURIComponent(userId)}`,
           { method: "DELETE" },
         )
         if (!res.ok) {

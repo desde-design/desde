@@ -69,7 +69,7 @@ async function signIn(server: string, open: (url: string) => void): Promise<stri
     const page = `${server}/connect?${new URLSearchParams({ challenge, state, port: String(port), device })}`
     console.log(`Approve in the browser: ${page}`)
     open(page)
-    const { token } = await callServer<{ token: string }>(server, "POST", "/connect/token", { code: await code, verifier }, null)
+    const { token } = await callServer<{ token: string }>(server, "POST", "/plugin/connect/token", { code: await code, verifier }, null)
     await saveToken(server, token)
     return token
   } finally {

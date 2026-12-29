@@ -322,7 +322,7 @@ describe("comments belong to a branch", () => {
       let text = ""
       try {
         const status = await new Promise<number>((resolve, reject) => {
-          const req = http.get({ port, path: url("/stream", branch), headers: as }, (res) => {
+          const req = http.get({ port, path: url("", branch).replace("/comments", "/live/comments"), headers: as }, (res) => {
             res.on("data", (chunk: Buffer) => {
               text += chunk.toString()
               if (text.includes("connected")) resolve(200)

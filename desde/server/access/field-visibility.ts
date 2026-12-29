@@ -10,7 +10,7 @@
  *
  * This exists because the same computation was written inline in
  * `access/user-routes.ts` (`includeEmail`, the only route that got field scoping
- * right) and nowhere else — which is exactly why `GET /participants` and the
+ * right) and nowhere else — which is exactly why `GET …/access/participants` and the
  * comments read path shipped handing GitHub-verified member emails to
  * anonymous callers (security audit S3). One implementation, three call
  * sites, so they cannot drift again.
@@ -24,7 +24,7 @@
  * That extra clause is earned by what the members route is FOR: managing the
  * access list. Adding someone is by email, so a manager who cannot read the
  * addresses already on the list cannot tell two similarly-named colleagues
- * apart, and cannot confirm they removed the right person. `GET /participants`
+ * apart, and cannot confirm they removed the right person. `GET …/access/participants`
  * and the comments read path have no roster to manage, so an editor there is
  * just another reader and gets no exemption.
  *

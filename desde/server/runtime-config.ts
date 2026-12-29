@@ -48,7 +48,7 @@ export interface RuntimeConfigFile {
   /**
    * SMTP for mention and sign-in mail, set from the instance settings page.
    *
-   * Written ONLY by `PUT /api/v1/instance/email` (`users/routes.ts`).
+   * Written ONLY by `PUT /api/v1/settings/email` (`users/routes.ts`).
    * Absent until an admin fills that form, and ignored entirely when
    * `VIEWER_SMTP_HOST` is set — the same env-wins rule as `githubApp`, for
    * the same reason: two sources disagreeing silently is the "looks

@@ -37,14 +37,14 @@ interface PageProps {
 function Page({ role = "editor", detail = DETAIL, branch, news = 0 }: PageProps): ReactNode {
   const base = "/api/v1/projects/p1"
   const table = routeTable({
-    "GET /api/v1/me": ok({
+    "GET /api/v1/auth/me": ok({
       authEnabled: true,
       signInUrl: null,
       user: { id: "u1", provider: "github", email: "a@example.com", displayName: "A", avatarUrl: "", role, createdAt: "" },
     }),
-    "GET /api/v1/github/installations": ok({ configured: true, installations: [] }),
-    [`GET ${base}/deployments`]: () => (rows ? ok({ deployments: rows }) : fail(404, "Project not found")),
-    [`POST ${base}/deployments/build`]: ok({ deploymentId: "again" }),
+    "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
+    [`GET ${base}/builds`]: () => (rows ? ok({ deployments: rows }) : fail(404, "Project not found")),
+    [`POST ${base}/builds`]: ok({ deploymentId: "again" }),
   })
   useFetchOverride({
     match: table.match,
@@ -96,7 +96,7 @@ describe("starting a build", () => {
     const again = await screen.findByRole("button", { name: "Try again" })
     await waitFor(() => expect((again as HTMLButtonElement).disabled).toBe(false))
     fireEvent.click(again)
-    await waitFor(() => expect(asked).toContain('POST /api/v1/projects/p1/deployments/build {"branch":"feature-x"}'))
+    await waitFor(() => expect(asked).toContain('POST /api/v1/projects/p1/builds {"branch":"feature-x"}'))
   })
 
   it("doesn't offer that to a reader who can't build, or for a failure before the last build", async () => {
@@ -116,7 +116,7 @@ describe("what the tab says", () => {
   it("shows the builds of the branch whose link is open", async () => {
     render(<Page branch="feat/a b" />)
     expect(await screen.findByText("Change live")).toBeTruthy()
-    expect(asked).toContain("GET /api/v1/projects/p1/deployments?branch=feat%2Fa+b")
+    expect(asked).toContain("GET /api/v1/projects/p1/builds?branch=feat%2Fa+b")
     expect(screen.getByText("feat/a b")).toBeTruthy()
   })
 

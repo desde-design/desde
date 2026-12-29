@@ -79,7 +79,7 @@ let history: object[]
 function Page({ children }: { children: ReactNode }): ReactNode {
   const base = `/api/v1/projects/${ID}`
   const table = routeTable({
-    "GET /api/v1/me": ok({
+    "GET /api/v1/auth/me": ok({
       user: { id: "u-mo", role: "admin", email: "p@example.test", displayName: "P", avatarUrl: "", provider: "email", createdAt: "" },
       authEnabled: true,
       signInUrl: null,
@@ -87,7 +87,7 @@ function Page({ children }: { children: ReactNode }): ReactNode {
     [`GET ${base}/comments`]: ok({ comments: [COMMENT] }),
     [`GET ${base}/participants`]: ok({ participants: [] }),
     [`GET ${base}/history`]: () => ok({ versionId: "v1", entries: history }),
-    [`GET ${base}/deployments`]: ok({ deployments: [] }),
+    [`GET ${base}/builds`]: ok({ deployments: [] }),
     [`GET ${base}`]: ok({ id: ID, name: "Demo", canComment: true, repoConfig: { owner: "acme", name: "demo", branch: "main" } }),
   })
   useFetchOverride({
@@ -138,8 +138,8 @@ describe("the History tab", () => {
     ...{ id, commitSha: id, kind: "claude", createdAt: "2026-12-23T14:00:00Z", files: ["a.txt"], said, isStopped: false },
   })
   const streams = {
-    "the person's own work": [OWN_WORK, "/working-versions/", "origin", (mark: string) => ({ ...OWN_WORK, origin: VERSION_ORIGIN, version: VERSION, history: mark })],
-    "a build": [BUILD, "/prototype-origin/stream", "history", (mark: string) => mark],
+    "the person's own work": [OWN_WORK, "/drafts/", "origin", (mark: string) => ({ ...OWN_WORK, origin: VERSION_ORIGIN, version: VERSION, history: mark })],
+    "a build": [BUILD, `/branches/${encodeURIComponent(BRANCH)}/live`, "history", (mark: string) => mark],
   } as const
   for (const [page, [project, stream, event, body]] of Object.entries(streams)) {
     it(`lists the changes on this branch beside ${page}, and new ones while it is open`, async () => {
@@ -176,7 +176,7 @@ describe("a branch's build", () => {
 
   it("follows that branch, and links to its files", async () => {
     render(open(BUILD))
-    expect(openEventSources(`/prototype-origin/stream?branch=${encodeURIComponent(BRANCH)}`)).toHaveLength(1)
+    expect(openEventSources(`/branches/${encodeURIComponent(BRANCH)}/live`)).toHaveLength(1)
     say(BUILD_ORIGIN, "ROUTE_CHANGED", { url: `${BUILD_ORIGIN}/`, sourceFile: "src/App.vue" })
     await waitFor(() =>
       expect(screen.getByTestId("rail-page-path").getAttribute("href")).toBe(
@@ -190,7 +190,7 @@ describe("the comments of a page", () => {
   it("are those of the open branch", () => {
     render(open(BUILD))
     expect(commentsAsked()).toEqual([BRANCH])
-    expect(openEventSources("/comments/stream").map((s) => branchIn(s.url))).toEqual([BRANCH])
+    expect(openEventSources("/live/comments").map((s) => branchIn(s.url))).toEqual([BRANCH])
   })
 
   it("are those of the main branch on the project's own link", () => {
@@ -203,10 +203,10 @@ describe("an open page", () => {
   it("asks for its new content once, when the link shows something else", () => {
     render(open(OWN_WORK))
     const origin = { mode: "subdomain", origin: VERSION_ORIGIN, serve: "server", process: OWN_WORK.process, deploymentId: VERSION.id, version: VERSION }
-    hear(`/working-versions/${VERSION.id}/stream`, "origin", { ...origin, shown: "version" })
+    hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "version" })
     expect(router.refresh).not.toHaveBeenCalled()
-    hear(`/working-versions/${VERSION.id}/stream`, "origin", { ...origin, shown: "build" })
-    hear(`/working-versions/${VERSION.id}/stream`, "origin", { ...origin, shown: "build" })
+    hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "build" })
+    hear(`/drafts/${VERSION.id}/live`, "origin", { ...origin, shown: "build" })
     expect(router.refresh).toHaveBeenCalledTimes(1)
   })
 
@@ -226,7 +226,7 @@ describe("an open page", () => {
 
   it("goes along when the branch gets another name on the laptop", () => {
     render(open(OWN_WORK))
-    hear(`/working-versions/${VERSION.id}/stream`, "origin", {
+    hear(`/drafts/${VERSION.id}/live`, "origin", {
       mode: "subdomain",
       origin: VERSION_ORIGIN,
       serve: "server",
@@ -237,7 +237,7 @@ describe("an open page", () => {
     })
     expect(router.replace).toHaveBeenCalledWith("/project/demo/feat/card")
     expect(commentsAsked()).toEqual([BRANCH, "feat/card"])
-    expect(openEventSources("/comments/stream").map((s) => branchIn(s.url))).toEqual(["feat/card"])
+    expect(openEventSources("/live/comments").map((s) => branchIn(s.url))).toEqual(["feat/card"])
   })
 })
 

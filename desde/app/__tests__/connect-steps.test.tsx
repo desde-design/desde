@@ -5,7 +5,7 @@ import { fail, ok, routeTable, useFetchOverride, type FetchOverrideResult } from
 import { ConnectSteps } from "../connect/connect-steps"
 import { SettingsNav } from "../settings/settings-nav"
 
-const ACCOUNT = "GET /api/v1/connect/account"
+const ACCOUNT = "GET /api/v1/plugin/connect/account"
 const SAM = ok({ name: "Sam", canSync: true })
 const VIEWER_ROLE = ok({ name: "Sam", canSync: false })
 const ROLE_SENTENCE = "Only editors and admins can sync from Claude Code. Ask an admin to change your role."
@@ -91,7 +91,7 @@ describe("the Claude Code section in Settings", () => {
     render(
       <Settings
         routes={{
-          "GET /api/v1/me": ok({ user, authEnabled: true, signInUrl: null, emailSignInEnabled: true }),
+          "GET /api/v1/auth/me": ok({ user, authEnabled: true, signInUrl: null, emailSignInEnabled: true }),
           [ACCOUNT]: role === "viewer" ? VIEWER_ROLE : SAM,
         }}
       />,

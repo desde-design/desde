@@ -50,7 +50,7 @@ export const SIGN_IN_LINK_TTL_MINUTES = 15
  * An ADMIN-ISSUED sign-in link's lifetime, in hours — against the 15 minutes
  * a self-requested magic link gets above. The reasoning lives on the route
  * that mints it (`users/routes.ts`'s
- * `POST /instance/members/:userId/signin-link`); the short version is that
+ * `POST /users/:userId/signin-link`); the short version is that
  * the recipient is a third party who may be offline, so a 15-minute link
  * would mostly arrive dead.
  *

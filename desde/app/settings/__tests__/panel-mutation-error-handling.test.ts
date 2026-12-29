@@ -80,8 +80,8 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok(ME_SIGNED_IN),
-            "GET /api/v1/instance/members": ok({
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
+            "GET /api/v1/users": ok({
               members: [
                 {
                   userId: "u-target",
@@ -94,8 +94,8 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
                 },
               ],
             }),
-            "GET /api/v1/instance/invites": ok({ invites: [] }),
-            "DELETE /api/v1/instance/members": NETWORK_ERROR,
+            "GET /api/v1/users/invites": ok({ invites: [] }),
+            "DELETE /api/v1/users": NETWORK_ERROR,
           },
         },
         React.createElement(MembersPanel),
@@ -127,8 +127,8 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok(ME_SIGNED_IN),
-            "GET /api/v1/instance/members": () => {
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
+            "GET /api/v1/users": () => {
               membersCalls += 1
               // First load: the target is active. The reload after the failed
               // DELETE sees it as removed (the 500 still flipped status).
@@ -147,8 +147,8 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
                 ],
               })
             },
-            "GET /api/v1/instance/invites": ok({ invites: [] }),
-            "DELETE /api/v1/instance/members": fail(
+            "GET /api/v1/users/invites": ok({ invites: [] }),
+            "DELETE /api/v1/users": fail(
               500,
               "Member was removed, but some credentials could not be revoked. Try again.",
             ),
@@ -187,12 +187,12 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok(ME_SIGNED_IN),
-            "GET /api/v1/instance/members": ok({ members: [] }),
-            "GET /api/v1/instance/invites": ok({
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
+            "GET /api/v1/users": ok({ members: [] }),
+            "GET /api/v1/users/invites": ok({
               invites: [{ id: "inv-1", email: "dana@x.com", role: "editor", state: "pending" }],
             }),
-            "DELETE /api/v1/instance/invites": NETWORK_ERROR,
+            "DELETE /api/v1/users/invites": NETWORK_ERROR,
           },
         },
         React.createElement(MembersPanel),
@@ -224,13 +224,13 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok(ME_SIGNED_IN),
-            "GET /api/v1/instance/domain-rules": ok({
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
+            "GET /api/v1/settings/domain-rules": ok({
               domainRules: [
                 { domain: "acme.com", role: "editor", createdByUserId: null, createdAt: "2020-01-01T00:00:00.000Z" },
               ],
             }),
-            "DELETE /api/v1/instance/domain-rules": NETWORK_ERROR,
+            "DELETE /api/v1/settings/domain-rules": NETWORK_ERROR,
           },
         },
         React.createElement(DomainRulesPanel),
@@ -253,9 +253,9 @@ describe("a rejected fetch surfaces in the panel's error state instead of vanish
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok(ME_SIGNED_IN),
-            "GET /api/v1/instance/settings": ok({ allowPublicLinks: true }),
-            "PATCH /api/v1/instance/settings": NETWORK_ERROR,
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
+            "GET /api/v1/settings": ok({ allowPublicLinks: true }),
+            "PATCH /api/v1/settings": NETWORK_ERROR,
           },
         },
         React.createElement(InstanceSettingsPanel),

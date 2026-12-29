@@ -105,7 +105,7 @@ export function VersionNotice({ version, frameSaysStarting, className }: Version
     setLog(null)
     setError(null)
     try {
-      setLog((await fetchJson<{ log: string }>(`/api/v1/working-versions/${version.id}/log`)).log)
+      setLog((await fetchJson<{ log: string }>(`/api/v1/drafts/${version.id}/log`)).log)
     } catch (failure) {
       setError(failureMessage(failure))
     }

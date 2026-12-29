@@ -32,7 +32,7 @@ import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/ty
  * flow end to end.
  */
 
-const MEMBERS_PATH = `/api/v1/projects/${SAMPLE_PROJECT.id}/members`
+const MEMBERS_PATH = `/api/v1/projects/${SAMPLE_PROJECT.id}/access/users`
 const MEMBERS_ROUTE = `GET ${MEMBERS_PATH}`
 const POST_MEMBERS_ROUTE = `POST ${MEMBERS_PATH}`
 const DELETE_MEMBER_ROUTE = `DELETE ${MEMBERS_PATH}`

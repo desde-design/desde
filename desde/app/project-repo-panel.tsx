@@ -253,7 +253,7 @@ export function ProjectRepoPanel({
         // string: that ladder is how a raw URL ended up in a banner Mo had
         // to ask the meaning of (2026-08-29). `failureMessage` renders the
         // server's prose when there is any, and a human sentence otherwise.
-      } = parseInstallationsResponse(await fetchJson("/api/v1/github/installations"))
+      } = parseInstallationsResponse(await fetchJson("/api/v1/settings/github/installations"))
       setAppSlug(slug)
       setGithubConfigured(configured)
       setInstallations(configured ? list : [])
@@ -282,7 +282,7 @@ export function ProjectRepoPanel({
     setReposError(null)
     try {
       const { repos: list } = parseReposResponse(
-        await fetchJson(`/api/v1/github/installations/${encodeURIComponent(String(installationId))}/repos`),
+        await fetchJson(`/api/v1/settings/github/installations/${encodeURIComponent(String(installationId))}/repos`),
       )
       setRepos(list)
     } catch (err) {
@@ -417,7 +417,7 @@ export function ProjectRepoPanel({
     let cancelled = false
     const { installationId, owner, name } = branchSource
     void fetch(
-      `/api/v1/github/installations/${installationId}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
+      `/api/v1/settings/github/installations/${installationId}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {

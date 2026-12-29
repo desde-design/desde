@@ -19,7 +19,7 @@ import { getGitStatus, GitError, type GetGitStatusOptions } from "./git-ops.js"
  * (`desde-api-client.ts`, deleted 2026-08-08 as dead code) built a
  * client against `https://app.desde.dev/api/projects/{slug}/deployments/latest`,
  * a URL shape nothing has ever served; the real (self-hosted) viewer API
- * is `GET /api/v1/projects/{id}/deployments`, keyed by project id (not
+ * is `GET /api/v1/projects/{id}/builds`, keyed by project id (not
  * slug), not filterable by branch, and authenticated with a viewer
  * personal-access-token (`viewer-token-store.ts`) rather than a CLI
  * session token — a real integration would need to be built against

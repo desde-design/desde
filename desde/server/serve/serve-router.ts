@@ -487,7 +487,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // A per-deployment loopback listener set this. See the spec's "Loopback
     // mode, in detail": the listener is bound to loopback only, on an
     // ephemeral port, and the API route that opened it
-    // (`GET /api/v1/projects/:id/prototype-origin`) already required project
+    // (`GET /api/v1/projects/:id/latest`) already required project
     // read from the caller. Reachability of that socket IS the credential, so
     // there is nothing here for a second gate to check: this request carries
     // no session cookie (host-only cookies do not cross the loopback host

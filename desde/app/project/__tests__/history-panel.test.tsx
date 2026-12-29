@@ -38,7 +38,7 @@ function Page({ branch, mark = null }: { branch?: string; mark?: string | null }
   const table = routeTable({
     "GET /api/v1/projects/p1/history": () =>
       entries ? ok({ versionId: entries.length > 0 ? "v1" : null, entries }) : fail(500, "It broke"),
-    "GET /api/v1/working-versions/v1/history/c1": () => (isBroken ? fail(500, "It broke") : ok(LINES)),
+    "GET /api/v1/drafts/v1/history/c1": () => (isBroken ? fail(500, "It broke") : ok(LINES)),
   })
   useFetchOverride({
     match: table.match,
@@ -93,7 +93,7 @@ describe("the History tab", () => {
     fireEvent.click(row!)
     expect(screen.queryByTestId("history-lines")).toBeNull()
     fireEvent.click(row!)
-    expect(asked.filter((url) => url.includes("working-versions"))).toHaveLength(1)
+    expect(asked.filter((url) => url.includes("/drafts/"))).toHaveLength(1)
   })
 
   it("keeps an entry open while a new one arrives", async () => {
@@ -117,7 +117,7 @@ describe("the History tab", () => {
     const { rerender } = render(<Page mark="1" />)
     fireEvent.click((await rows())[0]!)
     await screen.findByText("Line 12")
-    const times = () => asked.filter((url) => url.includes("working-versions")).length
+    const times = () => asked.filter((url) => url.includes("/drafts/")).length
     entries = [entry("c1", { commitSha: "a later one", said: "Now it is right." })]
     rerender(<Page mark="2" />)
     expect(await screen.findByText("Now it is right.")).toBeTruthy()

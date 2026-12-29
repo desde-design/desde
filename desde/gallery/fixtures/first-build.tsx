@@ -43,7 +43,7 @@ const ME_VIEWER = { ...ME_SIGNED_IN, user: { ...SAMPLE_USER, role: "viewer" as c
 
 const GITHUB_CONFIGURED = ok({ configured: true, installations: [] })
 const PROJECT_PATH = `/api/v1/projects/${UNBUILT.id}`
-const DEPLOYMENTS_PATH = `${PROJECT_PATH}/deployments`
+const DEPLOYMENTS_PATH = `${PROJECT_PATH}/builds`
 
 function project(hasRepo: boolean) {
   return ok({
@@ -67,14 +67,14 @@ function managerRoutes({
   projectResponse?: FetchOverrideResult
 } = {}): Record<string, FetchOverrideResult> {
   return {
-    "/api/v1/me": ok(ME_EDITOR),
-    "/api/v1/github/installations": GITHUB_CONFIGURED,
+    "/api/v1/auth/me": ok(ME_EDITOR),
+    "/api/v1/settings/github/installations": GITHUB_CONFIGURED,
     [PROJECT_PATH]: projectResponse ?? project(hasRepo),
     [DEPLOYMENTS_PATH]: ok({ deployments }),
   }
 }
 
-const READER_ROUTES = { "/api/v1/me": ok(ME_VIEWER), "/api/v1/github/installations": GITHUB_CONFIGURED }
+const READER_ROUTES = { "/api/v1/auth/me": ok(ME_VIEWER), "/api/v1/settings/github/installations": GITHUB_CONFIGURED }
 
 function page(state: FirstBuildState, routes: Record<string, FetchOverrideResult>, branch?: string) {
   setGalleryConfig({})
@@ -85,8 +85,9 @@ function page(state: FirstBuildState, routes: Record<string, FetchOverrideResult
   )
 }
 
-const VERSIONS_STREAM = `${PROJECT_PATH}/working-versions/stream`
-const PAGE_STREAM = `${PROJECT_PATH}/prototype-origin/stream`
+const VERSIONS_STREAM = `${PROJECT_PATH}/live/branches`
+/** The project's own page, or a branch's. */
+const PAGE_STREAM = /\/(latest|branches\/[^/]+)\/live$/
 const HOUR = 60 * 60 * 1000
 const pushed = (branch: string, state: PushedState, hours: number) => ({
   branch,

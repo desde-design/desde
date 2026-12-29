@@ -41,7 +41,7 @@ export default function DashboardPage() {
   return (
     // `AccountMenu` and `ProjectsList` (its delete affordance is role-gated —
     // viewer-membership Task 12) each call `useCurrentUser()`; one
-    // `CurrentUserBoundary` here shares the one `GET /api/v1/me` request
+    // `CurrentUserBoundary` here shares the one `GET /api/v1/auth/me` request
     // between them instead of firing it twice per page load.
     <CurrentUserBoundary>
       <div className="flex min-h-dvh flex-col bg-background text-foreground">

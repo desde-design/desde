@@ -450,7 +450,7 @@ export function createProjectsHandlers(
       // rather than re-derived in the browser.
       //
       // The client cannot compute it: an anonymous visitor is refused
-      // `GET /instance/settings` (admin only), and the rule combines that
+      // `GET /settings` (admin only), and the rule combines that
       // instance setting with what the caller's credential resolved to. This
       // repo has shipped the same defect three times by having the client
       // reason about auth from a flag that meant something narrower than it

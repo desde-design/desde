@@ -23,7 +23,7 @@ import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototy
  * nothing. So the factory below fills one in, and the ~20 suites that build
  * `AppDeps` need no edit.
  *
- * A test that DOES exercise the prototype-origin route should build its own
+ * A test that DOES open a build should build its own
  * with `createTestPrototypeListeners` and pass it here, so it can close the
  * listeners it opened.
  */
@@ -77,8 +77,8 @@ export function nullPrototypeProcesses(): PrototypeProcesses {
 /**
  * A real listener registry over a test's own in-memory fixtures.
  *
- * Constructing one opens no socket — `ensure` is what binds, and only the
- * prototype-origin route calls it. **Every listener a test opens must be
+ * Constructing one opens no socket — `ensure` is what binds, and only
+ * `open` calls it. **Every listener a test opens must be
  * closed** (`registry.closeAll()` in `afterEach`): a listener is a real
  * `http.Server` holding a real port, and one left open keeps a handle alive
  * and hangs the run.

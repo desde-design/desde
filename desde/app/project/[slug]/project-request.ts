@@ -63,8 +63,7 @@ export function internalProjectsFetchInit(cookie: string | null): RequestInit {
 }
 
 /**
- * `RequestInit` for the internal `GET /api/v1/projects/:id/prototype-origin`
- * fetch below.
+ * `RequestInit` for the internal question about what a link shows.
  *
  * Two headers, both load-bearing:
  *

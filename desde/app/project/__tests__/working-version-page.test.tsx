@@ -53,12 +53,12 @@ const PROJECT: ReviewShellProject = {
 function Page({ user }: { user: { id: string; role: string } }): ReactNode {
   useFetchOverride(
     routeTable({
-      "GET /api/v1/me": ok({ user: { ...user, email: "p@example.test", displayName: "P", avatarUrl: "", provider: "email", createdAt: "" }, authEnabled: true, signInUrl: null }),
+      "GET /api/v1/auth/me": ok({ user: { ...user, email: "p@example.test", displayName: "P", avatarUrl: "", provider: "email", createdAt: "" }, authEnabled: true, signInUrl: null }),
       [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
-      [`GET /api/v1/projects/${PROJECT_ID}/participants`]: ok({ participants: [] }),
-      [`GET /api/v1/projects/${PROJECT_ID}/deployments`]: ok({ deployments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/access/participants`]: ok({ participants: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ deployments: [] }),
       [`GET /api/v1/projects/${PROJECT_ID}`]: ok({ id: PROJECT_ID, name: "Demo" }),
-      [`GET /api/v1/working-versions/${VERSION.id}/log`]: ok({ log: "npm error missing script: dev" }),
+      [`GET /api/v1/drafts/${VERSION.id}/log`]: ok({ log: "npm error missing script: dev" }),
     }),
   )
   return <ReviewShell project={PROJECT} />
@@ -67,7 +67,7 @@ function Page({ user }: { user: { id: string; role: string } }): ReactNode {
 /** What the version's own stream sends. */
 function send(process: object, version: Partial<WorkingVersionSummary> = {}): void {
   act(() => {
-    for (const source of openEventSources(`/working-versions/${VERSION.id}/stream`)) {
+    for (const source of openEventSources(`/drafts/${VERSION.id}/live`)) {
       source.dispatch("origin", {
         mode: "subdomain",
         origin: ORIGIN,
@@ -93,7 +93,7 @@ function goTo(iframe: HTMLIFrameElement | null, url: string): void {
 
 const sendList = (versions: WorkingVersionSummary[]): void =>
   act(() => {
-    for (const source of openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`)) {
+    for (const source of openEventSources(`/projects/${PROJECT_ID}/live/branches`)) {
       source.dispatch("versions", { versions, unavailable: null, main: { branch: "main", state: "built", pushedAt: null }, branches: [] })
     }
   })
@@ -225,7 +225,7 @@ describe("a working version on the project page", () => {
 
   it("holds a connection for the list only while the menu is open", async () => {
     render(<Page user={{ id: "u-ana", role: "viewer" }} />)
-    const lists = () => openEventSources(`/projects/${PROJECT_ID}/working-versions/stream`).length
+    const lists = () => openEventSources(`/projects/${PROJECT_ID}/live/branches`).length
     expect(lists()).toBe(1)
     sendList([VERSION])
     expect(lists()).toBe(0)

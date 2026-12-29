@@ -1,6 +1,6 @@
 /**
  * GitHub App discovery routes (Phase 3c-1 Task 4): `GET
- * /github/installations` and `GET /github/installations/:id/repos`. Both are
+ * /settings/github/installations` and `GET /settings/github/installations/:id/repos`. Both are
  * account-scoped, not project-scoped — they answer "what can THIS CALLER
  * see", not "what can this project see" — so neither uses
  * `requireProjectRead`/`requireProjectManage`; the connect/disconnect
@@ -13,7 +13,7 @@
  * could reach. Both now filter through `github/caller-installations.ts`
  * against the caller's own server-derived installation set.
  *
- * **Unconfigured-App shape.** Follows `auth/routes.ts`'s `/me` precedent
+ * **Unconfigured-App shape.** Follows `auth/routes.ts`'s `/auth/me` precedent
  * (`{ user, authEnabled }` — always 200, a flag distinguishes "signed out"
  * from "not configured on this deployment") rather than either 404ing or
  * simply not registering the routes: "there is no App client" is a
@@ -24,7 +24,7 @@
  * ALWAYS registered and answer `{ configured: false, installations: [] }` /
  * `{ configured: false, repos: [] }` before the signed-in check runs, never
  * a 500 and never a route the router fails to register. A status-code-based
- * feature test (404 vs 200) is exactly what 3a's `/me` doc comment calls
+ * feature test (404 vs 200) is exactly what 3a's `/auth/me` doc comment calls
  * brittle — the same reasoning applies here.
  *
  * The fact is read off `deps.github.appClient`, the LIVE client, not

@@ -40,14 +40,14 @@ function json(body: unknown, status = 200): Response {
  * Answer one request, or return null to let it through to the network.
  *
  * Matching is on the path with the query string removed, longest-specific
- * first — `/projects/:id/members` is tested before `/projects/:id`, because
+ * first — `/projects/:id/access/users` is tested before `/projects/:id`, because
  * the latter is a prefix of the former and would otherwise swallow it.
  */
 function route(path: string, method: string): Response | null {
   if (!path.startsWith("/api/")) return null
 
   // ---- identity -----------------------------------------------------------
-  if (path === "/api/v1/me") return json(ME_SIGNED_IN)
+  if (path === "/api/v1/auth/me") return json(ME_SIGNED_IN)
   if (path === "/api/v1/auth/logout") return new Response(null, { status: 204 })
 
   // ---- projects -----------------------------------------------------------
@@ -59,7 +59,7 @@ function route(path: string, method: string): Response | null {
   if (project) {
     const rest = project[2] ?? ""
 
-    if (rest === "/members") {
+    if (rest === "/access/users") {
       if (method === "POST") {
         return json(
           {
@@ -74,9 +74,9 @@ function route(path: string, method: string): Response | null {
       }
       return json({ members: SAMPLE_MEMBERS })
     }
-    if (rest.startsWith("/members/")) return new Response(null, { status: 204 })
+    if (rest.startsWith("/access/users/")) return new Response(null, { status: 204 })
 
-    if (rest === "/participants") {
+    if (rest === "/access/participants") {
       if (method === "POST") {
         return json(
           { id: "user-new", email: "new@example.com", displayName: "new@example.com", status: "pending" },
@@ -94,8 +94,11 @@ function route(path: string, method: string): Response | null {
     if (rest === "/comments") return json({ comments: [] })
     if (rest.startsWith("/comments/")) return json({})
 
-    if (rest === "/deployments") return json({ deployments: [DEFAULT_DEPLOYMENT] })
-    if (rest === "/deployments/build") return json({ deploymentId: "dep-500", status: "building" }, 202)
+    if (rest === "/builds") {
+      return method === "POST"
+        ? json({ deploymentId: "dep-500", status: "building" }, 202)
+        : json({ deployments: [DEFAULT_DEPLOYMENT] })
+    }
 
     if (rest === "/repo") {
       if (method === "DELETE") return new Response(null, { status: 204 })
@@ -106,16 +109,16 @@ function route(path: string, method: string): Response | null {
   }
 
   // ---- tokens -------------------------------------------------------------
-  if (path === "/api/v1/tokens") {
+  if (path === "/api/v1/auth/tokens") {
     if (method === "POST") return json({ ...SAMPLE_TOKENS[0], token: "dsv_new" }, 201)
     return json({ tokens: SAMPLE_TOKENS })
   }
-  if (path.startsWith("/api/v1/tokens/")) return new Response(null, { status: 204 })
+  if (path.startsWith("/api/v1/auth/tokens/")) return new Response(null, { status: 204 })
 
-  if (path === "/api/v1/connect/account") return json({ name: "Sam Rivera", canSync: true })
+  if (path === "/api/v1/plugin/connect/account") return json({ name: "Sam Rivera", canSync: true })
 
   // ---- github -------------------------------------------------------------
-  if (path === "/api/v1/github/installations") {
+  if (path === "/api/v1/settings/github/installations") {
     return json({
       configured: true,
       appSlug: "desde-viewer",
@@ -124,7 +127,7 @@ function route(path: string, method: string): Response | null {
       installationsStale: false,
     })
   }
-  if (/^\/api\/v1\/github\/installations\/[^/]+\/repos$/.test(path)) {
+  if (/^\/api\/v1\/settings\/github\/installations\/[^/]+\/repos$/.test(path)) {
     return json({ configured: true, repos: [] })
   }
 

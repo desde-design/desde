@@ -31,7 +31,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * under review instead of being hand-copied and left to drift.
  *
  * `TokensPanel` takes zero props: every state below is reached by mocking
- * `/api/v1/me` and `/api/v1/tokens`, or by driving a real click/keystroke
+ * `/api/v1/auth/me` and `/api/v1/auth/tokens`, or by driving a real click/keystroke
  * sequence at internal `useState` no prop can reach (the create form, the
  * reveal box, the revoke dialog).
  *
@@ -41,7 +41,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * the string shown in the same Callout; the three "token row" variants
  * (expired, never-used, multi-scope) collapse into the one populated list,
  * since `SAMPLE_TOKENS` already contains all three. Not built: the loading
- * gate before `/api/v1/me` resolves (renders nothing — nothing to review)
+ * gate before `/api/v1/auth/me` resolves (renders nothing — nothing to review)
  * and the revoke dialog's stale-id fallback copy (needs a raced id, not a
  * single click, to reach honestly).
  */
@@ -57,7 +57,7 @@ const ME_SIGNED_IN_VIEWER = {
   user: { ...ME_SIGNED_IN.user, role: "viewer" as const },
 }
 
-/** What `POST /api/v1/tokens` returns on success — a row plus the one-time plaintext. */
+/** What `POST /api/v1/auth/tokens` returns on success — a row plus the one-time plaintext. */
 const CREATED_TOKEN = {
   id: "tok-new",
   name: "editor-macbook",
@@ -150,7 +150,7 @@ function CreateValidationErrorsFixture() {
   }, [])
 
   return (
-    <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_IN), "GET /api/v1/tokens": ok({ tokens: [] }) }}>
+    <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), "GET /api/v1/auth/tokens": ok({ tokens: [] }) }}>
       <SettingsPage />
     </Scenario>
   )
@@ -180,9 +180,9 @@ function CreateActionFixture({ postResult }: { postResult: FetchOverrideResult }
   return (
     <Scenario
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
-        "GET /api/v1/tokens": ok({ tokens: [] }),
-        "POST /api/v1/tokens": postResult,
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
+        "GET /api/v1/auth/tokens": ok({ tokens: [] }),
+        "POST /api/v1/auth/tokens": postResult,
       }}
     >
       <SettingsPage />
@@ -257,9 +257,9 @@ function RevealFixture({ withCopy }: { withCopy: boolean }) {
     <>
       <Scenario
         routes={{
-          "/api/v1/me": ok(ME_SIGNED_IN),
-          "GET /api/v1/tokens": ok({ tokens: [] }),
-          "POST /api/v1/tokens": ok(CREATED_TOKEN),
+          "/api/v1/auth/me": ok(ME_SIGNED_IN),
+          "GET /api/v1/auth/tokens": ok({ tokens: [] }),
+          "POST /api/v1/auth/tokens": ok(CREATED_TOKEN),
         }}
       >
         <SettingsPage />
@@ -292,7 +292,7 @@ function RevokeConfirmFixture() {
 
   return (
     <Scenario
-      routes={{ "/api/v1/me": ok(ME_SIGNED_IN), "GET /api/v1/tokens": ok({ tokens: SAMPLE_TOKENS }) }}
+      routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), "GET /api/v1/auth/tokens": ok({ tokens: SAMPLE_TOKENS }) }}
     >
       <SettingsPage />
     </Scenario>
@@ -336,9 +336,9 @@ function RevokeActionFixture({ deleteResult }: { deleteResult: FetchOverrideResu
   return (
     <Scenario
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
-        "GET /api/v1/tokens": ok({ tokens: SAMPLE_TOKENS }),
-        "DELETE /api/v1/tokens": deleteResult,
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
+        "GET /api/v1/auth/tokens": ok({ tokens: SAMPLE_TOKENS }),
+        "DELETE /api/v1/auth/tokens": deleteResult,
       }}
     >
       <SettingsPage />
@@ -384,8 +384,8 @@ function ClaudeCodeSectionFixture() {
   return (
     <Scenario
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
-        "/api/v1/connect/account": ok({ name: "Sam Rivera", canSync: true }),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
+        "/api/v1/plugin/connect/account": ok({ name: "Sam Rivera", canSync: true }),
       }}
     >
       <SettingsPage />
@@ -403,7 +403,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       id: "settings/auth-not-configured",
       label: "Account — no sign-in configured, the local link is the way in",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_AUTH_DISABLED) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_AUTH_DISABLED) }}>
           <SettingsPage />
         </Scenario>
       ),
@@ -412,7 +412,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       id: "settings/signed-out",
       label: "Account — signed out, sign-in offered",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_OUT) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_OUT) }}>
           <SettingsPage />
         </Scenario>
       ),
@@ -421,7 +421,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       id: "settings/account",
       label: "Account — signed in",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_IN) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN) }}>
           <SettingsPage />
         </Scenario>
       ),
@@ -441,7 +441,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       id: "settings/local-operator-no-github",
       label: "Account — Admin on a zero-config instance, GitHub setup offered",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_LOCAL_OPERATOR) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_LOCAL_OPERATOR) }}>
           <SettingsPage />
         </Scenario>
       ),
@@ -451,7 +451,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       label: "Signed in via invite/magic link, no GitHub App on this instance",
       render: () => (
         <Scenario
-          routes={{ "/api/v1/me": ok(ME_SIGNED_IN_EMAIL_ONLY), "GET /api/v1/tokens": ok({ tokens: [] }) }}
+          routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN_EMAIL_ONLY), "GET /api/v1/auth/tokens": ok({ tokens: [] }) }}
         >
           <SettingsPage />
         </Scenario>
@@ -460,27 +460,27 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
     {
       id: "settings/tokens-loading",
       label: "Loading the token list",
-      render: () => <TokensTabFixture routes={{ "/api/v1/me": ok(ME_SIGNED_IN), "GET /api/v1/tokens": PENDING }} />,
+      render: () => <TokensTabFixture routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), "GET /api/v1/auth/tokens": PENDING }} />,
     },
     {
       id: "settings/tokens-load-error",
       label: "Couldn't load tokens",
       readyWhen: '[data-testid="settings-section-tokens"]',
-      render: () => <TokensTabFixture routes={{ "/api/v1/me": ok(ME_SIGNED_IN), "GET /api/v1/tokens": fail(500) }} />,
+      render: () => <TokensTabFixture routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), "GET /api/v1/auth/tokens": fail(500) }} />,
     },
     {
       id: "settings/tokens-empty",
       label: "No tokens",
       readyWhen: '[data-testid="settings-section-tokens"]',
-      render: () => <TokensTabFixture routes={{ "/api/v1/me": ok(ME_SIGNED_IN), "GET /api/v1/tokens": ok({ tokens: [] }) }} />,
+      render: () => <TokensTabFixture routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), "GET /api/v1/auth/tokens": ok({ tokens: [] }) }} />,
     },
     {
       id: "settings/tokens-populated",
       label: "Populated — every row variant (expired, never-used, multi-scope)",
       readyWhen: '[data-testid="token-row-tok-ci"]',
       render: () => <TokensTabFixture routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
-        "GET /api/v1/tokens": ok({ tokens: SAMPLE_TOKENS }),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
+        "GET /api/v1/auth/tokens": ok({ tokens: SAMPLE_TOKENS }),
       }} />,
     },
     {
@@ -557,7 +557,7 @@ export const SETTINGS_SURFACE: SurfaceEntry = {
       label: "Signed in as a non-admin — no admin tabs offered",
       render: () => (
         <Scenario
-          routes={{ "/api/v1/me": ok(ME_SIGNED_IN_VIEWER), "GET /api/v1/tokens": ok({ tokens: [] }) }}
+          routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN_VIEWER), "GET /api/v1/auth/tokens": ok({ tokens: [] }) }}
         >
           <SettingsPage />
         </Scenario>

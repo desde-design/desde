@@ -14,3 +14,9 @@ export function branchFromLink(parts: string[]): string | null {
     return null
   }
 }
+
+/** Where the page asks what such a link shows, after `/api/v1`. Without a branch, it is the project's own link. */
+export function linkAddress(projectId: string, branch?: string): string {
+  const link = branch === undefined ? "latest" : `branches/${encodeURIComponent(branch)}`
+  return `/projects/${encodeURIComponent(projectId)}/${link}`
+}

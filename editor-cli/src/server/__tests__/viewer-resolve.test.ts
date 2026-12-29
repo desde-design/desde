@@ -37,7 +37,7 @@ function jsonResponse(status: number, body: unknown): Response {
  * `decision`.
  *
  * Two endpoints, because `resolveViewerLink` checks the credential against
- * `/api/v1/me` before trusting a resolution: `/projects/resolve` is
+ * `/api/v1/auth/me` before trusting a resolution: `/projects/resolve` is
  * public-read on a real viewer, so it answers a revoked token perfectly and
  * "linked" would otherwise mean "linked, and every comment fetch 401s".
  */
@@ -47,7 +47,7 @@ function viewerServing(
 ): typeof fetch {
   return (async (url: string | URL | Request, init?: RequestInit) => {
     const href = String(url)
-    if (href.endsWith("/api/v1/me")) {
+    if (href.endsWith("/api/v1/auth/me")) {
       return jsonResponse(opts.meStatus ?? 200, { id: "u1" })
     }
     opts.onResolveBody?.(JSON.parse(String(init?.body)) as Record<string, unknown>)
@@ -205,7 +205,7 @@ describe("resolveViewerLink", () => {
 function viewerServingAmbiguous(count: number, candidates: unknown[]): typeof fetch {
   return (async (url: string | URL | Request) => {
     const href = String(url)
-    if (href.endsWith("/api/v1/me")) return jsonResponse(200, { scopes: ["read", "write"] })
+    if (href.endsWith("/api/v1/auth/me")) return jsonResponse(200, { scopes: ["read", "write"] })
     if (href.includes("/api/v1/projects/resolve")) {
       return jsonResponse(200, { decision: "ambiguous", count })
     }
@@ -230,7 +230,7 @@ function viewerServingCandidatesFailure(opts: {
 }): typeof fetch {
   return (async (url: string | URL | Request) => {
     const href = String(url)
-    if (href.endsWith("/api/v1/me")) return jsonResponse(200, { scopes: ["read", "write"] })
+    if (href.endsWith("/api/v1/auth/me")) return jsonResponse(200, { scopes: ["read", "write"] })
     if (href.includes("/api/v1/projects/resolve")) {
       return jsonResponse(200, { decision: "ambiguous", count: 2 })
     }

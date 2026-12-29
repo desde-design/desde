@@ -111,7 +111,7 @@ async function countActiveAdmins(deps: Pick<AppDeps, "storage" | "github">): Pro
 
 /**
  * The last-admin guard's shared body, extracted from the two near-identical
- * copies it used to have on PATCH and DELETE `/instance/members/:userId`.
+ * copies it used to have on PATCH and DELETE `/users/:userId`.
  * Each route still decides FOR ITSELF whether an action even touches admin
  * status (PATCH only cares about a real demotion away from `"admin"`; DELETE
  * cares about any active admin being removed at all) — only the "would this
@@ -460,7 +460,7 @@ export function createUserHandlers(deps: AppDeps) {
   }
 
   /**
-   * `POST /instance/members/:userId/signin-link` — mint a one-time sign-in
+   * `POST /users/:userId/signin-link` — mint a one-time sign-in
    * link for an existing member, and hand the plaintext back to the admin
    * (viewer-membership Task 14).
    *
@@ -589,7 +589,7 @@ export function createUserHandlers(deps: AppDeps) {
     })
 
     // The ONLY point in this token's lifecycle where the plaintext is ever
-    // sent anywhere — same discipline as `auth/token-routes.ts`'s `POST /tokens`.
+    // sent anywhere — same discipline as `auth/token-routes.ts`'s `POST /auth/tokens`.
     const url = inviteAcceptUrl(deps, req, gen.token)
     const emailed = await sendInviteEmail(deps, invite, url)
     res.status(201).json({ invite: toInviteView(invite, nowIso), url, emailed })
@@ -614,7 +614,7 @@ export function createUserHandlers(deps: AppDeps) {
       return
     }
 
-    // I1: the same guard `POST /instance/invites` applies at creation time —
+    // I1: the same guard `POST /users/invites` applies at creation time —
     // an invite whose email has since gained an account (the person signed
     // up some OTHER way while this invite sat unused) must not be handed a
     // fresh 7-day token either.

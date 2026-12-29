@@ -610,7 +610,7 @@ describe("prototype-host scoping in the real app", () => {
       // because the route-table walk below hands this same `deps` to the REAL
       // `createApiRouter`, whose `AppDeps` requires the field. Nothing here
       // ever opens a listener — a serve domain is configured, so the
-      // prototype-origin route answers "subdomain" and never calls `ensure`.
+      // `open` answers "subdomain" and never calls `ensure`.
       prototypeListeners: createTestPrototypeListeners({
         storage,
         assets: assetsWith({}),
@@ -631,10 +631,10 @@ describe("prototype-host scoping in the real app", () => {
   })
 
   it("answers the shell's own identity route with prototype content and no cookie", async () => {
-    const onShell = await request(stable.app).get("/api/v1/me").set("Host", SHELL_HOST)
+    const onShell = await request(stable.app).get("/api/v1/auth/me").set("Host", SHELL_HOST)
     expect(onShell.headers["content-type"]).toMatch(/application\/json/)
 
-    const onPrototype = await request(stable.app).get("/api/v1/me").set("Host", SUBDOMAIN_HOST)
+    const onPrototype = await request(stable.app).get("/api/v1/auth/me").set("Host", SUBDOMAIN_HOST)
     expect(onPrototype.headers["content-type"] ?? "").not.toMatch(/application\/json/)
     expect(onPrototype.headers["set-cookie"]).toBeUndefined()
     // The SPA fallback: an extensionless miss is the prototype's own route.
@@ -774,7 +774,7 @@ describe("prototype-host scoping in the real app", () => {
     // A walker that silently found nothing would pass every assertion below.
     expect(routes.length).toBeGreaterThan(30)
     const signatures = routes.map((r) => `${r.method} ${r.path}`)
-    expect(signatures).toContain("GET /api/v1/me")
+    expect(signatures).toContain("GET /api/v1/auth/me")
     expect(signatures).toContain("GET /api/v1/health")
     expect(signatures).toContain("POST /api/v1/auth/logout")
 
@@ -1106,7 +1106,7 @@ describe("prototype-origin host scoping in the real app (VIEWER_PROTOTYPE_ORIGIN
     const onShell = await request(stable.app).get("/api/v1/health").set("Host", SHELL)
     expect(onShell.status).toBe(200)
 
-    const onProto = await request(stable.app).get("/api/v1/me").set("Host", PROTO_HOST)
+    const onProto = await request(stable.app).get("/api/v1/auth/me").set("Host", PROTO_HOST)
     expect(onProto.headers["content-type"] ?? "").not.toMatch(/application\/json/)
     expect(onProto.headers["set-cookie"]).toBeUndefined()
   })

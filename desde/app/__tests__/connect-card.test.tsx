@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { fail, ok, routeTable, useFetchOverride, type FetchOverrideResult } from "@/components/gallery/fetch-override"
 import { ConnectCard } from "../connect/connect-card"
 
-const ACCOUNT = "GET /api/v1/connect/account"
-const APPROVE = "POST /api/v1/connect/approve"
+const ACCOUNT = "GET /api/v1/plugin/connect/account"
+const APPROVE = "POST /api/v1/plugin/connect/approve"
 const SAM = ok({ name: "Sam", canSync: true })
 
 const go = vi.fn()

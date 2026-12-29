@@ -10,7 +10,7 @@ import type { PausedFor } from "../../server/serve/process-state"
 /** The id stays the same while a computer goes on reporting the same problem. */
 export type VersionProblem = SyncProblem & { id: string }
 
-/** One working version, as `GET /api/v1/projects/:id/working-versions/stream` sends it. */
+/** One working version, as `GET /api/v1/projects/:id/live/branches` sends it. */
 export interface WorkingVersionSummary {
   id: string
   branch: string
@@ -123,7 +123,7 @@ export function useWorkingVersions(projectId: string, follow = true): WorkingVer
   const [versions, setVersions] = useState<WorkingVersionList | null>(null)
   useEffect(() => {
     if (typeof EventSource === "undefined") return
-    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/working-versions/stream`)
+    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/live/branches`)
     source.addEventListener("versions", (event) => {
       setVersions(JSON.parse((event as MessageEvent<string>).data) as WorkingVersionList)
       if (!follow) source.close()

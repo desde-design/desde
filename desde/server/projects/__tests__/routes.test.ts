@@ -1135,7 +1135,7 @@ describe("projects API", () => {
      * The setting's reader is cached now — it runs once per prototype ASSET
      * via `loadProjectReadPolicy`, so an uncached read put a database
      * round-trip in front of every image and chunk a prototype loads — and
-     * `PATCH /instance/settings` is what invalidates that cache. A test that
+     * `PATCH /settings` is what invalidates that cache. A test that
      * writes straight to storage after a read has already warmed the cache is
      * asserting against a value the product would never be in, and both of
      * these tests were doing exactly that. Going through the route makes them
@@ -1143,7 +1143,7 @@ describe("projects API", () => {
      */
     async function setPublicLinks(enabled: boolean): Promise<void> {
       await request(ctx.app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(auth)
         .send({ allowPublicLinks: enabled })
         .expect(200)
@@ -1741,7 +1741,7 @@ describe("projects API", () => {
         const app = stable.app
 
         const buildReq = fire(
-          request(app).post(`/api/v1/projects/${project.id}/deployments/build`).set(auth),
+          request(app).post(`/api/v1/projects/${project.id}/builds`).set(auth),
         )
         await waitUntil(() => buildReachedLock)
 
@@ -1808,7 +1808,7 @@ describe("projects API", () => {
         // project is (from the build route's own up-front `requireProjectManage`
         // check) still readable — exactly the window this fix has to close.
         const buildReq = fire(
-          request(app).post(`/api/v1/projects/${project.id}/deployments/build`).set(auth),
+          request(app).post(`/api/v1/projects/${project.id}/builds`).set(auth),
         )
         // Give the build request every chance to reach (and finish) its own
         // handler if it were NOT queued behind the lock.

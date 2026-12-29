@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { linkAddress } from "../../server/branches/link"
 import type { LaptopState } from "../../server/drafts/service"
 import { useRouterRefresh } from "./use-router-refresh"
 
@@ -30,8 +31,7 @@ export function useShown(projectId: string, branch?: string): { shown: string | 
   const [laptop, setLaptop] = useState<LaptopState | null>(null)
   useEffect(() => {
     if (typeof EventSource === "undefined") return
-    const query = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
-    const source = new EventSource(`/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream${query}`)
+    const source = new EventSource(`/api/v1${linkAddress(projectId, branch)}/live`)
     source.addEventListener("shown", (event) => setShown(JSON.parse((event as MessageEvent<string>).data) as string))
     source.addEventListener("laptop", (event) => setLaptop(JSON.parse((event as MessageEvent<string>).data) as LaptopState | null))
     return () => source.close()

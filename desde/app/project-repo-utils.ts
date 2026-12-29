@@ -84,7 +84,7 @@ export function isProjectRepoConfigView(v: unknown): v is ProjectRepoConfigView 
 }
 
 /**
- * `GET /api/v1/github/installations` never fails its own shape (always
+ * `GET /api/v1/settings/github/installations` never fails its own shape (always
  * `{configured, installations}` — see `github-routes.ts`), but a malformed
  * or unreachable response (network error, non-JSON body) still needs a
  * safe fallback so a transient hiccup degrades to "nothing found" rather
@@ -169,7 +169,7 @@ export function parseReposResponse(v: unknown): { configured: boolean; repos: Gi
 }
 
 /**
- * Narrow `GET /github/installations/:id/repos/:owner/:name/branches`.
+ * Narrow `GET /settings/github/installations/:id/repos/:owner/:name/branches`.
  *
  * Degrades to an empty list rather than throwing, matching
  * `parseReposResponse`: the branch picker falls back to a plain text input
@@ -240,7 +240,7 @@ export function derivePanelAccess(input: {
  * 3. **The project has loaded.** THE FIX. `repoConfig` is null both before
  *    the project fetch lands and when the project genuinely has no
  *    connection, and only the second is an answer. The role comes from a
- *    different request (`/me`), so when that one won the race the old code
+ *    different request (`/auth/me`), so when that one won the race the old code
  *    read the not-yet-loaded null as "nothing connected" and opened the fresh
  *    wizard for a project that had a repo. Check 1 then made that permanent.
  * 4. **Nothing connected**: the from-scratch wizard, which a project with no

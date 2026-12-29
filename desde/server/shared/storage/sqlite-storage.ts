@@ -255,7 +255,7 @@ function isUniqueConstraintViolation(error: unknown): boolean {
  *
  * A bare `JSON.parse` here was a latent asymmetric failure: `verifyMachineToken`
  * wraps its storage calls in a catch-all, so a corrupt row merely 401'd that
- * one token — but `GET /api/v1/tokens` maps every one of the caller's rows
+ * one token — but `GET /api/v1/auth/tokens` maps every one of the caller's rows
  * through this converter with no such wrapper, so a single corrupt row 500'd
  * the whole list and locked the user out of the very UI they'd use to revoke
  * it. Degrading is also the SAFE direction: `[]` authorizes strictly less than

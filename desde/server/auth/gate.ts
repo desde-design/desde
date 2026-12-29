@@ -165,7 +165,7 @@ export async function admitSignIn(
       // A supplied invite for this exact email is consumed here too, even
       // though rung 1 is about to admit without needing it. Without this, an
       // invite that resolves to an account that already exists — the
-      // duplicate-invite race `POST /instance/invites` documents (two live
+      // duplicate-invite race `POST /users/invites` documents (two live
       // invites for one address, the first click creates the account, the
       // second lands here) — never gets marked used, and stays a working,
       // clickable credential to that account for its whole remaining TTL.

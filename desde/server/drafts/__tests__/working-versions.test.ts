@@ -19,6 +19,7 @@ import { tmpViewerDataDir } from "../../__tests__/test-config"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { AssetStore } from "../../shared/assets/types"
 import { createBuildChangeBus } from "../../builds/build-change-bus"
+import { linkAddress } from "../../branches/link"
 import type { BuildQueue } from "../../builds/build-queue"
 import { generateMachineToken } from "../../auth/machine-token"
 import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
@@ -187,7 +188,7 @@ describe("working versions", () => {
   /** A repo with one pushed commit and one uncommitted change, sent to the server once. */
   const syncedVersion = async (user: User) => {
     const auth = await token(user)
-    const made = await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "feature-x" })
+    const made = await call("POST", "/api/v1/plugin/drafts", auth, { projectId: project.id, branch: "feature-x" })
     const { id, ref } = JSON.parse(made.body) as { id: string; ref: string }
     const repo = await mkdtemp(join(tmpdir(), "desde-laptop-"))
     await git(repo, ["init", "-q", "-b", "feature-x"])
@@ -224,7 +225,7 @@ describe("working versions", () => {
     return { events, named, mark, ended: () => ended, close: () => req.destroy() }
   }
   /** The owner's page in Desde, which holds the version's stream. */
-  const openPage = (id: string, user = people.mo, sent = {}) => follow(user, `/working-versions/${id}/stream`, sent)
+  const openPage = (id: string, user = people.mo, sent = {}) => follow(user, `/drafts/${id}/live`, sent)
   /** One sync, and the server has done everything it does after one. */
   const counted = async (id: string, sync: () => Promise<SyncOutcome>): Promise<void> => {
     const before = vi.mocked(launcher.filesChanged).mock.calls.length
@@ -238,7 +239,7 @@ describe("working versions", () => {
   it("shows a synced version to its owner, with its counts", async () => {
     const { id, sync } = await syncedVersion(people.mo)
     await counted(id, sync)
-    const got = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body)
+    const got = JSON.parse((await call("GET", `/api/v1/drafts/${id}`, await session(people.mo))).body)
     expect(got.version satisfies WorkingVersionView).toMatchObject({ branch: "feature-x", owner: { name: "mo" }, uncommittedFiles: 1 })
     expect(got.origin).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.test`, serve: "server" })
   })
@@ -282,7 +283,7 @@ describe("working versions", () => {
     await counted(id, sync)
     const work = await openPage(id)
     const marks = () => work.events<{ history: string }>().map(({ history }) => history)
-    const build = `/projects/${project.id}/prototype-origin/stream`
+    const build = `${linkAddress(project.id)}/live`
     await storage.updateWorkingVersion(id, { branch: "main" })
     const mine = await follow(people.mo, build)
     const anas = await follow(people.ana, build)
@@ -301,7 +302,7 @@ describe("working versions", () => {
     const headers = await session(people.mo)
     const { entries: history } = await historyOf(headers, "feature-x")
     expect(history).toEqual([expect.objectContaining({ said: "The text is two now.", isStopped: false })])
-    const lines = await call("GET", `/api/v1/working-versions/${id}/history/${history[0]!.commitSha}`, headers)
+    const lines = await call("GET", `/api/v1/drafts/${id}/history/${history[0]!.commitSha}`, headers)
     expect(JSON.parse(lines.body)).toEqual({
       moreFiles: 0,
       files: [
@@ -314,7 +315,7 @@ describe("working versions", () => {
     // Only a commit that is an entry, so nothing else in the repo can be read this way.
     const other = await git(gitFolder, ["rev-parse", `${history[0]!.commitSha}^1`])
     for (const commit of [other, "HEAD", "--output=x"]) {
-      const got = await call("GET", `/api/v1/working-versions/${id}/history/${encodeURIComponent(commit)}`, headers)
+      const got = await call("GET", `/api/v1/drafts/${id}/history/${encodeURIComponent(commit)}`, headers)
       expect(got.status, commit).toBe(404)
     }
   })
@@ -356,7 +357,7 @@ describe("working versions", () => {
     await startServer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
     const ask = async (stated: string) => {
       const { cookie } = await session(people.mo)
-      const got = await call("GET", `/api/v1/working-versions/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: stated })
+      const got = await call("GET", `/api/v1/drafts/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: stated })
       return JSON.parse(got.body).origin
     }
     expect(await ask("http://desde.localhost:3100")).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.desde.localhost:3100` })
@@ -367,7 +368,7 @@ describe("working versions", () => {
     await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
     const headers = { host: "desde.test", ...(await session(people.mo)) }
     const first = await new Promise<string>((resolve, reject) => {
-      const req = request({ host: "127.0.0.1", port, path: `/api/v1/projects/${project.id}/working-versions/stream`, headers }, (res) =>
+      const req = request({ host: "127.0.0.1", port, path: `/api/v1/projects/${project.id}/live/branches`, headers }, (res) =>
         res.once("data", (chunk: Buffer) => {
           resolve(chunk.toString())
           req.destroy()
@@ -381,7 +382,7 @@ describe("working versions", () => {
 
   it("gives the same branch the same version, and each person their own", async () => {
     const make = async (user: User) =>
-      JSON.parse((await call("POST", "/api/v1/sync/versions", await token(user), { projectId: project.id, branch: "main" })).body).id
+      JSON.parse((await call("POST", "/api/v1/plugin/drafts", await token(user), { projectId: project.id, branch: "main" })).body).id
     const mine = await make(people.mo)
     expect(await make(people.mo)).toBe(mine)
     expect(await make(people.ana)).not.toBe(mine)
@@ -389,18 +390,18 @@ describe("working versions", () => {
 
   it("keeps a sync token away from everything else, and other tokens away from sync", async () => {
     const auth = await token(people.mo)
-    for (const path of ["/api/v1/projects", `/api/v1/projects/${project.id}`, "/api/v1/tokens"]) {
+    for (const path of ["/api/v1/projects", `/api/v1/projects/${project.id}`, "/api/v1/auth/tokens"]) {
       expect((await call("GET", path, auth)).status, path).toBe(401)
     }
     const wide = await token(people.mo, ["read", "write"])
-    expect((await call("POST", "/api/v1/sync/versions", wide, { projectId: project.id, branch: "x" })).status).toBe(401)
-    expect((await call("POST", "/api/v1/sync/versions", await token(people.vic), { projectId: project.id, branch: "x" })).status).toBe(403)
+    expect((await call("POST", "/api/v1/plugin/drafts", wide, { projectId: project.id, branch: "x" })).status).toBe(401)
+    expect((await call("POST", "/api/v1/plugin/drafts", await token(people.vic), { projectId: project.id, branch: "x" })).status).toBe(403)
   })
 
   it("lets nobody sync somebody else's version", async () => {
     const { id } = await syncedVersion(people.mo)
     const other = await token(people.ana)
-    expect((await call("PUT", `/api/v1/sync/versions/${id}/branch`, other, { branch: "y" })).status).toBe(404)
+    expect((await call("PUT", `/api/v1/plugin/drafts/${id}/branch`, other, { branch: "y" })).status).toBe(404)
     expect((await call("GET", `/git/${id}.git/info/refs?service=git-receive-pack`, other)).status).toBe(404)
   })
 
@@ -416,7 +417,7 @@ describe("working versions", () => {
       Object.fromEntries((await storage.listComments(project.id)).map((c) => [c.body, c.branch]))
     const rename = async (branch: string) => {
       const { id, auth } = await syncedVersion(people.mo)
-      expect((await call("PUT", `/api/v1/sync/versions/${id}/branch`, auth, { branch })).status).toBe(204)
+      expect((await call("PUT", `/api/v1/plugin/drafts/${id}/branch`, auth, { branch })).status).toBe(204)
     }
 
     it("takes its owner's comments along, and nobody else's, when it was never pushed", async () => {
@@ -452,9 +453,9 @@ describe("working versions", () => {
     })
     /** What one clone says after each of its syncs. */
     const report = async (clone: unknown, problem: unknown) =>
-      (await call("PUT", `/api/v1/sync/versions/${made.id}/problem`, made.auth, { clone, problem })).status
+      (await call("PUT", `/api/v1/plugin/drafts/${made.id}/problem`, made.auth, { clone, problem })).status
     const problems = async (): Promise<WorkingVersionView["problems"]> =>
-      JSON.parse((await call("GET", `/api/v1/working-versions/${made.id}`, await session(people.mo))).body).version.problems
+      JSON.parse((await call("GET", `/api/v1/drafts/${made.id}`, await session(people.mo))).body).version.problems
     const shown = async () => (await problems()).map(({ id: _, ...problem }) => problem)
 
     it("shows on the page, until the clone that has it says it is over", async () => {
@@ -655,7 +656,7 @@ describe("working versions", () => {
     await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
     const headers = await session(people.mo)
     await waitFor(async () => {
-      const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body) as { version: WorkingVersionView }
+      const { version } = JSON.parse((await call("GET", `/api/v1/drafts/${id}`, headers)).body) as { version: WorkingVersionView }
       expect(version.installFailed).toEqual({ showing: "2026-12-22T10:00:00Z" })
     })
   })
@@ -681,10 +682,10 @@ describe("working versions", () => {
       const host = `${versionLabel(version)}.apps.test`
       const page = `/?~c=${mintVersionKey({ secret: SECRET, versionId: version, userId: user.id, now })}`
       const answers = {
-        details: await call("GET", `/api/v1/working-versions/${version}`, headers),
-        stream: await call("GET", `/api/v1/working-versions/${version}/stream`, headers),
-        log: await call("GET", `/api/v1/working-versions/${version}/log`, headers),
-        "changed lines": await call("GET", `/api/v1/working-versions/${version}/history/${commit}`, headers),
+        details: await call("GET", `/api/v1/drafts/${version}`, headers),
+        stream: await call("GET", `/api/v1/drafts/${version}/live`, headers),
+        log: await call("GET", `/api/v1/drafts/${version}/log`, headers),
+        "changed lines": await call("GET", `/api/v1/drafts/${version}/history/${commit}`, headers),
         address: await call("GET", page, { host, "sec-fetch-dest": "iframe" }),
         "live reload": await call("GET", page, { host, connection: "Upgrade", upgrade: "websocket", origin: `http://${host}` }),
       }
@@ -702,9 +703,9 @@ describe("working versions", () => {
 
     it("gives what Claude said and the changed lines to nobody else, whatever they ask with", async () => {
       const paths = [
-        ...[`working-versions/${id}`, `working-versions/${id}/history/${commit}`, `projects/${project.id}`],
+        ...[`drafts/${id}`, `drafts/${id}/history/${commit}`, `projects/${project.id}`],
         ...[`projects/${project.id}/history`, `projects/${project.id}/history?branch=feature-x`],
-        ...[`projects/${project.id}/shown`, `projects/${project.id}/shown?branch=feature-x`, "projects"],
+        ...[`projects/${project.id}/latest`, `projects/${project.id}/branches/feature-x`, "projects"],
       ].map((path) => `/api/v1/${path}`)
       await storage.updateProject(project.id, { access: "public-link" })
       const ways: Record<string, Record<string, string>> = {
@@ -720,13 +721,13 @@ describe("working versions", () => {
         for (const path of paths) {
           const got = await call("GET", path, headers)
           expect(got.body, `${who} ${path}`).not.toContain(SAID)
-          if (path.includes("/working-versions/")) expect(got.status, `${who} ${path}`).not.toBe(200)
+          if (path.includes("/drafts/")) expect(got.status, `${who} ${path}`).not.toBe(200)
         }
       }
       // Another person's version of the same branch doesn't lead to it either.
       const anas = await syncedVersion(people.ana)
       await counted(anas.id, anas.sync)
-      expect((await call("GET", `/api/v1/working-versions/${anas.id}/history/${commit}`, ways.teammate)).status).toBe(404)
+      expect((await call("GET", `/api/v1/drafts/${anas.id}/history/${commit}`, ways.teammate)).status).toBe(404)
     })
 
     it("answers a teammate's old page key the same way, instead of saying to reload", async () => {
@@ -738,7 +739,7 @@ describe("working versions", () => {
       const anas = await syncedVersion(people.ana)
       await counted(anas.id, anas.sync)
       const listed = async (user: User) => {
-        const { events, close } = await follow(user, `/projects/${project.id}/working-versions/stream`)
+        const { events, close } = await follow(user, `/projects/${project.id}/live/branches`)
         return { ids: () => events<{ versions: { id: string }[] }>().map(({ versions: all }) => all.map((v) => v.id)), close }
       }
       const [mo, ana, asAdmin] = [await listed(people.mo), await listed(people.ana), await listed(admin)]
@@ -754,10 +755,10 @@ describe("working versions", () => {
 
     it("still opens for an owner who may only view now, who can no longer sync it", async () => {
       await storage.updateUserRole(people.mo.id, "viewer")
-      const { status, body } = await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))
+      const { status, body } = await call("GET", `/api/v1/drafts/${id}`, await session(people.mo))
       expect(status).toBe(200)
       expect(JSON.parse(body).version.id).toBe(id)
-      expect((await call("GET", `/api/v1/working-versions/${id}/log`, await session(people.mo))).status).toBe(200)
+      expect((await call("GET", `/api/v1/drafts/${id}/log`, await session(people.mo))).status).toBe(200)
       await writeFile(join(repo, "b.txt"), "new")
       expect((await sync()).state).not.toBe("synced")
     })
@@ -766,14 +767,14 @@ describe("working versions", () => {
       await startServer({ VIEWER_PUBLIC_URL: "http://localhost:3100", PORT: "3100" })
       const ask = async (user: User) => {
         const { cookie } = await session(user)
-        return call("GET", `/api/v1/working-versions/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: "http://localhost:3100" })
+        return call("GET", `/api/v1/drafts/${id}`, { cookie, host: "127.0.0.1:3100", [SHELL_ORIGIN_HEADER]: "http://localhost:3100" })
       }
       const { mode, origin } = (JSON.parse((await ask(people.mo)).body) as { origin: { mode: string; origin: string } }).origin
       expect(mode).toBe("loopback")
       const answers = () => fetch(origin).then(() => true, () => false)
       expect(await answers()).toBe(true)
       const byAdmin = { ...(await session(admin)), host: "localhost:3100", origin: "http://localhost:3100" }
-      expect((await call("DELETE", `/api/v1/instance/members/${people.mo.id}`, byAdmin)).status).toBe(204)
+      expect((await call("DELETE", `/api/v1/users/${people.mo.id}`, byAdmin)).status).toBe(204)
       expect(await answers()).toBe(false)
       expect((await ask(people.mo)).status).toBe(404)
       expect(await answers()).toBe(false)
@@ -806,7 +807,7 @@ describe("working versions", () => {
     })
 
     it("starts nothing for a page that was closed, or that shows another version", async () => {
-      const other = await call("POST", "/api/v1/sync/versions", await token(people.mo), { projectId: project.id, branch: "other" })
+      const other = await call("POST", "/api/v1/plugin/drafts", await token(people.mo), { projectId: project.id, branch: "other" })
       await openPage((JSON.parse(other.body) as { id: string }).id)
       const page = await openPage(id)
       page.close()
@@ -824,7 +825,7 @@ describe("working versions", () => {
         return real(version)
       })
       const headers = { host: "desde.test", ...(await session(people.mo)) }
-      const req = request({ host: "127.0.0.1", port, path: `/api/v1/working-versions/${id}/stream`, headers })
+      const req = request({ host: "127.0.0.1", port, path: `/api/v1/drafts/${id}/live`, headers })
       req.on("error", () => undefined)
       req.end()
       await waitFor(() => expect(slow).toHaveBeenCalled())
@@ -930,7 +931,7 @@ describe("working versions", () => {
     it("says why it is paused", async () => {
       at = null
       launcher.pausedFor = () => "memory"
-      const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, await session(people.mo))).body)
+      const { version } = JSON.parse((await call("GET", `/api/v1/drafts/${id}`, await session(people.mo))).body)
       expect(version).toMatchObject({ process: { state: "stopped" }, pausedFor: "memory" })
     })
 
@@ -950,7 +951,7 @@ describe("working versions", () => {
     interface Checkout { id: string; auth: { authorization: string }; sync: () => Promise<SyncOutcome> }
     /** What the laptop says after a sync, and who else the server names. */
     const says = async (one: Checkout, left?: Checkout): Promise<string[]> => {
-      const got = await call("PUT", `/api/v1/sync/versions/${one.id}/checkout`, one.auth, { left: left?.id ?? null })
+      const got = await call("PUT", `/api/v1/plugin/drafts/${one.id}/checkout`, one.auth, { left: left?.id ?? null })
       expect(got.status).toBe(200)
       return (JSON.parse(got.body) as { others: { name: string }[] }).others.map((other) => other.name)
     }
@@ -964,7 +965,7 @@ describe("working versions", () => {
     /** The same checkout after `git switch -c`. */
     const onNewBranch = async (user: User, one: Checkout & { repo: string }, branch: string): Promise<Checkout & { repo: string }> => {
       await git(one.repo, ["switch", "-qc", branch])
-      const made = await call("POST", "/api/v1/sync/versions", one.auth, { projectId: project.id, branch })
+      const made = await call("POST", "/api/v1/plugin/drafts", one.auth, { projectId: project.id, branch })
       const version = JSON.parse(made.body) as { id: string; ref: string }
       expect(version.ref).toContain(user.id)
       return { ...one, id: version.id, sync: syncer(one.repo, version, one.auth) }
@@ -985,7 +986,7 @@ describe("working versions", () => {
       const ana = await syncedVersion(people.ana)
       await synced(mo)
       const { updatedAt } = (await storage.getWorkingVersion(mo.id))!
-      const got = await call("PUT", `/api/v1/sync/versions/${ana.id}/checkout`, ana.auth, { left: null })
+      const got = await call("PUT", `/api/v1/plugin/drafts/${ana.id}/checkout`, ana.auth, { left: null })
       expect(JSON.parse(got.body)).toMatchObject({ others: [{ version: mo.id, name: "mo", changedAt: updatedAt }] })
     })
 
@@ -1008,8 +1009,8 @@ describe("working versions", () => {
 
     it("gives the laptop the branch's one link and the project's name", async () => {
       const mo = await syncedVersion(people.mo)
-      await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "feat/new card" })
-      const got = await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: null })
+      await call("PUT", `/api/v1/plugin/drafts/${mo.id}/branch`, mo.auth, { branch: "feat/new card" })
+      const got = await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, mo.auth, { left: null })
       expect(JSON.parse(got.body)).toEqual({ others: [], link: `/project/${project.slug}/feat/new%20card`, project: "Demo" })
     })
 
@@ -1017,7 +1018,7 @@ describe("working versions", () => {
       const ask = async (host = "desde.test", env?: Record<string, string>) => {
         const mo = await syncedVersion(people.mo)
         if (env) await startServer(env)
-        const got = await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, { ...mo.auth, host }, { left: null, prototype: true })
+        const got = await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, { ...mo.auth, host }, { left: null, prototype: true })
         return { id: mo.id, prototype: (JSON.parse(got.body) as { prototype: { canShow: boolean; address: string | null } }).prototype }
       }
 
@@ -1040,8 +1041,7 @@ describe("working versions", () => {
     describe("an open page hears where the laptop is", () => {
       type Laptop = { page: string; isCheckedOut: boolean; on: string; changed: { branch: string; at: number } | null; since: string }
       const page = async (user: User, branch?: string) => {
-        const query = branch === undefined ? "" : `?branch=${branch}`
-        const { events, named } = await follow(user, `/projects/${project.id}/prototype-origin/stream${query}`)
+        const { events, named } = await follow(user, `${linkAddress(project.id, branch)}/live`)
         return {
           laptop: () => events<{ isCheckedOut?: boolean } & Laptop>().filter((e) => typeof e.isCheckedOut === "boolean").at(-1),
           times: () => named("laptop"),
@@ -1071,7 +1071,7 @@ describe("working versions", () => {
       it("also on the pushed main, when the laptop leaves main", async () => {
         const mo = await syncedVersion(people.mo)
         await git(mo.repo, ["branch", "-m", "main"])
-        await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "main" })
+        await call("PUT", `/api/v1/plugin/drafts/${mo.id}/branch`, mo.auth, { branch: "main" })
         await synced(mo)
         const main = await page(people.mo)
         await waitFor(() => expect(main.laptop()).toMatchObject({ page: "main", isCheckedOut: true, on: "main" }))
@@ -1188,8 +1188,8 @@ describe("working versions", () => {
       const ana = await syncedVersion(people.ana)
       await synced(mo)
       expect(await says(ana, mo)).toEqual(["mo"])
-      expect((await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, ana.auth, { left: null })).status).toBe(404)
-      expect((await call("PUT", `/api/v1/sync/versions/${ana.id}/checkout`, ana.auth, { left: 7 })).status).toBe(400)
+      expect((await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, ana.auth, { left: null })).status).toBe(404)
+      expect((await call("PUT", `/api/v1/plugin/drafts/${ana.id}/checkout`, ana.auth, { left: 7 })).status).toBe(400)
     })
 
     it("stops when the work is on GitHub, also when it was committed after the last sync", async () => {
@@ -1312,16 +1312,14 @@ describe("working versions", () => {
       bus.emitBuilds(project.id)
       return made.id
     }
-    const ask = async (user: User | null, branch: string | null = "feature-x") => {
-      const query = branch === null ? "" : `?branch=${encodeURIComponent(branch)}`
-      return call("GET", `/api/v1/projects/${project.id}/shown${query}`, user ? await session(user) : {})
-    }
+    const ask = async (user: User | null, branch: string | null = "feature-x") =>
+      call("GET", `/api/v1${linkAddress(project.id, branch ?? undefined)}`, user ? await session(user) : {})
     const shows = async (user: User | null, branch?: string | null) => {
       const { status, body } = await ask(user, branch)
       return status === 200 ? JSON.parse(body) : status
     }
     const version = () => ({ kind: "version", id: mo.id })
-    const build = (deploymentId: string) => ({ kind: "build", slug: expect.stringMatching(/^br-[a-z0-9]{16}$/), deploymentId })
+    const build = (deploymentId: string) => ({ kind: "build", slug: expect.stringMatching(/^br-[a-z0-9]{16}$/), deploymentId, origin: expect.objectContaining({ deploymentId }) })
     const firstBuild = (state: string) => ({ kind: "first-build", state })
 
     it("shows its owner their work from the first sync on, and nobody else that the branch exists", async () => {
@@ -1403,23 +1401,23 @@ describe("working versions", () => {
     it("shows the work that was synced last, when a branch got the name of an older one", async () => {
       await counted(mo.id, mo.sync)
       const checkout = (id: string, left: string | null) =>
-        call("PUT", `/api/v1/sync/versions/${id}/checkout`, mo.auth, { left })
+        call("PUT", `/api/v1/plugin/drafts/${id}/checkout`, mo.auth, { left })
       await checkout(mo.id, null)
       // A newer branch with work of its own, which is deleted on the laptop. Then feature-x gets its name.
       await git(mo.repo, ["switch", "-qc", "card"])
-      const card = JSON.parse((await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "card" })).body) as { id: string; ref: string }
+      const card = JSON.parse((await call("POST", "/api/v1/plugin/drafts", mo.auth, { projectId: project.id, branch: "card" })).body) as { id: string; ref: string }
       await writeFile(join(mo.repo, "a.txt"), "card")
       minutesLater = 1
       await counted(card.id, syncer(mo.repo, card, mo.auth))
       await checkout(card.id, mo.id)
       expect(await shows(people.mo, "card")).toEqual({ kind: "version", id: card.id })
       minutesLater = 2
-      await call("PUT", `/api/v1/sync/versions/${mo.id}/branch`, mo.auth, { branch: "card" })
+      await call("PUT", `/api/v1/plugin/drafts/${mo.id}/branch`, mo.auth, { branch: "card" })
       await checkout(mo.id, card.id)
       expect(await shows(people.mo, "card")).toEqual(version())
       expect((await versions.list(project.id, people.mo.id)).map((v) => [v.branch, v.id])).toEqual([["card", mo.id]])
       // A second clone of the repo joins the same work.
-      const again = await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "card" })
+      const again = await call("POST", "/api/v1/plugin/drafts", mo.auth, { projectId: project.id, branch: "card" })
       expect(JSON.parse(again.body)).toMatchObject({ id: mo.id })
     })
 
@@ -1430,7 +1428,7 @@ describe("working versions", () => {
       await finish("deployed", "main")
       await storage.updateWorkingVersion(mo.id, { branch: "main", uncommittedFiles: 1 })
       expect(await shows(people.mo, "main")).toEqual(version())
-      const live = { kind: "build", slug: project.slug, deploymentId: main.id }
+      const live = { kind: "build", slug: project.slug, deploymentId: main.id, origin: expect.objectContaining({ deploymentId: main.id }) }
       expect(await shows(people.mo, null)).toEqual(live)
       expect(await shows(people.ana, "main")).toEqual(live)
     })
@@ -1455,7 +1453,7 @@ describe("working versions", () => {
       const commitSha = (await git(mo.repo, ["rev-parse", "HEAD"])).trim()
       await storage.createDeployment({ projectId: project.id, branch: "pushed", commitSha })
       await storage.addProjectBranch(project.id, "pushed")
-      const path = `/projects/${project.id}/working-versions/stream`
+      const path = `/projects/${project.id}/live/branches`
       expect((await call("GET", `/api/v1${path}`)).status).toBe(404)
       await storage.updateProject(project.id, { access: "public-link" })
       const { events, ended } = await follow(null, path)
@@ -1475,9 +1473,9 @@ describe("working versions", () => {
 
     it("has no branches in an uploaded project", async () => {
       const uploaded = await storage.createProject({ slug: `up-${project.slug}`, name: "Up", access: "all-members" })
-      const get = async (query: string) => (await call("GET", `/api/v1/projects/${uploaded.id}/shown${query}`, await session(people.mo)))
-      expect(JSON.parse((await get("")).body)).toEqual(firstBuild("none"))
-      expect((await get("?branch=main")).status).toBe(404)
+      const get = async (branch?: string) => (await call("GET", `/api/v1${linkAddress(uploaded.id, branch)}`, await session(people.mo)))
+      expect(JSON.parse((await get()).body)).toEqual(firstBuild("none"))
+      expect((await get("main")).status).toBe(404)
     })
 
     it("looks at GitHub before it says that a branch isn't there", async () => {
@@ -1503,7 +1501,7 @@ describe("working versions", () => {
       await counted(mo.id, mo.sync)
       await storage.recordStartingBranches(project.id, [{ branch: "from-before", sha: "a".repeat(40) }])
       const menu = async (user: User) => {
-        const { events } = await follow(user, `/projects/${project.id}/working-versions/stream`)
+        const { events } = await follow(user, `/projects/${project.id}/live/branches`)
         return () => events<WorkingVersionList>().at(-1)
       }
       const [mos, anas] = [await menu(people.mo), await menu(people.ana)]
@@ -1518,7 +1516,7 @@ describe("working versions", () => {
 
     it("says in the menu when a branch was pushed, and what its newest build is doing", async () => {
       const last = async () => {
-        const { events, close } = await follow(people.ana, `/projects/${project.id}/working-versions/stream`)
+        const { events, close } = await follow(people.ana, `/projects/${project.id}/live/branches`)
         const list = events<WorkingVersionList>().at(-1)
         close()
         return list
@@ -1542,24 +1540,24 @@ describe("working versions", () => {
 
     it("lists a branch without changes while it is checked out, because it has a page", async () => {
       await counted(mo.id, mo.sync)
-      await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: null })
+      await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, mo.auth, { left: null })
       await git(mo.repo, ["commit", "-qam", "x"])
       await git(mo.repo, ["push", "-q", String(onGithub), "HEAD:refs/heads/main"])
       await versions.refresh(project, true)
-      const made = await call("POST", "/api/v1/sync/versions", mo.auth, { projectId: project.id, branch: "empty" })
+      const made = await call("POST", "/api/v1/plugin/drafts", mo.auth, { projectId: project.id, branch: "empty" })
       const { id } = JSON.parse(made.body) as { id: string }
       const listed = async () => (await versions.list(project.id, people.mo.id)).map((v) => v.branch)
       expect(await listed()).not.toContain("empty")
-      await call("PUT", `/api/v1/sync/versions/${id}/checkout`, mo.auth, { left: null })
+      await call("PUT", `/api/v1/plugin/drafts/${id}/checkout`, mo.auth, { left: null })
       expect(await listed()).toContain("empty")
-      await call("PUT", `/api/v1/sync/versions/${mo.id}/checkout`, mo.auth, { left: id })
+      await call("PUT", `/api/v1/plugin/drafts/${mo.id}/checkout`, mo.auth, { left: id })
       expect(await listed()).not.toContain("empty")
     })
 
     describe("an open page hears", () => {
       const lastShown = (page: { events: <T>() => T[] }) =>
         page.events<unknown>().flatMap((e) => (typeof e === "string" ? [e] : [])).at(-1)
-      const originOf = (branch: string) => `/projects/${project.id}/prototype-origin/stream?branch=${branch}`
+      const originOf = (branch: string) => `${linkAddress(project.id, branch)}/live`
 
       it("on its owner's work, that the push was built, and on the build, that there is new work", async () => {
         await counted(mo.id, mo.sync)
@@ -1595,7 +1593,7 @@ describe("working versions", () => {
 
       it("that the builds changed, so its list of builds stays right", async () => {
         await counted(mo.id, mo.sync)
-        const pages = [await openPage(mo.id), await follow(people.ana, `/projects/${project.id}/prototype-origin/stream`)]
+        const pages = [await openPage(mo.id), await follow(people.ana, `${linkAddress(project.id)}/live`)]
         expect(pages.map((page) => page.named("builds"))).toEqual([0, 0])
         bus.emitBuilds(project.id)
         await waitFor(() => expect(pages.map((page) => page.named("builds"))).toEqual([1, 1]))
@@ -1636,9 +1634,9 @@ describe("working versions", () => {
     })
     const listed = async (user = people.mo) => (await versions.list(project.id, user.id)).map((v) => v.id)
     const shown = async () =>
-      (await call("GET", `/api/v1/projects/${project.id}/shown?branch=feature-x`, await session(people.mo))).status
+      (await call("GET", `/api/v1${linkAddress(project.id, "feature-x")}`, await session(people.mo))).status
     const checkout = async (one: Awaited<ReturnType<typeof syncedVersion>>) =>
-      call("PUT", `/api/v1/sync/versions/${one.id}/checkout`, one.auth, { left: null })
+      call("PUT", `/api/v1/plugin/drafts/${one.id}/checkout`, one.auth, { left: null })
 
     it("keeps the work from the first repo, and shows it again only when that repo is back", async () => {
       const old = await syncedVersion(people.mo)
@@ -1651,7 +1649,7 @@ describe("working versions", () => {
       expect(await listed()).toEqual([])
       expect(await shown()).toBe(404)
       expect(await versions.laptop(people.mo, project.id, "feature-x")).toBeNull()
-      expect((await call("GET", `/api/v1/working-versions/${old.id}`, await session(people.mo))).status).toBe(404)
+      expect((await call("GET", `/api/v1/drafts/${old.id}`, await session(people.mo))).status).toBe(404)
       expect((await old.sync()).state).toBe("offline")
       expect(await storage.getWorkingVersion(old.id)).toMatchObject({ uncommittedFiles: 1 })
 
@@ -1749,11 +1747,11 @@ describe("working versions", () => {
 
   const CHALLENGED = "v".repeat(50)
   const approve = async (user: User) =>
-    call("POST", "/api/v1/connect/approve", await session(user), {
+    call("POST", "/api/v1/plugin/connect/approve", await session(user), {
       challenge: createHash("sha256").update(CHALLENGED).digest("base64url"),
       device: "Mo's Mac",
     })
-  const swap = async (code: string, proof = CHALLENGED) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
+  const swap = async (code: string, proof = CHALLENGED) => call("POST", "/api/v1/plugin/connect/token", {}, { code, verifier: proof })
 
   it("signs a laptop in with a one-time code that only the asking plugin can use", async () => {
     expect((await approve(people.vic)).status).toBe(403)
@@ -1763,14 +1761,14 @@ describe("working versions", () => {
     const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body)
     expect(Object.keys(got)).toEqual(["token"])
     const auth = { authorization: `Bearer ${got.token}` }
-    expect((await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "z" })).status).toBe(200)
+    expect((await call("POST", "/api/v1/plugin/drafts", auth, { projectId: project.id, branch: "z" })).status).toBe(200)
   })
 
   it("says who is signing in, and whether they may sync", async () => {
-    const account = async (user: User) => JSON.parse((await call("GET", "/api/v1/connect/account", await session(user))).body)
+    const account = async (user: User) => JSON.parse((await call("GET", "/api/v1/plugin/connect/account", await session(user))).body)
     expect(await account(people.mo)).toEqual({ name: "mo", canSync: true })
     expect(await account(people.vic)).toEqual({ name: "vic", canSync: false })
-    expect((await call("GET", "/api/v1/connect/account")).status).toBe(401)
+    expect((await call("GET", "/api/v1/plugin/connect/account")).status).toBe(401)
   })
 
   it("lists the projects a laptop can match its repos with, and no others", async () => {
@@ -1778,13 +1776,13 @@ describe("working versions", () => {
     const hidden = await storage.createProject({ slug: `hidden-${project.slug}`, name: "Hidden", access: "invited" })
     await storage.setProjectRepoConfig(hidden.id, { ...project.repoConfig!, name: "hidden" })
     const auth = { authorization: `Bearer ${JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body).token}` }
-    const listed = await call("GET", "/api/v1/sync/projects", auth)
+    const listed = await call("GET", "/api/v1/plugin/projects", auth)
     expect(listed.status).toBe(200)
     const mine = (JSON.parse(listed.body) as { projects: { id: string }[] }).projects.filter((p) => [project.id, hidden.id].includes(p.id))
     expect(mine).toEqual([{ id: project.id, name: "Demo", owner: "acme", repo: project.repoConfig!.name }])
     expect(listed.body).not.toContain("No repo")
     // A browser session is not a laptop, and nobody at all is nobody.
-    expect((await call("GET", "/api/v1/sync/projects", await session(people.mo))).status).toBe(401)
-    expect((await call("GET", "/api/v1/sync/projects")).status).toBe(401)
+    expect((await call("GET", "/api/v1/plugin/projects", await session(people.mo))).status).toBe(401)
+    expect((await call("GET", "/api/v1/plugin/projects")).status).toBe(401)
   })
 })

@@ -40,8 +40,8 @@ import { isInstanceRole, type InstanceRole } from "../instance-role"
 export const SIGN_IN_LINK_EXPIRES_COPY = "It expires in 24 hours."
 
 /**
- * Local wire shapes for `/api/v1/instance/members` and
- * `/api/v1/instance/invites` — declared here rather than imported, the same
+ * Local wire shapes for `/api/v1/users` and
+ * `/api/v1/users/invites` — declared here rather than imported, the same
  * convention `project-access.tsx` and `use-current-user.ts` use: server-only
  * code (`desde/server/users/routes.ts`) isn't reachable from app code
  * via the `@/*` alias, so this component only ever needs the wire shape the
@@ -103,7 +103,7 @@ interface RevealedInvite {
   url: string
   /**
    * Whether the server actually sent this link by email (SMTP configured
-   * and the send didn't fail/throw) — see `POST /instance/invites`'
+   * and the send didn't fail/throw) — see `POST /users/invites`'
    * `emailed` field. `false` covers every reason it wasn't sent (no SMTP
    * configured, a failed or throwing send): the recipient never got
    * anything, so the link is the ONLY way they learn about it, and the copy
@@ -116,7 +116,7 @@ interface RevealedInvite {
  * Members panel (viewer-membership Task 8). Two tabs (Mo, 2026-08-31):
  * Members — the ACTIVE accounts on this instance — and Invites. Removed
  * accounts are filtered out client-side and simply disappear on removal;
- * the server keeps its rows (`GET /api/v1/instance/members` still returns
+ * the server keeps its rows (`GET /api/v1/users` still returns
  * them as an audit trail), but the list stopped showing a Removed status
  * with a Restore button — a state Mo judged not worth a control.
  *
@@ -134,7 +134,7 @@ export function MembersPanel() {
 function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
   // Reads from the SAME `CurrentUserProvider` fetch every other settings
   // panel shares (`use-current-user.tsx`'s doc comment) — this does not add
-  // a second `/me` request, only a second reader of the one already in
+  // a second `/auth/me` request, only a second reader of the one already in
   // flight/cached. `refresh` is what keeps that shared state from going
   // stale after the caller mutates their OWN row below.
   const { refresh } = useCurrentUser()
@@ -177,8 +177,8 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
   const load = useCallback(async () => {
     try {
       const [membersRes, invitesRes] = await Promise.all([
-        fetch("/api/v1/instance/members"),
-        fetch("/api/v1/instance/invites"),
+        fetch("/api/v1/users"),
+        fetch("/api/v1/users/invites"),
       ])
       if (!membersRes.ok) throw new Error(`GET members ${membersRes.status}`)
       if (!invitesRes.ok) throw new Error(`GET invites ${invitesRes.status}`)
@@ -201,7 +201,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
       setUpdatingUserId(userId)
       setActionError(null)
       try {
-        const res = await fetch(`/api/v1/instance/members/${encodeURIComponent(userId)}`, {
+        const res = await fetch(`/api/v1/users/${encodeURIComponent(userId)}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ role }),
@@ -213,7 +213,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
         }
         await load()
         // The caller just changed their OWN role — the server's session
-        // state has moved out from under whatever `/me` returned at page
+        // state has moved out from under whatever `/auth/me` returned at page
         // load, and every other settings panel (and the top-bar account
         // menu) reads that same shared state. A DIFFERENT member's row
         // never touches it: this session's own role hasn't changed.
@@ -232,7 +232,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
       setUpdatingUserId(userId)
       setActionError(null)
       try {
-        const res = await fetch(`/api/v1/instance/members/${encodeURIComponent(userId)}`, { method: "DELETE" })
+        const res = await fetch(`/api/v1/users/${encodeURIComponent(userId)}`, { method: "DELETE" })
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null
           setActionError(body?.error ?? "Couldn't remove that member. Try again.")
@@ -250,7 +250,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
           // The caller just removed their OWN account: the session is
           // dead, and there is no member list left to re-render in place
           // (re-fetching it would 403 or, worse, keep showing this whole
-          // page as if nothing happened). Confirm the removal against `/me`
+          // page as if nothing happened). Confirm the removal against `/auth/me`
           // — it now reports signed-out — then leave for the signed-out
           // home rather than `load()`ing a list this caller can no longer
           // read.
@@ -273,7 +273,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
     setMintingSignInLinkUserId(userId)
     setSignInLinkError(null)
     try {
-      const res = await fetch(`/api/v1/instance/members/${encodeURIComponent(userId)}/signin-link`, {
+      const res = await fetch(`/api/v1/users/${encodeURIComponent(userId)}/signin-link`, {
         method: "POST",
       })
       const body = (await res.json().catch(() => null)) as { url?: unknown; error?: string } | null
@@ -302,7 +302,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
       setRegeneratingId(id)
       setInviteActionError(null)
       try {
-        const res = await fetch(`/api/v1/instance/invites/${encodeURIComponent(id)}/regenerate`, {
+        const res = await fetch(`/api/v1/users/invites/${encodeURIComponent(id)}/regenerate`, {
           method: "POST",
         })
         const body = (await res.json().catch(() => null)) as
@@ -332,7 +332,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
       setRevokingInviteId(id)
       setInviteActionError(null)
       try {
-        const res = await fetch(`/api/v1/instance/invites/${encodeURIComponent(id)}`, { method: "DELETE" })
+        const res = await fetch(`/api/v1/users/invites/${encodeURIComponent(id)}`, { method: "DELETE" })
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null
           setInviteActionError(body?.error ?? "Couldn't delete that invite. Try again.")
@@ -623,7 +623,7 @@ function InviteDialog({
     setBusy(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/instance/invites", {
+      const res = await fetch("/api/v1/users/invites", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: value, role }),

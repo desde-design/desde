@@ -224,7 +224,7 @@ describe("comments API", () => {
     const received: string[] = []
     await new Promise<void>((resolve, reject) => {
       const _req = request(app)
-        .get(`/api/v1/projects/${projectId}/comments/stream`)
+        .get(`/api/v1/projects/${projectId}/live/comments`)
         .buffer(false)
         .parse((res, cb) => {
           res.on("data", (chunk: Buffer) => {
@@ -262,7 +262,7 @@ describe("comments API", () => {
     expect(changeBus.listenerCount(projectId)).toBe(0)
     await new Promise<void>((resolve, reject) => {
       request(app)
-        .get(`/api/v1/projects/${projectId}/comments/stream`)
+        .get(`/api/v1/projects/${projectId}/live/comments`)
         .buffer(false)
         .parse((res, cb) => {
           // Destroy the connection as soon as the first byte arrives —
@@ -371,7 +371,7 @@ describe("comments API", () => {
     const server = delayedApp.listen(0)
     try {
       const port = (server.address() as { port: number }).port
-      const req = http.get(`http://127.0.0.1:${port}/api/v1/projects/${projectId}/comments/stream`)
+      const req = http.get(`http://127.0.0.1:${port}/api/v1/projects/${projectId}/live/comments`)
       req.on("error", () => {}) // destroying below is expected to surface as a client-side error
       await entered // the handler is now blocked inside `await getProject(...)`
       req.destroy() // client gone while `getProject` is still gated
@@ -405,7 +405,7 @@ describe("comments API", () => {
 
   it("auto-upserts the comment author as an active participant", async () => {
     await request(app).post(`/api/v1/projects/${projectId}/comments`).send({ position, body: "hi", author })
-    const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asInsider))
+    const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asInsider))
       .body.participants
     expect(listed).toHaveLength(1)
     expect(listed[0].email).toBe(author.email)
@@ -416,7 +416,7 @@ describe("comments API", () => {
     await request(app)
       .post(`/api/v1/projects/${projectId}/comments`)
       .send({ position, body: "hi", author: { ...author, email: "" } })
-    const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+    const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
     expect(listed).toHaveLength(0)
   })
 
@@ -425,13 +425,13 @@ describe("comments API", () => {
       .post(`/api/v1/projects/${projectId}/comments`)
       .send({ position, body: "hi", author: { ...author, email: "not-an-email" } })
     expect(created.status).toBe(201)
-    const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+    const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
     expect(listed).toHaveLength(0)
   })
 
   it("resolves mentions against the real participant directory on create, dropping emails and unknown ids", async () => {
     const invited = await request(app)
-      .post(`/api/v1/projects/${projectId}/participants`)
+      .post(`/api/v1/projects/${projectId}/access/participants`)
       .set(asInsider)
       .send({ email: "real@x.com", displayName: "Real Participant" })
     const realId = invited.body.id
@@ -448,7 +448,7 @@ describe("comments API", () => {
 
   it("resolves mentions against the real participant directory on reply, dropping emails and unknown ids", async () => {
     const invited = await request(app)
-      .post(`/api/v1/projects/${projectId}/participants`)
+      .post(`/api/v1/projects/${projectId}/access/participants`)
       .set(asInsider)
       .send({ email: "real2@x.com", displayName: "Real Two" })
     const realId = invited.body.id
@@ -467,7 +467,7 @@ describe("comments API", () => {
 
   it("resolves mentions against the real participant directory on PATCH, dropping emails and unknown ids", async () => {
     const invited = await request(app)
-      .post(`/api/v1/projects/${projectId}/participants`)
+      .post(`/api/v1/projects/${projectId}/access/participants`)
       .set(asInsider)
       .send({ email: "real3@x.com", displayName: "Real Three" })
     const realId = invited.body.id
@@ -500,7 +500,7 @@ describe("comments API", () => {
     await request(app).post(`/api/v1/projects/${projectId}/comments`).send({
       position, body: "hi", author: { uid: "viewer:sam", displayName: "Sam", email: "sam@x.com", photoURL: "" },
     })
-    const parts = (await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asInsider))
+    const parts = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asInsider))
       .body.participants
     const mo = parts.find((p: { email: string }) => p.email === "mo@x.com")
     const sam = parts.find((p: { email: string }) => p.email === "sam@x.com")
@@ -549,7 +549,7 @@ describe("comments API", () => {
           author: { uid: "user:whoever", displayName: "Victim", email: "victim@example.com", photoURL: "" },
         })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "victim@example.com")).toBeUndefined()
     })
 
@@ -559,7 +559,7 @@ describe("comments API", () => {
         .post(`/api/v1/projects/${projectId}/comments/${c.id}/replies`)
         .send({ body: "reply", author: { uid: "user:whoever", displayName: "Victim", email: "victim2@example.com", photoURL: "" } })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "victim2@example.com")).toBeUndefined()
     })
 
@@ -572,7 +572,7 @@ describe("comments API", () => {
           author: { uid: "User:whoever", displayName: "Impostor", email: "impostor-upper@example.com", photoURL: "" },
         })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "impostor-upper@example.com")).toBeUndefined()
     })
 
@@ -585,7 +585,7 @@ describe("comments API", () => {
           author: { uid: "uSeR:whoever", displayName: "Impostor", email: "impostor-mixed@example.com", photoURL: "" },
         })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "impostor-mixed@example.com")).toBeUndefined()
     })
 
@@ -598,7 +598,7 @@ describe("comments API", () => {
           author: { uid: " user:whoever", displayName: "Impostor", email: "impostor-space@example.com", photoURL: "" },
         })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "impostor-space@example.com")).toBeUndefined()
     })
 
@@ -608,7 +608,7 @@ describe("comments API", () => {
         .post(`/api/v1/projects/${projectId}/comments/${c.id}/replies`)
         .send({ body: "reply", author: { uid: "User:whoever", displayName: "Impostor", email: "impostor-upper-reply@example.com", photoURL: "" } })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "impostor-upper-reply@example.com")).toBeUndefined()
     })
 
@@ -618,7 +618,7 @@ describe("comments API", () => {
         .post(`/api/v1/projects/${projectId}/comments/${c.id}/replies`)
         .send({ body: "reply", author: { uid: " user:whoever", displayName: "Impostor", email: "impostor-space-reply@example.com", photoURL: "" } })
       expect(forged.status).toBe(400)
-      const participants = (await request(app).get(`/api/v1/projects/${projectId}/participants`)).body.participants
+      const participants = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`)).body.participants
       expect(participants.find((p: { email: string }) => p.email === "impostor-space-reply@example.com")).toBeUndefined()
     })
 
@@ -702,7 +702,7 @@ describe("comments API", () => {
     const ids: string[] = []
     for (let i = 0; i < 20; i++) {
       const invited = await request(app)
-        .post(`/api/v1/projects/${projectId}/participants`)
+        .post(`/api/v1/projects/${projectId}/access/participants`)
         .set(asInsider)
         .send({ email: `p${i}@x.com`, displayName: `P${i}` })
       expect(invited.status).toBe(201)
@@ -1009,13 +1009,13 @@ describe("comments API", () => {
       expect((await request(lockedApp).delete(`/api/v1/projects/${project.id}/comments/${commentId}`)).status).toBe(404)
     })
 
-    it("GET /comments/stream: 404s the connection for a non-member on a locked project", async () => {
+    it("GET /projects/:id/live/comments: 404s the connection for a non-member on a locked project", async () => {
       const storage = new InMemoryStorage()
       const { project } = await createLockedProject(storage)
       stable.use(createApp({ storage, assets: nullAssets, config: authedConfig(), bridgeScript: "// bridge", github: testGithubRuntime() }))
       const lockedApp = stable.app
 
-      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/comments/stream`)
+      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/live/comments`)
       expect(res.status).toBe(404)
       expect(res.body).toEqual({ error: "Project not found" })
     })
@@ -1029,17 +1029,17 @@ describe("comments API", () => {
      * nonexistent. A statement about the CREDENTIAL must never be
      * sequenced after a statement about the RESOURCE.
      */
-    it("GET /comments/stream: an invalid bearer 401s IDENTICALLY for a real project id and a bogus one (no existence oracle)", async () => {
+    it("GET /projects/:id/live/comments: an invalid bearer 401s IDENTICALLY for a real project id and a bogus one (no existence oracle)", async () => {
       const storage = new InMemoryStorage()
       const { project } = await createLockedProject(storage)
       stable.use(createApp({ storage, assets: nullAssets, config: authedConfig(), bridgeScript: "// bridge", github: testGithubRuntime() }))
       const lockedApp = stable.app
 
       const real = await request(lockedApp)
-        .get(`/api/v1/projects/${project.id}/comments/stream`)
+        .get(`/api/v1/projects/${project.id}/live/comments`)
         .set("Authorization", "Bearer not-a-real-token")
       const bogus = await request(lockedApp)
-        .get(`/api/v1/projects/no-such-project-id/comments/stream`)
+        .get(`/api/v1/projects/no-such-project-id/live/comments`)
         .set("Authorization", "Bearer not-a-real-token")
 
       expect(real.status).toBe(401)
@@ -1048,14 +1048,14 @@ describe("comments API", () => {
       expect(real.body).toEqual({ error: "Invalid credentials" })
     })
 
-    it("GET /comments/stream: the 401 is the ONLY write — no double-send, no hanging stream", async () => {
+    it("GET /projects/:id/live/comments: the 401 is the ONLY write — no double-send, no hanging stream", async () => {
       const storage = new InMemoryStorage()
       const { project } = await createLockedProject(storage)
       stable.use(createApp({ storage, assets: nullAssets, config: authedConfig(), bridgeScript: "// bridge", github: testGithubRuntime() }))
       const lockedApp = stable.app
 
       const res = await request(lockedApp)
-        .get(`/api/v1/projects/${project.id}/comments/stream`)
+        .get(`/api/v1/projects/${project.id}/live/comments`)
         .set("Authorization", "Bearer not-a-real-token")
 
       // A 401 that then went on to flush SSE headers would show up here as
@@ -1065,7 +1065,7 @@ describe("comments API", () => {
       expect(res.text).not.toContain("data:")
     })
 
-    it("GET /comments/stream: a valid session on a locked project still gets past both gates in the new order", async () => {
+    it("GET /projects/:id/live/comments: a valid session on a locked project still gets past both gates in the new order", async () => {
       const storage = new InMemoryStorage()
       const { project, owner } = await createLockedProject(storage)
       const config = authedConfig()
@@ -1088,7 +1088,7 @@ describe("comments API", () => {
         const req = http.get(
           {
             port,
-            path: `/api/v1/projects/${project.id}/comments/stream`,
+            path: `/api/v1/projects/${project.id}/live/comments`,
             headers: { Cookie: cookie },
           },
           (res) => {

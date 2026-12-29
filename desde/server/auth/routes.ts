@@ -287,7 +287,7 @@ async function mintSessionCookieValue(
  * So registration is now static and the DECISION is per-request, read off
  * `deps.github.authProvider` (see `github-runtime.ts`):
  *
- * - `GET /me` and `POST /auth/logout` — always answer. Both are capabilities
+ * - `GET /auth/me` and `POST /auth/logout` — always answer. Both are capabilities
  *   of the SESSION, and a session no longer requires GitHub.
  * - `GET /auth/github` and `GET /auth/github/callback` — fall through when
  *   there is no provider.
@@ -321,7 +321,7 @@ export function createAuthHandlers(deps: AppDeps) {
   const me: Handler = async (req, res) => {
     // Phase 3b-2: resolve through `resolveReadContext`, not `getCurrentUser`,
     // so this endpoint obeys the same bearer rules as every other route under
-    // `/api/v1/**`. It previously read the cookie ONLY, which made `/me` the
+    // `/api/v1/**`. It previously read the cookie ONLY, which made `/auth/me` the
     // single bearer-blind route in the API — and it is precisely the route a
     // machine client points at to ask "is my token alive?". A valid PAT got
     // `{"user":null}` and a valid PAT, a revoked PAT, and no credential at
@@ -791,7 +791,7 @@ export function createAuthHandlers(deps: AppDeps) {
 
   /**
    * Invite acceptance (viewer-membership Task 6) — the email lane's
-   * equivalent of the GitHub callback above. `/instance/invites` mints URLs
+   * equivalent of the GitHub callback above. `/users/invites` mints URLs
    * of the form `/auth/invite/<token>`; the GET above is what they resolve
    * to, and this is what its button posts to.
    *
@@ -832,7 +832,7 @@ export function createAuthHandlers(deps: AppDeps) {
    * tab or a double-click, not a second admission. Anyone else — no session,
    * or a session for a different account — gets the same
    * `/denied?reason=invite-invalid` as a garbage or expired token. `POST
-   * /instance/invites` is the other half of closing this: it refuses to
+   * /users/invites` is the other half of closing this: it refuses to
    * mint an invite for an email that already has an account, active or
    * removed, so a "used invite, no matching account yet" state cannot arise
    * from this route's own creation path — only from an invite that predates

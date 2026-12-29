@@ -73,7 +73,7 @@ describe("when git can't reach this version", () => {
   it("asks without touching the problem the server shows", async () => {
     api = { status: 204 }
     expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("offline")
-    expect(seen).toEqual([`PUT /api/v1/sync/versions/${VERSION.versionId}/branch`])
+    expect(seen).toEqual([`PUT /api/v1/plugin/drafts/${VERSION.versionId}/branch`])
   })
 })
 
@@ -94,8 +94,8 @@ describe("when the project got another repo", () => {
       req.resume()
       res.setHeader("content-type", "application/json")
       const asked = `${req.method} ${req.url}`
-      if (asked === "GET /api/v1/sync/projects") return void res.end(JSON.stringify({ projects: [{ id: "p1", name: "Shop", ...uses }] }))
-      if (asked === "POST /api/v1/sync/versions") {
+      if (asked === "GET /api/v1/plugin/projects") return void res.end(JSON.stringify({ projects: [{ id: "p1", name: "Shop", ...uses }] }))
+      if (asked === "POST /api/v1/plugin/drafts") {
         opened++
         return void res.end(JSON.stringify({ id: NEW, ref: `refs/desde/live/u1/${NEW}` }))
       }
@@ -171,7 +171,7 @@ describe("when somebody else is working on the branch", () => {
       let text = ""
       req.on("data", (chunk) => (text += chunk))
       req.on("end", () => {
-        const id = /versions\/([a-z0-9]{16})\/checkout/.exec(req.url ?? "")?.[1]
+        const id = /drafts\/([a-z0-9]{16})\/checkout/.exec(req.url ?? "")?.[1]
         res.setHeader("content-type", "application/json")
         if (req.method === "POST") return void res.end(JSON.stringify({ id: OWN, ref: `refs/desde/live/u1/${OWN}` }))
         if (!id) return void res.writeHead(204).end()

@@ -53,8 +53,8 @@ const PROJECT: ReviewShellProject = {
 
 const ROUTES: Record<string, FetchOverrideResult | (() => FetchOverrideResult)> = {
   [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
-  [`GET /api/v1/projects/${PROJECT_ID}/members`]: ok({ members: [] }),
-  [`GET /api/v1/projects/${PROJECT_ID}/participants`]: ok({ participants: [] }),
+  [`GET /api/v1/projects/${PROJECT_ID}/access/users`]: ok({ members: [] }),
+  [`GET /api/v1/projects/${PROJECT_ID}/access/participants`]: ok({ participants: [] }),
   [`GET /api/v1/projects/${PROJECT_ID}`]: ok({ project: { id: PROJECT_ID, name: PROJECT.name } }),
 }
 

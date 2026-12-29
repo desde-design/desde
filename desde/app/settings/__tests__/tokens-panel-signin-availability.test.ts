@@ -4,7 +4,7 @@
  * `TokensPanel`'s decision order — viewer-membership Fix wave 4 (codex
  * round-4).
  *
- * `authEnabled` (`/api/v1/me`'s field, mirrored by `use-current-user.tsx`)
+ * `authEnabled` (`/api/v1/auth/me`'s field, mirrored by `use-current-user.tsx`)
  * means ONLY "GitHub sign-in is configured" — it says nothing about whether
  * THIS caller is signed in, or about any OTHER sign-in method (email) this
  * deployment might have. `TokensPanel` used to check `!authEnabled` BEFORE
@@ -65,13 +65,13 @@ describe("TokensPanel — signed-in wins over authEnabled", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({
+            "/api/v1/auth/me": ok({
               user: EMAIL_USER,
               authEnabled: false,
               signInUrl: null,
               emailSignInEnabled: true,
             }),
-            "GET /api/v1/tokens": ok({ tokens: [] }),
+            "GET /api/v1/auth/tokens": ok({ tokens: [] }),
           },
         },
         React.createElement(TokensPanel),
@@ -88,7 +88,7 @@ describe("TokensPanel — signed-in wins over authEnabled", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
+            "/api/v1/auth/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
           },
         },
         React.createElement(TokensPanel),
@@ -106,7 +106,7 @@ describe("TokensPanel — signed-in wins over authEnabled", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: false }),
+            "/api/v1/auth/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: false }),
           },
         },
         React.createElement(TokensPanel),

@@ -5,7 +5,7 @@
  * on the process generation.
  *
  * What this replaces: the shell used to resolve the process ONCE, server-side,
- * then poll the plain prototype-origin route, call `router.refresh()` on a
+ * then poll the link's own address, call `router.refresh()` on a
  * crash, and bump its own `frameEpoch` counter to force the frame to remount
  * (because a refresh alone left React holding the same DOM node — the one
  * already showing the proxy's error page). Codex rounds 2, 4, 5 and 7 each
@@ -33,7 +33,7 @@ import {
   type FetchOverrideResult,
 } from "@/components/gallery/fetch-override"
 import { ReviewShell, type ReviewShellProject } from "../[slug]/review-shell"
-import { installFakeEventSource, openEventSources } from "./fake-event-source"
+import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-event-source"
 import type { ProcessStatus } from "../../../server/serve/prototype-processes"
 
 // Mocked so the test can assert the router is NOT asked to refresh any more.
@@ -125,8 +125,8 @@ function loopbackBody(
 
 const ROUTES: Record<string, FetchOverrideResult | (() => FetchOverrideResult)> = {
   [`GET /api/v1/projects/${PROJECT_ID}/comments`]: ok({ comments: [] }),
-  [`GET /api/v1/projects/${PROJECT_ID}/members`]: ok({ members: [] }),
-  [`GET /api/v1/projects/${PROJECT_ID}/participants`]: ok({ participants: [] }),
+  [`GET /api/v1/projects/${PROJECT_ID}/access/users`]: ok({ members: [] }),
+  [`GET /api/v1/projects/${PROJECT_ID}/access/participants`]: ok({ participants: [] }),
   [`GET /api/v1/projects/${PROJECT_ID}`]: ok({ project: { id: PROJECT_ID, name: PROJECT.name } }),
 }
 
@@ -151,7 +151,7 @@ function ManagerScenario({ children }: { children: ReactNode }): ReactNode {
   useFetchOverride(
     routeTable({
       ...ROUTES,
-      "GET /api/v1/me": ok({
+      "GET /api/v1/auth/me": ok({
         user: {
           id: "u-1",
           provider: "email",
@@ -164,7 +164,7 @@ function ManagerScenario({ children }: { children: ReactNode }): ReactNode {
         authEnabled: true,
         signInUrl: null,
       }),
-      [`GET /api/v1/projects/${PROJECT_ID}/deployments`]: ok({ deployments: [] }),
+      [`GET /api/v1/projects/${PROJECT_ID}/builds`]: ok({ deployments: [] }),
       [`GET /api/v1/projects/${PROJECT_ID}`]: ok({
         id: PROJECT_ID,
         name: PROJECT.name,
@@ -184,7 +184,7 @@ function ManagerScenario({ children }: { children: ReactNode }): ReactNode {
 
 /** The shell's own origin stream, as this test drives it. */
 function stream() {
-  const [source] = openEventSources("/prototype-origin/stream")
+  const [source] = openEventSources(LINK_STREAM)
   if (!source) throw new Error("the review shell opened no prototype-origin stream")
   return source
 }
@@ -628,7 +628,7 @@ describe("review shell — following the process-state stream", () => {
       ).not.toBeNull()
     })
     await waitFor(() => {
-      expect(serverLogRequests).toEqual(["/api/v1/deployments/dep-2/server-log"])
+      expect(serverLogRequests).toEqual([`/api/v1/projects/${PROJECT.id}/builds/dep-2/server-log`])
     })
   })
 

@@ -11,12 +11,12 @@
  * globally:
  *
  *   - `POST /projects/resolve`            — the unauthenticated repo oracle
- *   - `POST /projects/:id/participants`   — the invite lane, i.e. outbound mail
+ *   - `POST /projects/:id/access/participants`   — the invite lane, i.e. outbound mail
  *   - comment WRITES (POST/PATCH/DELETE)  — anonymous storage growth + mail
  *   - `/auth/**`                          — sign-in / OAuth callback
  *
  * **The SSE streams are never limited, and that is load-bearing, not an
- * omission.** `GET /projects/:id/comments/stream` and the build-log stream are
+ * omission.** `GET /projects/:id/live/comments` and the build-log stream are
  * long-lived connections; a limiter in front of them would either count a
  * single stream once (useless) or refuse a reconnect storm that is the normal
  * consequence of a proxy hiccup (harmful). Every lane matched below is
@@ -151,17 +151,20 @@ export function classifyRateLimitLane(method: string, path: string): RateLimitLa
   const upper = method.toUpperCase()
   // `/auth/github`, `/auth/github/callback`, `/auth/logout`, … — the only
   // lane that intentionally includes GET, because sign-in IS a navigation.
+  // Who you are, and your tokens, are under `/auth/` too. Every page asks for
+  // the first one, so they don't count as signing in.
+  if (path === "/auth/me" || /^\/auth\/tokens(\/|$)/.test(path)) return null
   if (path === "/auth" || path.startsWith("/auth/")) return "auth"
 
   // Everything below is a mutation. Requiring a non-GET method is what
-  // structurally guarantees no SSE stream (`GET …/comments/stream`, `GET
-  // …/build/stream`) can ever be matched here.
+  // structurally guarantees no SSE stream (`GET …/live/comments`, `GET
+  // …/log/live`) can ever be matched here.
   if (upper === "GET" || upper === "HEAD" || upper === "OPTIONS") return null
 
   if (upper === "POST" && path === "/projects/resolve") return "resolve"
 
-  // `/projects/<id>/participants` — POST only (the GET is a read).
-  if (upper === "POST" && /^\/projects\/[^/]+\/participants$/.test(path)) return "participants"
+  // `/projects/<id>/access/participants` — POST only (the GET is a read).
+  if (upper === "POST" && /^\/projects\/[^/]+\/access\/participants$/.test(path)) return "participants"
 
   // `/projects/<id>/comments`, `…/comments/<id>`, `…/comments/<id>/replies`.
   if (/^\/projects\/[^/]+\/comments(\/|$)/.test(path)) return "comment-write"
@@ -175,9 +178,9 @@ export function classifyRateLimitLane(method: string, path: string): RateLimitLa
   // OAuth callback. Grouped into the `auth` lane rather than a new one: a
   // dedicated lane would need its own limits tuned for essentially the same
   // "credential-minting" risk class `auth` already covers.
-  if (upper === "POST" && path === "/instance/invites") return "auth"
-  if (upper === "POST" && /^\/instance\/invites\/[^/]+\/regenerate$/.test(path)) return "auth"
-  if (upper === "POST" && /^\/instance\/members\/[^/]+\/signin-link$/.test(path)) return "auth"
+  if (upper === "POST" && path === "/users/invites") return "auth"
+  if (upper === "POST" && /^\/users\/invites\/[^/]+\/regenerate$/.test(path)) return "auth"
+  if (upper === "POST" && /^\/users\/[^/]+\/signin-link$/.test(path)) return "auth"
 
   return null
 }

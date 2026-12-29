@@ -107,7 +107,7 @@ function HistoryEntry({ versionId, entry }: { versionId: string; entry: Entry })
   useEffect(() => {
     if (!isOpen || isCurrent) return
     let isCancelled = false
-    fetchJson<ChangedLines>(`/api/v1/working-versions/${versionId}/history/${encodeURIComponent(id)}`)
+    fetchJson<ChangedLines>(`/api/v1/drafts/${versionId}/history/${encodeURIComponent(id)}`)
       .then((found) => {
         if (isCancelled) return
         setShown({ commitSha, lines: found })

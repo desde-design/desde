@@ -74,7 +74,7 @@ export function useBuildControls({
   const loadLatest = useCallback(async () => {
     try {
       const res = await fetch(
-        `/api/v1/projects/${projectId}/deployments${branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`}`,
+        `/api/v1/projects/${projectId}/builds${branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`}`,
       )
       if (!res.ok) return
       const body: unknown = await res.json()
@@ -102,7 +102,7 @@ export function useBuildControls({
   // Follow the log while a build is running.
   useEffect(() => {
     if (!deployment || deployment.status !== "building") return
-    const es = new EventSource(`/api/v1/deployments/${deployment.id}/log/stream`)
+    const es = new EventSource(`/api/v1/projects/${projectId}/builds/${deployment.id}/log/live`)
     // The server's `sentBytes` counter (builds/start-and-log-routes.ts) is per-CONNECTION,
     // not per-deployment: a fresh EventSource always starts at 0 and its
     // first `log` event carries the ENTIRE log accumulated so far, not a
@@ -156,7 +156,7 @@ export function useBuildControls({
     return () => {
       es.close()
     }
-  }, [deployment, loadLatest])
+  }, [projectId, deployment, loadLatest])
 
   const blocked = buildBlockedReason({ canManage, hasRepo, buildsEnabled, isBuilding: Boolean(isBuilding) })
 
@@ -164,7 +164,7 @@ export function useBuildControls({
     setStarting(true)
     setError(null)
     try {
-      const res = await fetch(`/api/v1/projects/${projectId}/deployments/build`, {
+      const res = await fetch(`/api/v1/projects/${projectId}/builds`, {
         method: "POST",
         ...(branch === undefined
           ? {}

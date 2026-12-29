@@ -49,7 +49,7 @@ describe("ProjectRepoPanel — signed-out CTA follows signInUrl/emailSignInEnabl
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
+            "/api/v1/auth/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
             [`/api/v1/projects/${PID}`]: ok({ repoConfig: null }),
           },
         },
@@ -68,7 +68,7 @@ describe("ProjectRepoPanel — signed-out CTA follows signInUrl/emailSignInEnabl
         TestScenario,
         {
           routes: {
-            "/api/v1/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: false }),
+            "/api/v1/auth/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: false }),
             [`/api/v1/projects/${PID}`]: ok({ repoConfig: null }),
           },
         },

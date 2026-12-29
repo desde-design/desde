@@ -240,7 +240,7 @@ export interface ViewerConfig {
    *
    * DANGER, `"off"`: prototypes are served SAME-ORIGIN with the viewer, so
    * with no CSP a hosted prototype's JS can call
-   * `fetch('/api/v1/tokens', { method: 'POST', credentials: 'include',
+   * `fetch('/api/v1/auth/tokens', { method: 'POST', credentials: 'include',
    * referrerPolicy: 'no-referrer' })` and mint a personal access token as
    * whoever is currently signed in and viewing it — a credential that
    * survives that reviewer's logout and shows up nowhere they would look.

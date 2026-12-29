@@ -59,7 +59,7 @@ export function useBuildAccess(): BuildAccess {
       }
     }
 
-    void fetch("/api/v1/github/installations")
+    void fetch("/api/v1/settings/github/installations")
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null)
       .then((installationsBody) => {

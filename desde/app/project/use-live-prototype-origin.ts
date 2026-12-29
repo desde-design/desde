@@ -2,7 +2,7 @@
 
 /**
  * Follows one project's prototype-origin answer live, over the server-sent
- * events route `GET /api/v1/projects/:id/prototype-origin/stream`.
+ * events address `GET /api/v1/projects/:id/latest/live`, or a branch's own.
  *
  * ## Why this exists
  *
@@ -56,6 +56,7 @@
  */
 
 import { useEffect, useState } from "react"
+import { linkAddress } from "../../server/branches/link"
 import type { LaptopState } from "../../server/drafts/service"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
 import type { WorkingVersionSummary } from "./working-versions"
@@ -141,8 +142,8 @@ export function useLivePrototypeOrigin(
     if (typeof EventSource === "undefined") return
     const source = new EventSource(
       versionId
-        ? `/api/v1/working-versions/${versionId}/stream`
-        : `/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream${branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`}`,
+        ? `/api/v1/drafts/${versionId}/live`
+        : `/api/v1${linkAddress(projectId, branch)}/live`,
     )
 
     function onOrigin(event: Event): void {

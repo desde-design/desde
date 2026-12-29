@@ -26,7 +26,7 @@ export const SAMPLE_USER = {
 }
 
 /**
- * `signInUrl` mirrors the real `/me` contract (`desde/server/auth/routes.ts`):
+ * `signInUrl` mirrors the real `/auth/me` contract (`desde/server/auth/routes.ts`):
  * the GitHub path when GitHub sign-in is configured, `null` when it isn't.
  * The two constants below always move together because on the real server
  * they're derived from the same `githubAuth !== null` check — there is no
@@ -59,7 +59,7 @@ export const ME_SIGNED_OUT = {
  * A deployment with no GitHub App and no SMTP at all — nothing for
  * `AccountMenu` to send a visitor to, so it hides itself entirely rather
  * than showing a dead button. (Local-mode deployments have a way in — the
- * boot console URL — but `/me` never advertises it; see `signInUrl`'s doc
+ * boot console URL — but `/auth/me` never advertises it; see `signInUrl`'s doc
  * comment on `UseCurrentUserResult`.) `/signin`'s own "neither" state
  * reuses this exact shape — see `gallery/fixtures/signin.tsx`.
  */
@@ -307,7 +307,7 @@ export const SAMPLE_REPOS = [
   },
 ]
 
-/** `GET /api/v1/github/installations` — the whole body, not just the list. */
+/** `GET /api/v1/settings/github/installations` — the whole body, not just the list. */
 export const SAMPLE_INSTALLATIONS_RESPONSE = {
   configured: true,
   appSlug: "desde-viewer",

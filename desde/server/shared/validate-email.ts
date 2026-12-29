@@ -7,8 +7,8 @@
  * characters, runs the shape check, and lowercases (see its own doc comment
  * below for the X5 consolidation history). Every current caller goes
  * through `normalizeEmailInput`: `POST /auth/magic-link` (auth/routes.ts),
- * `POST /instance/invites` (users/routes.ts), `POST /projects/:id/members`
- * (access/user-routes.ts), and `POST /projects/:id/participants` plus
+ * `POST /users/invites` (users/routes.ts), `POST /projects/:id/access/users`
+ * (access/user-routes.ts), and `POST /projects/:id/access/participants` plus
  * `upsertAuthorParticipant` (access/participant-routes.ts — moved off a direct
  * `isValidEmail` call in the viewer-membership post-review follow-up, so a
  * participant-directory row can no longer carry interior whitespace or a
@@ -58,8 +58,8 @@ const CONTROL_OR_SPACE = /[\s\x00-\x1f\x7f]/
  * Consolidated (viewer-membership X5) from three near-identical copies that
  * had drifted from each other: `POST /auth/magic-link` (auth/routes.ts)
  * trimmed and rejected whitespace/control characters BEFORE validating;
- * `POST /instance/invites` and its regenerate route (users/routes.ts),
- * and `POST /projects/:id/members` (access/user-routes.ts), validated the RAW
+ * `POST /users/invites` and its regenerate route (users/routes.ts),
+ * and `POST /projects/:id/access/users` (access/user-routes.ts), validated the RAW
  * value and only trimmed afterward — which meant an address a caller could
  * satisfy with surrounding whitespace was checked in one shape and then
  * silently normalized into a different one before being stored or looked

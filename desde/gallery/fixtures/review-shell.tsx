@@ -39,7 +39,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * a project link, leaves comments on the live prototype in the iframe, and
  * replies to threads other people left.
  *
- * `ReviewShell` fetches everything itself (the comment store, `/api/v1/me`,
+ * `ReviewShell` fetches everything itself (the comment store, `/api/v1/auth/me`,
  * the participant directory) — it takes only one prop, `project`. Every
  * state below is either that prop, a `Scenario` route table, or a driven
  * click/type sequence; nothing here re-creates the component's own markup.
@@ -144,14 +144,15 @@ const COMMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/comments`
 
 /**
  * The process-state stream the review page follows, and the body one `origin`
- * event on it carries — the same shape the plain prototype-origin route
+ * event on it carries — the same shape the answer without a stream
  * answers with.
  *
  * `generation: 2` is what makes the recovery visible: the review page keys its
  * iframe on the generation, so a number the page has not seen before is a new
  * child and a new frame.
  */
-const PROTOTYPE_ORIGIN_STREAM = `/api/v1/projects/${PROJECT_ID}/prototype-origin/stream`
+/** The project's own page, or a branch's. */
+const PROTOTYPE_ORIGIN_STREAM = /\/(latest|branches\/[^/]+)\/live$/
 
 const RESTARTED_SERVER_BODY = {
   mode: "loopback",
@@ -166,7 +167,7 @@ const RESTARTED_SERVER_BODY = {
   range: { from: 45000, to: 45019 },
 }
 
-const VERSIONS_STREAM = `/api/v1/projects/${PROJECT_ID}/working-versions/stream`
+const VERSIONS_STREAM = `/api/v1/projects/${PROJECT_ID}/live/branches`
 
 const SAMPLE_VERSION: WorkingVersionSummary = {
   id: "abcdefghijkmnpqr",
@@ -250,7 +251,7 @@ const pausedProject = (pausedFor: WorkingVersionSummary["pausedFor"]): ReviewShe
   process: { state: "running", port: 4321, since: "2026-12-22T09:14:00.000Z", generation: 1 },
 })
 
-const VERSION_PATH = `/api/v1/working-versions/${SAMPLE_VERSION.id}`
+const VERSION_PATH = `/api/v1/drafts/${SAMPLE_VERSION.id}`
 /** Sends the versions once the screen is listening, then opens the menu when asked to. */
 async function showVersions(list: WorkingVersionList, open: boolean, cancelled: () => boolean): Promise<void> {
   const send = async (): Promise<void> => {
@@ -705,7 +706,7 @@ async function openInspectTab(cancelled: () => boolean): Promise<void> {
  * The one state that is about the STREAM rather than about a single answer:
  * a crashed server prototype whose process comes back, watched live.
  *
- * The review page follows `GET /projects/:id/prototype-origin/stream` and
+ * The review page follows `GET /projects/:id/latest/live` and
  * re-decides what to show from each `origin` event it receives. So this waits
  * for the crashed panel, waits for the shell's own stream to open, pauses long
  * enough for a person to read the panel, and then pushes one running body. The
@@ -753,7 +754,7 @@ async function sendDeploymentFailure(cancelled: () => boolean): Promise<void> {
 
 const FAILED_DEPLOYMENT_ROUTES = {
   [COMMENTS_PATH]: COMMENTS_OK,
-  [`/api/v1/projects/${PROJECT_ID}/deployments`]: ok({
+  [`/api/v1/projects/${PROJECT_ID}/builds`]: ok({
     deployments: [
       sampleDeployment({
         id: "dep-failed",
@@ -1006,7 +1007,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         <Scenario
           routes={{
             [COMMENTS_PATH]: COMMENTS_OK,
-            "/api/v1/deployments/dep-401/server-log": ok({
+            [`/api/v1/projects/${PROJECT_ID}/builds/dep-401/server-log`]: ok({
               log: "Error: listen EADDRINUSE",
               status: { state: "crashed", exitCode: 1, restarts: 3, reason: "The server kept exiting." },
             }),
@@ -1033,7 +1034,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         <ReviewShellFixture
           routes={{
             [COMMENTS_PATH]: COMMENTS_OK,
-            "/api/v1/deployments/dep-401/server-log": ok({
+            [`/api/v1/projects/${PROJECT_ID}/builds/dep-401/server-log`]: ok({
               log: "Error: listen EADDRINUSE",
             }),
           }}
@@ -1270,7 +1271,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         localStorage.removeItem(REVIEWER_IDENTITY_STORAGE_KEY)
         return (
           <ReviewShellFixture
-            routes={{ [COMMENTS_PATH]: COMMENTS_OK, "/api/v1/me": ok(ME_SIGNED_OUT) }}
+            routes={{ [COMMENTS_PATH]: COMMENTS_OK, "/api/v1/auth/me": ok(ME_SIGNED_OUT) }}
             run={(cancelled) => openComposer(cancelled)}
           />
         )
@@ -1304,7 +1305,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         <ReviewShellFixture
           routes={{
             [COMMENTS_PATH]: COMMENTS_OK,
-            [`/api/v1/projects/${PROJECT_ID}/deployments`]: ok({
+            [`/api/v1/projects/${PROJECT_ID}/builds`]: ok({
               deployments: [
                 sampleDeployment({
                   id: "dep-failed",
@@ -1332,7 +1333,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         <ReviewShellFixture
           routes={{
             [COMMENTS_PATH]: COMMENTS_OK,
-            [`/api/v1/projects/${PROJECT_ID}/deployments`]: ok({
+            [`/api/v1/projects/${PROJECT_ID}/builds`]: ok({
               deployments: [
                 sampleDeployment({
                   id: "dep-running",
@@ -1360,7 +1361,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         <ReviewShellFixture
           routes={{
             [COMMENTS_PATH]: COMMENTS_OK,
-            [`/api/v1/projects/${PROJECT_ID}/deployments`]: ok({
+            [`/api/v1/projects/${PROJECT_ID}/builds`]: ok({
               deployments: [sampleDeployment({ id: "dep-upload", steps: null })],
             }),
           }}

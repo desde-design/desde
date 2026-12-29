@@ -39,8 +39,8 @@ function AdminGithubPanel() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/github/installations")
-      if (!res.ok) throw new Error(`GET /api/v1/github/installations ${res.status}`)
+      const res = await fetch("/api/v1/settings/github/installations")
+      if (!res.ok) throw new Error(`GET /api/v1/settings/github/installations ${res.status}`)
       const parsed = parseInstallationsResponse(await res.json())
       setApp({ configured: parsed.configured, appSlug: parsed.appSlug })
       setLoadError(null)

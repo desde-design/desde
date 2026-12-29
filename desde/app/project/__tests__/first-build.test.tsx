@@ -9,7 +9,7 @@ import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-ove
 import type { FirstBuildState } from "../../../server/branches/shown-key"
 import { FirstBuild } from "../[slug]/first-build"
 import { NoLiveAddress } from "../[slug]/no-live-address"
-import { installFakeEventSource, openEventSources } from "./fake-event-source"
+import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-event-source"
 
 const router = { refresh: vi.fn(), replace: vi.fn() }
 vi.mock("next/navigation", () => ({ useRouter: () => router }))
@@ -48,11 +48,11 @@ function Page({ role, state, branch, repo = REPO }: PageProps): ReactNode {
   const base = "/api/v1/projects/p1"
   const user = role && { id: "u1", provider: "email", email: "a@example.com", displayName: "A", avatarUrl: "", role, createdAt: "" }
   const table = routeTable({
-    "GET /api/v1/me": ok({ authEnabled: true, signInUrl: "/signin", user }),
-    "GET /api/v1/github/installations": ok({ configured: true, installations: [] }),
-    [`GET ${base}/deployments`]: ok({ deployments: state === "none" ? [] : [build(state)] }),
+    "GET /api/v1/auth/me": ok({ authEnabled: true, signInUrl: "/signin", user }),
+    "GET /api/v1/settings/github/installations": ok({ configured: true, installations: [] }),
+    [`GET ${base}/builds`]: ok({ deployments: state === "none" ? [] : [build(state)] }),
     [`GET ${base}`]: ok({ ...PROJECT, ...(repo ? { repoConfig: repo } : {}) }),
-    [`POST ${base}/deployments/build`]: ok({ deploymentId: "d2" }),
+    [`POST ${base}/builds`]: ok({ deploymentId: "d2" }),
   })
   useFetchOverride({
     match: table.match,
@@ -68,7 +68,7 @@ const settle = () => act(() => new Promise((done) => setTimeout(done, 30)))
 const text = () => document.body.textContent ?? ""
 const hear = (event: string, data: unknown): void =>
   act(() => {
-    for (const source of openEventSources("/prototype-origin/stream")) source.dispatch(event, data)
+    for (const source of openEventSources(LINK_STREAM)) source.dispatch(event, data)
   })
 
 beforeEach(() => {
@@ -98,7 +98,7 @@ describe("for everyone who can open the link", () => {
       cleanup()
     }
     // The log and the settings are not for them, so nothing asks for those either.
-    expect(asked.filter(({ url }) => url.includes("/deployments"))).toEqual([])
+    expect(asked.filter(({ url }) => url.includes("/builds"))).toEqual([])
   })
 
   it("says that the next push of a branch from before is built", async () => {
@@ -108,8 +108,8 @@ describe("for everyone who can open the link", () => {
 
   it("goes to the build by itself, and follows the branch of the link", async () => {
     render(<Page role="viewer" state="building" branch="feat/a b" />)
-    expect(openEventSources("/prototype-origin/stream")[0]?.url).toBe(
-      "/api/v1/projects/p1/prototype-origin/stream?branch=feat%2Fa%20b",
+    expect(openEventSources(LINK_STREAM)[0]?.url).toBe(
+      "/api/v1/projects/p1/branches/feat%2Fa%20b/live",
     )
     hear("shown", "first-build:building")
     expect(router.refresh).not.toHaveBeenCalled()
@@ -129,7 +129,7 @@ describe("for editors and admins", () => {
   it("says why a branch's build failed, and tries that branch again", async () => {
     render(<Page role="editor" state="failed" branch="feature-x" />)
     expect(await screen.findByText("The Build step failed. The log has the details.")).toBeTruthy()
-    expect(asked.some(({ url }) => url.endsWith("/deployments?branch=feature-x"))).toBe(true)
+    expect(asked.some(({ url }) => url.endsWith("/builds?branch=feature-x"))).toBe(true)
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(asked.find(({ method }) => method === "POST")?.body).toBe('{"branch":"feature-x"}'))
   })
@@ -171,12 +171,12 @@ describe("where unpushed work can't be shown", () => {
     expect(screen.getByRole("link", { name: "Open the project" }).getAttribute("href")).toBe("/project/checkout")
     expect(router.refresh).not.toHaveBeenCalled()
     // The branch has no stream before its first build. The reader's own list has one.
-    const news = openEventSources("/api/v1/projects/p1/working-versions/stream")
+    const news = openEventSources("/api/v1/projects/p1/live/branches")
     expect(news).toHaveLength(1)
     act(() => news[0]!.dispatch("builds", null))
     expect(router.refresh).toHaveBeenCalledTimes(1)
     // The refresh renders the page again. A new stream would refresh it again, without end.
     rerender(<NoLiveAddress projectId="p1" slug="checkout" />)
-    expect(openEventSources("/api/v1/projects/p1/working-versions/stream")).toEqual(news)
+    expect(openEventSources("/api/v1/projects/p1/live/branches")).toEqual(news)
   })
 })

@@ -516,17 +516,17 @@ async function callServer(server, method, path, body, token) {
   throw new ServerError(message, answer.status);
 }
 async function listProjects(server, token) {
-  return (await callServer(server, "GET", "/sync/projects", void 0, token)).projects;
+  return (await callServer(server, "GET", "/plugin/projects", void 0, token)).projects;
 }
 async function openVersion(server, token, projectId, branch) {
-  const { id, ref } = await callServer(server, "POST", "/sync/versions", { projectId, branch }, token);
+  const { id, ref } = await callServer(server, "POST", "/plugin/drafts", { projectId, branch }, token);
   return { projectId, versionId: id, ref };
 }
 function renameVersion(server, token, id, branch) {
-  return callServer(server, "PUT", `/sync/versions/${id}/branch`, { branch }, token);
+  return callServer(server, "PUT", `/plugin/drafts/${id}/branch`, { branch }, token);
 }
 function tellCheckout(server, token, id, left, prototype = false) {
-  return callServer(server, "PUT", `/sync/versions/${id}/checkout`, { left, ...prototype ? { prototype } : {} }, token);
+  return callServer(server, "PUT", `/plugin/drafts/${id}/checkout`, { left, ...prototype ? { prototype } : {} }, token);
 }
 function problemOf(outcome) {
   switch (outcome.state) {
@@ -546,7 +546,7 @@ function problemOf(outcome) {
   }
 }
 function reportProblem(server, token, id, clone, outcome) {
-  return callServer(server, "PUT", `/sync/versions/${id}/problem`, { clone, problem: problemOf(outcome) }, token);
+  return callServer(server, "PUT", `/plugin/drafts/${id}/problem`, { clone, problem: problemOf(outcome) }, token);
 }
 
 // src/sync/connect.ts
@@ -598,7 +598,7 @@ async function signIn(server, open) {
     const page = `${server}/connect?${new URLSearchParams({ challenge, state, port: String(port), device })}`;
     console.log(`Approve in the browser: ${page}`);
     open(page);
-    const { token } = await callServer(server, "POST", "/connect/token", { code: await code, verifier }, null);
+    const { token } = await callServer(server, "POST", "/plugin/connect/token", { code: await code, verifier }, null);
     await saveToken(server, token);
     return token;
   } finally {

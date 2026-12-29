@@ -4,7 +4,9 @@ import { headers } from "next/headers"
 import { notFound } from "next/navigation"
 import { loadConfig } from "../../../server/config"
 import { mintPrototypeCapability } from "../../../server/serve/prototype-capability"
-import { shownKey, type Shown } from "../../../server/branches/shown-key"
+import { linkAddress } from "../../../server/branches/link"
+import type { Opened } from "../../../server/branches/open"
+import { shownKey } from "../../../server/branches/shown-key"
 import { prototypeAnonymouslyReadable } from "../../prototype-origin"
 import type { WorkingVersionSummary } from "../working-versions"
 import { FirstBuild } from "./first-build"
@@ -17,7 +19,7 @@ import {
   projectTitle,
   reviewOriginResolution,
 } from "./project-request"
-import { FALLBACK_EMBED_ORIGIN, readPrototypeOrigin, type ReviewEmbedOrigin } from "./prototype-origin-response"
+import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./prototype-origin-response"
 import { ReviewShell, type ReviewShellProject } from "./review-shell"
 
 interface OpenVersion {
@@ -50,15 +52,14 @@ const loadLink = cache(async (slug: string, branch: string | undefined) => {
   const data = await loadProjects()
   const project = findProject(data?.projects ?? [], slug)
   if (!data || !project) return null
-  const query = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
-  const shown = await ask(`/projects/${encodeURIComponent(project.id)}/shown${query}`).then(
-    async (answer) => (answer.ok ? ((await answer.json()) as Shown) : null),
+  const shown = await ask(linkAddress(project.id, branch)).then(
+    async (answer) => (answer.ok ? ((await answer.json()) as Opened) : null),
     () => null,
   )
   if (!shown) return null
   // `false` for an answer without it is the safe direction: it mints a key
   // that nothing needed, where `true` would leave a member's frame without one.
-  return { project, shown, origins, config, ask, query, publicLinksEnabled: data.publicLinksEnabled === true }
+  return { project, shown, origins, config, ask, publicLinksEnabled: data.publicLinksEnabled === true }
 })
 
 export async function linkTitle(slug: string, branch?: string): Promise<Metadata> {
@@ -78,7 +79,7 @@ export async function OpenLink({
 }) {
   const link = await loadLink(slug, branch)
   if (!link) notFound()
-  const { project, shown, origins, config, ask, query, publicLinksEnabled } = link
+  const { project, shown, origins, config, ask, publicLinksEnabled } = link
   const initialDeploymentId = typeof deployment === "string" ? deployment : null
 
   const noAddress = <NoLiveAddress projectId={project.id} slug={slug} />
@@ -112,7 +113,7 @@ export async function OpenLink({
     }) satisfies Partial<ReviewShellProject>
 
   if (shown.kind === "version") {
-    const open = await ask(`/working-versions/${shown.id}`).then(
+    const open = await ask(`/drafts/${shown.id}`).then(
       async (answer) => (answer.ok ? ((await answer.json()) as OpenVersion) : null),
       () => null,
     )
@@ -128,58 +129,20 @@ export async function OpenLink({
     )
   }
 
-  // THE authorization point for the capability below: everything above this
-  // line is the gate. `GET /api/v1/projects/:id/shown` ran with the caller's
-  // forwarded session cookie and named this build, so by here the caller has
-  // already been admitted to exactly this build by the ordinary rule. Minting cannot widen that; it re-expresses it as a
-  // credential the browser will still send from an opaque origin, which the
-  // `SameSite=Lax` cookie will not (security audit finding B1; see
-  // `../../prototype-origin.ts` and `server/serve/prototype-capability.ts`).
+  // Everything above is the gate for the key below: the server answered with
+  // this person's own session cookie, and named this build. The key says the
+  // same again in a form that the browser still sends from a prototype's frame,
+  // which the `SameSite=Lax` cookie is not (see `../../prototype-origin.ts` and
+  // `server/serve/prototype-capability.ts`).
   //
-  // Not minted for an anonymously-readable prototype: its assets need no
-  // credential, so a capability would be a short-lived secret protecting
-  // something that is not secret. `publicLinksEnabled` is part of that
-  // question now (Milestone 2): with the instance-wide kill switch off, a
-  // `"public-link"` project's assets need the cookie exactly like any other
-  // project's, so it gets a capability minted for it too — the OLD
-  // mechanical `access === "public-link"` check would have skipped minting
-  // here and sandboxed a member's iframe onto assets that still 404 without
-  // the cookie.
-  // Minted once the prototype-origin route has said which deployment the frame
-  // is about to load (codex round 54): a newer build can become active between
-  // the two answers, and a capability minted for the older one is refused by it,
-  // with nothing on the page left to notice.
+  // A prototype that anybody may open needs none. With public links switched
+  // off for the whole server, a `"public-link"` project is no such prototype.
+  //
+  // `readPrototypeOrigin` takes any answer. One that it doesn't know, or that
+  // says why there is no address, gives the sandboxed frame on this address.
+  const origin = readPrototypeOrigin(shown.origin)
 
-  // Where to embed the prototype from. Over the SAME internal hop the project
-  // list came from, and for the same reason: under the custom server, `app/**`
-  // is compiled by Next into its own module graph, so the listener registry
-  // imported here would be a DIFFERENT instance from the one `server/index.ts`
-  // holds. The route is the only way to reach the real one.
-  //
-  // AFTER the project lookup above, which is the authorization gate: the route
-  // runs its own read check with the same forwarded cookie, so this is the
-  // second of two independent admissions, not the first.
-  //
-  // Every failure — network throw, malformed JSON, a body shape this page
-  // does not recognise — lands on fallback, and fallback is today's
-  // sandboxed same-host embed. A prototype origin is an ENHANCEMENT over
-  // that; nothing here is worth failing a review page for.
-  //
-  // The body is read on a NON-2xx response too, not only `res.ok` ones: the
-  // 503 the route answers when the loopback port range is full still has a
-  // `reason` worth reading (`readPrototypeOrigin` parses it into `reason:
-  // "ports-exhausted"` even though the rest of that body falls back), and
-  // every other error shape parses to plain fallback either way.
-  let origin: ReviewEmbedOrigin = FALLBACK_EMBED_ORIGIN
-  try {
-    const res = await ask(`/projects/${encodeURIComponent(project.id)}/prototype-origin${query}`)
-    origin = readPrototypeOrigin(await res.json())
-  } catch {
-    origin = FALLBACK_EMBED_ORIGIN
-  }
-
-  // The build the frame loads: the origin route's answer when it named one (a
-  // 503 body still names it).
+  // The build the frame loads: the one the address is for, when it named one.
   const deploymentId = origin.deploymentId ?? shown.deploymentId
   const isMain = shown.slug === project.slug
   const capability =

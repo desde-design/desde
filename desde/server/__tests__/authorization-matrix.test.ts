@@ -287,7 +287,7 @@ describe("matrix — viewer role", () => {
   it("cannot add a project member — 403", async () => {
     const f = await setup()
     const res = await request(f.app)
-      .post(`/api/v1/projects/${f.projects.invited.id}/members`)
+      .post(`/api/v1/projects/${f.projects.invited.id}/access/users`)
       .set(f.as.viewer)
       .send({ email: "outsider@example.com" })
     expect(res.status).toBe(403)
@@ -371,7 +371,7 @@ describe("matrix — editor role", () => {
   it("adds a project member on a project it manages", async () => {
     const f = await setup()
     const res = await request(f.app)
-      .post(`/api/v1/projects/${f.projects.allMembers.id}/members`)
+      .post(`/api/v1/projects/${f.projects.allMembers.id}/access/users`)
       .set(f.as.editor)
       .send({ email: "outsider@example.com" })
     expect(res.status).toBe(201)
@@ -432,10 +432,10 @@ describe("matrix — admin role and adminToken", () => {
   it("the adminToken bearer and the admin ROLE agree on member-email disclosure", async () => {
     const f = await setup()
     const viaToken = await request(f.app)
-      .get(`/api/v1/projects/${f.projects.invited.id}/members`)
+      .get(`/api/v1/projects/${f.projects.invited.id}/access/users`)
       .set(ADMIN_BEARER)
     const viaRole = await request(f.app)
-      .get(`/api/v1/projects/${f.projects.invited.id}/members`)
+      .get(`/api/v1/projects/${f.projects.invited.id}/access/users`)
       .set(f.as.admin)
     expect(viaToken.status).toBe(200)
     expect(viaRole.status).toBe(200)

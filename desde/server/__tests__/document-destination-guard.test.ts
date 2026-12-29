@@ -83,7 +83,7 @@ describe("createDocumentDestinationGuard", () => {
 
   it("refuses the token-minting route as a document too — the credential lane B2 ends at", async () => {
     const res = await request(setup())
-      .post("/api/v1/tokens")
+      .post("/api/v1/auth/tokens")
       .set("Sec-Fetch-Dest", "document")
     expect(res.status).toBe(403)
   })

@@ -16,7 +16,7 @@ export interface ConnectCardProps {
   go?: (url: string) => void
 }
 
-/** What `GET /api/v1/connect/account` answers. */
+/** What `GET /api/v1/plugin/connect/account` answers. */
 export interface Account {
   name: string
   canSync: boolean
@@ -52,7 +52,7 @@ export function ConnectCard({
   useEffect(() => {
     if (!valid) return
     let active = true
-    fetchJson<Account>("/api/v1/connect/account").then(
+    fetchJson<Account>("/api/v1/plugin/connect/account").then(
       (body) => {
         if (active) setAccount(body)
       },
@@ -69,7 +69,7 @@ export function ConnectCard({
     setError(null)
     setBusy(true)
     try {
-      const { code } = await fetchJson<{ code: string }>("/api/v1/connect/approve", {
+      const { code } = await fetchJson<{ code: string }>("/api/v1/plugin/connect/approve", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ challenge, device }),

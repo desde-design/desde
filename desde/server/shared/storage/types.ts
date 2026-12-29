@@ -481,7 +481,7 @@ export interface UserInstallationEntry {
 /**
  * The GitHub App installations a specific user could see, as captured
  * during their most recent sign-in (Phase 3c-1b T2). This is authorization
- * INPUT: `GET /github/installations`, `/:id/repos` and
+ * INPUT: `GET /settings/github/installations`, `/:id/repos` and
  * `PUT /projects/:id/repo` all filter against it, so nothing here may ever
  * originate from a client request body — the OAuth callback is the only
  * writer.
@@ -1176,7 +1176,7 @@ export interface StorageAdapter {
    * the `/auth/invite/<token>` link itself — without a caller having to
    * thread one through from a route that never looked one up. If more than
    * one pending invite somehow exists for an email (it shouldn't:
-   * `POST /instance/invites` refuses a second one while an unexpired,
+   * `POST /users/invites` refuses a second one while an unexpired,
    * unused invite is live), the most recently created wins.
    */
   getPendingInstanceInviteByEmail(email: string): Promise<InstanceInvite | null>
@@ -1301,11 +1301,11 @@ export interface StorageAdapter {
    * self-serve join) — that row names no account yet, so there is nothing
    * here for it to belong to.
    *
-   * The revocation lever `DELETE /instance/members/:userId` and
+   * The revocation lever `DELETE /users/:userId` and
    * `revokeStandingCredentials` (audit K08's refused-sign-in path,
    * `auth/routes.ts`) were both missing until fix wave 8, item 2: without
    * it, an outstanding admin-issued sign-in link (a 24-hour credential,
-   * `POST /instance/members/:userId/signin-link`) or magic link survived a
+   * `POST /users/:userId/signin-link`) or magic link survived a
    * removal untouched. `deleteSessionsForUser`/`deleteMachineTokensForUser`
    * only killed what the account already had LIVE; a link waiting to be
    * clicked was neither of those, and it kept working the moment the
@@ -1336,7 +1336,7 @@ export interface StorageAdapter {
    * already exists, and — because redeeming it resolves by ADDRESS, not by
    * id — it goes on admitting into WHATEVER account currently holds that
    * address, including one created or restored after the link was minted.
-   * `DELETE /instance/members/:userId` and `revokeStandingCredentials`
+   * `DELETE /users/:userId` and `revokeStandingCredentials`
    * (`auth/routes.ts`) both call this alongside `deleteSignInTokensForUser`.
    */
   deleteSignInTokensForEmail(email: string): Promise<number>

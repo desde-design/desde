@@ -1,9 +1,10 @@
-import type { Handler } from "../shared/handler"
+import type { RequestHandler } from "express"
 import type { AppDeps } from "../create-app"
 import {
-  branchOf,
+  PROJECT_NOT_FOUND,
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
+  resolveReadContext,
   type ProjectReadPolicy,
 } from "../auth"
 import {
@@ -21,15 +22,15 @@ import {
   prototypeOriginFor,
 } from "../serve"
 import { createShown, versionsCanRun } from "./shown"
-import { shownKey } from "./shown-key"
+import { shownKey, type Shown } from "./shown-key"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../shared/rate-limit"
 import type { DeploymentServe, Project } from "../shared/storage/types"
 import { webhooksReachable } from "../shared/github/webhook-reachability"
 import { loadDeploymentFailure } from "../builds"
 
 /**
- * `GET /api/v1/projects/:id/prototype-origin` — which origin the shell
- * should embed this prototype from, right now.
+ * `GET /api/v1/projects/:id/latest` and `GET /api/v1/projects/:id/branches/:branch`:
+ * what a link shows, and which origin the shell should embed a build from.
  *
  * Its own module rather than another route on `projects/routes.ts`: this is
  * the one route that can OPEN a socket as a side effect, and the reasoning
@@ -380,10 +381,18 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   }
 }
 
-// No explicit `Request`/`Response` annotations on the handler below — see the
-// same note in `projects/routes.ts`: typing the params that way widens
-// `req.params` to Express 5's generic `ParamsDictionary`.
-export function createPrototypeOriginHandlers(deps: AppDeps) {
+/** How long a link to an unknown branch waits for GitHub. */
+const LOOK_MS = 10_000
+
+/** Two addresses share each of these functions: a branch's link, and the project's own one without a branch. */
+type LinkHandler = RequestHandler<{ id: string; branch?: string }>
+
+/** The answer to "what does this link show me?". */
+export type Opened =
+  | Exclude<Shown, { kind: "build" }>
+  | (Extract<Shown, { kind: "build" }> & { origin: PrototypeOriginResult["body"] })
+
+export function createOpenHandlers(deps: AppDeps) {
   const acceptableOrigins = acceptableShellOrigins(deps.config)
   const addressFor = createRequestAddress(deps)
   const shown = createShown(deps)
@@ -404,49 +413,64 @@ export function createPrototypeOriginHandlers(deps: AppDeps) {
     })().catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
   }
 
-  const origin: Handler<"id"> = async (req, res) => {
-    // On EVERY response, including the refusals below. The answer names a
-    // listener port that is reaped when idle, so a cached one is a link to a
-    // socket that no longer exists — and in subdomain mode it carries
-    // `capabilityRequired`, which turns on an instance setting an admin can
-    // flip at any moment.
-    res.setHeader("Cache-Control", "no-store")
-
-    // BEFORE the project lookup. A malformed or unrecognised header is a
-    // statement about the REQUEST, identical for every project id, so it
-    // discloses nothing — and refusing here means a bad header never reaches
-    // storage.
-    const stated = readStatedShellOrigin(req, acceptableOrigins)
-    if (!stated.ok) {
+  /**
+   * What a link shows this person, with all that its page needs. `/latest` is
+   * the project's own link, and has no branch. A branch they can't know about
+   * gets the same answer as one that isn't there.
+   *
+   * It asks where the last build runs only when that is what the link shows.
+   * Asking can open a port for it, and somebody's own draft doesn't need one.
+   */
+  const open: LinkHandler = async (req, res) => {
+    // Before anything about the project, so that this refusal says nothing about it.
+    if (!readStatedShellOrigin(req, acceptableOrigins).ok) {
       res.status(400).json(UNEXPECTED_SHELL_ORIGIN)
       return
     }
-
-    const branch = branchOf(req)
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
+    const ctx = await resolveReadContext(deps, req)
+    if ("error" in ctx) {
+      res.status(401).json({ error: ctx.error })
+      return
+    }
+    const { id: projectId, branch } = req.params
+    const ask = () => shown({ ctx, projectId, branch, canRun: versionsCanRun(addressFor(req)) })
+    let what = await ask()
+    const project = what === null ? await deps.workingVersions.readableProject(ctx.user, projectId) : null
+    if (project) {
+      // It may have been pushed a moment ago.
+      const waited = new Promise((done) => setTimeout(done, LOOK_MS).unref())
+      const looked = deps.workingVersions.refresh(project).catch((error: unknown) => {
+        console.error("[viewer] could not fetch from GitHub:", error)
+      })
+      await Promise.race([looked, waited])
+      what = await ask()
+    }
+    if (what === null) {
+      res.status(404).json({ ...PROJECT_NOT_FOUND })
+      return
+    }
+    if (what.kind !== "build") {
+      res.json(what)
+      return
+    }
+    const access = await requireProjectReadWithPolicy(deps, req, res, projectId, branch)
     if (!access) return
-    const { project, policy } = access
-    lookAtGitHub(project.id)
-
-    let result: PrototypeOriginResult
+    lookAtGitHub(projectId)
     try {
-      result = await buildPrototypeOriginBody({
+      const { deploymentId, body } = await buildPrototypeOriginBody({
         deps,
         bridgeAssetPath,
-        project,
-        policy,
+        project: access.project,
+        policy: access.policy,
         address: addressFor(req),
-        stillReadable: async () => (await resolveProjectReadAccess(deps, req, project.id, branch)).ok,
+        stillReadable: async () => (await resolveProjectReadAccess(deps, req, projectId, branch)).ok,
       })
+      // A newer build can have become the last one since `shown` answered.
+      res.json({ ...what, deploymentId: deploymentId ?? what.deploymentId, origin: body } satisfies Opened)
     } catch (error) {
-      if (error instanceof AccessRevokedDuringOpen) {
-        // Exactly what the gate answers a non-reader: the same 404, byte for byte.
-        res.status(404).json({ error: "Project not found" })
-        return
-      }
-      throw error
+      if (!(error instanceof AccessRevokedDuringOpen)) throw error
+      res.status(404).json({ ...PROJECT_NOT_FOUND })
     }
-    res.status(result.status).json(result.body)
   }
 
   // One concurrency cap shared by every stream this router serves — there is
@@ -459,7 +483,7 @@ export function createPrototypeOriginHandlers(deps: AppDeps) {
   const pingMs = deps.prototypeOriginStreamPingMs ?? 25_000
 
   /**
-   * SSE stream of the same body `GET .../prototype-origin` answers: an
+   * SSE stream of the same `origin` that `open` answers with: an
    * `origin` event on connect, another whenever the active deployment's
    * process status changes, and a `: ping\n\n` comment every `pingMs` so an
    * idle stream is not indistinguishable from a dead one to a proxy.
@@ -490,7 +514,7 @@ export function createPrototypeOriginHandlers(deps: AppDeps) {
    * one of its own because a browser allows about six connections per site
    * over plain HTTP, and a review tab already holds two.
    */
-  const liveOrigin: Handler<"id"> = async (req, res) => {
+  const live: LinkHandler = async (req, res) => {
     res.setHeader("Cache-Control", "no-store")
 
     let closed = false
@@ -534,8 +558,8 @@ export function createPrototypeOriginHandlers(deps: AppDeps) {
       return
     }
 
-    const branch = branchOf(req)
-    const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id), branch)
+    const { id: projectId, branch } = req.params
+    const access = await requireProjectReadWithPolicy(deps, req, res, projectId, branch)
     if (closed) return
     if (!access) return
     const { project } = access
@@ -1094,5 +1118,5 @@ export function createPrototypeOriginHandlers(deps: AppDeps) {
     }, pingMs)
   }
 
-  return { origin, liveOrigin }
+  return { open, live }
 }

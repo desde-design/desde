@@ -470,7 +470,7 @@ describe("build log stream (Phase 3c-3)", () => {
     const chunks: string[] = []
     await new Promise<void>((resolve, reject) => {
       const req = request(built)
-        .get(`/api/v1/deployments/${dep.id}/log/stream`)
+        .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
         .set("Authorization", "Bearer admin-secret")
         .buffer(false)
         .parse((res, done) => {
@@ -529,7 +529,7 @@ describe("build log stream (Phase 3c-3)", () => {
     const built = stable.app
     // A build log can carry repo output, so it must never be more readable
     // than the project it belongs to.
-    const res = await request(built).get(`/api/v1/deployments/${dep.id}/log/stream`)
+    const res = await request(built).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
     expect(res.status).toBe(404)
   })
 })

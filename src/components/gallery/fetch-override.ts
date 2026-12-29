@@ -153,15 +153,15 @@ export function jsonOverride(
  *
  * The single-endpoint form above suits the Editor, where a fixture usually
  * stubs one route. A Viewer screen loads itself from four or five endpoints at
- * once (`/me`, the project, its members, its deployments), and registering
+ * once (`/auth/me`, the project, its members, its deployments), and registering
  * five separate overlapping overrides per state made the catalog hard to read
  * and easy to get wrong. Here the fixture writes one table and anything it
  * does not name falls through to the harness's baseline backend.
  *
  * Keys are matched by `startsWith` against the path (query string stripped),
- * longest key first, so `/api/v1/projects/p1/members` wins over
+ * longest key first, so `/api/v1/projects/p1/access/users` wins over
  * `/api/v1/projects`. Methods are matched exactly when the key names one:
- * `"POST /api/v1/tokens"`.
+ * `"POST /api/v1/auth/tokens"`.
  */
 export function routeTable(
   table: Record<string, FetchOverrideResult | (() => FetchOverrideResult)>,

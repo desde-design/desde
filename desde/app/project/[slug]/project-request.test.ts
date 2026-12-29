@@ -43,7 +43,7 @@ describe("internalPrototypeOriginFetchInit", () => {
   // The internal hop's own `Host` is `127.0.0.1:<config.port>`, which is
   // never the spelling the reviewer typed. So the shell states its origin in
   // a header the route validates against a closed set (see
-  // `branches/prototype-origin-routes.ts`). Sending it is not optional:
+  // `branches/open.ts`). Sending it is not optional:
   // without it, a reviewer on `localhost` would be paired against the
   // internal hop's host instead of their own.
   it("states the shell origin in the validated header", () => {
@@ -119,7 +119,7 @@ describe("reviewShellOrigin", () => {
 
   // `reviewShellOrigin` only ever returns the shellOrigin string, which does
   // not change with `loopbackAvailable` — the mode is what changes, and this
-  // page reads mode from the separate prototype-origin route response, not
+  // page reads mode from `origin` in the answer of a link, not
   // from this function. This test is here anyway, to pin that
   // `loopbackAvailable` threading through this call site at least does not
   // change `shellOrigin` itself (it must not: the shell's own origin is

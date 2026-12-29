@@ -117,7 +117,7 @@ async function makeMembersProject(storage: InMemoryStorage) {
   return { project, owner, member }
 }
 
-describe("POST /projects/:id/deployments/build", () => {
+describe("POST /projects/:id/builds", () => {
   it("503s with a clear message when the global build queue is full (K01)", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p1", name: "P" })
@@ -154,7 +154,7 @@ describe("POST /projects/:id/deployments/build", () => {
     const app = stable.app
 
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments/build`)
+      .post(`/api/v1/projects/${project.id}/builds`)
       .set(admin)
     expect(res.status).toBe(503)
     expect(res.body.error).toMatch(/no more than \d+ builds/i)
@@ -196,7 +196,7 @@ describe("POST /projects/:id/deployments/build", () => {
     const app = stable.app
 
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments/build`)
+      .post(`/api/v1/projects/${project.id}/builds`)
       .set(admin)
     expect(res.status).toBe(409)
     expect(res.body.deploymentId).toBe("dep-123")
@@ -204,7 +204,7 @@ describe("POST /projects/:id/deployments/build", () => {
 })
 
 /** MOD-122 S0: who clicked Deploy, so a failure can reach them. */
-describe("POST /projects/:id/deployments/build records who started it", () => {
+describe("POST /projects/:id/builds records who started it", () => {
   async function trigger(headersFor: (cookie: string, pat: string) => Record<string, string>) {
     const storage = new InMemoryStorage()
     const { project, owner } = await makeMembersProject(storage)
@@ -242,7 +242,7 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
     )
     const pat = await patFor(storage, owner.user.id, ["read", "write"])
     const res = await request(stable.app)
-      .post(`/api/v1/projects/${project.id}/deployments/build`)
+      .post(`/api/v1/projects/${project.id}/builds`)
       .set(headersFor(owner.cookie, pat))
     expect(res.status).toBe(202)
     return { opts: calls[0][1], ownerId: owner.user.id }
@@ -264,7 +264,7 @@ describe("POST /projects/:id/deployments/build records who started it", () => {
   })
 })
 
-describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () => {
+describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority only)", () => {
   let storage: InMemoryStorage
 
   beforeEach(() => {
@@ -289,7 +289,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const dep = await storage.createDeployment({ projectId: project.id })
     await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "secret log\n" })
 
-    const res = await request(app()).get(`/api/v1/deployments/${dep.id}/log/stream`)
+    const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
     expect(res.status).toBe(404)
   })
 
@@ -305,8 +305,8 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const dep = await storage.createDeployment({ projectId: project.id })
     const requestApp = app()
 
-    const denied = await request(requestApp).get(`/api/v1/deployments/${dep.id}/log/stream`)
-    const missing = await request(requestApp).get("/api/v1/deployments/does-not-exist/log/stream")
+    const denied = await request(requestApp).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
+    const missing = await request(requestApp).get(`/api/v1/projects/${project.id}/builds/does-not-exist/log/live`)
 
     expect(denied.status).toBe(404)
     expect(denied.status).toBe(missing.status)
@@ -325,7 +325,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "member-visible log\n" })
 
     const res = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Cookie", member.cookie)
     expect(res.status).toBe(200)
     expect(res.text).toContain("member-visible log")
@@ -343,12 +343,12 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const { cookie: editorCookie } = await signInAs(storage, "stranger@x.com", "editor")
 
     const refused = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Cookie", viewerCookie)
     expect(refused.status).toBe(403)
 
     const streamed = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Cookie", editorCookie)
     expect(streamed.status).toBe(200)
     expect(streamed.text).toContain("secret log")
@@ -358,7 +358,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
    * The scope half of the gate, and the reason this route uses
    * `requireProjectManageRead` rather than `requireProjectManage`.
    *
-   * `GET /projects/:id/deployments` embeds the identical bytes as
+   * `GET /projects/:id/builds` embeds the identical bytes as
    * `Deployment.buildLog` and is scope-blind, like every read path. While
    * this stream required `write` scope the two disagreed: a read-scoped PAT
    * was refused here and handed the same log there, so this gate gated
@@ -375,7 +375,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const editorPat = await patFor(storage, member.user.id, ["read"])
 
     const streamed = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Authorization", editorPat)
     expect(streamed.status).toBe(200)
     expect(streamed.text).toContain("pat-visible log")
@@ -383,7 +383,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     // The SAME caller, the SAME credential, against the list route that
     // serves the same bytes: both must admit them, or neither gates anything.
     const listed = await request(app())
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .set("Authorization", editorPat)
     expect(listed.status).toBe(200)
     expect(listed.body.deployments[0].buildLog).toContain("pat-visible log")
@@ -398,7 +398,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const readerPat = await patFor(storage, reader.user.id, ["read", "write"])
 
     const refused = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Authorization", readerPat)
     expect(refused.status).toBe(403)
     expect(refused.body).toEqual({ error: "Only editors and admins may view the build log" })
@@ -413,7 +413,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "owner-visible log\n" })
 
     const res = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/log/stream`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
       .set("Cookie", owner.cookie)
     expect(res.status).toBe(200)
     expect(res.text).toContain("owner-visible log")
@@ -424,7 +424,7 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const { project, owner } = await makeMembersProject(storage)
     const dep = await storage.createDeployment({ projectId: project.id })
     await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
-    const res = await request(app()).get(`/api/v1/deployments/${dep.id}/log/stream`).set("Cookie", owner.cookie)
+    const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`).set("Cookie", owner.cookie)
     expect(res.text).toMatch(/event: done\ndata: .*"failureReason":"Install failed"/)
   })
 
@@ -433,19 +433,19 @@ describe("GET /deployments/:id/log/stream (S7 — manage authority only)", () =>
     const dep = await storage.createDeployment({ projectId: project.id })
     await storage.updateDeployment(dep.id, { status: "deployed", buildLog: "admin-visible log\n" })
 
-    const res = await request(app()).get(`/api/v1/deployments/${dep.id}/log/stream`).set(admin)
+    const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`).set(admin)
     expect(res.status).toBe(200)
     expect(res.text).toContain("admin-visible log")
   })
 })
 
 /**
- * `GET /deployments/:id/server-log` — a server prototype's stdout/stderr.
+ * `GET /projects/:id/builds/:buildId/server-log` — a server prototype's stdout/stderr.
  * Gated exactly like the build log stream above: same 404s, same 403, same
  * manage authority. Copied from that describe block rather than sharing it,
  * because the fake process manager below is specific to this route.
  */
-describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
+describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build log)", () => {
   let storage: InMemoryStorage
 
   beforeEach(() => {
@@ -497,7 +497,8 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
   }
 
   it("404s for an unknown deployment", async () => {
-    const res = await request(app()).get("/api/v1/deployments/does-not-exist/server-log").set(admin)
+    const project = await storage.createProject({ slug: "known", name: "Known" })
+    const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/does-not-exist/server-log`).set(admin)
     expect(res.status).toBe(404)
     expect(res.body).toEqual({ error: "Project not found" })
   })
@@ -507,7 +508,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
   // from the response body. `denied` (a real deployment on a project this
   // anonymous caller cannot read) and `missing` (a deployment id that does
   // not exist at all) must be indistinguishable — status, body, AND
-  // content-type. Same pattern as `prototype-origin-routes.test.ts`'s
+  // content-type. Same pattern as `open.test.ts`'s
   // "answers a byte-identical 404 for an unreadable project and a missing
   // id". ONE app instance for both requests — `createSwappableApp`'s "last
   // `use()` wins" rule means a second `app()` call mid-test would swap the
@@ -518,8 +519,8 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
     const requestApp = app()
 
     // Anonymous caller against an `invited` project with no access-list row.
-    const denied = await request(requestApp).get(`/api/v1/deployments/${dep.id}/server-log`)
-    const missing = await request(requestApp).get("/api/v1/deployments/does-not-exist/server-log")
+    const denied = await request(requestApp).get(`/api/v1/projects/${project.id}/builds/${dep.id}/server-log`)
+    const missing = await request(requestApp).get(`/api/v1/projects/${project.id}/builds/does-not-exist/server-log`)
 
     expect(denied.status).toBe(404)
     expect(denied.status).toBe(missing.status)
@@ -533,10 +534,19 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
     const { cookie: viewerCookie } = await signInAs(storage, "reader3@x.com", "viewer")
 
     const res = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/server-log`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/server-log`)
       .set("Cookie", viewerCookie)
     expect(res.status).toBe(403)
     expect(res.body).toEqual({ error: "Only editors and admins may view the server log" })
+  })
+
+  it.each(["log/live", "server-log"])("has no %s for a build of another project", async (end) => {
+    const project = await storage.createProject({ slug: "one", name: "One" })
+    const other = await storage.createProject({ slug: "other", name: "Other" })
+    const build = await storage.createDeployment({ projectId: project.id })
+    const res = await request(app()).get(`/api/v1/projects/${other.id}/builds/${build.id}/${end}`).set(admin)
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: "Project not found" })
   })
 
   it("200s { log, status } for a manager", async () => {
@@ -544,7 +554,7 @@ describe("GET /deployments/:id/server-log (same gate as the build log)", () => {
     const dep = await storage.createDeployment({ projectId: project.id })
 
     const res = await request(app())
-      .get(`/api/v1/deployments/${dep.id}/server-log`)
+      .get(`/api/v1/projects/${project.id}/builds/${dep.id}/server-log`)
       .set("Cookie", member.cookie)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ log: "hello", status: fakeStatus })

@@ -44,7 +44,7 @@ async function signInHref(me: unknown): Promise<string | null> {
   render(
     React.createElement(
       TestScenario,
-      { routes: { "/api/v1/me": ok(me) } },
+      { routes: { "/api/v1/auth/me": ok(me) } },
       React.createElement(AccountMenu),
     ),
   )
@@ -92,7 +92,7 @@ describe("AccountMenu — signed-out 'Sign in' target", () => {
         TestScenario,
         {
           routes: {
-            "/api/v1/me": () => {
+            "/api/v1/auth/me": () => {
               fetched = true
               return ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: false })
             },
@@ -103,7 +103,7 @@ describe("AccountMenu — signed-out 'Sign in' target", () => {
     )
     // A dead "Sign in" button (nowhere to send them) is worse than none —
     // see `AccountMenu`'s own doc comment. Folded into one `waitFor` rather
-    // than a fixed delay: once the mocked `/me` has actually been called,
+    // than a fixed delay: once the mocked `/auth/me` has actually been called,
     // absence is a permanent fact here, not a timing accident.
     //
     // The corner is NOT empty though (Mo, 2026-08-28). Settings has no other

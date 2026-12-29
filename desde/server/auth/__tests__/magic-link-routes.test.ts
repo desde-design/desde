@@ -654,7 +654,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const session = extractCookie(setCookies(res), "viewer_session")
       expect(session).toBeTruthy()
 
-      const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
       expect(me.body.user.id).toBe(member.id)
       // The synthetic email profile must NOT overwrite a GitHub identity's
       // real name/avatar — see `gate.ts` rung 1.
@@ -1200,11 +1200,11 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
   })
 
   // -------------------------------------------------------------------------
-  // DELETE /instance/members/:userId also revokes an outstanding
+  // DELETE /users/:userId also revokes an outstanding
   // EMAIL-linked sign-in link (fix wave 9, item 3)
   // -------------------------------------------------------------------------
 
-  describe("DELETE /instance/members/:userId revokes an outstanding email-linked sign-in link", () => {
+  describe("DELETE /users/:userId revokes an outstanding email-linked sign-in link", () => {
     /**
      * The exact scenario fix wave 9, item 3 closes: a self-serve-join link is
      * minted for an address BEFORE any account exists at it, the account then
@@ -1236,11 +1236,11 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       })
 
       await request(app)
-        .delete(`/api/v1/instance/members/${created.id}`)
+        .delete(`/api/v1/users/${created.id}`)
         .set(adminAuth)
         .expect(204)
       await request(app)
-        .post(`/api/v1/instance/members/${created.id}/restore`)
+        .post(`/api/v1/users/${created.id}/restore`)
         .set(adminAuth)
         .expect(200)
 
@@ -1256,10 +1256,10 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
   })
 
   // -------------------------------------------------------------------------
-  // POST /instance/members/:userId/signin-link
+  // POST /users/:userId/signin-link
   // -------------------------------------------------------------------------
 
-  describe("POST /instance/members/:userId/signin-link", () => {
+  describe("POST /users/:userId/signin-link", () => {
     /** Seeds a user at `role` + a live session; returns its `Cookie` header value. */
     async function signInAs(email: string, role: InstanceRole, deps: AppDeps) {
       const user = await upsertTestUser(storage, {
@@ -1283,7 +1283,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     it("refuses an anonymous caller with 403", async () => {
       const member = await seedMember("target")
       await request(useApp())
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .expect(403)
     })
 
@@ -1293,7 +1293,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const member = await seedMember("target")
       const { cookie } = await signInAs("editor@x.test", "editor", deps)
       await request(stable.app)
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set("Cookie", cookie)
         .expect(403)
     })
@@ -1304,14 +1304,14 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const member = await seedMember("target")
       const { cookie } = await signInAs("admin@x.test", "admin", deps)
       await request(stable.app)
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set("Cookie", cookie)
         .expect(201)
     })
 
     it("404s an unknown user", async () => {
       await request(useApp())
-        .post("/api/v1/instance/members/nope/signin-link")
+        .post("/api/v1/users/nope/signin-link")
         .set(adminAuth)
         .expect(404)
     })
@@ -1337,7 +1337,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       })
 
       const res = await request(useApp())
-        .post(`/api/v1/instance/members/${target.id}/signin-link`)
+        .post(`/api/v1/users/${target.id}/signin-link`)
         .set("Authorization", `Bearer ${pat.token}`)
       expect(res.status).toBe(403)
       expect(res.body).toEqual({ error: WRITE_SCOPE_REQUIRED })
@@ -1357,7 +1357,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       })
 
       await request(useApp())
-        .post(`/api/v1/instance/members/${target.id}/signin-link`)
+        .post(`/api/v1/users/${target.id}/signin-link`)
         .set("Authorization", `Bearer ${pat.token}`)
         .expect(201)
     })
@@ -1372,7 +1372,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const app = useApp({ smtp: false })
 
       const res = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
       expect(res.status).toBe(201)
       expect(res.body.url).toMatch(
@@ -1385,7 +1385,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       expect(clicked.status).toBe(302)
       expect(clicked.headers.location).toBe("/")
       const session = extractCookie(setCookies(clicked), "viewer_session")
-      const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
       expect(me.body.user.id).toBe(member.id)
     })
 
@@ -1395,7 +1395,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const before = Date.now()
 
       const res = await request(useApp())
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
         .expect(201)
 
@@ -1410,7 +1410,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const mints = trackMints()
 
       const res = await request(useApp())
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
         .expect(201)
 
@@ -1425,7 +1425,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const member = await seedMember("onceadmin")
       const app = useApp()
       const res = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
         .expect(201)
       const path = new URL(res.body.url).pathname
@@ -1441,7 +1441,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const mints = trackMints()
 
       const res = await request(useApp())
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
       expect(res.status).toBe(409)
       expect(res.body).toEqual({
@@ -1453,7 +1453,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     it("is not reachable as a document navigation", async () => {
       const member = await seedMember("target")
       const res = await request(useApp())
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
         .set("Sec-Fetch-Dest", "document")
       expect(res.status).toBe(403)
@@ -1462,7 +1462,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     /**
      * Fix wave 8, item 2: removing a member used to kill only their SESSIONS
      * and MACHINE TOKENS (`deleteSessionsForUser` / `deleteMachineTokensForUser`
-     * in `DELETE /instance/members/:userId`), leaving an outstanding
+     * in `DELETE /users/:userId`), leaving an outstanding
      * admin-issued sign-in link fully live — a 24-hour credential (see this
      * route's own doc comment on why it's that long) that a removal is
      * supposed to kill along with everything else. Worse, RESTORING the
@@ -1477,19 +1477,19 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
       const app = useApp()
 
       const minted = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/signin-link`)
+        .post(`/api/v1/users/${member.id}/signin-link`)
         .set(adminAuth)
         .expect(201)
       const path = new URL(minted.body.url).pathname
       const tokenId = parseOneTimeToken(path.split("/auth/signin/")[1])!.id
 
-      await request(app).delete(`/api/v1/instance/members/${member.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/${member.id}`).set(adminAuth).expect(204)
       // The row is gone immediately on removal — not merely un-redeemable
       // while the account happens to be `removed`.
       expect(await storage.getSignInToken(tokenId)).toBeNull()
 
       await request(app)
-        .post(`/api/v1/instance/members/${member.id}/restore`)
+        .post(`/api/v1/users/${member.id}/restore`)
         .set(adminAuth)
         .expect(200)
 
@@ -1503,9 +1503,9 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
   // -------------------------------------------------------------------------
 
   describe("invite emails", () => {
-    it("POST /instance/invites emails the invite and reports emailed: true", async () => {
+    it("POST /users/invites emails the invite and reports emailed: true", async () => {
       const res = await request(useApp())
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "invitee@x.test", role: "editor" })
         .expect(201)
@@ -1521,7 +1521,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     it("the emailed invite link actually resolves to a sign-in", async () => {
       const app = useApp()
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "resolvable@x.test", role: "viewer" })
         .expect(201)
@@ -1535,7 +1535,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
 
     it("reports emailed: false and still succeeds when SMTP is unconfigured", async () => {
       const res = await request(useApp({ smtp: false }))
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "nomail@x.test", role: "editor" })
         .expect(201)
@@ -1549,7 +1549,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
 
     it("reports emailed: false and still 201s when the send FAILS", async () => {
       const res = await request(useApp({ mode: "fail" }))
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "failed@x.test", role: "editor" })
         .expect(201)
@@ -1560,7 +1560,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
 
     it("reports emailed: false and still 201s when the send THROWS", async () => {
       const res = await request(useApp({ mode: "throw" }))
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "threw@x.test", role: "editor" })
         .expect(201)
@@ -1572,14 +1572,14 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     it("regenerate emails the FRESH link and reports emailed", async () => {
       const app = useApp()
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "again@x.test", role: "admin" })
         .expect(201)
       expect(sent).toHaveLength(1)
 
       const regenerated = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(200)
 
@@ -1596,13 +1596,13 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
     it("regenerate reports emailed: false with SMTP unconfigured", async () => {
       const app = useApp({ smtp: false })
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "quiet@x.test", role: "viewer" })
         .expect(201)
 
       const regenerated = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(200)
       expect(regenerated.body.emailed).toBe(false)
@@ -1611,7 +1611,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
   })
 
   // -------------------------------------------------------------------------
-  // GET /me — emailSignInEnabled (Task 15)
+  // GET /auth/me — emailSignInEnabled (Task 15)
   // -------------------------------------------------------------------------
 
   /**
@@ -1625,14 +1625,14 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
    * here. This file (not `auth/__tests__/routes.test.ts`) is where the `true` case
    * belongs — it is the one suite already built to toggle SMTP via `useApp`.
    */
-  describe("GET /me — emailSignInEnabled", () => {
+  describe("GET /auth/me — emailSignInEnabled", () => {
     it("is true when SMTP is configured", async () => {
-      const res = await request(useApp()).get("/api/v1/me")
+      const res = await request(useApp()).get("/api/v1/auth/me")
       expect(res.body.emailSignInEnabled).toBe(true)
     })
 
     it("is false when SMTP is not configured", async () => {
-      const res = await request(useApp({ smtp: false })).get("/api/v1/me")
+      const res = await request(useApp({ smtp: false })).get("/api/v1/auth/me")
       expect(res.body.emailSignInEnabled).toBe(false)
     })
   })

@@ -74,14 +74,14 @@ export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"] as const
 
 /**
  * The header the shell states its OWN origin in when it calls
- * `GET /api/v1/projects/:id/prototype-origin`.
+ * `GET /api/v1/projects/:id/latest`.
  *
  * It exists because that call is made over an internal HTTP hop to
  * `http://127.0.0.1:<config.port>`, whose `Host` is the loopback address of
  * this process rather than the spelling the reviewer typed. Pairing off that
  * Host would put the prototype on `[::1]` for a reviewer on `localhost` — or,
  * worse, hand back the shell's OWN origin for a reviewer on `127.0.0.1`. See
- * `branches/prototype-origin-routes.ts` for the closed set of values the
+ * `branches/open.ts` for the closed set of values the
  * route will believe, and `app/project/[slug]/page.tsx` for the sender.
  *
  * Declared HERE rather than in the route module because both ends need it and
@@ -287,11 +287,11 @@ export type PrototypeServeMode = "static" | "server"
 export type PrototypeProcessStatus = ProcessStatus
 
 /**
- * The body of `GET /api/v1/projects/:id/prototype-origin` — where the shell
+ * The body of `GET /api/v1/projects/:id/latest` — where the shell
  * should point a browser at this prototype right now.
  *
  * Declared in this module because it is the one place both ends can reach:
- * the route builds it (`branches/prototype-origin-routes.ts`) and the
+ * the route builds it (`branches/open.ts`) and the
  * review page consumes it from a `"use client"` module, and this file has
  * no imports to drag into a browser bundle.
  *

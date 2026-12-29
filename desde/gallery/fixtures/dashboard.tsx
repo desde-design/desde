@@ -71,7 +71,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       render: () => {
         setGalleryConfig({})
         return (
-          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/me": ok(ME_SIGNED_IN) }}>
+          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/auth/me": ok(ME_SIGNED_IN) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -83,7 +83,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       render: () => {
         setGalleryConfig({})
         return (
-          <Scenario routes={{ "/api/v1/projects": PROJECTS_WITH_FAILURES, "/api/v1/me": ok(ME_SIGNED_IN) }}>
+          <Scenario routes={{ "/api/v1/projects": PROJECTS_WITH_FAILURES, "/api/v1/auth/me": ok(ME_SIGNED_IN) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -95,7 +95,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       render: () => {
         setGalleryConfig({})
         return (
-          <Scenario routes={{ "/api/v1/projects": PENDING, "/api/v1/me": ok(ME_SIGNED_IN) }}>
+          <Scenario routes={{ "/api/v1/projects": PENDING, "/api/v1/auth/me": ok(ME_SIGNED_IN) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -108,7 +108,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
         setGalleryConfig({})
         return (
           <Scenario
-            routes={{ "/api/v1/projects": ok({ projects: [] }), "/api/v1/me": ok(ME_SIGNED_IN) }}
+            routes={{ "/api/v1/projects": ok({ projects: [] }), "/api/v1/auth/me": ok(ME_SIGNED_IN) }}
           >
             <DashboardPage />
           </Scenario>
@@ -122,7 +122,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
         setGalleryConfig({})
         return (
           <Scenario
-            routes={{ "/api/v1/projects": NETWORK_ERROR, "/api/v1/me": ok(ME_SIGNED_IN) }}
+            routes={{ "/api/v1/projects": NETWORK_ERROR, "/api/v1/auth/me": ok(ME_SIGNED_IN) }}
           >
             <DashboardPage />
           </Scenario>
@@ -138,7 +138,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
           publicUrl: "https://viewer.example.dev",
         })
         return (
-          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/me": ok(ME_SIGNED_IN) }}>
+          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/auth/me": ok(ME_SIGNED_IN) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -150,7 +150,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       render: () => {
         setGalleryConfig({})
         return (
-          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/me": ok(ME_SIGNED_IN_VIEWER) }}>
+          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/auth/me": ok(ME_SIGNED_IN_VIEWER) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -162,7 +162,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
       render: () => {
         setGalleryConfig({})
         return (
-          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/me": ok(ME_SIGNED_OUT) }}>
+          <Scenario routes={{ "/api/v1/projects": PROJECTS, "/api/v1/auth/me": ok(ME_SIGNED_OUT) }}>
             <DashboardPage />
           </Scenario>
         )
@@ -175,7 +175,7 @@ export const DASHBOARD_SURFACE: SurfaceEntry = {
         setGalleryConfig({})
         return (
           <Scenario
-            routes={{ "/api/v1/projects": PROJECTS, "/api/v1/me": ok(ME_AUTH_DISABLED) }}
+            routes={{ "/api/v1/projects": PROJECTS, "/api/v1/auth/me": ok(ME_AUTH_DISABLED) }}
           >
             <DashboardPage />
           </Scenario>
