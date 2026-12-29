@@ -40,7 +40,7 @@ export interface ServeRouterDeps {
    * Resolves the origin the bridge posts messages to, for THIS request —
    * the viewer's own origin as the reviewer's browser actually reached it.
    *
-   * A per-deployment loopback listener's shell origin is fixed for the
+   * A per-build loopback listener's shell origin is fixed for the
    * listener's whole life, decided once by the API that opened it
    * (`loopback-listener-app.ts` passes `() => deps.shellOrigin`, ignoring
    * the request). The main app's shell origin varies per request: a
@@ -62,14 +62,14 @@ export interface ServeRouterDeps {
    */
   prototypeCsp: string | null
   /**
-   * The process manager for `serve: "server"` deployments
-   * (`prototype-processes.ts`). One per process, so a deployment has at most
+   * The process manager for `serve: "server"` builds
+   * (`prototype-processes.ts`). One per process, so a build has at most
    * one child however many routers, listeners or origins reach it.
    */
   prototypeProcesses: PrototypeProcesses
   /**
    * The jar a loopback listener keeps a server prototype's cookies in, when
-   * this router serves ONE deployment inside a cross-site frame
+   * this router serves ONE build inside a cross-site frame
    * (`loopback-listener-app.ts`). Absent for the main app: in subdomain
    * mode the prototype is same-site with the shell and real cookies work.
    * See `ProxyOptions.cookieJar`.
@@ -92,12 +92,12 @@ export interface ServeRouterDeps {
  * the prototype OWNS `/` on its origin, so the browser's own request path
  * already IS the app's path (`/orders?page=2`). `req.originalUrl` carries
  * that path untouched: Express fixes `originalUrl` before any middleware
- * runs, and `createPinnedDeploymentRewrite` / `createSubdomainRewrite` only
+ * runs, and `createPinnedBuildRewrite` / `createSubdomainRewrite` only
  * ever mutate `req.url` (for the shared router's own route matching), never
  * `req.originalUrl`. Stripping a `/p/{slug}/` prefix from `originalUrl` here
  * used to be wrong for exactly that reason: it assumed `originalUrl` was in
  * the router's internal `/p/{slug}/…` shape, but on an isolated origin it
- * almost never is — and on the rare deployment whose OWN app route happens
+ * almost never is — and on the rare build whose OWN app route happens
  * to start with that same text (`/p/acme/orders` on a project slugged
  * `acme`), the old code silently mis-forwarded it to the child as `/orders`.
  *
@@ -119,10 +119,9 @@ export function childPathFor(originalUrl: string): string {
   const mark = originalUrl.indexOf("?")
   if (mark === -1) return originalUrl
   // The capability segment is cut out of the raw query text; nothing else
-  // is touched. Re-serialising through `URLSearchParams` changed the other
+  // is touched. Re-serialising through `URLSearchParams` would change the other
   // parameters' bytes (`%20` to `+`, `%2f` to `%2F`, a bare `flag` to
-  // `flag=`), which broke an app that signs or reads its raw query (codex
-  // round 28).
+  // `flag=`), which breaks an app that signs or reads its raw query.
   const query = originalUrl.slice(mark + 1)
   const segments = query.split("&")
   const kept = segments.filter((segment) => {
@@ -225,7 +224,7 @@ export function childPathFor(originalUrl: string): string {
  * Every `'self'`-bearing directive additionally names the prototype's own
  * prefix ABSOLUTELY (`{publicUrl}/p/{slug}/`, appended so the existing
  * tokens keep their order). This is insurance for the path-mode iframe
- * sandbox (`app/prototype-origin.ts`, security audit finding B1), where the
+ * sandbox (`app/prototype-origin.ts`), where the
  * prototype document has an OPAQUE origin: CSP3 matches `'self'` by origin,
  * and an opaque origin matches nothing, which on a strict reading would
  * stop a sandboxed prototype loading its own script bundle, stylesheet or
@@ -329,7 +328,7 @@ function readQueryCapability(url: string): string | null {
 /**
  * `Set-Cookie` for the `dsv_cap` host-only read capability.
  *
- * `Path=/; HttpOnly; SameSite=Lax`, plus `Secure` iff the deployment is https.
+ * `Path=/; HttpOnly; SameSite=Lax`, plus `Secure` iff the server is https.
  * On https the NAME also gains the `__Host-` prefix (`capabilityCookieName`),
  * which the browser only honours as host-only, `Path=/`, `Secure` — closing the
  * cookie-tossing vector where a sibling `{slug}.{serveDomain}` host could set a
@@ -352,8 +351,8 @@ function serializeCapabilityCookie(token: string, secure: boolean): string {
 }
 
 /**
- * Marks a request that arrived on a per-deployment loopback listener, which
- * serves ONE deployment at the root of its own origin
+ * Marks a request that arrived on a per-build loopback listener, which
+ * serves ONE build at the root of its own origin
  * (`loopback-listener-app.ts` rewrites `/foo` to `/p/{slug}/foo` and sets
  * this).
  *
@@ -363,13 +362,13 @@ function serializeCapabilityCookie(token: string, secure: boolean): string {
  * importing a type back out of it would be a cycle. Nothing else about the
  * two markers differs.
  *
- * `deploymentId` is what the listener was OPENED for, and it is not
- * necessarily the project's active deployment: a listener is keyed on a
- * deployment id, so a new build gets a new listener while an in-progress
+ * `buildId` is what the listener was OPENED for, and it is not
+ * necessarily the project's active build: a listener is keyed on a
+ * build id, so a new build gets a new listener while an in-progress
  * review keeps reading the bytes it started on.
  */
-export interface PinnedDeploymentRequest {
-  pinnedDeployment?: { deploymentId: string; slug: string }
+export interface PinnedBuildRequest {
+  pinnedBuild?: { buildId: string; slug: string }
 }
 
 /**
@@ -383,8 +382,8 @@ export interface PinnedDeploymentRequest {
  * - **subdomain** — `createSubdomainRewrite` rewrote a
  *   `{slug}.{serveDomain}` request into this form and marked it.
  * - **loopback listener** — `createLoopbackListenerApp` rewrote a request
- *   that arrived at `/` on a per-deployment loopback port into this form and
- *   marked it with the deployment it is pinned to.
+ *   that arrived at `/` on a per-build loopback port into this form and
+ *   marked it with the build it is pinned to.
  *
  * The two isolated modes share `servesAtRoot` below. Rewriting into one
  * handler rather than writing three is the whole point: the visibility gate,
@@ -484,10 +483,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     let relPath = segments.join("/")
     if (relPath === "" || relPath.endsWith("/")) relPath += "index.html"
 
-    // A per-deployment loopback listener set this. See the spec's "Loopback
+    // A per-build loopback listener set this. See the spec's "Loopback
     // mode, in detail": the listener is bound to loopback only, on an
     // ephemeral port, and the API route that opened it
-    // (`GET /api/v1/projects/:id/prototype-origin`) already required project
+    // (`GET /api/v1/projects/:id/latest`) already required project
     // read from the caller. Reachability of that socket IS the credential, so
     // there is nothing here for a second gate to check: this request carries
     // no session cookie (host-only cookies do not cross the loopback host
@@ -496,10 +495,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // So when pinned, the whole project lookup below is SKIPPED — no
     // `getProjectBySlug`, no capability verification, no `canReadProject`.
     // Skipping is not a widening: the slug in the path came from the
-    // listener's own rewrite, not from the caller, and the deployment served
+    // listener's own rewrite, not from the caller, and the build served
     // is the one the listener was opened for regardless of what the path
     // says.
-    const pinned = (req as unknown as PinnedDeploymentRequest).pinnedDeployment ?? null
+    const pinned = (req as unknown as PinnedBuildRequest).pinnedBuild ?? null
 
     // Whether this request arrived on a prototype subdomain host. Knowable at
     // the TOP: `createSubdomainRewrite` sets this marker before this router
@@ -522,7 +521,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // OWNS `/` on its origin: no base href, no root-relative rewrite, the
     // bridge at the origin root. A `{slug}.{serveDomain}` host and a loopback
     // listener; NOT the shared prototype origin. Only the two places the modes
-    // genuinely differ (skipping authorization, and which deployment's bytes
+    // genuinely differ (skipping authorization, and which build's bytes
     // to read) branch on `pinned` itself. Anything that branches on
     // `onSubdomain` alone below this line is a bug in loopback mode.
     const servesAtRoot = onSubdomain || pinned !== null
@@ -560,9 +559,9 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
      * Isolated origins deliberately do NOT come through here. A prototype
      * origin answered `404 Not found` to OPTIONS before this task (the
      * write-method fence refused it), and it still does: the request carries on
-     * into the handler, a static deployment reaches the fall-through below, and
+     * into the handler, a static build reaches the fall-through below, and
      * `createPrototypeHostTerminalFence` ends it. A `serve: "server"`
-     * deployment on an origin of its own proxies instead — a prototype's own
+     * build on an origin of its own proxies instead — a prototype's own
      * CORS preflight is its process's to answer.
      */
     if (req.method === "OPTIONS" && !isIsolatedOrigin) {
@@ -577,7 +576,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     }
 
     // Whether cookies this handler sets/reads carry the `__Host-` prefix. True
-    // exactly when the deployment is https (the same condition as `Secure`),
+    // exactly when the server is https (the same condition as `Secure`),
     // because the browser only accepts a `__Host-` cookie over a secure
     // transport. Computed ONCE and used for both the `dsv_cap` cookie READ
     // (below) and the SET (further down), so the two names can never disagree.
@@ -607,7 +606,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     }
     // Same not-found response as "no such slug" — a `members` project a
     // caller can't read must not be distinguishable from one that doesn't
-    // exist (Phase 3b-1 Task 3; see ../auth/authorize.ts). `public-link`
+    // exist (see ../auth/authorize.ts). `public-link`
     // projects and zero-member projects always pass this check unchanged.
     //
     // LENIENT on the bearer, unlike every `/api/v1/**` route: an
@@ -623,22 +622,21 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // still 404s. See `resolveReadContextLenient` for the full rationale.
     //
     // A capability in the URL prefix is an ADDITIONAL way to authorize this
-    // read, never a replacement for the check below (security audit finding
-    // B1). It exists because the sandboxed review iframe has an opaque
+    // read, never a replacement for the check below. It exists because the sandboxed review iframe has an opaque
     // origin, and an opaque origin's null site-for-cookies stops
     // `SameSite=Lax` sending `viewer_session` on SUBRESOURCE requests — so
     // a private prototype could be isolated OR could load its own JS, CSS
     // and bridge, but not both. See `prototype-capability.ts` for the shape
     // and the bounds, and `app/prototype-origin.ts` for the measurement.
     //
-    // It is bound to this slug AND this deployment by construction (both are
+    // It is bound to this slug AND this build by construction (both are
     // MAC inputs, so a mismatch cannot verify), and it expires in minutes.
     // On ANY refusal — absent, malformed, expired, forged, minted for
     // another project — the request falls through to the identical
     // cookie/PAT path it took before capabilities existed, ending in the
     // identical byte-for-byte 404. Nothing here can widen access: the
     // capability is only ever minted for a caller the ordinary gate had
-    // already admitted (`app/project/[slug]/page.tsx`).
+    // already admitted (`app/projects/[slug]/page.tsx`).
     //
     // `project !== null` here and on the `if` below is the PINNED SKIP, and
     // it is the only place authorization is conditional: `project` is null
@@ -651,7 +649,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         token: capabilityToken,
         secret: deps.config.sessionSecret,
         slug,
-        deploymentId: project.activeDeploymentId,
+        buildId: project.activeBuildId,
       })
 
     if (project && !capabilityGranted) {
@@ -729,13 +727,12 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
 
     /**
      * {@link csp}, for the ONE response that is a running server's own
-     * document rather than a file on disk: the proxy call below. Codex round
-     * 15, Fix 2 — `csp`'s `form-action 'none'` blocks an ordinary
+     * document rather than a file on disk: the proxy call below. `csp`'s `form-action 'none'` blocks an ordinary
      * `<form method="post">` and an unhydrated framework action before the
      * request ever reaches the proxy, which contradicts the write support a
      * server prototype exists to have. Path mode is unaffected (`csp` itself
-     * is reused there): the brief only asks the isolated-origin case to
-     * relax, and `resolvePrototypeCsp`'s policy stays the stricter one.
+     * is reused there): only the isolated-origin case is
+     * relaxed, and `resolvePrototypeCsp`'s policy stays the stricter one.
      */
     const serverProxyCsp = isIsolatedOrigin ? resolveIsolatedOriginServerCsp(deps.prototypeCsp, shellOrigin) : csp
 
@@ -781,8 +778,8 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // The bridge bundle, served as its own resource under the prototype's
     // own path prefix — same `canReadProject` gate as everything else under
     // `/p/:slug/**` (computed once, above), same path-scoped CSP. Checked
-    // before the deployment-exists gate below: the bridge script doesn't
-    // depend on there being an active deployment, and intercepting here
+    // before the build-exists gate below: the bridge script doesn't
+    // depend on there being an active build, and intercepting here
     // (inside the one handler that already computed `readable`) means there
     // is no second route to keep in sync with this gate, and no ordering
     // question about which route matches first — it's the same match.
@@ -810,24 +807,24 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       return
     }
 
-    // The pinned deployment, NEVER `project.activeDeploymentId`. A listener
-    // is opened for one deployment id and keeps serving it: when a new build
+    // The pinned build, NEVER `project.activeBuildId`. A listener
+    // is opened for one build id and keeps serving it: when a new build
     // goes live the API opens a second listener rather than repointing this
     // one, so a review in progress cannot have the bytes change underneath
     // it. There is also no project record to read here.
-    let deploymentId: string
+    let buildId: string
     if (pinned) {
-      deploymentId = pinned.deploymentId
-    } else if (project?.activeDeploymentId) {
-      deploymentId = project.activeDeploymentId
+      buildId = pinned.buildId
+    } else if (project?.activeBuildId) {
+      buildId = project.activeBuildId
     } else {
       if (writeMethod) return next()
-      res.status(404).type("text/plain").send("Prototype has no deployment yet")
+      res.status(404).type("text/plain").send("Prototype has no build yet")
       return
     }
 
     // Server prototypes: a process, not a folder. Everything above this line
-    // has already decided WHICH deployment answers and whether the caller may
+    // has already decided WHICH build answers and whether the caller may
     // read it; this only changes where the bytes come from.
     //
     // It is also the ONLY branch of this handler that answers a method other
@@ -862,8 +859,8 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // exactly what it does not have. (The spec's §6 snippet writes this test
     // as `isIsolatedOrigin`; its §5 prose says "loopback and subdomain mode
     // (both `servesAtRoot`)". This follows the prose.)
-    const deployment = await deps.storage.getDeployment(deploymentId)
-    if (deployment?.serve === "server") {
+    const build = await deps.storage.getBuild(buildId)
+    if (build?.serve === "server") {
       // Both refusal pages below are HTML on a `/p/**` URL, so they take the
       // same CSP and nosniff every other response from this handler takes —
       // see the "applies to EVERY response" note where `csp` is resolved.
@@ -878,7 +875,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         })
         return
       }
-      // Taken BEFORE the cold start, not after (codex round 11, Fix 1), and
+      // Taken BEFORE the cold start, not after, and
       // released when the response closes, whichever way that happens:
       // normal completion, a client abort, or an upstream failure. Taking it
       // later left two gaps open for as long as a cold start took:
@@ -895,14 +892,14 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       // own, so that half of the race was never the gap — the gap was the
       // window with no lease at all.)
       //
-      // `withLease` works even for a deployment with no record yet: it
+      // `withLease` works even for a build with no record yet: it
       // creates one on demand.
       //
       // The lease still covers the whole response after this point, same as
       // before: the idle reaper (`prototype-processes.ts`'s `startReaper`)
       // must not stop a process answering a long SSE stream or a large
       // streamed download just because the idle bound passed mid-response
-      // (codex round 2, item 3). The lease is a SCOPE: `proxyToProcess`
+      // The lease is a SCOPE: `proxyToProcess`
       // returns a promise that settles once the response closes, and
       // awaiting it below is what keeps the scope open for the whole
       // response — there is no separate `res.once("close", ...)` wait of
@@ -918,17 +915,17 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         clientGone = true
       })
       try {
-        await deps.prototypeProcesses.withLease(deployment.id, async () => {
-          const { port } = await deps.prototypeProcesses.ensure(deployment)
+        await deps.prototypeProcesses.withLease(build.id, async () => {
+          const { port } = await deps.prototypeProcesses.ensure(build)
           // The client can have gone away while `ensure()` was still
           // working. Proxying to a response nobody is listening to would
           // just fail partway through, so stop here instead — `withLease`'s
           // own `finally` still releases the lease this scope holds.
           if (clientGone) return
           if (isAsking(req)) return answerReady(res)
-          // After `ensure`, not before: this marks the deployment as in use so the
+          // After `ensure`, not before: this marks the build as in use so the
           // idle reaper does not stop a process mid-review.
-          deps.prototypeProcesses.touch(deployment.id)
+          deps.prototypeProcesses.touch(build.id)
           allowCors()
           // Same promotion the static HTML branch does, for the same reason: on a
           // subdomain the token rides the document's `?~c=` query, and every
@@ -959,7 +956,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
             // Only fires when the child answered nothing at all, so the manager's
             // record of "running" is wrong and the entry should be corrected.
             //
-            // `markUnreachable`, not `stop` (codex round 5, Fix 2). `stop` would
+            // `markUnreachable`, not `stop`. `stop` would
             // overwrite the entry with a plain `stopped` status even when the
             // child's own exit handler had already recorded `crashed` — and
             // `stopped` says the viewer put the child away on purpose, which it
@@ -975,7 +972,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
             // rejection (which would take the process down), and the next
             // request tries `ensure` again either way.
             onUnreachable: () => {
-              deps.prototypeProcesses.markUnreachable(deployment.id).catch(() => {})
+              deps.prototypeProcesses.markUnreachable(build.id).catch(() => {})
             },
           })
         })
@@ -996,7 +993,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
         // A refusal that clears on its own (every slot busy) reloads itself:
         // the record is left `stopped`, which the page deliberately never
         // remounts on, so without this the frame sat on the 503 until the
-        // reader reloaded the whole review (codex round 26).
+        // reader reloaded the whole review.
         const retryAfter = error instanceof PrototypeProcessError ? error.retryAfterSeconds : undefined
         if (error instanceof PrototypeProcessError && error.memory) {
           refuse(503, memoryWaitPage(error.memory, retryAfter ?? 5))
@@ -1011,7 +1008,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       return
     }
 
-    // A static deployment is a folder of files. There is nothing here for a
+    // A static build is a folder of files. There is nothing here for a
     // write to do, so the request goes back to the stack exactly as it did
     // when this route was registered for GET alone — on a prototype origin
     // `createPrototypeHostTerminalFence` ends it with the shared not-found
@@ -1020,10 +1017,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
 
     let asset
     try {
-      asset = await deps.assets.get(deploymentId, relPath)
+      asset = await deps.assets.get(buildId, relPath)
       // SPA fallback: an extensionless miss is a client-side route.
       if (!asset && extname(relPath) === "") {
-        asset = await deps.assets.get(deploymentId, "index.html")
+        asset = await deps.assets.get(buildId, "index.html")
       }
     } catch (error) {
       // Only a path-safety rejection is the client's fault. Any other
@@ -1049,10 +1046,10 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
       let html = asset.body.toString("utf-8")
       // In an isolated mode the prototype IS at the origin root, so its own
       // root-relative asset URLs resolve correctly with no rewriting and no
-      // `<base href>`. That removes the entire class of problems Phase 1.5
-      // was built to work around (a stock Vite build rendered blank under
-      // path serving because `<base>` does not rebase root-relative URLs) —
-      // and it removes the residue too, since an app with an explicitly
+      // `<base href>`. That removes the entire class of problems path serving
+      // has to work around (a stock Vite build renders blank there unless its
+      // URLs are rewritten, because `<base>` does not rebase root-relative
+      // URLs) — and it removes the residue too, since an app with an explicitly
       // configured base path no longer needs to agree with ours.
       if (!servesAtRoot) {
         html = rewriteRootRelativeUrls(html, pathPrefix)

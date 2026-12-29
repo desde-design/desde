@@ -110,21 +110,21 @@ describe("runOutboxDrainTick", () => {
     expect((await storage.getNotification(notification.id))?.status).toBe("error")
   })
 
-  it("the 'View comment' CTA deep-links to /project/<slug>?commentId=<id> — not the bare origin (Fix 2, phase-2b-2 review)", async () => {
+  it("the 'View comment' CTA deep-links to /projects/<slug>?commentId=<id> — not the bare origin (Fix 2, phase-2b-2 review)", async () => {
     const storage = new InMemoryStorage()
     const email = createRecordingEmailProvider()
     // A BARE origin — the shape `config.publicUrl` actually has in
     // production. Passing it straight through as the CTA link (pre-fix
     // behavior) sends every recipient to the project-list home page instead
     // of their comment, because nothing reads a `commentId` query param
-    // there; the review surface lives at `/project/<slug>`.
+    // there; the review surface lives at `/projects/<slug>`.
     const config = loadConfig({ VIEWER_ADMIN_TOKEN: "secret", VIEWER_PUBLIC_URL: "https://viewer.example.com", VIEWER_DATA_DIR: tmpViewerDataDir() })
     const { project, comment } = await seed(storage)
 
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(1)
     expect(email.calls[0].html).toContain(
-      `https://viewer.example.com/project/${project.slug}?commentId=${comment.id}`,
+      `https://viewer.example.com/projects/${project.slug}?commentId=${comment.id}`,
     )
   })
 
@@ -142,15 +142,15 @@ describe("runOutboxDrainTick", () => {
       await runOutboxDrainTick({ storage, email, config })
       return /href="([^"?]+)\?commentId/.exec(email.calls[0].html)?.[1]
     }
-    expect(await linkIn((s, id) => s.addProjectBranch(id, "feat/card"))).toBe("https://viewer.example.com/project/acme/feat/card")
+    expect(await linkIn((s, id) => s.addProjectBranch(id, "feat/card"))).toBe("https://viewer.example.com/projects/acme/feat/card")
     // Never pushed: the email goes out at once, and the link works after the first push.
-    expect(await linkIn(async () => {})).toBe("https://viewer.example.com/project/acme/feat/card")
+    expect(await linkIn(async () => {})).toBe("https://viewer.example.com/projects/acme/feat/card")
     expect(
       await linkIn(async (s, id) => {
         await s.addProjectBranch(id, "feat/card")
         await s.removeProjectBranch(id, "feat/card")
       }),
-    ).toBe("https://viewer.example.com/project/acme")
+    ).toBe("https://viewer.example.com/projects/acme")
   })
 
   it("a storage failure while listing/claiming pending notifications doesn't reject the tick — it logs, and the next tick (once storage recovers) still sends (Fix 1, phase-2b-2 review)", async () => {
@@ -194,7 +194,7 @@ describe("runOutboxDrainTick", () => {
 })
 
 /** MOD-122 S0: the second kind of email in the same queue. */
-describe("runOutboxDrainTick: failed deployments", () => {
+describe("runOutboxDrainTick: failed builds", () => {
   async function seedFailure() {
     const storage = new InMemoryStorage()
     const email = createRecordingEmailProvider()
@@ -217,8 +217,8 @@ describe("runOutboxDrainTick: failed deployments", () => {
       role: "admin",
     })
     const project = await storage.createProject({ slug: "acme", name: "Acme" })
-    const deployment = await storage.createDeployment({ projectId: project.id, startedByUserId: editor.id })
-    await storage.updateDeployment(deployment.id, {
+    const build = await storage.createBuild({ projectId: project.id, startedByUserId: editor.id })
+    await storage.updateBuild(build.id, {
       commitMessage: "Add payment step",
       steps: [
         { name: "Clone", status: "succeeded", startedAt: "2026-01-01T00:00:00.000Z" },
@@ -226,14 +226,14 @@ describe("runOutboxDrainTick: failed deployments", () => {
       ],
     })
     // P0d. The log can carry private values, and an email cannot be taken back.
-    await storage.appendDeploymentLog(deployment.id, "MARKER_FROM_THE_LOG npm ERR!\n", 10_000)
-    await storage.failDeployment(deployment.id, { reason: "Install failed", notify: true })
+    await storage.appendBuildLog(build.id, "MARKER_FROM_THE_LOG npm ERR!\n", 10_000)
+    await storage.failBuild(build.id, { reason: "Install failed", notify: true })
     const [notification] = await storage.listPendingNotifications(10)
-    return { storage, email, config, editor, project, deployment, notification }
+    return { storage, email, config, editor, project, build, notification }
   }
 
-  it("sends one email, to the person who started the deployment, with the short reason and none of the build log", async () => {
-    const { storage, email, config, deployment, notification } = await seedFailure()
+  it("sends one email, to the person who started the build, with the short reason and none of the build log", async () => {
+    const { storage, email, config, build, notification } = await seedFailure()
     await runOutboxDrainTick({ storage, email, config })
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(1)
@@ -243,7 +243,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect(call.html).toContain("The install step failed.")
     expect(call.html).toContain("Add payment step")
     expect(call.html).toContain("Nothing is built yet.")
-    expect(call.html).toContain(`https://viewer.example.com/project/acme?deployment=${deployment.id}`)
+    expect(call.html).toContain(`https://viewer.example.com/projects/acme?build=${build.id}`)
     expect(call.html).not.toContain("MARKER_FROM_THE_LOG")
     expect((await storage.getNotification(notification.id))?.status).toBe("sent")
   })
@@ -258,20 +258,20 @@ describe("runOutboxDrainTick: failed deployments", () => {
       installCommand: "", buildCommand: "", outputDir: "",
     })
     for (const branch of builtBefore ? ["main", "feature/x"] : ["main"]) {
-      const live = await storage.createDeployment({ projectId: project.id, branch })
-      await storage.activateDeployment(project.id, live.id)
+      const live = await storage.createBuild({ projectId: project.id, branch })
+      await storage.activateBuild(project.id, live.id)
     }
-    const failed = await storage.createDeployment({ projectId: project.id, branch: "feature/x", startedByUserId: editor.id })
-    await storage.failDeployment(failed.id, { reason: "Build failed", notify: true })
+    const failed = await storage.createBuild({ projectId: project.id, branch: "feature/x", startedByUserId: editor.id })
+    await storage.failBuild(failed.id, { reason: "Build failed", notify: true })
     await runOutboxDrainTick({ storage, email, config })
     const html = email.calls.find((c) => c.html.includes(failed.id))?.html
     expect(html).toContain("Branch: feature/x")
     expect(html).toContain(expected)
   })
 
-  it("marks the row error when the deployment is gone", async () => {
+  it("marks the row error when the build is gone", async () => {
     const { storage, email, config, notification } = await seedFailure()
-    vi.spyOn(storage, "getDeployment").mockResolvedValue(null)
+    vi.spyOn(storage, "getBuild").mockResolvedValue(null)
     await runOutboxDrainTick({ storage, email, config })
     expect(email.calls).toHaveLength(0)
     expect((await storage.getNotification(notification.id))?.status).toBe("error")

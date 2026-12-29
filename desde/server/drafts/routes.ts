@@ -4,14 +4,14 @@ import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "../auth"
 import { createShown, shownKey } from "../branches"
-import { createVersionOrigin } from "../serve"
+import { createDraftOrigin } from "../serve"
 import type { User } from "../shared/storage/types"
-import { mintVersionKey } from "./version-key"
+import { mintDraftKey } from "./draft-key"
 import type { Follow } from "./follow"
 
 export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
-  const { workingVersions: versions, runnerLauncher: launcher, config } = deps
-  const { originOf } = createVersionOrigin(deps)
+  const { drafts: versions, runnerLauncher: launcher, config } = deps
+  const { originOf } = createDraftOrigin(deps)
   const shown = createShown(deps)
 
   /**
@@ -19,8 +19,8 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
    * one back when it connects again, also to a server that has restarted.
    */
   const run = randomUUID()
-  const markOf = (versionId: string): string => {
-    const paused = launcher.status(versionId).state === "stopped" && !launcher.waitingForMemory(versionId)
+  const markOf = (draftId: string): string => {
+    const paused = launcher.status(draftId).state === "stopped" && !launcher.waitingForMemory(draftId)
     return `${run} ${paused ? "paused" : "open"}`
   }
   /**
@@ -35,18 +35,18 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
   const person = async (req: Request, res: Response): Promise<User | null> => {
     const ctx = await resolveReadContext(deps, req)
     if (!("error" in ctx) && ctx.user) return ctx.user
-    res.status(404).json({ error: "Working version not found" })
+    res.status(404).json({ error: "Draft not found" })
     return null
   }
   const opened = async (req: Request, res: Response) => {
     const user = await person(req, res)
     if (!user) return null
-    const found = await versions.readable(user, String(req.params.versionId))
-    if (!found) res.status(404).json({ error: "Working version not found" })
+    const found = await versions.readable(user, String(req.params.id))
+    if (!found) res.status(404).json({ error: "Draft not found" })
     return found ? { ...found, user } : null
   }
 
-  const open: Handler<"versionId"> = async (req, res) => {
+  const open: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const secret = config.sessionSecret
@@ -54,12 +54,12 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
       version: await versions.view(found.version),
       projectId: found.project.id,
       origin: await originOf(req, found.version),
-      key: secret ? mintVersionKey({ secret, versionId: found.version.id, userId: found.user.id }) : null,
+      key: secret ? mintDraftKey({ secret, draftId: found.version.id, userId: found.user.id }) : null,
     })
   }
 
   /** The lines one entry of the history changed. `opened` lets only the owner in, also not an admin. */
-  const changedLines: Handler<"versionId" | "entryId"> = async (req, res) => {
+  const changedLines: Handler<"id" | "entryId"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const lines = await versions.changedLines(found.version, String(req.params.entryId))
@@ -67,7 +67,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
     else res.status(404).json({ error: "This change is not in the history" })
   }
 
-  const live: Handler<"versionId"> = async (req, res) => {
+  const live: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     const body = async () => {
@@ -80,7 +80,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
         ...(await originOf(req, now.version)),
         version: await versions.view(now.version),
         shown: shownKey(what),
-        laptop: await versions.laptop(ctx.user, now.project.id, now.version.branch),
+        local: await versions.localState(ctx.user, now.project.id, now.version.branch),
         history: await versions.historyMark(ctx.user, now.project.id, now.version.branch),
       }
     }
@@ -89,7 +89,7 @@ export function createDraftHandlers(deps: AppDeps, { stream }: Follow) {
     await stream(req, res, project.id, "origin", body, connected, () => markOf(version.id))
   }
 
-  const log: Handler<"versionId"> = async (req, res) => {
+  const log: Handler<"id"> = async (req, res) => {
     const found = await opened(req, res)
     if (!found) return
     res.json({ log: launcher.log(found.version.id) })

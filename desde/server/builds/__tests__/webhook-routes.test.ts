@@ -33,7 +33,7 @@ const stable = createSwappableApp()
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import type { Project } from "../../shared/storage/types"
 import type { BuildQueue, PushOutcome } from "../build-queue"
-import type { WorkingVersions } from "../../drafts/service"
+import type { Drafts } from "../../drafts/service"
 import { branchFromRef } from "../webhook-routes"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
@@ -43,7 +43,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 const SECRET = "webhook-secret-value"
@@ -104,7 +104,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         started.push({ projectId, branch, commitSha, startedByUserId })
         return "started"
       },
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       async removeBranch(projectId, branch) {
@@ -130,7 +130,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         // webhook secret off `deps.github.config`, not the boot snapshot, so a
         // runtime built from a different config would 503 every delivery.
         github: testGithubRuntime({ config, overrides: { buildQueue: queue } }),
-        workingVersions: { refresh } as unknown as WorkingVersions,
+        drafts: { refresh } as unknown as Drafts,
       }),
     )
     return stable.app
@@ -174,7 +174,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
-  it("tells working versions about a push to any branch, once its build is in line", async () => {
+  it("tells drafts about a push to any branch, once its build is in line", async () => {
     const project = await seedProject()
     await seedProject({ name: "another-repo" })
     refresh.mockClear()
@@ -445,8 +445,8 @@ describe("build log stream (Phase 3c-3)", () => {
     const storage = new InMemoryStorage()
     const bus = createBuildChangeBus()
     const project = await storage.createProject({ slug: "logstream", name: "L" })
-    const dep = await storage.createDeployment({ projectId: project.id })
-    await storage.appendDeploymentLog(dep.id, "first\n", 10_000)
+    const dep = await storage.createBuild({ projectId: project.id })
+    await storage.appendBuildLog(dep.id, "first\n", 10_000)
 
     stable.use(
       createApp({
@@ -470,7 +470,7 @@ describe("build log stream (Phase 3c-3)", () => {
     const chunks: string[] = []
     await new Promise<void>((resolve, reject) => {
       const req = request(built)
-        .get(`/api/v1/deployments/${dep.id}/log/stream`)
+        .get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
         .set("Authorization", "Bearer admin-secret")
         .buffer(false)
         .parse((res, done) => {
@@ -487,9 +487,9 @@ describe("build log stream (Phase 3c-3)", () => {
         })
         .end(() => {})
       setTimeout(async () => {
-        await storage.appendDeploymentLog(dep.id, "second\n", 10_000)
+        await storage.appendBuildLog(dep.id, "second\n", 10_000)
         bus.emit(dep.id)
-        await storage.updateDeployment(dep.id, { status: "deployed" })
+        await storage.updateBuild(dep.id, { status: "deployed" })
         bus.emit(dep.id)
       }, 60)
       setTimeout(() => reject(new Error("timed out waiting for done")), 5_000)
@@ -504,7 +504,7 @@ describe("build log stream (Phase 3c-3)", () => {
     expect(all.match(/first/g)?.length).toBe(1)
   }, 10_000)
 
-  it("404s a deployment on a project the caller cannot read", async () => {
+  it("404s a build on a project the caller cannot read", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "hidden", name: "H", access: "invited" })
     const user = await upsertTestUser(storage, {
@@ -515,7 +515,7 @@ describe("build log stream (Phase 3c-3)", () => {
       avatarUrl: "",
     })
     await storage.addProjectMember({ projectId: project.id, userId: user.id })
-    const dep = await storage.createDeployment({ projectId: project.id })
+    const dep = await storage.createBuild({ projectId: project.id })
 
     stable.use(
       createApp({
@@ -529,7 +529,7 @@ describe("build log stream (Phase 3c-3)", () => {
     const built = stable.app
     // A build log can carry repo output, so it must never be more readable
     // than the project it belongs to.
-    const res = await request(built).get(`/api/v1/deployments/${dep.id}/log/stream`)
+    const res = await request(built).get(`/api/v1/projects/${project.id}/builds/${dep.id}/log/live`)
     expect(res.status).toBe(404)
   })
 })

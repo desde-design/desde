@@ -1,6 +1,6 @@
 /**
- * `appendBounded` — shared truncation logic for `appendDeploymentLog`, used
- * by both storage impls (see `storage-adapter-contract.ts`'s "deployment
+ * `appendBounded` — shared truncation logic for `appendBuildLog`, used
+ * by both storage impls (see `storage-adapter-contract.ts`'s "build
  * build log append" block for the cross-impl conformance suite; these are
  * unit tests of the pure function itself, colocated because K02's fix lives
  * entirely in this one module).

@@ -15,11 +15,10 @@ import { MAX_NAME_CHARS, normalizeEmailInput } from "../shared/validate-email"
  * Validates the invite body and returns the normalized email (trimmed,
  * whitespace/control-characters rejected, lowercased) alongside the raw
  * `displayName`, or an error message on failure. Routed through the shared
- * `normalizeEmailInput` (viewer-membership post-review follow-up) rather
- * than a raw `isValidEmail` check, so this write path can no longer store an
- * address carrying interior whitespace or a control character the way
- * `POST /instance/invites` and `POST /projects/:id/members` used to before
- * X5 — see that constant's doc comment in `validate-email.ts`.
+ * `normalizeEmailInput` rather than a raw `isValidEmail` check, so this write
+ * path cannot store an address carrying interior whitespace or a control
+ * character. `POST /users/invites` and `POST /projects/:id/access/users` use
+ * it too; see that constant's doc comment in `validate-email.ts`.
  */
 function validateInvite(body: unknown): { email: string; displayName?: string } | string {
   if (typeof body !== "object" || body === null) return "email is required"
@@ -37,14 +36,14 @@ function validateInvite(body: unknown): { email: string; displayName?: string } 
  * project — the same treatment, and the same reasoning, as
  * `MemberView.email` in `access/user-routes.ts`.
  *
- * Why this route needed it too (security audit S3): the justifying comment
+ * Why this route needed it too: the justifying comment
  * below used to say a participant's email is "self-declared identity" and
  * therefore not worth protecting. That stopped being true when
  * `resolveWriteAuthor` shipped — every comment by a SIGNED-IN user now
  * stamps their server-derived, GitHub-verified address onto the comment, and
  * `upsertAuthorParticipant` copies it straight into this directory. So this
  * route was handing anonymous callers exactly the verified addresses
- * `GET /projects/:id/members` deliberately withholds, plus every
+ * `GET /projects/:id/access/users` deliberately withholds, plus every
  * invited-but-never-confirmed address. It was a missed route, not a
  * considered exemption.
  *
@@ -83,7 +82,7 @@ function toParticipantView(participant: MentionDirectoryEntry, includeEmail: boo
  * `verified` says whether the author identity was derived SERVER-SIDE from a
  * session/PAT (`resolveWriteAuthor`'s identified branch) or merely asserted
  * by the request body. When it was asserted, an existing row's `displayName`
- * is PRESERVED rather than overwritten (security audit K07): an anonymous
+ * is PRESERVED rather than overwritten: an anonymous
  * caller may post a comment claiming `author.email` of a GitHub-verified
  * member, and without this that claim silently renames that member's row in
  * every mention picker on the project. Promotion to `status: "active"` is
@@ -115,14 +114,14 @@ export async function upsertAuthorParticipant(
   }
 }
 
-// Both routes ARE gated on project visibility (Phase 3b-1 Task 3): a
+// Both routes ARE gated on project visibility: a
 // non-member can't invite into, or list the participants of, a `members`
 // project that already has members. The GET uses `requireProjectRead`; the
 // POST — a mutation — uses `requireProjectWrite`, so a `read`-scoped machine
 // token is refused 403 rather than being allowed to write the participant
 // directory.
 //
-// The POST ADDITIONALLY requires an IDENTIFIED caller (security audit B5).
+// The POST ADDITIONALLY requires an IDENTIFIED caller.
 // Until that landed, an anonymous visitor on any `public-link` (or
 // zero-member) project could seed an arbitrary recipient address here and
 // then @-mention it from an equally anonymous comment, causing the

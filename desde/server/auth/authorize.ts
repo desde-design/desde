@@ -1,5 +1,5 @@
 /**
- * The authorization seam (Phase 3b-1 Task 3). `canReadProject` is the single
+ * The authorization seam. `canReadProject` is the single
  * source of truth for "may this caller read this project" — every read path
  * (and the write paths that create data on a project) routes through it, so
  * there is exactly one place the visibility rule can be gotten wrong.
@@ -304,8 +304,8 @@ export interface AuthorizeDeps {
  * `scopes: null` means "not a machine token" (a browser session, or nobody
  * at all) — NOT "unscoped/all scopes." A human in a browser is not
  * scope-limited in the read sense (every read route inherits `user`/
- * `isAdmin` exactly as before Phase 3b-2), but write authorization (T4's
- * `requireWrite`) treats `scopes: null` as "no PAT, no write authority" —
+ * `isAdmin`), but write authorization
+ * (`requireWrite`) treats `scopes: null` as "no PAT, no write authority" —
  * so this distinction is load-bearing, not cosmetic. Never encode a session
  * as `["read","write"]`.
  */
@@ -318,7 +318,7 @@ export interface ReadContext {
 /**
  * Either a resolved `ReadContext`, or `{ error }` when the request carried
  * an `Authorization: Bearer` header that matched neither the admin token
- * nor a live machine token (Phase 3b-2 Task 3, step 4). Mirrors the
+ * nor a live machine token. Mirrors the
  * `{ author } | { error }` shape `resolveWriteAuthor` (comments/routes.ts)
  * already uses elsewhere in this codebase.
  */
@@ -326,7 +326,7 @@ export type ReadContextResult = ReadContext | { error: string }
 
 /**
  * Where a guard parks the identity it resolved, so the handler behind it does
- * not resolve the same request a second time (M2 review fix).
+ * not resolve the same request a second time.
  *
  * ## Why this exists
  *
@@ -387,17 +387,16 @@ export function getRequestContext(res: Response): ReadContext | null {
  * Resolves "who is this request" ONCE — session cookie, admin bearer, PAT
  * bearer, or a rejected bearer. Bearer precedence, in order:
  *
- * 1. No `Authorization: Bearer` header at all → current (pre-3b-2) behavior
- *    exactly: cookie, else anonymous. `scopes: null`.
+ * 1. No `Authorization: Bearer` header at all → the cookie, else
+ *    anonymous. `scopes: null`.
  * 2. Bearer matches `config.adminToken` → `isAdmin: true`. `user` is STILL
- *    resolved from the cookie independently (unchanged from before this
- *    task) — the admin bearer grants admin privilege, it does not assert an
+ *    resolved from the cookie independently — the admin bearer grants admin privilege, it does not assert an
  *    identity of its own. `scopes: null` (an admin bearer is not a PAT).
  * 3. Bearer parses and verifies as a live machine token → `user` = the
  *    token's owning user (NOT the cookie's — the bearer fully supersedes
  *    it in this branch), `scopes` = the token's scopes.
  * 4. Bearer present but matches NEITHER of the above → `{ error }`. This is
- *    a deliberate behavior change from pre-3b-2: the caller must NOT fall
+ *    deliberate: the caller must NOT fall
  *    through to the session cookie. A revoked or mistyped CI/machine token
  *    silently "working" because the browser making the request happens to
  *    also be logged in is the single most confusing failure mode a machine
@@ -423,7 +422,7 @@ export async function resolveReadContext(
   const verified = await verifyMachineToken({ storage: deps.storage }, bearer)
   if (verified) {
     // Same continuing-entitlement re-evaluation the session path does in
-    // `getCurrentUser` (audit K08). A PAT is the longer-lived of the two
+    // `getCurrentUser`. A PAT is the longer-lived of the two
     // credentials, so it is the one for which "outlives the user's
     // entitlement" matters most — without this, removing an account leaves
     // every token it ever minted fully functional until each one's own expiry.
@@ -442,7 +441,7 @@ export async function resolveReadContext(
     }
     // A `sync` token opens the sync routes and the git address, and nothing else.
     if (verified.token.scopes.includes("sync")) {
-      return { error: "This token can only sync working versions" }
+      return { error: "This token can only sync drafts" }
     }
     return { user: verified.user, isAdmin: false, scopes: verified.token.scopes }
   }
@@ -491,7 +490,7 @@ export async function resolveReadContextLenient(
   // `Authorization` header. Returning a hardcoded anonymous context here
   // would drop that cookie, so a signed-in member viewing a `members`
   // project would 404 on the asset — re-breaking the very prototype this
-  // leniency exists to keep working, on the deployment shape most likely
+  // leniency exists to keep working, on the server shape most likely
   // to be real. Falling back to the cookie grants nothing extra: it is
   // byte-identical to the same browser omitting the header, which it can
   // already do.
@@ -506,8 +505,7 @@ export const WRITE_SCOPE_REQUIRED = "This action requires a write-scoped token"
  * True when the caller presented a machine token that does NOT carry the
  * `write` scope. `scopes === null` means "not a machine token" (a browser
  * session, the admin bearer, or nobody at all) and is deliberately NOT
- * restricted here — those callers keep exactly the authority they had
- * before Phase 3b-2.
+ * restricted here. Token scopes do not limit those callers.
  *
  * Why refusing a `read` PAT is correct and not merely pedantic: `read`
  * means read. A client that genuinely wants anonymous-level write access
@@ -663,7 +661,7 @@ export async function requireInstanceEditor(
  * Looks up a project by id and returns it ONLY if the caller may read it.
  * Sends the 404 itself — `{ error: "Project not found" }`, the exact shape
  * every JSON route already used for "no such project" (projects,
- * deployments, comments, participants) — for BOTH "doesn't exist" and
+ * builds, comments, participants) — for BOTH "doesn't exist" and
  * "exists but unreadable", so the two are indistinguishable from the
  * outside (a 403 here would itself confirm existence). Callers whose
  * not-found response has a different shape (the serve router's plain-text
@@ -697,7 +695,7 @@ export interface ProjectReadAccess {
 
 /**
  * `requireProjectRead`, but handing back the context and the policy the gate
- * already loaded instead of throwing them away (M2 review fix).
+ * already loaded instead of throwing them away.
  *
  * `GET /projects/:id` needs all three: the project, the caller (to decide
  * whether the private repo half is included) and `allowPublicLinks` (which it
@@ -744,7 +742,7 @@ export type ProjectReadOutcome =
  * 404, handed back instead of sent.
  *
  * It exists for a caller that has already answered — the prototype-origin SSE
- * stream (`branches/prototype-origin-routes.ts`). That route flushes a 200 and
+ * stream (`branches/open.ts`). That route flushes a 200 and
  * then holds the connection open for minutes, re-reading the project on every
  * heartbeat. Re-running the gate there is the only thing that stops a stream
  * outliving the access that opened it, and it cannot use the writing guard
@@ -844,17 +842,15 @@ async function readProjectForContext(
  * THE read gate, for a route that has already resolved (and 401'd) its own
  * caller and wants to keep composing its own response afterward.
  *
- * Exported as of the M2 review fix. It was private, on the reasoning that a
- * caller outside this module holding only "is it readable" would be one
- * `res.status(403)` away from re-opening the existence oracle. What actually
- * happened is what always happens to a rule that is unavailable: `GET
- * /projects/:id/members` and `GET /projects/:id/deployments` each hand-inlined
- * a COPY of it, because each needs the resolved `ctx` after the gate to decide
- * field scoping. Two hand-written copies of the disclosure rule is strictly
- * worse than one exported function, so this is the supported way to compose
- * it — and the 404 is still written HERE, by this function, not by the caller.
+ * Exported on purpose. A caller outside this module holding only "is it
+ * readable" is one `res.status(403)` away from re-opening the existence
+ * oracle, but an unavailable rule gets copied: `GET
+ * /projects/:id/access/users` and `GET /projects/:id/builds` both need the
+ * resolved `ctx` after the gate to decide field scoping. Hand-written copies
+ * of the disclosure rule are strictly worse than one exported function, so
+ * this is the supported way to compose it — and the 404 is still written HERE, by this function, not by the caller.
  *
- * Named `requireReadableProject` rather than the old internal
+ * Named `require*` rather than something like
  * `readableProjectOr404`: a `require*` name says it can end the request, which
  * is the one property a caller must not miss.
  */
@@ -926,7 +922,7 @@ export async function requireProjectWrite(
   // reveals strictly less than answering it after.
   //
   // Default ON: anonymous review links are the product, and this route has
-  // always accepted them. An operator turns it off for a deployment whose
+  // always accepted them. An operator turns it off for a server whose
   // projects are reachable by strangers, where "anyone can read" would
   // otherwise also mean "anyone can post, edit and delete".
   if (isAnonymous(ctx) && !(await getAllowAnonymousComments(deps.storage))) {
@@ -959,8 +955,7 @@ export function manageRefusal(action: string): string {
  * Everyone else — the `viewer` role, and anonymous — gets 403.
  *
  * Replaces `requireProjectOwnerOrAdmin`, which asked a question the data
- * model can no longer answer: `ProjectMember` carried a `role` until Task 9
- * and does not any more. A membership row is now an ACCESS-LIST entry and
+ * model cannot answer: `ProjectMember` carries no `role`. A membership row is an ACCESS-LIST entry and
  * nothing else. Authority comes from the INSTANCE role, so "who may manage
  * this project" is finally one rule instead of a per-project one — which is
  * also why an editor can manage an `all-members` project without being
@@ -1010,14 +1005,14 @@ export async function requireProjectManage(
 /**
  * The READ-shaped sibling of `requireProjectManage`, for a GET whose PAYLOAD
  * is manage-level but which mutates nothing. One caller today: `GET
- * /deployments/:id/log/stream`.
+ * /projects/:id/builds/:buildId/log/live`.
  *
  * Identical in every respect but one — it does NOT require the credential to
  * be `write`-scoped.
  *
  * That difference is a correctness fix, not a convenience. The build log is
- * served twice: streamed by that route, and embedded as `Deployment.buildLog`
- * by `GET /projects/:id/deployments`, which is scope-blind like every read
+ * served twice: streamed by that route, and embedded as `Build.buildLog`
+ * by `GET /projects/:id/builds`, which is scope-blind like every read
  * path (a `read` PAT reading is exactly what a `read` PAT is for). With the
  * stream on the unconditional-write-scope guard, a read-scoped PAT belonging
  * to an admin was refused `WRITE_SCOPE_REQUIRED` on the stream and handed the

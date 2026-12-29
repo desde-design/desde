@@ -107,15 +107,12 @@ export interface ProjectRepoPanelProps {
 }
 
 /**
- * Connect-a-repo panel (Phase 3c-1 Task 5). Follows `project-members.tsx`'s
- * data-fetching/loading/error pattern: this component owns all of its own
- * state and fetches independently of whatever else is mounted alongside it
- * (`review-shell.tsx` mounts it in a `Dialog`, same as `ProjectMembers`).
+ * Connect-a-repo panel. This component owns all of its own loading and error
+ * state and fetches independently of whatever else is mounted alongside it.
  *
- * Six states the phase plan calls out as MUST-be-distinct, and how each is
- * produced here:
+ * Six states that MUST be distinct, and how each is produced here:
  *
- * 1. App not configured on this deployment — `githubConfigured === false`,
+ * 1. App not configured on this server — `githubConfigured === false`,
  *    surfaced via `deriveConnectFlowStage`'s `"not-configured"` kind.
  * 2. Configured but no installation — `"no-installations"` kind.
  * 3. Installation present but no repos in it — `"no-repos"` kind, kept
@@ -135,11 +132,11 @@ export interface ProjectRepoPanelProps {
  * 6. Signed in but the role can't manage — `access === "read-only"`; no
  *    mutating control is ever rendered in this branch, since the API 403s them.
  *
- * **Who may manage (viewer-membership): the caller's INSTANCE role — `admin`
+ * **Who may manage: the caller's INSTANCE role — `admin`
  * or `editor` — not project membership.** See `canManage` below.
  *
  * This panel carries NO build controls. Deploy, Upload a build and the build
- * log live on the review screen's Deployments tab (Mo, 2026-08-21: settings
+ * log live on the review screen's Builds tab (Mo, 2026-08-21: settings
  * should hold no build info and no way to build). If you are looking for the
  * escape hatch that uploads a bundle without a connected repo, it is there.
  */
@@ -253,7 +250,7 @@ export function ProjectRepoPanel({
         // string: that ladder is how a raw URL ended up in a banner Mo had
         // to ask the meaning of (2026-08-29). `failureMessage` renders the
         // server's prose when there is any, and a human sentence otherwise.
-      } = parseInstallationsResponse(await fetchJson("/api/v1/github/installations"))
+      } = parseInstallationsResponse(await fetchJson("/api/v1/settings/github/installations"))
       setAppSlug(slug)
       setGithubConfigured(configured)
       setInstallations(configured ? list : [])
@@ -282,7 +279,7 @@ export function ProjectRepoPanel({
     setReposError(null)
     try {
       const { repos: list } = parseReposResponse(
-        await fetchJson(`/api/v1/github/installations/${encodeURIComponent(String(installationId))}/repos`),
+        await fetchJson(`/api/v1/settings/github/installations/${encodeURIComponent(String(installationId))}/repos`),
       )
       setRepos(list)
     } catch (err) {
@@ -417,7 +414,7 @@ export function ProjectRepoPanel({
     let cancelled = false
     const { installationId, owner, name } = branchSource
     void fetch(
-      `/api/v1/github/installations/${installationId}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
+      `/api/v1/settings/github/installations/${installationId}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => {
@@ -594,7 +591,7 @@ export function ProjectRepoPanel({
   // Whether to offer a CTA follows the same `signInUrl`/`emailSignInEnabled`
   // ladder `AccountMenu` and `TokensPanel` use (viewer-membership) — NOT
   // `authEnabled`, which means only "GitHub sign-in is configured" and says
-  // nothing about whether some OTHER method (email) exists on this deployment.
+  // nothing about whether some OTHER method (email) exists on this server.
   if (access === "signed-out") {
     const canSignIn = signInUrl !== null || emailSignInEnabled
     const signInHref = emailSignInEnabled ? "/signin" : signInUrl
@@ -924,7 +921,7 @@ function ConnectWizard({
    */
   const [pendingInstallationId, setPendingInstallationId] = useState<number | null>(null)
   const [pendingRepoId, setPendingRepoId] = useState<number | null>(null)
-  // --- State 1: App not configured on this deployment ---------------------
+  // --- State 1: App not configured on this server ---------------------
   // Branches on the caller's instance role, because the fix differs: an Admin
   // can create the App right here (the setup card is the whole flow — its
   // submit navigates this tab to github.com), while anyone else can only ask.
@@ -938,7 +935,7 @@ function ConnectWizard({
         {/* An empty state with a button; the setup itself is the HOST's own
             step, reached through `onSetUpGithub` (Mo, 2026-08-29: "think of
             it as another step in the flow", not content inside this
-            screen). The App is deployment-wide, so this wizard only states
+            screen). The App is server-wide, so this wizard only states
             the fact and hands over. */}
         <EmptyState
           size="sm"
@@ -999,7 +996,7 @@ function ConnectWizard({
     )
   }
 
-  // --- Phase 3c-1b: the caller's installation snapshot is stale/absent ----
+  // --- The caller's installation snapshot is stale/absent ----------------
   // Distinct from "no installations": nothing is wrong on GitHub's side, we
   // simply have no current snapshot of what this account can see. The
   // snapshot is captured during sign-in, so signing in again IS the refresh

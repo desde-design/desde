@@ -8,7 +8,7 @@
  * is rendered only while the PENDING pick is `"invited"`. So the picker's
  * select-then-commit flow (a click selects, a footer button saves) turned
  * every trip through the cards into another `GET
- * /api/v1/projects/:id/members`: pick "Invited only", change your mind, pick
+ * /api/v1/projects/:id/access/users`: pick "Invited only", change your mind, pick
  * it again — three renders of the same list, three requests, and a visible
  * "Loading…" flash each time on a roster that had not changed.
  *
@@ -33,7 +33,7 @@ import { clickLikeUser } from "@/components/gallery/dom-interaction"
 import { ProjectAccess, type ProjectAccessValue } from "../project-access"
 
 const PROJECT_ID = "p-1"
-const MEMBERS_ROUTE = `GET /api/v1/projects/${PROJECT_ID}/members`
+const MEMBERS_ROUTE = `GET /api/v1/projects/${PROJECT_ID}/access/users`
 
 const MEMBERS = [
   { userId: "u-1", createdAt: "2026-01-01T00:00:00.000Z", email: "rin@x.com", displayName: "Rin", avatarUrl: "" },

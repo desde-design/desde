@@ -13,7 +13,7 @@ import { useRefreshOnReturn } from "./refresh-on-return"
  * The whole create-a-GitHub-App flow as one embeddable card: why the App
  * exists, whose account should own it, and the button that posts a GitHub App
  * Manifest to github.com. Rendered by the connect-repo wizard (when the
- * deployment has no App and the caller is an Admin) and by Settings › GitHub.
+ * server has no App and the caller is an Admin) and by Settings › GitHub.
  * It replaced the `/setup` page, which was one action dressed as a checklist.
  *
  * A real form the person clicks, NOT an auto-submit on mount. This creates a
@@ -38,7 +38,7 @@ interface ManifestResponse {
  * or `null` when it really did break, which is the only case that earns a red
  * banner.
  *
- * `/api/v1/setup/github/manifest` is operator-only (see `settings/github-setup-routes.ts`'s
+ * `/api/v1/settings/github/manifest` is operator-only (see `settings/github-setup-routes.ts`'s
  * `requireOperator`), and this card can mount for people the server will
  * refuse. Three of its answers are the gate working as designed:
  *
@@ -50,7 +50,7 @@ interface ManifestResponse {
  *   step.
  * - **403 — signed in, but not the operator.** The server's sentence is
  *   already written for a person, so it is used as-is.
- * - **409 — the deployment already has a GitHub App.** Both mount points hide
+ * - **409 — the server already has a GitHub App.** Both mount points hide
  *   this card once their own data shows an App, so a 409 means it was
  *   configured in the moment between that render and this fetch. Nothing went
  *   wrong; the surface will say so once it reloads.
@@ -176,13 +176,13 @@ export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubApp
 
   useEffect(() => {
     const url = returnTo
-      ? `/api/v1/setup/github/manifest?next=${encodeURIComponent(returnTo)}`
-      : "/api/v1/setup/github/manifest"
+      ? `/api/v1/settings/github/manifest?next=${encodeURIComponent(returnTo)}`
+      : "/api/v1/settings/github/manifest"
     fetchJson<ManifestResponse>(url).then(setData).catch(setError)
   }, [returnTo])
 
   /*
-   * `/github/installations` rather than a route of this flow's own: its
+   * `/settings/github/installations` rather than a route of this flow's own: its
    * `configured` flag is read from the live runtime config, which the
    * manifest callback replaces the moment it saves the new credentials
    * (`github-runtime.ts`). It is also the exact question the hosts ask, so
@@ -204,7 +204,7 @@ export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubApp
      */
     refresh: () => {
       if (!onConfigured) return
-      fetchJson<{ configured?: unknown }>("/api/v1/github/installations")
+      fetchJson<{ configured?: unknown }>("/api/v1/settings/github/installations")
         .then((body) => {
           if (body?.configured === true) onConfigured()
         })

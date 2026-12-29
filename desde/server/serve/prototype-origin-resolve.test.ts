@@ -82,14 +82,14 @@ describe("pairedLoopbackHost", () => {
   /**
    * Codex round 2, item 1. A caller must not derive `bindAllInterfaces` from
    * "is a port range configured" — an explicit `VIEWER_LOOPBACK_PORT_RANGE`
-   * on a laptop that is not a container binds the loopback address it was
+   * on a computer that is not a container binds the loopback address it was
    * asked for, so `[::1]` still answers and the pairing must still offer it.
    * This module has no opinion on that derivation (it takes the boolean as
    * given); this test only proves the default (`bindAllInterfaces` omitted)
-   * keeps the old behaviour, which is what a laptop with an explicit range
+   * keeps the old behaviour, which is what a computer with an explicit range
    * and no container gets.
    */
-  it("with bindAllInterfaces omitted (the laptop-with-an-explicit-range case), still pairs 127.0.0.1 with [::1]", () => {
+  it("with bindAllInterfaces omitted (the local computer with an explicit range case), still pairs 127.0.0.1 with [::1]", () => {
     expect(pairedLoopbackHost("127.0.0.1")).toBe("[::1]")
     expect(pairedLoopbackHost("127.0.0.1", { bindAllInterfaces: false })).toBe("[::1]")
   })
@@ -196,7 +196,7 @@ describe("resolveOrigins", () => {
    *
    * Keyed on `loopbackBindAllInterfaces`, NOT on whether a port range is
    * merely configured (codex round 2, item 1) — see the companion describe
-   * block below for the laptop-with-an-explicit-range case this excludes.
+   * block below for the local computer with an explicit range case this excludes.
    */
   describe("loopbackBindAllInterfaces keeps the pairing off [::1]", () => {
     it("loopback shell on 127.0.0.1:3100 pairs the prototype to localhost", () => {
@@ -249,7 +249,7 @@ describe("resolveOrigins", () => {
 
   /**
    * Codex round 2, item 1: the actual defect. A configured port range on a
-   * laptop that is NOT a container must not widen the bind, so the pairing
+   * local computer that is NOT a container must not widen the bind, so the pairing
    * must not avoid `[::1]` either — the listener binds the loopback address
    * it was asked for, and `[::1]` answers fine there.
    */
@@ -374,7 +374,7 @@ describe("resolveOrigins", () => {
   /**
    * Hard requirement 7, the mixed-content rule.
    *
-   * A per-deployment loopback listener is ALWAYS http: it binds a raw
+   * A per-build loopback listener is ALWAYS http: it binds a raw
    * ephemeral port, with no certificate and no name to put one on. A browser
    * blocks an http frame inside an https page as mixed content, and it does
    * so silently. `loopback-listeners.ts`'s `ensure` refuses a non-http shell
@@ -538,7 +538,7 @@ describe("resolveOrigins", () => {
   /**
    * The Docker/remote follow-up. A container reached through a published
    * port (`docker run -p 3100:3100`) with a default loopback `publicUrl`
-   * would otherwise resolve to "loopback" mode — but the per-deployment
+   * would otherwise resolve to "loopback" mode — but the per-build
    * listener binds inside the CONTAINER's own loopback interface, which the
    * host browser cannot reach through the one published port. So this
    * branch is gated on the caller's `loopbackAvailable`: when it is

@@ -1,7 +1,7 @@
 /**
  * Server-side storage seam.
  *
- * One impl per profile: SQLite (selfhost) and Firestore (gcp, Phase 4).
+ * One impl per profile: SQLite (selfhost), plus the in-memory impl for tests.
  * Every impl runs `storageAdapterContract` so "swap the backend and the
  * viewer behaves identically" is a checked property, not a hope — the
  * same discipline `commentStoreContract` applies in src/composer.
@@ -12,8 +12,7 @@
 import type { Comment, CommentAuthor, CommentPosition } from "@/types/bridge"
 
 /**
- * Who may read a project (viewer-membership Task 9 — replaces the old
- * `ProjectVisibility` two-state field).
+ * Who may read a project.
  *
  * - `"all-members"` — every signed-in member of this INSTANCE can read it.
  *   No per-project access list is consulted.
@@ -38,10 +37,9 @@ import type { Comment, CommentAuthor, CommentPosition } from "@/types/bridge"
 export type ProjectAccess = "all-members" | "invited" | "public-link"
 
 /**
- * GitHub App-backed repo + build settings (Phase 3c-1). Set via
+ * GitHub App-backed repo + build settings. Set via
  * `StorageAdapter.setProjectRepoConfig`, cleared via
- * `clearProjectRepoConfig`. No build execution reads this yet — Phase 3c-2
- * (`BuildRunner`) is the first consumer; this phase only records it.
+ * `clearProjectRepoConfig`. The build reads it.
  */
 export interface ProjectRepoConfig {
   /** The GitHub App installation this repo is reachable through. */
@@ -69,16 +67,16 @@ export interface Project {
    * GitHub App installation. Deliberately independent of `repoConfig`
    * below: a project can have a `repoUrl` with no `repoConfig` (repo noted
    * for reference, prototype actually built by manual bundle upload), or a
-   * `repoConfig` with no `repoUrl` (connected via the App; Phase 3c-1 does
-   * not derive a display URL automatically). A later connect-repo route MAY
+   * `repoConfig` with no `repoUrl` (connected via the App; no display URL
+   * is derived automatically). The connect-repo route MAY
    * choose to also set `repoUrl` from `repoConfig.owner`/`repoConfig.name`
    * for display convenience — that's an API-layer decision, deliberately
    * not made here, so the storage layer doesn't silently couple the two.
    */
   repoUrl: string | null
   access: ProjectAccess
-  /** Deployment currently served at /p/{slug}/. Null until the first upload. */
-  activeDeploymentId: string | null
+  /** Build currently served at /p/{slug}/. Null until the first upload. */
+  activeBuildId: string | null
   /** GitHub App repo + build config. Null until connected — see `ProjectRepoConfig`'s doc comment. */
   repoConfig: ProjectRepoConfig | null
   /**
@@ -109,14 +107,14 @@ export interface ProjectUpdatePatch {
   name?: string
   repoUrl?: string | null
   access?: ProjectAccess
-  activeDeploymentId?: string | null
+  activeBuildId?: string | null
 }
 
-export type DeploymentStatus = "building" | "deployed" | "failed"
+export type BuildStatus = "building" | "deployed" | "failed"
 
 /**
  * A single root-absolute asset reference found by the deploy-time scan
- * (`build/root-absolute-scan.ts`) — see that module's header comment for
+ * (`builds/root-absolute-scan.ts`) — see that module's header comment for
  * the three patterns and why each is anchored the way it is.
  */
 export type RootAbsoluteAssetFindingKind = "html-attr" | "css-url" | "js-runtime-base"
@@ -130,18 +128,18 @@ export interface RootAbsoluteAssetFinding {
 }
 
 /**
- * A structured, deploy-time warning attached to a `Deployment`. `kind` is a
+ * A structured, deploy-time warning attached to a `Build`. `kind` is a
  * discriminant so a future warning type can be added without a schema
  * change — today there is exactly one.
  */
-export interface DeploymentWarning {
+export interface BuildWarning {
   kind: "root-absolute-assets"
   summary: string
   findings: RootAbsoluteAssetFinding[]
 }
 
 /**
- * One named phase of a build, for the deployment detail's step list.
+ * One named phase of a build, for the build detail's step list.
  *
  * The phases are FIXED and generic — Clone, Install, Build, Publish — not the
  * commands that implement them. That is a privacy decision, not a naming one:
@@ -165,22 +163,22 @@ export interface BuildStep {
   endedAt?: string
 }
 
-/** How a deployment is served: a folder of files, or a process the Viewer runs and proxies to. */
-export type DeploymentServe = "static" | "server"
+/** How a build is served: a folder of files, or a process the Viewer runs and proxies to. */
+export type BuildServe = "static" | "server"
 
-export interface Deployment {
+export interface Build {
   id: string
   projectId: string
   /** The branch that was built, or `null` for an uploaded one. */
   branch: string | null
-  status: DeploymentStatus
+  status: BuildStatus
   commitSha: string | null
   /**
    * The built commit's SUBJECT line (git's `%s`), or `null` — an uploaded
    * bundle has no commit, and rows predate the field. Captured by the build
    * runner at clone time, the same moment `commitSha` is resolved, so
    * webhook and manual builds record it through one code path. The
-   * deployment cards render it beside the sha (Mo, 2026-08-30: "the title
+   * build cards render it beside the sha (Mo, 2026-08-30: "the title
    * or description of the push").
    */
   commitMessage: string | null
@@ -190,16 +188,16 @@ export interface Deployment {
    * none were found. Always recorded (including `null`) rather than left
    * absent — whether a project's CURRENT access + serve mode makes a
    * warning worth showing is a UI-time decision (access can change after
-   * the deployment is created), not a scan-time one. See
-   * `build/root-absolute-scan.ts`.
+   * the build is created), not a scan-time one. See
+   * `builds/root-absolute-scan.ts`.
    */
-  warnings: DeploymentWarning[] | null
+  warnings: BuildWarning[] | null
   /**
-   * The build's phases, or `null` for a deployment that never ran one — an
+   * The build's phases, or `null` for a build that never ran one — an
    * uploaded bundle, or a row created before this field existed.
    *
    * `null` and `[]` mean different things and both occur: `null` is "this
-   * deployment has no phases to show", `[]` is "a build started and has not
+   * build has no phases to show", `[]` is "a build started and has not
    * recorded its first phase yet". The UI renders nothing for the first and a
    * running Clone for the second.
    */
@@ -210,16 +208,16 @@ export interface Deployment {
    * Viewer runs `serverStart` in it, proxying requests. See
    * `docs/superpowers/specs/2026-09-10-server-prototypes-design.md`.
    */
-  serve: DeploymentServe
+  serve: BuildServe
   /**
-   * The argv the process manager runs for a `server` deployment, decided by
+   * The argv the process manager runs for a `server` build, decided by
    * a framework adapter at build time and recorded so what was built is what
-   * runs. `$PORT` is substituted at start. `null` for a static deployment.
+   * runs. `$PORT` is substituted at start. `null` for a static build.
    */
   serverStart: string[] | null
   /**
    * The directory `serverStart` runs in, relative to the kept checkout's
-   * root, or `null` for the root itself (codex round 39). A workspace app's
+   * root, or `null` for the root itself. A workspace app's
    * launcher resolves its own relative paths against the working directory
    * (`@react-router/serve` looks for `build/client` and `public` there), so
    * an app under `apps/web` has to start from `apps/web`. Only ever a plain
@@ -228,9 +226,9 @@ export interface Deployment {
    */
   serverCwd: string | null
   /**
-   * When this deployment became its project's active one, or `null` if it
-   * never did (codex round 48). Written right after the project's
-   * `activeDeploymentId`, so a `deployed` row without it (and not the
+   * When this build became its project's active one, or `null` if it
+   * never did. Written right after the project's
+   * `activeBuildId`, so a `deployed` row without it (and not the
    * current active) is a build the Viewer was killed in the middle of
    * activating, whatever its position in creation order: an upload can go
    * live while an older build is still running.
@@ -258,7 +256,7 @@ export interface ProjectBranch {
   projectId: string
   branch: string
   /** The build people see. `null` until one succeeds. */
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   /**
    * The newest push the server has dealt with: the last one it built or tried
    * to build, or where the branch was when the repo was connected. A branch
@@ -267,42 +265,42 @@ export interface ProjectBranch {
   lastPushSha: string | null
 }
 
-export interface DeploymentCreateInput {
+export interface BuildCreateInput {
   projectId: string
   branch?: string | null
-  status?: DeploymentStatus
+  status?: BuildStatus
   commitSha?: string | null
   startedByUserId?: string | null
 }
 
-export interface DeploymentUpdatePatch {
-  status?: DeploymentStatus
+export interface BuildUpdatePatch {
+  status?: BuildStatus
   buildLog?: string
   /**
    * The commit actually built. A build triggered on a BRANCH creates its
-   * deployment before knowing the sha, so the runner resolves it during the
+   * build before knowing the sha, so the runner resolves it during the
    * clone and it has to be writable afterwards — without this a
-   * branch-triggered deployment permanently records `commitSha: null` and
+   * branch-triggered build permanently records `commitSha: null` and
    * nothing can say what is deployed. Found by a live build, not a test:
    * the runner already returned the sha and it was silently dropped.
    */
   commitSha?: string | null
   /** The built commit's subject line — resolved by the runner with the sha. */
   commitMessage?: string | null
-  warnings?: DeploymentWarning[] | null
+  warnings?: BuildWarning[] | null
   /**
    * Replaces the whole list, rather than appending one step.
    *
    * The runner holds the authoritative array and rewrites it at each phase
    * boundary, which is a handful of writes per build — not the per-chunk
-   * traffic that made `appendDeploymentLog` need its own append path.
+   * traffic that made `appendBuildLog` need its own append path.
    */
   steps?: BuildStep[] | null
-  serve?: DeploymentServe
+  serve?: BuildServe
   serverStart?: string[] | null
   serverCwd?: string | null
   activatedAt?: string | null
-  /** For boot cleanup, which sends no email. A build or an upload goes through `failDeployment`. */
+  /** For boot cleanup, which sends no email. A build or an upload goes through `failBuild`. */
   failureReason?: string | null
 }
 
@@ -317,7 +315,7 @@ export interface StoredComment extends Comment {
   isBranchDeleted: boolean
 }
 
-/** Input for creating a comment. The author snapshot is denormalized — no user table exists until Phase 3. */
+/** Input for creating a comment. The author snapshot is denormalized. */
 export interface StoredCommentInput {
   branch?: string | null
   position: CommentPosition
@@ -341,7 +339,6 @@ export interface StoredCommentReplyInput {
 /**
  * Project participant directory entry.
  * Active = has authored on the project; pending = invited by email, not yet seen.
- * `userId` linkage arrives with Phase 3 auth.
  */
 export interface Participant {
   id: string
@@ -368,15 +365,15 @@ export interface MentionNotification extends NotificationBase {
 }
 
 /**
- * A failed deployment waiting to be emailed. Carries no recipients: who gets
+ * A failed build waiting to be emailed. Carries no recipients: who gets
  * it depends on roles, which are read when it is sent, not when it is queued.
  */
-export interface DeploymentFailedNotification extends NotificationBase {
+export interface BuildFailedNotification extends NotificationBase {
   kind: "deployment-failed"
-  deploymentId: string
+  buildId: string
 }
 
-export type NotificationOutbox = MentionNotification | DeploymentFailedNotification
+export type NotificationOutbox = MentionNotification | BuildFailedNotification
 
 export interface EnqueueNotificationInput {
   projectId: string
@@ -387,7 +384,7 @@ export interface EnqueueNotificationInput {
 
 /**
  * What a user may do on this INSTANCE. `ProjectMember` (below) carries no
- * role of its own as of viewer-membership Task 9 — project membership is a
+ * role of its own — project membership is a
  * flat access-list entry, and per-project authority is decided from this
  * field instead.
  *
@@ -399,7 +396,7 @@ export type InstanceRole = "admin" | "editor" | "viewer"
 /**
  * Whether the account may still be used. `removed` is a soft delete: the row
  * stays, so every comment, membership and mention stamped with this id still
- * resolves to a name, but the person can no longer sign in (Task 4 onwards).
+ * resolves to a name, but the person can no longer sign in.
  */
 export type UserStatus = "active" | "removed"
 
@@ -407,10 +404,9 @@ export type UserStatus = "active" | "removed"
  * An account on this viewer instance.
  *
  * **Email is the identity.** It is unique instance-wide, which is what lets
- * an invite, a mention or a sign-in resolve to exactly one account. Audit S18
- * previously had to refuse an ambiguous email at READ time because two rows
- * could hold one address; the uniqueness constraint means that state can no
- * longer form.
+ * an invite, a mention or a sign-in resolve to exactly one account. Without the
+ * uniqueness constraint two rows could hold one address, and the only safe
+ * answer would be to refuse an ambiguous email at READ time.
  *
  * A provider identity is an ATTACHMENT to that account, not its key: an
  * account can exist with none (invited by email, never signed in) and gains
@@ -451,8 +447,8 @@ export interface UserProfilePatch {
  * One GitHub App installation a user could see at their last sign-in, plus
  * the repos WITHIN it that this user can personally reach.
  *
- * The second half exists because the first is not an access decision
- * (security audit B4). GitHub grants an *installation* access to a set of
+ * The second half exists because the first is not an access decision.
+ * GitHub grants an *installation* access to a set of
  * repos; an individual org member may be denied most of them. Authorizing a
  * repo connect on installation visibility alone therefore let any signed-in
  * org member attach — and so clone, build and read — a private repo GitHub
@@ -472,7 +468,7 @@ export interface UserInstallationEntry {
    * - `null` — the capture did not run or failed. Consumers MUST treat this
    *   as "authorizes nothing" (see `filterReposForCaller`), never as
    *   "unrestricted": an unknown entitlement must never be the permissive
-   *   branch. It is the state every pre-B4 user is in until they sign in
+   *   branch. It is the state of any user with no capture yet, until they sign in
    *   again, which is exactly the same refresh story the id set already has.
    */
   repoFullNames: string[] | null
@@ -480,8 +476,8 @@ export interface UserInstallationEntry {
 
 /**
  * The GitHub App installations a specific user could see, as captured
- * during their most recent sign-in (Phase 3c-1b T2). This is authorization
- * INPUT: `GET /github/installations`, `/:id/repos` and
+ * during their most recent sign-in. This is authorization
+ * INPUT: `GET /settings/github/installations`, `/:id/repos` and
  * `PUT /projects/:id/repo` all filter against it, so nothing here may ever
  * originate from a client request body — the OAuth callback is the only
  * writer.
@@ -513,10 +509,10 @@ export interface Session {
 }
 
 /**
- * One row on a project's access list (viewer-membership Task 9). `role` is
- * GONE — membership is now a flat yes/no; per-project authority (who may
+ * One row on a project's access list. There is no
+ * `role` — membership is a flat yes/no; per-project authority (who may
  * manage vs. merely read) is decided from the user's INSTANCE role
- * (`InstanceRole`, above) starting Task 10, not from a per-membership field.
+ * (`InstanceRole`, above), not from a per-membership field.
  */
 export interface ProjectMember {
   projectId: string
@@ -527,7 +523,7 @@ export interface ProjectMember {
 export type MachineTokenScope = "read" | "write" | "sync"
 
 /**
- * A user-owned, named, scoped, revocable personal-access token (Phase 3b-2).
+ * A user-owned, named, scoped, revocable personal-access token.
  * Authenticates AS its owning user — see `server/auth/machine-token.ts` for
  * mint/verify. Only `tokenHash` (never the plaintext secret) is persisted.
  */
@@ -558,9 +554,9 @@ export interface MachineTokenCreateInput {
 }
 
 /**
- * An admin-minted invitation to join this instance (viewer-membership
- * Task 3). Only `tokenHash` is ever stored — the plaintext token is minted
- * and shown once by a later task, exactly like `MachineToken`.
+ * An admin-minted invitation to join this instance. Only `tokenHash` is ever
+ * stored — the plaintext token is minted and shown once, exactly like
+ * `MachineToken`.
  */
 export interface InstanceInvite {
   /** 16-hex public id, embedded in the token — same convention as `MachineToken`. */
@@ -621,8 +617,8 @@ export interface DomainRule {
 }
 
 
-/** Why a clone of the repo and its working version differ, in the laptop's own words. */
-export interface WorkingVersionProblem {
+/** Why a clone of the repo and its draft differ, in the local computer's own words. */
+export interface DraftProblem {
   state: "conflict" | "paused" | "needs-choice" | "refused" | "busy" | "crashed"
   /** The files both sides changed, or a short reason. Never file contents. */
   files: string[]
@@ -630,14 +626,14 @@ export interface WorkingVersionProblem {
 }
 
 /** One of a person's clones can have a problem while another one goes on syncing. */
-export interface CloneProblem extends WorkingVersionProblem {
+export interface CloneProblem extends DraftProblem {
   /** Stays the same while the clone goes on reporting the same problem. */
   id: string
   clone: string
 }
 
 /** One person's current files on one branch. */
-export interface WorkingVersion {
+export interface Draft {
   id: string
   projectId: string
   userId: string
@@ -658,7 +654,7 @@ export interface WorkingVersion {
   repo: string | null
 }
 
-export interface WorkingVersionPatch {
+export interface DraftPatch {
   branch?: string
   updatedAt?: string
   commitSha?: string
@@ -669,9 +665,9 @@ export interface WorkingVersionPatch {
   syncedAt?: string
 }
 
-/** One saved step in a working version's history. A whole Claude turn is one, however often it synced. */
-export interface WorkingVersionEntry {
-  versionId: string
+/** One saved step in a draft's history. A whole Claude turn is one, however often it synced. */
+export interface DraftEntry {
+  draftId: string
   /** Stays the same while its turn goes on. For anything else it is the commit. */
   id: string
   /** The last commit that belongs to it. */
@@ -700,19 +696,19 @@ export interface StorageAdapter {
   listProjects(): Promise<Project[]>
   updateProject(id: string, patch: ProjectUpdatePatch): Promise<Project>
   /**
-   * Makes a deployment the current one of its branch, and stamps its
+   * Makes a build the current one of its branch, and stamps its
    * `activatedAt`. It also becomes what the project opens when its branch is
    * the one chosen in the settings, or when it was uploaded.
    *
-   * All of it is ONE change (codex round 49): the two used to be
+   * All of it is ONE change: the two used to be
    * separate writes, and a failure or a kill between them left a project
    * pointing at a row boot would later treat as never activated. Throws
-   * `NotFoundError` for an unknown project or deployment, and refuses a
-   * deployment of another project. Returns the stamped deployment.
+   * `NotFoundError` for an unknown project or build, and refuses a
+   * build of another project. Returns the stamped build.
    */
-  activateDeployment(projectId: string, deploymentId: string): Promise<Deployment>
+  activateBuild(projectId: string, buildId: string): Promise<Build>
   /**
-   * Cascades to every row this project owns, atomically (M4 — SqliteStorage
+   * Cascades to every row this project owns, atomically (SqliteStorage
    * wraps the whole cascade in one transaction, so a mid-delete crash can
    * never leave the project half-gone): `comments`, `deployments`,
    * `participants`, `notification_outbox`, `notification_optouts`,
@@ -752,7 +748,7 @@ export interface StorageAdapter {
    *
    * Ordered oldest-first by `createdAt`. When two projects share a
    * `createdAt`, the impl MUST break the tie by CREATION ORDER, the same rule
-   * `listDeployments` below states and for the same reason: `createdAt` has
+   * `listBuilds` below states and for the same reason: `createdAt` has
    * millisecond resolution, so an impl backed by a real clock needs a
    * deterministic secondary key (insertion sequence, or SQL rowid).
    *
@@ -770,7 +766,7 @@ export interface StorageAdapter {
    * Clear a project's repo config back to null. Idempotent on the config
    * itself (clearing an already-clear config is a no-op, not an error) —
    * but still throws NotFoundError if the PROJECT doesn't exist, mirroring
-   * `updateProject`. Must not touch deployments or `activeDeploymentId`.
+   * `updateProject`. Must not touch builds or `activeBuildId`.
    */
   clearProjectRepoConfig(projectId: string): Promise<Project>
 
@@ -782,7 +778,7 @@ export interface StorageAdapter {
   /** Adds a branch that is on GitHub before anything else is known about it. Does nothing when it is there. */
   addProjectBranch(projectId: string, branch: string): Promise<void>
   /**
-   * Forgets a branch, and notes that on its comments. Its deployments stay in
+   * Forgets a branch, and notes that on its comments. Its builds stay in
    * the history. Changes nothing when the branch isn't there.
    */
   removeProjectBranch(projectId: string, branch: string): Promise<void>
@@ -793,38 +789,38 @@ export interface StorageAdapter {
   hasStartingBranches(projectId: string): Promise<boolean>
   recordStartingBranches(projectId: string, branches: { branch: string; sha: string }[]): Promise<void>
 
-  createDeployment(input: DeploymentCreateInput): Promise<Deployment>
-  getDeployment(id: string): Promise<Deployment | null>
+  createBuild(input: BuildCreateInput): Promise<Build>
+  getBuild(id: string): Promise<Build | null>
   /**
-   * List deployments for a project ordered newest-first by `createdAt`.
-   * When two deployments share a `createdAt` value, the impl MUST break the tie by
+   * List builds for a project ordered newest-first by `createdAt`.
+   * When two builds share a `createdAt` value, the impl MUST break the tie by
    * creation order (most recently created first). This is necessary because `createdAt`
    * has millisecond resolution; an impl backed by a real clock needs a deterministic
    * secondary ordering key (e.g., insertion sequence or SQL rowid).
    */
-  listDeployments(projectId: string): Promise<Deployment[]>
+  listBuilds(projectId: string): Promise<Build[]>
   /**
-   * The newest deployment that is not still building, or `null`. Same
-   * ordering and tie-break as `listDeployments`. Without `branch` it looks at
+   * The newest build that is not still building, or `null`. Same
+   * ordering and tie-break as `listBuilds`. Without `branch` it looks at
    * what the project itself opens: uploads, and the branch chosen in the settings.
    */
-  getLatestFinishedDeployment(projectId: string, branch?: string): Promise<Deployment | null>
-  updateDeployment(id: string, patch: DeploymentUpdatePatch): Promise<Deployment>
+  getLatestFinishedBuild(projectId: string, branch?: string): Promise<Build | null>
+  updateBuild(id: string, patch: BuildUpdatePatch): Promise<Build>
   /**
-   * Marks a deployment failed, stores the reason and, when `notify` is true,
+   * Marks a build failed, stores the reason and, when `notify` is true,
    * queues its one email. ONE transaction, so a kill in between can leave
-   * neither a failure nobody is told about nor an email about a deployment
+   * neither a failure nobody is told about nor an email about a build
    * that is still building.
    *
-   * A deployment that already failed is returned unchanged: the first reason
+   * A build that already failed is returned unchanged: the first reason
    * is the real one, and nothing is queued twice. Throws `NotFoundError` on a
    * missing id.
    */
-  failDeployment(id: string, input: { reason: string; notify: boolean }): Promise<Deployment>
+  failBuild(id: string, input: { reason: string; notify: boolean }): Promise<Build>
   /**
-   * Appends to a deployment's build log, bounded by `maxBytes`.
+   * Appends to a build's build log, bounded by `maxBytes`.
    *
-   * An APPEND rather than a read-modify-write through `updateDeployment`:
+   * An APPEND rather than a read-modify-write through `updateBuild`:
    * a build emits log chunks continuously for minutes, and having each
    * caller read the whole log, concatenate, and write it back is both
    * quadratic and a lost-update race between the runner's chunks and the
@@ -835,24 +831,24 @@ export interface StorageAdapter {
    * reading a log that simply stops mid-sentence with no indication that
    * the build kept going.
    */
-  appendDeploymentLog(id: string, chunk: string, maxBytes: number): Promise<void>
+  appendBuildLog(id: string, chunk: string, maxBytes: number): Promise<void>
 
   /**
-   * Flip every deployment still `"building"` to `"failed"`, appending
+   * Flip every build still `"building"` to `"failed"`, appending
    * `INTERRUPTED_BUILD_LOG_LINE` (`log-append.ts`) to each one's log and
-   * storing `INTERRUPTED_DEPLOYMENT_REASON`. Queues no email.
+   * storing `INTERRUPTED_BUILD_REASON`. Queues no email.
    * Returns the number of rows flipped.
    *
    * Called once at boot (`server/index.ts`), before the app starts serving.
    *
-   * The build queue (`server/build/build-queue.ts`) is in-process and holds
+   * The build queue (`server/builds/build-queue.ts`) is in-process and holds
    * no durable state of its own. A graceful shutdown gets one chance to mark
    * an in-flight build `"failed"` before the process exits
    * (`buildQueue.shutdown()`, wired to SIGINT/SIGTERM in `server/index.ts`)
    * — but a crash or a `SIGKILL` skips that entirely, and nothing else ever
    * moves a `"building"` row out of that status. Left alone, that row is a
    * spinner in the UI that can never resolve, and it trips
-   * `DELETE /projects/:id`'s still-building guard (fix wave 7, item 2)
+   * `DELETE /projects/:id`'s still-building guard
    * forever — the project becomes permanently undeletable, not just while a
    * build is actually running.
    */
@@ -909,8 +905,8 @@ export interface StorageAdapter {
    * NOTE: "global" here is per-*participant*, not per-person — participants
    * are per-project rows (a distinct id per `(project_id, email)` pair), so
    * this can't yet suppress mail for the same human in a DIFFERENT project.
-   * Don't surface it to users as "unsubscribe from everything" until Phase 3
-   * identity unification gives one id per person across projects; see
+   * Don't surface it to users as "unsubscribe from everything" until there is
+   * one id per person across projects; see
    * `unsubscribeConfirmationHtml` in `comments/mention-email.ts` for where
    * that copy boundary is enforced today.
    */
@@ -925,8 +921,8 @@ export interface StorageAdapter {
    *
    * Throws `ConflictError` when the email is already held by ANY existing
    * row (including a `removed` one — a removed person's address is still
-   * theirs, and a second row for it would recreate exactly the audit-S18
-   * ambiguity this constraint exists to prevent), or when a non-null
+   * theirs, and a second row for it would recreate exactly the
+   * two-rows-one-address ambiguity this constraint exists to prevent), or when a non-null
    * `(provider, providerUserId)` is already held.
    *
    * There is deliberately no upsert. `upsertUser` — which created an account
@@ -1010,7 +1006,7 @@ export interface StorageAdapter {
    * email and has never signed in, which is why a miss here is not "no such
    * person" and must be followed by a `getUserByEmail`.
    *
-   * Also serves the refused-sign-in revocation path (audit K08): a sign-in
+   * Also serves the refused-sign-in revocation path: a sign-in
    * blocked by `VIEWER_ALLOWED_EMAIL_DOMAINS` must be able to revoke that
    * account's existing sessions and tokens, and it cannot look the account
    * up by email — the email it was refused ON is not necessarily the one on
@@ -1024,7 +1020,7 @@ export interface StorageAdapter {
    * the membership invite flow to resolve an invited email to an account.
    *
    * REFUSES with `ConflictError` when more than one row holds that email
-   * rather than picking one (security audit S18). Before this, SQLite
+   * rather than picking one. Before this, SQLite
    * returned the LOWEST rowid — the earliest-created account — so an invite
    * to a reassigned corporate address granted a private project to the
    * previous holder, and the membership row (keyed on `userId`) survived any
@@ -1058,7 +1054,7 @@ export interface StorageAdapter {
 
   /**
    * The user's recorded installation set, or `null` if one has never been
-   * recorded (a user who last signed in before Phase 3c-1b, or whose
+   * recorded (a user whose last sign-in recorded none, or whose
    * capture failed). `null` and `{ installationIds: [] }` are deliberately
    * different: both grant nothing, but only the first means "we don't know,
    * sign in again".
@@ -1067,7 +1063,7 @@ export interface StorageAdapter {
 
   /**
    * Create a session with a random UUID `id`. The `expiresAt` is stored
-   * as-is; expiry policy lives in the caller (e.g., Task 2's `getCurrentUser`).
+   * as-is; expiry policy lives in the caller (e.g., `getCurrentUser`).
    */
   createSession(input: { userId: string; expiresAt: string }): Promise<Session>
 
@@ -1095,11 +1091,11 @@ export interface StorageAdapter {
    * Idempotent (zero sessions is not an error) — revocation must be safe to
    * double-fire, same rule `deleteSession` follows.
    *
-   * The revocation lever `deleteSession` could not provide (audit K09):
+   * The revocation lever `deleteSession` could not provide:
    * logout only ever deleted the session whose cookie was presented, so a
-   * session stolen from another browser, or one left live on a lost laptop,
+   * session stolen from another browser, or one left live on a lost local computer,
    * survived every action the user could take. Backs "sign out everywhere",
-   * the refused-sign-in revocation (K08), and the admin revocation route.
+   * the refused-sign-in revocation, and the admin revocation route.
    */
   deleteSessionsForUser(userId: string): Promise<number>
 
@@ -1176,7 +1172,7 @@ export interface StorageAdapter {
    * the `/auth/invite/<token>` link itself — without a caller having to
    * thread one through from a route that never looked one up. If more than
    * one pending invite somehow exists for an email (it shouldn't:
-   * `POST /instance/invites` refuses a second one while an unexpired,
+   * `POST /users/invites` refuses a second one while an unexpired,
    * unused invite is live), the most recently created wins.
    */
   getPendingInstanceInviteByEmail(email: string): Promise<InstanceInvite | null>
@@ -1301,16 +1297,14 @@ export interface StorageAdapter {
    * self-serve join) — that row names no account yet, so there is nothing
    * here for it to belong to.
    *
-   * The revocation lever `DELETE /instance/members/:userId` and
-   * `revokeStandingCredentials` (audit K08's refused-sign-in path,
-   * `auth/routes.ts`) were both missing until fix wave 8, item 2: without
+   * `DELETE /users/:userId` and `revokeStandingCredentials` (the
+   * refused-sign-in path, `auth/routes.ts`) both need it: without
    * it, an outstanding admin-issued sign-in link (a 24-hour credential,
-   * `POST /instance/members/:userId/signin-link`) or magic link survived a
+   * `POST /users/:userId/signin-link`) or magic link would survive a
    * removal untouched. `deleteSessionsForUser`/`deleteMachineTokensForUser`
-   * only killed what the account already had LIVE; a link waiting to be
-   * clicked was neither of those, and it kept working the moment the
-   * account was restored — the same account, the same token, the removal
-   * having done nothing to it at all.
+   * only kill what the account already has LIVE; a link waiting to be
+   * clicked is neither of those, and it would keep working the moment the
+   * account was restored.
    */
   deleteSignInTokensForUser(userId: string): Promise<number>
 
@@ -1328,15 +1322,14 @@ export interface StorageAdapter {
    * both, so a caller cannot revoke one kind while believing it revoked
    * both.
    *
-   * Fix wave 9, item 3, the email-linked sibling of the gap
-   * `deleteSignInTokensForUser` closed in fix wave 8: `deleteSignInTokensForUser`
+   * This is needed because `deleteSignInTokensForUser`
    * cannot reach an email-linked row by construction, since that row names
    * no account, only an address. An email-linked link can predate any
    * account at that address, or be a second one minted after an account
    * already exists, and — because redeeming it resolves by ADDRESS, not by
    * id — it goes on admitting into WHATEVER account currently holds that
    * address, including one created or restored after the link was minted.
-   * `DELETE /instance/members/:userId` and `revokeStandingCredentials`
+   * `DELETE /users/:userId` and `revokeStandingCredentials`
    * (`auth/routes.ts`) both call this alongside `deleteSignInTokensForUser`.
    */
   deleteSignInTokensForEmail(email: string): Promise<number>
@@ -1360,21 +1353,21 @@ export interface StorageAdapter {
   /** Set (create or replace) an instance setting's value. */
   setInstanceSetting(key: string, value: string): Promise<void>
 
-  createWorkingVersion(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<WorkingVersion>
-  getWorkingVersion(id: string): Promise<WorkingVersion | null>
+  createDraft(input: { id: string; projectId: string; userId: string; branch: string; repo: string | null }): Promise<Draft>
+  getDraft(id: string): Promise<Draft | null>
   /** Most recently changed first. */
-  listWorkingVersions(projectId: string): Promise<WorkingVersion[]>
+  listDrafts(projectId: string): Promise<Draft[]>
   /** Throws `NotFoundError` on an unknown id. */
-  updateWorkingVersion(id: string, patch: WorkingVersionPatch): Promise<WorkingVersion>
+  updateDraft(id: string, patch: DraftPatch): Promise<Draft>
   /**
    * Adds entries, the newest one last, and removes the ones with an id in
    * `gone`. An entry takes the place of an earlier one with its id, as the
    * newest. All of it is one change.
    */
-  saveWorkingVersionEntries(versionId: string, entries: WorkingVersionEntry[], gone: string[]): Promise<void>
+  saveDraftEntries(draftId: string, entries: DraftEntry[], gone: string[]): Promise<void>
   /** Newest first. */
-  listWorkingVersionEntries(versionId: string, limit: number): Promise<WorkingVersionEntry[]>
-  getWorkingVersionEntry(versionId: string, id: string): Promise<WorkingVersionEntry | null>
+  listDraftEntries(draftId: string, limit: number): Promise<DraftEntry[]>
+  getDraftEntry(draftId: string, id: string): Promise<DraftEntry | null>
 
   /** Release resources (db handles). Safe to call twice. */
   close(): Promise<void>

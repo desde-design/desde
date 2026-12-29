@@ -9,7 +9,7 @@
  *
  * **Format only — deliberately no behaviour.** Reconcile logic lives in the
  * Viewer's API, not here. The two surfaces are independently deployed
- * artifacts (an app on a laptop, a container on a server, updated on unrelated
+ * artifacts (an app on a computer, a container on a server, updated on unrelated
  * schedules), so shared source gives compile-time agreement inside a monorepo
  * checkout and nothing at all at runtime between Editor v1.2 and Viewer v1.9.
  * Since a wrong reconcile answer destroys comments, the decision is made by

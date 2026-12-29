@@ -3,8 +3,8 @@ import { branchFromLink, branchHref } from "../../server/branches/link"
 
 describe("a branch's link", () => {
   it("is the branch's name, with its slashes, and nobody's name", () => {
-    expect(branchHref("checkout", "main")).toBe("/project/checkout/main")
-    expect(branchHref("checkout", "feat/New card")).toBe("/project/checkout/feat/New%20card")
+    expect(branchHref("checkout", "main")).toBe("/projects/checkout/main")
+    expect(branchHref("checkout", "feat/New card")).toBe("/projects/checkout/feat/New%20card")
   })
 
   it.each(["main", "feat/New card", "功能", "100%", "a%20b", "what?#now", "v1.2"])("opens %s again", (branch) => {

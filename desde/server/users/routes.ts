@@ -17,7 +17,7 @@ import { normalizeEmailInput } from "../shared/validate-email"
 import type { InstanceInvite, InstanceRole, User, UserStatus } from "../shared/storage/types"
 
 /** The exact 409 body the last-admin guard uses on BOTH the demote and the
- * remove path. Not "an instance must keep…" — "instance" is our deployment
+ * remove path. Not "an instance must keep…" — "instance" is our server
  * jargon, not a word the admin clicking Remove used (Mo, 2026-08-31). */
 const LAST_ADMIN_ERROR = "There must be at least one admin."
 
@@ -88,13 +88,12 @@ function toMemberView(user: User): MemberView {
  * sign-in there is, so the operator row is a perfectly reachable admin and
  * counts like any other.
  *
- * **Fix wave 8, item 1: the exclusion only applies when another counted
- * admin exists.** GitHub can be configured mid-process (the runtime
+ * **The exclusion only applies when another counted admin exists.** GitHub can be configured mid-process (the runtime
  * Manifest flow), and that can happen while the operator is still the ONLY
- * admin the instance has. Excluding it unconditionally in that moment made
- * this function return 0 while the operator's own session was still the
- * only door in — which let the operator demote or remove itself, deleting
- * its own live session with `/auth/local` already disabled and no `role:
+ * admin the instance has. Excluding it unconditionally in that moment would
+ * make this function return 0 while the operator's own session is still the
+ * only door in — which would let the operator demote or remove itself,
+ * deleting its own live session with `/auth/local` already disabled and no `role:
  * "admin"` row left reachable (short of the separate `adminToken` bearer, if
  * one was configured). So the operator counts whenever it is the ONLY
  * active admin, and stops counting only once a real, OTHER admin exists to
@@ -111,7 +110,7 @@ async function countActiveAdmins(deps: Pick<AppDeps, "storage" | "github">): Pro
 
 /**
  * The last-admin guard's shared body, extracted from the two near-identical
- * copies it used to have on PATCH and DELETE `/instance/members/:userId`.
+ * copies it used to have on PATCH and DELETE `/users/:userId`.
  * Each route still decides FOR ITSELF whether an action even touches admin
  * status (PATCH only cares about a real demotion away from `"admin"`; DELETE
  * cares about any active admin being removed at all) — only the "would this
@@ -124,7 +123,7 @@ async function countActiveAdmins(deps: Pick<AppDeps, "storage" | "github">): Pro
  * boundary with no transaction or row lock around the pair. Two concurrent
  * demote/remove requests against the last two admins can both observe "2
  * active admins" and both proceed, landing the instance at zero. Left open
- * because the viewer is a single-process self-host deployment (there is no
+ * because the viewer is a single-process self-host server (there is no
  * fleet of concurrent admin-panel writers to race against in practice), and
  * because recovery does not depend on any admin ROW surviving anyway: the
  * `adminToken` bearer and the local-operator boot path both grant admin
@@ -145,19 +144,18 @@ async function refuseIfLastActiveAdmin(
  * all. Mirrors `countActiveAdmins`'s own conditions exactly, because the
  * guard's whole point is to protect THAT count from hitting zero.
  *
- * Fix wave 7, item 1: both call sites used to run the guard for any active
- * admin target, full stop — including a target `countActiveAdmins` was
- * ALREADY excluding. Once GitHub sign-in is configured, the local-operator
+ * Running the guard for any active admin target, full stop, would include a
+ * target `countActiveAdmins` is ALREADY excluding. Once GitHub sign-in is configured, the local-operator
  * row stops counting (see that function's doc comment), but removing or
- * demoting the operator itself still tripped the floor: the guard read
- * "count is 1" and refused, even though that 1 was the OTHER admin and would
+ * demoting the operator itself would still trip the floor: the guard reads
+ * "count is 1" and refuses, even though that 1 is the OTHER admin and would
  * stay 1 either way. Skipping the guard entirely for an uncounted target is
  * what closes that — a target that can never move the count can never be
  * "the last admin."
  *
- * Async as of fix wave 8, item 1: `countActiveAdmins` no longer excludes the
- * operator unconditionally — it stops counting only once another active
- * admin exists — so this can no longer answer from `target` and
+ * Async because `countActiveAdmins` does not exclude the operator
+ * unconditionally — it stops counting only once another active admin
+ * exists — so this cannot answer from `target` and
  * `deps.github` alone. It reads `storage.listUsers()` itself to ask the
  * same question. That is a second full read alongside `refuseIfLastActiveAdmin`'s
  * (via `countActiveAdmins`), which is the same TOCTOU-tolerant trade-off
@@ -184,15 +182,15 @@ async function isCountedActiveAdmin(
 // Invites
 // ---------------------------------------------------------------------------
 
-/** The 409 body when an invite targets an email that already has an ACTIVE account (I1). */
+/** The 409 body when an invite targets an email that already has an ACTIVE account. */
 const ACTIVE_MEMBER_INVITE_ERROR =
   "That address already belongs to a member. Mint a sign-in link instead."
 
-/** The 409 body when an invite targets an email that belongs to a REMOVED account (I1). */
+/** The 409 body when an invite targets an email that belongs to a REMOVED account. */
 const REMOVED_MEMBER_INVITE_ERROR = "That address belongs to a removed member. Restore them instead."
 
 /**
- * I1: refuses to hand out an invite (new or regenerated) for an email that
+ * Refuses to hand out an invite (new or regenerated) for an email that
  * already has an account here — the invite would never do anything useful.
  *
  * `admitSignIn` rung 1 (an existing account) runs BEFORE rung 2 (an invite),
@@ -258,10 +256,9 @@ function toInviteView(invite: InstanceInvite, nowIso: string): InviteView {
 }
 
 /*
- * `inviteAcceptUrl` and `signInUrl` live in `./auth-urls.ts`. They moved there
- * when Task 14 added a second one-time-token family that is minted from BOTH
- * routers, so a helper local to this file would have become two copies of one
- * construction. See that file's comment for the 404-in-the-browser bug the
+ * `inviteAcceptUrl` and `signInUrl` live in `../auth/urls.ts`, because a
+ * one-time-token family is minted from BOTH routers, and a helper local to
+ * this file would become two copies of one construction. See that file's comment for the 404-in-the-browser bug the
  * single-constant rule exists to prevent.
  */
 
@@ -344,9 +341,9 @@ export function createUserHandlers(deps: AppDeps) {
     const updated = await deps.storage.updateUserRole(userId, role)
     // Only a demotion away from admin narrows what may be read (an admin
     // reads every project, roster or not), and a loopback listener is a
-    // credential that outlives any one reader's stream (codex round 46).
+    // credential that outlives any one reader's stream.
     // Any other change, a same-role save included, revokes nobody and must
-    // not spend a slot of a fixed range for every open review (round 47).
+    // not spend a slot of a fixed range for every open review.
     if (target.role === "admin" && role !== "admin") await rotateAllListeners(deps)
     res.json(toMemberView(updated))
   }
@@ -374,22 +371,21 @@ export function createUserHandlers(deps: AppDeps) {
     const wasActive = target.status !== "removed"
     await deps.storage.setUserStatus(userId, "removed")
     // The removed member may still hold a loopback origin, which no status
-    // check guards (codex round 46). Rotated HERE, right after the status
+    // check guards. Rotated HERE, right after the status
     // write and before the credential sweep below can answer an error and
-    // return (codex round 47); only on the active-to-removed transition, so
+    // return; only on the active-to-removed transition, so
     // a repeat DELETE spends nothing.
     if (wasActive) await rotateAllListeners(deps)
     // Kills the account's standing credentials IMMEDIATELY — a soft delete
     // that left live sessions/tokens running would remove someone from the
-    // members list while their browser (or CI token) kept working. Fix wave
-    // 10, item 3: the four kinds (sessions, machine tokens, and both
+    // members list while their browser (or CI token) kept working. The four
+    // kinds (sessions, machine tokens, and both
     // sign-in-link flavors — see `revokeAllCredentials`'s own doc comment)
-    // now run independently via `Promise.allSettled` rather than as a
-    // sequential await chain. A sequential chain that threw partway used to
+    // run independently via `Promise.allSettled` rather than as a
+    // sequential await chain. A sequential chain that threw partway would
     // leave whatever came AFTER the throw un-revoked — e.g. a machine-token
-    // deletion failure meant the two sign-in-token deletions never even
-    // ran — while the response still reported success on an account that
-    // was not actually fully locked out.
+    // deletion failure would mean the two sign-in-token deletions never even
+    // ran — on an account that is not actually fully locked out.
     const revocation = await revokeAllCredentials(deps.storage, target)
     if (!revocation.ok) {
       for (const failure of revocation.failures) {
@@ -421,9 +417,8 @@ export function createUserHandlers(deps: AppDeps) {
       res.status(404).json({ error: "User not found" })
       return
     }
-    // Fix wave 11, item 3: restore is a no-op for an already-ACTIVE account,
-    // and it MUST NOT sweep. The sweep-before-activate below (fix wave 10,
-    // item 3) irreversibly deletes the account's PATs and sessions — correct
+    // Restore is a no-op for an already-ACTIVE account,
+    // and it MUST NOT sweep. The sweep-before-activate below irreversibly deletes the account's PATs and sessions — correct
     // when bringing a genuinely `removed` account back, but a silent
     // credential wipe of a live member if it ran on one that is already
     // active. That happens on a direct call, or on a stale members list
@@ -436,7 +431,7 @@ export function createUserHandlers(deps: AppDeps) {
       res.json(toMemberView(target))
       return
     }
-    // Fix wave 10, item 3: sweep credentials again BEFORE reactivating, and
+    // Sweep credentials again BEFORE reactivating, and
     // refuse to activate if the sweep itself fails. This is insurance
     // against a PRIOR removal (the route above) that partially failed —
     // without this, restoring that account would reactivate it while it
@@ -460,13 +455,12 @@ export function createUserHandlers(deps: AppDeps) {
   }
 
   /**
-   * `POST /instance/members/:userId/signin-link` — mint a one-time sign-in
-   * link for an existing member, and hand the plaintext back to the admin
-   * (viewer-membership Task 14).
+   * `POST /users/:userId/signin-link` — mint a one-time sign-in
+   * link for an existing member, and hand the plaintext back to the admin.
    *
    * **This is the zero-SMTP re-authentication path, and that is its whole
    * point.** `POST /auth/magic-link` 409s on a viewer that cannot send mail,
-   * and a deployment without a GitHub App has no other door either — so
+   * and a server without a GitHub App has no other door either — so
    * without this route an instance with neither GitHub nor SMTP has exactly
    * one way in (the boot-printed local-operator token, which dies the moment a
    * GitHub provider appears). Here the admin is the delivery channel: they
@@ -533,12 +527,12 @@ export function createUserHandlers(deps: AppDeps) {
     if (!ctx) return
 
     const { email: rawEmail, role } = (req.body ?? {}) as Record<string, unknown>
-    // X5: `normalizeEmailInput` — trims, refuses whitespace/control
-    // characters, runs the shape check, lowercases. Was previously
-    // `isValidEmail(rawEmail)` on the RAW value, trimmed only afterward: a
-    // caller could satisfy validation with surrounding whitespace that then
-    // silently vanished before the value was stored, and an interior
-    // control character was never rejected at all.
+    // `normalizeEmailInput` — trims, refuses whitespace/control
+    // characters, runs the shape check, lowercases. Calling
+    // `isValidEmail(rawEmail)` on the RAW value and trimming only afterward
+    // would let a caller satisfy validation with surrounding whitespace that
+    // then silently vanishes before the value is stored, and would never
+    // reject an interior control character.
     const email = normalizeEmailInput(rawEmail)
     if (email === null) {
       res.status(400).json({ error: "email is invalid" })
@@ -563,7 +557,7 @@ export function createUserHandlers(deps: AppDeps) {
     // Worst case is two live invites for one address — both work, and
     // `admitSignIn`'s invite rung claims whichever is clicked first, leaving
     // the other to fail its own (harmless, already-claimed) claim attempt.
-    // Not worth closing on a single-process self-host deployment with an
+    // Not worth closing on a single-process self-host server with an
     // admin operator, not a customer-facing race with concurrent adversaries.
     const existingActive = (await deps.storage.listInstanceInvites()).find(
       (i) => i.email === email && i.usedAt === null && i.revokedAt === null && i.expiresAt > nowIso,
@@ -589,7 +583,7 @@ export function createUserHandlers(deps: AppDeps) {
     })
 
     // The ONLY point in this token's lifecycle where the plaintext is ever
-    // sent anywhere — same discipline as `auth/token-routes.ts`'s `POST /tokens`.
+    // sent anywhere — same discipline as `auth/token-routes.ts`'s `POST /auth/tokens`.
     const url = inviteAcceptUrl(deps, req, gen.token)
     const emailed = await sendInviteEmail(deps, invite, url)
     res.status(201).json({ invite: toInviteView(invite, nowIso), url, emailed })
@@ -614,7 +608,7 @@ export function createUserHandlers(deps: AppDeps) {
       return
     }
 
-    // I1: the same guard `POST /instance/invites` applies at creation time —
+    // The same guard `POST /users/invites` applies at creation time —
     // an invite whose email has since gained an account (the person signed
     // up some OTHER way while this invite sat unused) must not be handed a
     // fresh 7-day token either.

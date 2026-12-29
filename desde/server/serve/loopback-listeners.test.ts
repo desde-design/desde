@@ -1,5 +1,5 @@
 /**
- * Per-deployment loopback listeners.
+ * Per-build loopback listeners.
  *
  * These tests open REAL `http.Server`s on port 0 and drive them with
  * `node:http`, not supertest. Two reasons, both deliberate:
@@ -46,19 +46,19 @@ const BRIDGE = "console.log('bridge')"
 const BRIDGE_VERSION = "test-version"
 const SHELL_ORIGIN = "http://localhost:3100"
 
-/** deploymentId → relPath → bytes. */
+/** buildId → relPath → bytes. */
 type Files = Record<string, Record<string, string>>
 
 function assetsFor(files: Files): AssetStore {
   return {
     async put() {},
-    async get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
-      const body = files[deploymentId]?.[relPath]
+    async get(buildId: string, relPath: string): Promise<StoredAsset | null> {
+      const body = files[buildId]?.[relPath]
       return body === undefined
         ? null
         : { body: Buffer.from(body), contentType: contentTypeFor(relPath) }
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 }
 
@@ -137,7 +137,7 @@ function makeRegistry(
     idleMs?: number
     /**
      * A pre-seeded storage. Every other test here serves from the asset store
-     * and never needs a deployment ROW; a `serve: "server"` deployment is the
+     * and never needs a build ROW; a `serve: "server"` build is the
      * one shape the router reads out of storage, so that test seeds its own.
      */
     storage?: InMemoryStorage
@@ -171,7 +171,7 @@ function makeRegistry(
 
 const V4 = { bindHost: "127.0.0.1", shellOrigin: SHELL_ORIGIN } as const
 
-function deployment(id: string, slug = "acme") {
+function build(id: string, slug = "acme") {
   return { id, slug, projectId: `project-${id}`, serve: "static" as const }
 }
 
@@ -184,7 +184,7 @@ describe("createLoopbackListenerRegistry", () => {
         socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n")
       },
     })
-    const { origin } = await registry.ensure(deployment("d1"), { bindHost: "127.0.0.1", shellOrigin: "http://localhost:3100" })
+    const { origin } = await registry.ensure(build("d1"), { bindHost: "127.0.0.1", shellOrigin: "http://localhost:3100" })
     const { hostname, port, host } = new URL(origin)
     const upgrade = (asHost: string) =>
       new Promise<string>((done) => {
@@ -218,7 +218,7 @@ describe("createLoopbackListenerRegistry", () => {
       expect(bindHost).toBe("127.0.0.1")
 
       const registry = makeRegistry({ d1: {} })
-      const listener = await registry.ensure(deployment("d1"), {
+      const listener = await registry.ensure(build("d1"), {
         bindHost,
         shellOrigin: "http://localhost:3100",
       })
@@ -234,7 +234,7 @@ describe("createLoopbackListenerRegistry", () => {
       const registry = makeRegistry({ d1: {} })
       let listener
       try {
-        listener = await registry.ensure(deployment("d1"), {
+        listener = await registry.ensure(build("d1"), {
           bindHost,
           shellOrigin: "http://127.0.0.1:3100",
         })
@@ -282,11 +282,11 @@ describe("createLoopbackListenerRegistry", () => {
         { d1: { "index.html": "<html><body>range</body></html>" } },
         { portRange: { from: free, to: free + 3 }, bindAllInterfaces: true },
       )
-      const listener = await registry.ensure(deployment("d1"), {
+      const listener = await registry.ensure(build("d1"), {
         bindHost,
         shellOrigin: "http://127.0.0.1:3100",
       })
-      // A host of the deployment's own under `.localhost` (codex round 51),
+      // A host of the build's own under `.localhost` (codex round 51),
       // which Chrome and Firefox resolve to loopback without DNS.
       // With a random label per open (codex round 62), so a rotation retires
       // the name along with the port.
@@ -310,7 +310,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("refuses a localhost bind host when no range is configured", async () => {
       const registry = makeRegistry({ d1: {} })
       await expect(
-        registry.ensure(deployment("d1"), {
+        registry.ensure(build("d1"), {
           bindHost: "localhost",
           shellOrigin: "http://127.0.0.1:3100",
         }),
@@ -321,10 +321,10 @@ describe("createLoopbackListenerRegistry", () => {
   /**
    * Codex round 41. A fixed range brings the same port back around, and a
    * browser origin outlives the listener that answered on it: a document of
-   * the previous deployment still open in a tab is same-origin with the
+   * the previous build still open in a tab is same-origin with the
    * next one, and everything it stored is inherited. Ports are handed out
-   * least-recently-released first, a deployment gets its own previous
-   * origin back, and an origin that changes deployment clears what the last
+   * least-recently-released first, a build gets its own previous
+   * origin back, and an origin that changes build clears what the last
    * one left on its first document load.
    */
   describe("port rotation and recycled origins (fixed range)", () => {
@@ -356,16 +356,16 @@ describe("createLoopbackListenerRegistry", () => {
 
     /**
      * Codex round 51. Ports come back around; origins must not. A document
-     * of deployment A still open in a tab is not same-origin with deployment
+     * of build A still open in a tab is not same-origin with build
      * B on the port A had, so A's running script cannot reach B.
      */
-    it("gives every deployment a host of its own on a shared port, so a recycled port is never a recycled origin", async () => {
+    it("gives every build a host of its own on a shared port, so a recycled port is never a recycled origin", async () => {
       const range = await freeRange(1)
       const registry = makeRegistry({ d1: {}, d2: {} }, { portRange: range, bindAllInterfaces: true })
       const target = { bindHost: "localhost" as const, shellOrigin: "http://127.0.0.1:3100" }
-      const a = await registry.ensure(deployment("d1"), target)
+      const a = await registry.ensure(build("d1"), target)
       await a.close()
-      const b = await registry.ensure(deployment("d2"), target)
+      const b = await registry.ensure(build("d2"), target)
       expect(b.port).toBe(a.port)
       expect(b.origin).not.toBe(a.origin)
       expect(a.host).toMatch(/^d1-[0-9a-f]{12}\.localhost$/)
@@ -378,24 +378,24 @@ describe("createLoopbackListenerRegistry", () => {
     it("hands out the least recently released port, never-used ports first", async () => {
       const range = await freeRange(3)
       const registry = makeRegistry({ d1: {}, d2: {}, d3: {}, d4: {} }, { portRange: range, bindAllInterfaces: false })
-      const a = await registry.ensure(deployment("d1"), V4)
+      const a = await registry.ensure(build("d1"), V4)
       expect(a.port).toBe(range.from)
       await a.close()
       // The port A just gave back is the LAST choice while unused ones remain.
-      const b = await registry.ensure(deployment("d2"), V4)
+      const b = await registry.ensure(build("d2"), V4)
       expect(b.port).toBe(range.from + 1)
-      const c = await registry.ensure(deployment("d3"), V4)
+      const c = await registry.ensure(build("d3"), V4)
       expect(c.port).toBe(range.from + 2)
-      const d = await registry.ensure(deployment("d4"), V4)
+      const d = await registry.ensure(build("d4"), V4)
       expect(d.port).toBe(range.from)
     })
 
-    it("gives a reopened deployment a fresh host, and its old name answers nothing (codex round 62)", async () => {
+    it("gives a reopened build a fresh host, and its old name answers nothing (codex round 62)", async () => {
       const range = await freeRange(1)
       const registry = makeRegistry({ d1: {}, d2: {} }, { portRange: range, bindAllInterfaces: false })
-      const first = await registry.ensure(deployment("d1"), V4)
+      const first = await registry.ensure(build("d1"), V4)
       await first.close()
-      const again = await registry.ensure(deployment("d1"), V4)
+      const again = await registry.ensure(build("d1"), V4)
       expect(again.port).toBe(first.port)
       expect(again.host).not.toBe(first.host)
       // The old name answers nothing on the port it had.
@@ -419,15 +419,15 @@ describe("createLoopbackListenerRegistry", () => {
         { d1: { "index.html": "<html></html>" }, d2: { "index.html": "<html></html>" } },
         { portRange: range, bindAllInterfaces: false },
       )
-      const a = await registry.ensure(deployment("d1"), V4)
+      const a = await registry.ensure(build("d1"), V4)
       const first = await documentGet(a, { "Sec-Fetch-Dest": "iframe" })
       expect(first.status).toBe(200)
       expect(first.headers["clear-site-data"]).toBeUndefined()
       await a.close()
 
-      // A genuinely recycled port (same port, a different deployment) must
+      // A genuinely recycled port (same port, a different build) must
       // not carry it either: the header hangs that navigation just the same.
-      const b = await registry.ensure(deployment("d2"), V4)
+      const b = await registry.ensure(build("d2"), V4)
       expect(b.port).toBe(a.port)
       const document = await documentGet(b, { "Sec-Fetch-Dest": "iframe" })
       expect(document.status).toBe(200)
@@ -436,7 +436,7 @@ describe("createLoopbackListenerRegistry", () => {
 
     it("never sends Clear-Site-Data on an ephemeral-port document either", async () => {
       const registry = makeRegistry({ d1: { "index.html": "<html></html>" } })
-      const a = await registry.ensure(deployment("d1"), V4)
+      const a = await registry.ensure(build("d1"), V4)
       const first = await documentGet(a, { "Sec-Fetch-Dest": "iframe" })
       expect(first.status).toBe(200)
       expect(first.headers["clear-site-data"]).toBeUndefined()
@@ -444,15 +444,15 @@ describe("createLoopbackListenerRegistry", () => {
 
     /**
      * Codex round 45. The rotation exists because a revoked reader still
-     * knows the old origin; ranking it first for the same deployment gave it
+     * knows the old origin; ranking it first for the same build gave it
      * straight back on the next authorized open.
      */
     it("retires the name along with the port on a rotation, so a scan of the range with the old host finds nothing", async () => {
       const range = await freeRange(2)
       const registry = makeRegistry({ d1: {}, d2: {} }, { portRange: range, bindAllInterfaces: false })
-      const first = await registry.ensure(deployment("d1"), V4)
-      await registry.rotateForDeployment("d1")
-      const second = await registry.ensure(deployment("d1"), V4)
+      const first = await registry.ensure(build("d1"), V4)
+      await registry.rotateForBuild("d1")
+      const second = await registry.ensure(build("d1"), V4)
       expect(second.host).not.toBe(first.host)
       // A revoked reader knows the old host and the whole range (codex
       // round 62): every port answers 400 to that name, the live one included.
@@ -462,15 +462,15 @@ describe("createLoopbackListenerRegistry", () => {
         )
         expect([0, 400]).toContain(probe.status)
       }
-      // Another deployment is unaffected.
-      const other = await registry.ensure(deployment("d2"), V4)
+      // Another build is unaffected.
+      const other = await registry.ensure(build("d2"), V4)
       expect(registry.hasOrigin(other.origin)).toBe(true)
     })
 
     it("rotateForProject retires only that project's listeners; rotateAll every one; hasOrigin says which answer (codex round 46)", async () => {
       const registry = makeRegistry({ d1: {}, d2: {}, d3: {} })
-      const a = await registry.ensure(deployment("d1"), V4)
-      const b = await registry.ensure(deployment("d2"), V4)
+      const a = await registry.ensure(build("d1"), V4)
+      const b = await registry.ensure(build("d2"), V4)
       const c = await registry.ensure({ id: "d3", slug: "other", projectId: "project-d1", serve: "static" }, V4)
       expect(registry.hasOrigin(a.origin)).toBe(true)
       await registry.rotateForProject("project-d1")
@@ -479,27 +479,27 @@ describe("createLoopbackListenerRegistry", () => {
       expect(registry.hasOrigin(b.origin)).toBe(true)
       await registry.rotateAll()
       expect(registry.hasOrigin(b.origin)).toBe(false)
-      // A retired origin stays retired for its deployment after rotateAll too.
-      const again = await registry.ensure(deployment("d2"), V4)
+      // A retired origin stays retired for its build after rotateAll too.
+      const again = await registry.ensure(build("d2"), V4)
       expect(again.origin).not.toBe(b.origin)
     })
 
     it("rotateOrigin retires exactly that origin, and nothing when it no longer answers (codex round 47)", async () => {
       const registry = makeRegistry({ d1: {} })
-      const first = await registry.ensure(deployment("d1"), V4)
-      await registry.rotateForDeployment("d1")
-      const replacement = await registry.ensure(deployment("d1"), V4)
+      const first = await registry.ensure(build("d1"), V4)
+      await registry.rotateForBuild("d1")
+      const replacement = await registry.ensure(build("d1"), V4)
       // The old origin is long gone: retiring it again must not touch the replacement.
       await registry.rotateOrigin(first.origin)
       expect(registry.hasOrigin(replacement.origin)).toBe(true)
       await registry.rotateOrigin(replacement.origin)
       expect(registry.hasOrigin(replacement.origin)).toBe(false)
-      const third = await registry.ensure(deployment("d1"), V4)
+      const third = await registry.ensure(build("d1"), V4)
       expect(third.origin).not.toBe(replacement.origin)
     })
 
     /**
-     * Codex round 50. A root-scoped service worker a previous deployment
+     * Codex round 50. A root-scoped service worker a previous build
      * registered answers a navigation to a recycled port from its own cache
      * before the listener is asked, so nothing sent from here can clear it.
      * The worker's SCRIPT fetch bypasses the worker and carries this header:
@@ -508,7 +508,7 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("answers 404 to a service worker script fetch, and serves the same file to anything else", async () => {
       const registry = makeRegistry({ d1: { "sw.js": "self.addEventListener('fetch', () => {})" } })
-      const a = await registry.ensure(deployment("d1"), V4)
+      const a = await registry.ensure(build("d1"), V4)
       const asWorker = await httpCall({
         host: "127.0.0.1",
         port: a.port,
@@ -521,43 +521,43 @@ describe("createLoopbackListenerRegistry", () => {
       expect(asScript.status).toBe(200)
     })
 
-    it("rotateForDeployment closes the deployment's listeners and lets a fresh one open", async () => {
+    it("rotateForBuild closes the build's listeners and lets a fresh one open", async () => {
       const registry = makeRegistry({ d1: {} })
-      const first = await registry.ensure(deployment("d1"), V4)
-      await registry.rotateForDeployment("d1")
+      const first = await registry.ensure(build("d1"), V4)
+      await registry.rotateForBuild("d1")
       await expect(documentGet(first, {})).rejects.toBeTruthy()
-      const again = await registry.ensure(deployment("d1"), V4)
+      const again = await registry.ensure(build("d1"), V4)
       expect(again).not.toBe(first)
       expect((await documentGet(again, {})).status).toBe(404)
     })
   })
 
   describe("identity and keying", () => {
-    it("returns the same listener for the same deployment and shell origin", async () => {
+    it("returns the same listener for the same build and shell origin", async () => {
       const registry = makeRegistry({ d1: { "index.html": "<html></html>" } })
-      const first = await registry.ensure(deployment("d1"), V4)
-      const second = await registry.ensure(deployment("d1"), V4)
+      const first = await registry.ensure(build("d1"), V4)
+      const second = await registry.ensure(build("d1"), V4)
       expect(second.port).toBe(first.port)
       expect(second).toBe(first)
     })
 
-    it("gives two deployments two ports", async () => {
+    it("gives two builds two ports", async () => {
       const registry = makeRegistry({ d1: {}, d2: {} })
-      const one = await registry.ensure(deployment("d1"), V4)
-      const two = await registry.ensure(deployment("d2"), V4)
+      const one = await registry.ensure(build("d1"), V4)
+      const two = await registry.ensure(build("d2"), V4)
       expect(one.port).not.toBe(two.port)
     })
 
     /**
-     * The registry key is (deploymentId, shellOrigin), not deploymentId
+     * The registry key is (buildId, shellOrigin), not buildId
      * alone. Each listener's `frame-ancestors` and `data-shell-origin` are
      * fixed at construction, so a second shell spelling needs its own
      * listener rather than one whose CSP names the wrong shell.
      */
-    it("gives one deployment two listeners for two shell origins", async () => {
+    it("gives one build two listeners for two shell origins", async () => {
       const registry = makeRegistry({ d1: {} })
-      const forLocalhost = await registry.ensure(deployment("d1"), V4)
-      const forV6Shell = await registry.ensure(deployment("d1"), {
+      const forLocalhost = await registry.ensure(build("d1"), V4)
+      const forV6Shell = await registry.ensure(build("d1"), {
         bindHost: "127.0.0.1",
         shellOrigin: "http://[::1]:3100",
       })
@@ -567,8 +567,8 @@ describe("createLoopbackListenerRegistry", () => {
     it("serves the same in-flight open to concurrent callers", async () => {
       const registry = makeRegistry({ d1: {} })
       const [a, b] = await Promise.all([
-        registry.ensure(deployment("d1"), V4),
-        registry.ensure(deployment("d1"), V4),
+        registry.ensure(build("d1"), V4),
+        registry.ensure(build("d1"), V4),
       ])
       expect(a).toBe(b)
     })
@@ -576,7 +576,7 @@ describe("createLoopbackListenerRegistry", () => {
     /**
      * Codex round 24. A delete closed the listeners it could see; an open
      * still in flight finished afterwards and inserted one nothing would ever
-     * close, serving the deleted deployment to anyone who knew the port.
+     * close, serving the deleted build to anyone who knew the port.
      */
     it("touchOrigin keeps exactly the listener whose origin it names (codex round 27)", async () => {
       let clock = 1_000
@@ -584,8 +584,8 @@ describe("createLoopbackListenerRegistry", () => {
         { d1: { "index.html": "<html></html>" }, d2: { "index.html": "<html></html>" } },
         { now: () => clock },
       )
-      const one = await registry.ensure(deployment("d1"), V4)
-      const two = await registry.ensure(deployment("d2"), V4)
+      const one = await registry.ensure(build("d1"), V4)
+      const two = await registry.ensure(build("d2"), V4)
       clock += 25_000
       registry.touchOrigin(two.origin)
       clock += 10_000
@@ -597,10 +597,10 @@ describe("createLoopbackListenerRegistry", () => {
       expect((await httpCall({ host: "127.0.0.1", port: two.port, path: "/" })).status).toBe(200)
     })
 
-    it("closeForDeployment waits for an open in flight, closes it, and refuses the deployment from then on", async () => {
+    it("closeForBuild waits for an open in flight, closes it, and refuses the build from then on", async () => {
       const registry = makeRegistry({ d1: { "index.html": "<html></html>" } })
-      const pending = registry.ensure(deployment("d1"), V4)
-      await registry.closeForDeployment("d1")
+      const pending = registry.ensure(build("d1"), V4)
+      await registry.closeForBuild("d1")
       const settled = await pending.then(
         (listener) => ({ port: listener.port }),
         () => null,
@@ -610,14 +610,14 @@ describe("createLoopbackListenerRegistry", () => {
           httpCall({ host: "127.0.0.1", port: settled.port, path: "/" }),
         ).rejects.toMatchObject({ code: "ECONNREFUSED" })
       }
-      await expect(registry.ensure(deployment("d1"), V4)).rejects.toThrow(/deleted/)
+      await expect(registry.ensure(build("d1"), V4)).rejects.toThrow(/deleted/)
     })
   })
 
   describe("the bind", () => {
     it("binds 127.0.0.1 only, never 0.0.0.0", async () => {
       const registry = makeRegistry({ d1: {} })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       expect(listener.boundAddress).toBe("127.0.0.1")
       expect(listener.host).toBe("127.0.0.1")
       expect(listener.origin).toBe(`http://127.0.0.1:${listener.port}`)
@@ -635,7 +635,7 @@ describe("createLoopbackListenerRegistry", () => {
       const registry = makeRegistry({ d1: { "index.html": "<html><body>v6</body></html>" } })
       let listener
       try {
-        listener = await registry.ensure(deployment("d1"), {
+        listener = await registry.ensure(build("d1"), {
           bindHost: "::1",
           shellOrigin: SHELL_ORIGIN,
         })
@@ -667,7 +667,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("refuses a bind host that is the shell's own hostname", async () => {
       const registry = makeRegistry({ d1: {} })
       await expect(
-        registry.ensure(deployment("d1"), {
+        registry.ensure(build("d1"), {
           bindHost: "127.0.0.1",
           shellOrigin: "http://127.0.0.1:3100",
         }),
@@ -681,16 +681,16 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("refuses a second bind host for a key it already has", async () => {
       const registry = makeRegistry({ d1: {} })
-      await registry.ensure(deployment("d1"), V4)
+      await registry.ensure(build("d1"), V4)
       await expect(
-        registry.ensure(deployment("d1"), { bindHost: "::1", shellOrigin: SHELL_ORIGIN }),
+        registry.ensure(build("d1"), { bindHost: "::1", shellOrigin: SHELL_ORIGIN }),
       ).rejects.toThrow(/already bound/i)
     })
 
     it("refuses an https shell origin", async () => {
       const registry = makeRegistry({ d1: {} })
       await expect(
-        registry.ensure(deployment("d1"), {
+        registry.ensure(build("d1"), {
           bindHost: "127.0.0.1",
           shellOrigin: "https://viewer.example.com",
         }),
@@ -807,7 +807,7 @@ describe("createLoopbackListenerRegistry", () => {
         // The origin the browser is told to use is unchanged: the loopback
         // spelling paired with the shell, never the bind address.
         // The socket is on every interface; the host the browser uses is the
-        // deployment's own name (codex rounds 51 and 52).
+        // build's own name (codex rounds 51 and 52).
         expect(listener.host).toMatch(/^dep-1-[0-9a-f]{12}\.localhost$/)
         expect(listener.origin).toBe(`http://${listener.host}:${listener.port}`)
       } finally {
@@ -818,7 +818,7 @@ describe("createLoopbackListenerRegistry", () => {
     /**
      * Codex round 2, item 1. Before `bindAllInterfaces` existed, ANY
      * configured port range widened the bind to `0.0.0.0` — but an operator
-     * can set `VIEWER_LOOPBACK_PORT_RANGE` on a laptop that is not a
+     * can set `VIEWER_LOOPBACK_PORT_RANGE` on a computer that is not a
      * container, and Docker's port-forwarding NAT is the only reason the
      * container case needs a wildcard bind at all. With `bindAllInterfaces:
      * false`, an explicit range binds the loopback host exactly like the
@@ -846,8 +846,8 @@ describe("createLoopbackListenerRegistry", () => {
           { bindHost: "127.0.0.1", shellOrigin: "http://localhost:3100" },
         )
         expect(listener.boundAddress).toBe("127.0.0.1")
-        // A host of the deployment's own: a fixed range recycles ports on a
-        // laptop as much as in a container (codex round 52).
+        // A host of the build's own: a fixed range recycles ports on a
+        // local computer as much as in a container (codex round 52).
         expect(listener.host).toMatch(/^dep-1-[0-9a-f]{12}\.localhost$/)
         expect(listener.origin).toBe(`http://${listener.host}:${listener.port}`)
       } finally {
@@ -874,9 +874,9 @@ describe("createLoopbackListenerRegistry", () => {
   describe("what a listener serves", () => {
     const html = "<html><head></head><body><h1>one</h1></body></html>"
 
-    it("serves the pinned deployment's index.html at /", async () => {
+    it("serves the pinned build's index.html at /", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: listener.port, path: "/" })
 
       expect(res.status).toBe(200)
@@ -887,7 +887,7 @@ describe("createLoopbackListenerRegistry", () => {
     /** The rewrite always yields a trailing slash, so the bare-slug 301 never fires. */
     it("never answers / with the bare-slug 301", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: listener.port, path: "/" })
       expect(res.status).not.toBe(301)
       expect(res.headers.location).toBeUndefined()
@@ -895,7 +895,7 @@ describe("createLoopbackListenerRegistry", () => {
 
     it("injects the bridge with this listener's shell origin and the root bridge path", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: listener.port, path: "/" })
 
       expect(res.body).toContain(`data-shell-origin="${SHELL_ORIGIN}"`)
@@ -905,7 +905,7 @@ describe("createLoopbackListenerRegistry", () => {
 
     it("serves the bridge bundle at the origin root", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -917,7 +917,7 @@ describe("createLoopbackListenerRegistry", () => {
 
     it("carries the isolated-origin CSP on the HTML", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: listener.port, path: "/" })
 
       const csp = res.headers["content-security-policy"]
@@ -939,7 +939,7 @@ describe("createLoopbackListenerRegistry", () => {
       const registry = makeRegistry({
         d1: { "index.html": html, "assets/app.css": "body{}", "assets/app.js": "export const a=1" },
       })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       for (const path of [
         "/",
         "/assets/app.css",
@@ -956,7 +956,7 @@ describe("createLoopbackListenerRegistry", () => {
       const registry = makeRegistry({
         d1: { "index.html": html, "assets/app.css": "body{color:red}" },
       })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -969,7 +969,7 @@ describe("createLoopbackListenerRegistry", () => {
     })
 
     /**
-     * A `serve: "server"` deployment, through a REAL listener socket.
+     * A `serve: "server"` build, through a REAL listener socket.
      *
      * The router's own suite drives the fork with the rewritten `/p/{slug}/…`
      * form. This is the shape that actually ships, and it is the one that
@@ -977,7 +977,7 @@ describe("createLoopbackListenerRegistry", () => {
      * `req.url`, but `req.originalUrl` stays the path the caller asked for,
      * which is exactly what the child should see.
      */
-    it("proxies a server deployment to its process, at the path the caller asked for", async () => {
+    it("proxies a server build to its process, at the path the caller asked for", async () => {
       let seen: string | undefined
       const child = createServer((req, res) => {
         seen = req.url
@@ -990,8 +990,8 @@ describe("createLoopbackListenerRegistry", () => {
 
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
       const registry = makeRegistry(
         {},
         {
@@ -1021,7 +1021,7 @@ describe("createLoopbackListenerRegistry", () => {
      * The write-method fence on a listener runs BEFORE the path is rewritten,
      * so it cannot ask "is this the prototype route?" of the path — every path
      * on this origin is. What it asks instead is what the listener was OPENED
-     * for: a listener pinned to a `serve: "server"` deployment fronts a
+     * for: a listener pinned to a `serve: "server"` build fronts a
      * process that legitimately takes writes, and one pinned to a folder of
      * files does not (the test in "what a listener refuses" below is that
      * half). This is the shape that actually ships, through a socket, with a
@@ -1030,7 +1030,7 @@ describe("createLoopbackListenerRegistry", () => {
     /**
      * Codex round 60. A loopback prototype is a cross-site frame, so the
      * browser will not keep the cookies its child sets; the registry keeps a
-     * jar per deployment, the proxy replays it, and the jar outlives a
+     * jar per build, the proxy replays it, and the jar outlives a
      * listener that is closed and reopened.
      */
     it("keeps a child's session across requests, and across a reopened listener, without the browser holding a cookie", async () => {
@@ -1045,8 +1045,8 @@ describe("createLoopbackListenerRegistry", () => {
       const childPort = (child.address() as AddressInfo).port
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
       const registry = makeRegistry(
         {},
         { storage, prototypeProcesses: { ...nullPrototypeProcesses(), ensure: () => Promise.resolve({ port: childPort }) } },
@@ -1065,7 +1065,7 @@ describe("createLoopbackListenerRegistry", () => {
       expect(seen).toEqual([undefined, "session=abc", "session=abc"])
     })
 
-    it("carries a POST body through to a server deployment's process", async () => {
+    it("carries a POST body through to a server build's process", async () => {
       let seen: { method?: string; url?: string; contentType?: string; body: string } | null = null
       const child = createServer((req, res) => {
         const chunks: Buffer[] = []
@@ -1088,8 +1088,8 @@ describe("createLoopbackListenerRegistry", () => {
 
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
       const registry = makeRegistry(
         {},
         {
@@ -1129,7 +1129,7 @@ describe("createLoopbackListenerRegistry", () => {
      * regression to trusting a request-supplied scheme, since a real socket
      * has no scheme of its own to hand the fence at all.
      */
-    it("refuses a POST with Sec-Fetch-Site: cross-site, on a server deployment's own listener", async () => {
+    it("refuses a POST with Sec-Fetch-Site: cross-site, on a server build's own listener", async () => {
       const child = createServer((_req, res) => {
         res.statusCode = 201
         res.end("{}")
@@ -1140,8 +1140,8 @@ describe("createLoopbackListenerRegistry", () => {
 
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
       const registry = makeRegistry(
         {},
         {
@@ -1189,8 +1189,8 @@ describe("createLoopbackListenerRegistry", () => {
 
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
       const registry = makeRegistry(
         {},
         {
@@ -1218,14 +1218,14 @@ describe("createLoopbackListenerRegistry", () => {
       expect(res.body).toBe('{"ok":true}')
     })
 
-    /** Two ports, two deployments, no leakage between them. */
-    it("keeps two deployments' bodies apart", async () => {
+    /** Two ports, two builds, no leakage between them. */
+    it("keeps two builds' bodies apart", async () => {
       const registry = makeRegistry({
         d1: { "index.html": "<html><body>one</body></html>" },
         d2: { "index.html": "<html><body>two</body></html>" },
       })
-      const one = await registry.ensure(deployment("d1", "one"), V4)
-      const two = await registry.ensure(deployment("d2", "two"), V4)
+      const one = await registry.ensure(build("d1", "one"), V4)
+      const two = await registry.ensure(build("d2", "two"), V4)
 
       const resOne = await httpCall({ host: "127.0.0.1", port: one.port, path: "/" })
       const resTwo = await httpCall({ host: "127.0.0.1", port: two.port, path: "/" })
@@ -1253,7 +1253,7 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("answers the shell's API path with prototype content, never the API", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -1267,7 +1267,7 @@ describe("createLoopbackListenerRegistry", () => {
     /** With an extension there is no SPA fallback, so a miss is a plain 404. */
     it("404s a missing file with the shared not-found body", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -1285,7 +1285,7 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("serves the SPA fallback for an extensionless path", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: listener.port, path: "/settings" })
       expect(res.status).toBe(200)
       expect(res.body).toContain("app")
@@ -1295,12 +1295,12 @@ describe("createLoopbackListenerRegistry", () => {
      * The static half of the write-method rule (task 8b). A listener fronting
      * a folder of files has nothing that could accept a write, so its fence
      * refuses one before the request is even rewritten — the same answer it
-     * gave before server prototypes existed. `deployment()` builds a
-     * `serve: "static"` deployment, which is what pins this listener.
+     * gave before server prototypes existed. `build()` builds a
+     * `serve: "static"` build, which is what pins this listener.
      */
     it("refuses a write method", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -1319,7 +1319,7 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("400s the other loopback spelling", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -1342,7 +1342,7 @@ describe("createLoopbackListenerRegistry", () => {
      */
     it("400s an attacker-chosen Host that resolves here", async () => {
       const registry = makeRegistry({ d1: { "index.html": html } })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const res = await httpCall({
         host: "127.0.0.1",
         port: listener.port,
@@ -1354,12 +1354,12 @@ describe("createLoopbackListenerRegistry", () => {
   })
 
   describe("idle reaping", () => {
-    it("closeForDeployment closes that deployment's listener and leaves the others (codex round 23)", async () => {
+    it("closeForBuild closes that build's listener and leaves the others (codex round 23)", async () => {
       const registry = makeRegistry({ d1: { "index.html": "<html></html>" }, d2: { "index.html": "<html></html>" } })
-      const one = await registry.ensure(deployment("d1"), V4)
-      const two = await registry.ensure(deployment("d2"), V4)
+      const one = await registry.ensure(build("d1"), V4)
+      const two = await registry.ensure(build("d2"), V4)
 
-      await registry.closeForDeployment("d1")
+      await registry.closeForBuild("d1")
 
       await expect(
         httpCall({ host: "127.0.0.1", port: one.port, path: "/" }),
@@ -1371,7 +1371,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("closes a listener idle past idleMs and reopens on a later ensure", async () => {
       let clock = 1_000
       const registry = makeRegistry({ d1: { "index.html": "<html></html>" } }, { now: () => clock })
-      const first = await registry.ensure(deployment("d1"), V4)
+      const first = await registry.ensure(build("d1"), V4)
 
       clock += 60_000
       expect(await registry.reapIdle(clock, 30_000)).toBe(1)
@@ -1380,7 +1380,7 @@ describe("createLoopbackListenerRegistry", () => {
         httpCall({ host: "127.0.0.1", port: first.port, path: "/" }),
       ).rejects.toMatchObject({ code: "ECONNREFUSED" })
 
-      const reopened = await registry.ensure(deployment("d1"), V4)
+      const reopened = await registry.ensure(build("d1"), V4)
       const res = await httpCall({ host: "127.0.0.1", port: reopened.port, path: "/" })
       expect(res.status).toBe(200)
     })
@@ -1388,7 +1388,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("does not close a listener inside its idle window", async () => {
       let clock = 1_000
       const registry = makeRegistry({ d1: {} }, { now: () => clock })
-      await registry.ensure(deployment("d1"), V4)
+      await registry.ensure(build("d1"), V4)
       clock += 10_000
       expect(await registry.reapIdle(clock, 30_000)).toBe(0)
     })
@@ -1396,7 +1396,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("touch extends a listener's life", async () => {
       let clock = 1_000
       const registry = makeRegistry({ d1: {} }, { now: () => clock })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
 
       clock += 20_000
       registry.touch(listener.port)
@@ -1412,7 +1412,7 @@ describe("createLoopbackListenerRegistry", () => {
         { d1: { "index.html": "<html></html>" } },
         { now: () => clock },
       )
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
 
       clock += 20_000
       await httpCall({ host: "127.0.0.1", port: listener.port, path: "/" })
@@ -1442,8 +1442,8 @@ describe("createLoopbackListenerRegistry", () => {
         { d1: { "index.html": "<html></html>" }, d2: { "index.html": "<html></html>" } },
         { now: () => clock },
       )
-      const first = await registry.ensure(deployment("d1"), V4)
-      const second = await registry.ensure(deployment("d2", "beta"), V4)
+      const first = await registry.ensure(build("d1"), V4)
+      const second = await registry.ensure(build("d2", "beta"), V4)
 
       clock += 60_000 // both idle past the 30s bound
 
@@ -1473,9 +1473,9 @@ describe("createLoopbackListenerRegistry", () => {
      * `lastUsedAt` says, and closing the response touches the listener again
      * so the idle clock restarts from the moment it actually went idle.
      *
-     * The open response comes from a `serve: "server"` deployment proxied to
+     * The open response comes from a `serve: "server"` build proxied to
      * a real child that writes a first chunk and then holds the connection
-     * open — the same shape "proxies a server deployment to its process"
+     * open — the same shape "proxies a server build to its process"
      * above uses, but never ending the response until the test says so.
      */
     it("does not reap a listener with a response still open, and reaps it once the response closes", async () => {
@@ -1506,8 +1506,8 @@ describe("createLoopbackListenerRegistry", () => {
 
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "one", name: "One" })
-      const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateDeployment(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
+      const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateBuild(dep.id, { serve: "server", serverStart: ["node", "x.js"] })
 
       let clock = 1_000
       const registry = makeRegistry(
@@ -1563,7 +1563,7 @@ describe("createLoopbackListenerRegistry", () => {
     it("reaps on its own timer", async () => {
       let clock = 1_000
       const registry = makeRegistry({ d1: {} }, { now: () => clock })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       const hostPort = `127.0.0.1:${listener.port}`
       const stop = registry.startReaper({ intervalMs: 5, idleMs: 10 })
       stopReapers.push(stop)
@@ -1576,7 +1576,7 @@ describe("createLoopbackListenerRegistry", () => {
   describe("lifecycle", () => {
     it("closeAll is idempotent", async () => {
       const registry = makeRegistry({ d1: {} })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       await registry.closeAll()
       await registry.closeAll()
       await expect(
@@ -1586,11 +1586,11 @@ describe("createLoopbackListenerRegistry", () => {
 
     it("close() on a listener drops it from the registry", async () => {
       const registry = makeRegistry({ d1: {} })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       expect(registry.isPrototypeHost(`127.0.0.1:${listener.port}`)).toBe(true)
       await listener.close()
       expect(registry.isPrototypeHost(`127.0.0.1:${listener.port}`)).toBe(false)
-      const reopened = await registry.ensure(deployment("d1"), V4)
+      const reopened = await registry.ensure(build("d1"), V4)
       expect(reopened).not.toBe(listener)
     })
   })
@@ -1598,7 +1598,7 @@ describe("createLoopbackListenerRegistry", () => {
   describe("isPrototypeHost", () => {
     it("answers for a live listener's host:port and nothing else", async () => {
       const registry = makeRegistry({ d1: {} })
-      const listener = await registry.ensure(deployment("d1"), V4)
+      const listener = await registry.ensure(build("d1"), V4)
       expect(registry.isPrototypeHost(`127.0.0.1:${listener.port}`)).toBe(true)
       expect(registry.isPrototypeHost(`localhost:${listener.port}`)).toBe(false)
       expect(registry.isPrototypeHost("127.0.0.1:3100")).toBe(false)

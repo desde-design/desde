@@ -1,7 +1,7 @@
 /**
  * Expired-credential sweep — periodically deletes `Session` rows past their
  * `expiresAt` (`StorageAdapter.deleteExpiredSessions`), `SignInToken` rows
- * past theirs (`deleteExpiredSignInTokens`), and (M2) `InstanceInvite` rows
+ * past theirs (`deleteExpiredSignInTokens`), and `InstanceInvite` rows
  * that are UNUSED, UNREVOKED, and past theirs (`deleteExpiredInstanceInvites`)
  * — a used or revoked invite is left alone regardless of age, since it is an
  * audit trail rather than a live credential.
@@ -53,7 +53,7 @@ export async function runSessionSweepTick(deps: SessionSweepDeps): Promise<void>
     console.error("[viewer] session sweep: tick failed:", err)
   }
 
-  // Sign-in tokens ride the same tick (viewer-membership Task 14). They need
+  // Sign-in tokens ride the same tick. They need
   // sweeping MORE than sessions do, not less: a session row requires somebody
   // to have signed in, whereas `POST /auth/magic-link` is unauthenticated, and
   // on an instance with a domain rule every address at that domain is a row an
@@ -73,7 +73,7 @@ export async function runSessionSweepTick(deps: SessionSweepDeps): Promise<void>
     console.error("[viewer] session sweep: sign-in token tick failed:", err)
   }
 
-  // Instance invites ride the same tick too (viewer-membership M2). They
+  // Instance invites ride the same tick too. They
   // need this less urgently than sign-in tokens do — invites are
   // admin-minted, not an unauthenticated write surface — but a table that
   // only ever grows is still worth trimming. `deleteExpiredInstanceInvites`

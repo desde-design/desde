@@ -11,7 +11,7 @@ const MIN_EXPIRES_DAYS = 1
 const MAX_EXPIRES_DAYS = 365
 /**
  * Applied when the caller omits `expiresInDays`. Deliberately the same as
- * `MAX_EXPIRES_DAYS` rather than something shorter: the goal of audit S17 is
+ * `MAX_EXPIRES_DAYS` rather than something shorter: the goal is
  * that no token is IMMORTAL, not that tokens are short-lived. Picking a
  * surprising 30-day default would break long-running CI integrations for a
  * security gain the expiry horizon already delivers.
@@ -21,7 +21,7 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000
 /**
  * Per-user cap on live machine tokens. Without one, a signed-in user (or
  * anything driving their session) can mint unboundedly many rows, each of
- * which is a live credential the `GET /tokens` UI then has to render and
+ * which is a live credential the `GET /auth/tokens` UI then has to render and
  * the owner has to reason about. 50 is far above any plausible legitimate
  * use (one per machine / CI job) and far below "a problem." Revoking frees
  * a slot — the cap is on tokens that currently EXIST, not on lifetime
@@ -90,7 +90,7 @@ type SessionAuthResult = { user: User } | { status: 401 | 403; error: string }
 
 /**
  * Resolves the caller for every route in this file — SESSION-AUTHENTICATED
- * ONLY (Phase 3b-2 Task 4). A machine token must never be usable to mint,
+ * ONLY. A machine token must never be usable to mint,
  * list, or revoke a machine token: that would turn any leaked token into a
  * self-renewing foothold (mint a fresh one before the original is noticed
  * and revoked). So identity here comes from the session cookie alone —
@@ -105,12 +105,12 @@ type SessionAuthResult = { user: User } | { status: 401 | 403; error: string }
  * top, it doesn't re-derive the classification itself:
  *
  * 1. `"error" in ctx` (a bearer present but invalid) → 401. Same global
- *    rule as every other `resolveReadContext` caller (Task 3): a bad bearer
+ *    rule as every other `resolveReadContext` caller: a bad bearer
  *    is never silently treated as "check the cookie instead."
  * 2. `ctx.scopes !== null` (the bearer resolved AS a live machine token,
  *    read- or write-scoped, doesn't matter) → 403, explicitly, with a
- *    message naming the reason. This is the specific case Task 4 requires
- *    a test for: a PAT presented to `/tokens` doesn't quietly 401 as "not
+ *    message naming the reason. This case has its own
+ *    test: a PAT presented to `/auth/tokens` doesn't quietly 401 as "not
  *    signed in" (which would look like a generic auth failure) — it 403s
  *    as "this credential specifically isn't allowed here," which is a
  *    different, more actionable signal for whoever wrote the CI script.
@@ -133,8 +133,8 @@ async function resolveSessionOnlyUser(
 }
 
 /**
- * `/api/v1/tokens` — user-owned, named, scoped, revocable personal access
- * tokens (Phase 3b-2 Task 4). Every route is session-authenticated only —
+ * `/api/v1/auth/tokens` — user-owned, named, scoped, revocable personal access
+ * tokens. Every route is session-authenticated only —
  * see `resolveSessionOnlyUser` above for why the admin bearer and PATs are
  * BOTH excluded, not just PATs.
  */
@@ -172,8 +172,8 @@ export function createTokensHandlers(deps: AppDeps) {
     }
 
     const gen = generateMachineToken()
-    // An omitted `expiresInDays` used to mint a token that NEVER expires
-    // (audit S17). Combined with the absence of any operator-side revocation
+    // An omitted `expiresInDays` used to mint a token that NEVER expires.
+    // Combined with the absence of any operator-side revocation
     // path, that made a leaked `dsv_` a permanent credential: the only way to
     // retire it was for the holder to delete it themselves, which is precisely
     // what an attacker will not do. It now defaults to the same bound an
@@ -219,7 +219,7 @@ export function createTokensHandlers(deps: AppDeps) {
     const id = String(req.params.id)
     const token = await deps.storage.getMachineToken(id)
     // 404 (never 403) for a token belonging to someone else — same
-    // no-existence-oracle rule Phase 3b-1 established for projects
+    // no-existence-oracle rule as for projects
     // (authorize.ts): a byte-identical response for "no such id" and
     // "exists, but not yours" means a caller can't use this endpoint to
     // enumerate other users' token ids.
@@ -234,18 +234,14 @@ export function createTokensHandlers(deps: AppDeps) {
   /**
    * Operator-side revocation of EVERY token belonging to one user.
    *
-   * Audit S17: `deleteMachineTokensForUser` existed in both storage impls and
-   * had zero callers, so there was no way for the person running the viewer to
-   * retire a compromised credential — `/tokens` is session-cookie-only, which
-   * means revocation required the holder to cooperate. That is the wrong actor
-   * when the credential has leaked or the person has left.
+   * Without it the person running the server cannot retire a compromised
+   * credential: `/auth/tokens` is session-cookie-only, so revocation would
+   * need the holder to cooperate. That is the wrong actor when the credential
+   * has leaked or the person has left.
    *
-   * Fix wave M1 review: originally gated on `isAdminRequest` alone — the raw
-   * `adminToken` bearer, nothing else — so an instance ADMIN (a `role:
-   * "admin"` account with no shared token in hand) could not revoke a
-   * compromised user's tokens without also holding the operator's bearer.
-   * Widened to accept EITHER credential, via `requireInstanceAdmin` (which
-   * already covers the adminToken bearer too — see its doc comment in
+   * It accepts EITHER the `adminToken` bearer or an instance ADMIN account, so
+   * an admin does not also need the operator's bearer. These are the
+   * credentials `requireInstanceAdmin` admits (see its doc comment in
    * `authorize.ts`).
    *
    * Composed by hand rather than calling `requireInstanceAdmin(deps, req,

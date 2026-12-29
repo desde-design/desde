@@ -120,7 +120,7 @@ export function clearGithubCheckMarker(): void {
  * `?repo=1`, `?connect=<id>`, `?settings=<id>`. Those parameters exist to
  * REOPEN a dialog, so a dialog that closes has to drop its own, or a reload
  * reopens something the reader just dismissed and a copied link reopens it
- * for whoever they sent it to (found by a codex review, 2026-08-29).
+ * for whoever they sent it to.
  *
  * `replaceState` rather than a router push, for the same reason as the
  * marker: Back should point where the reader came from, not at a URL that
@@ -198,7 +198,7 @@ export type AccessFlowCheckDecision =
  * 0. **The reader's role, before anything else.** The account list is only
  *    fetched for someone who can manage, so a reader who comes back read-only
  *    would wait on a list that is never requested, and the marker would stay
- *    on their address bar for good (found by a codex review, 2026-08-29).
+ *    on their address bar for good.
  *    "Still resolving" and "settled read-only" are opposite answers here,
  *    which is why this takes the access state rather than a boolean.
  * 1. **Still loading** the account list: nothing to decide yet.
@@ -269,7 +269,7 @@ export function decideAccessFlowCheck(state: AccessFlowCheckState): AccessFlowCh
  *   settings page, where repository access lives. Sending them to the install
  *   page instead would show an account picker to someone who already said
  *   which account they meant, and add two clicks to the branch this whole
- *   flow exists for (found by a codex review, 2026-08-29).
+ *   flow exists for.
  *
  * The installation URL comes from GitHub, never assembled here: a personal
  * installation's page is `/settings/installations/<id>` and an organization's

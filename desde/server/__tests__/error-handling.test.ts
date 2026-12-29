@@ -12,7 +12,7 @@ class NullAssetStore implements AssetStore {
   async get(): Promise<StoredAsset | null> {
     return null
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 const config: ViewerConfig = {

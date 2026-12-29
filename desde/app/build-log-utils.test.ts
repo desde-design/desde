@@ -4,7 +4,7 @@ import {
   MAX_RENDERED_LOG_CHARS,
   appendLogDelta,
   buildBlockedReason,
-  isDeploymentView,
+  isBuildView,
   presentStatus,
   shortSha,
   shouldShowRootAbsoluteWarning,
@@ -25,32 +25,32 @@ const WARNING = {
   findings: [{ file: "index.html", kind: "html-attr" as const, sample: '<script src="/a.js">' }],
 }
 
-describe("isDeploymentView", () => {
-  it("accepts a well-formed deployment", () => {
-    expect(isDeploymentView(DEP)).toBe(true)
-    expect(isDeploymentView({ ...DEP, commitSha: "abc", status: "deployed" })).toBe(true)
+describe("isBuildView", () => {
+  it("accepts a well-formed build", () => {
+    expect(isBuildView(DEP)).toBe(true)
+    expect(isBuildView({ ...DEP, commitSha: "abc", status: "deployed" })).toBe(true)
   })
   it("accepts warnings as null or an array, rejects anything else", () => {
-    expect(isDeploymentView({ ...DEP, warnings: [WARNING] })).toBe(true)
-    expect(isDeploymentView({ ...DEP, warnings: "nope" })).toBe(false)
-    expect(isDeploymentView({ ...DEP, warnings: undefined })).toBe(false)
+    expect(isBuildView({ ...DEP, warnings: [WARNING] })).toBe(true)
+    expect(isBuildView({ ...DEP, warnings: "nope" })).toBe(false)
+    expect(isBuildView({ ...DEP, warnings: undefined })).toBe(false)
   })
   it("rejects an unknown status and a genuinely missing field", () => {
-    expect(isDeploymentView({ ...DEP, status: "queued" })).toBe(false)
+    expect(isBuildView({ ...DEP, status: "queued" })).toBe(false)
     const { createdAt: _createdAt, ...withoutCreatedAt } = DEP
-    expect(isDeploymentView(withoutCreatedAt)).toBe(false)
-    expect(isDeploymentView(null)).toBe(false)
+    expect(isBuildView(withoutCreatedAt)).toBe(false)
+    expect(isBuildView(null)).toBe(false)
   })
 
   it("ACCEPTS a row with no buildLog, which is what a non-owner is sent", () => {
     // This assertion used to say `false`, and that is what shipped the bug:
     // the route omits `buildLog` for anyone who is not an owner or admin
-    // (S7), deliberately keeping the deployment HISTORY visible to every
+    // (S7), deliberately keeping the build HISTORY visible to every
     // project reader. Rejecting those rows here filtered the whole list away
     // client-side, so a member with read access saw "Never deployed" on a
     // project with a full history.
     const { buildLog: _buildLog, ...withoutLog } = DEP
-    expect(isDeploymentView(withoutLog)).toBe(true)
+    expect(isBuildView(withoutLog)).toBe(true)
   })
 })
 

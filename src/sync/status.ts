@@ -7,8 +7,8 @@ import { findSkipped, sharedRef, withPrivateIndex } from "./snapshot"
 import { isSyncing, readLast, stateFolder, type LastSync } from "./state"
 
 /** Files that are different from the last version the server has, or null when it has none. */
-async function changedSince(repo: string, versionId: string): Promise<number | null> {
-  const shared = await readRef(repo, sharedRef(versionId))
+async function changedSince(repo: string, draftId: string): Promise<number | null> {
+  const shared = await readRef(repo, sharedRef(draftId))
   if (shared === null) return null
   const neverSent = new Set((await findSkipped(repo)).map((file) => file.path))
   return withPrivateIndex(repo, async (env) => {
@@ -93,7 +93,7 @@ export async function describeStatus(cwd: string, now = new Date()): Promise<str
     return `${connected} This branch syncs by itself ${whenDone}.${url}`
   }
 
-  const version = (await readBranchLink(repo, checkout.branch))?.link.versionId
+  const version = (await readBranchLink(repo, checkout.branch))?.link.draftId
   const changed = version ? await changedSince(repo, version) : null
   const rest =
     !changed

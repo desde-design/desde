@@ -20,7 +20,7 @@ import { useCurrentUser } from "../use-current-user"
 import { isInstanceRole, type InstanceRole } from "../instance-role"
 
 /**
- * Local wire shape for `GET /api/v1/instance/domain-rules` — same convention
+ * Local wire shape for `GET /api/v1/settings/domain-rules` — same convention
  * as `members-panel.tsx`: server-only code isn't reachable from app code via
  * the `@/*` alias. `InstanceRole` itself is the one shared app-side copy
  * (`../instance-role.ts`), not a local redeclaration.
@@ -39,7 +39,7 @@ function isDomainRuleView(v: unknown): v is DomainRuleView {
 }
 
 /**
- * Domain rules panel (viewer-membership Task 8): anyone signing in with an
+ * Domain rules panel: anyone signing in with an
  * email at a listed domain joins automatically, at the listed role, no
  * invite needed. Admin-only — see `MembersPanel`'s doc comment for why the
  * `role !== "admin"` check here is a UX courtesy and not the real gate.
@@ -64,7 +64,7 @@ function SignedInDomainRulesPanel() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/instance/domain-rules")
+      const res = await fetch("/api/v1/settings/domain-rules")
       if (!res.ok) throw new Error(`GET domain-rules ${res.status}`)
       const data = (await res.json()) as { domainRules?: unknown }
       const list = Array.isArray(data.domainRules) ? data.domainRules.filter(isDomainRuleView) : []
@@ -85,7 +85,7 @@ function SignedInDomainRulesPanel() {
     setAdding(true)
     setAddError(null)
     try {
-      const res = await fetch(`/api/v1/instance/domain-rules/${encodeURIComponent(value)}`, {
+      const res = await fetch(`/api/v1/settings/domain-rules/${encodeURIComponent(value)}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role }),
@@ -110,7 +110,7 @@ function SignedInDomainRulesPanel() {
       setRemovingDomain(ruleDomain)
       setLoadError(null)
       try {
-        const res = await fetch(`/api/v1/instance/domain-rules/${encodeURIComponent(ruleDomain)}`, {
+        const res = await fetch(`/api/v1/settings/domain-rules/${encodeURIComponent(ruleDomain)}`, {
           method: "DELETE",
         })
         if (!res.ok) {

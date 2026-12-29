@@ -1,19 +1,19 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { INTERRUPTED_DEPLOYMENT_REASON } from "../shared/storage/log-append"
-import type { Deployment, StorageAdapter } from "../shared/storage/types"
-import { supersededDeployments, type RetentionStorage } from "./retention"
+import { INTERRUPTED_BUILD_REASON } from "../shared/storage/log-append"
+import type { Build, StorageAdapter } from "../shared/storage/types"
+import { supersededBuilds, type RetentionStorage } from "./retention"
 
 /**
- * Where a server deployment's checkout lives: `<dataDir>/checkouts/<id>/`.
+ * Where a server build's checkout lives: `<dataDir>/checkouts/<id>/`.
  * The id is storage's UUID, but the path is still refused when it is not a
  * single plain segment, so this can never be asked to write outside the root.
  */
-export function checkoutDirFor(checkoutsRoot: string, deploymentId: string): string {
-  if (!/^[A-Za-z0-9_-]+$/.test(deploymentId)) {
-    throw new Error(`Refusing a checkout path for deployment id "${deploymentId}"`)
+export function checkoutDirFor(checkoutsRoot: string, buildId: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(buildId)) {
+    throw new Error(`Refusing a checkout path for build id "${buildId}"`)
   }
-  return resolve(join(checkoutsRoot, deploymentId))
+  return resolve(join(checkoutsRoot, buildId))
 }
 
 /**
@@ -34,9 +34,9 @@ export async function keepCheckout(from: string, to: string): Promise<void> {
 }
 
 /**
- * Removes every checkout under `checkoutsRoot` whose deployment never went
- * live, and answers how many (codex round 33). The runner moves a server
- * build's checkout into place BEFORE the deployment and project rows are
+ * Removes every checkout under `checkoutsRoot` whose build never went
+ * live, and answers how many. The runner moves a server
+ * build's checkout into place BEFORE the build and project rows are
  * written; a Viewer killed between the two leaves a directory, `node_modules`
  * and all, under a row that boot marks `failed` (or under no row at all),
  * and nothing revisited it: `pruneSupersededCheckouts` runs only when that
@@ -46,7 +46,7 @@ export async function keepCheckout(from: string, to: string): Promise<void> {
  * out of a directory this removes. Best effort per directory.
  */
 export async function reconcileCheckouts(
-  storage: Pick<StorageAdapter, "getDeployment" | "getProject" | "updateDeployment">,
+  storage: Pick<StorageAdapter, "getBuild" | "getProject" | "updateBuild">,
   checkoutsRoot: string,
 ): Promise<number> {
   let names: string[]
@@ -59,18 +59,18 @@ export async function reconcileCheckouts(
   for (const name of names) {
     try {
       const dir = checkoutDirFor(checkoutsRoot, name)
-      const row = await storage.getDeployment(name)
+      const row = await storage.getBuild(name)
       if (row !== null && row.status === "deployed" && (await wentLive(storage, row))) continue
       await rm(dir, { recursive: true, force: true })
       removed++
       if (row !== null && row.status === "deployed") {
-        // Marked `deployed` but never activated (codex round 43): the Viewer
+        // Marked `deployed` but never activated: the Viewer
         // stopped between the two writes. Left as `deployed`, it read as the
         // retained previous checkout at the next prune and displaced the
         // real one.
-        await storage.updateDeployment(row.id, {
+        await storage.updateBuild(row.id, {
           status: "failed",
-          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
+          failureReason: INTERRUPTED_BUILD_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
       }
@@ -83,7 +83,7 @@ export async function reconcileCheckouts(
 
 /**
  * Marks failed every `deployed` row that never went live and is not its
- * project's active deployment, and answers how many (codex round 56). A
+ * project's active build, and answers how many. A
  * kill between the build queue marking a row deployed and activating it
  * leaves such a row; the sweeps read a `deployed` row without a stamp as
  * an activation still in flight and leave its assets alone, so without
@@ -91,7 +91,7 @@ export async function reconcileCheckouts(
  * be in flight. Best effort per row.
  */
 export async function reconcileActivations(
-  storage: Pick<StorageAdapter, "listProjects" | "listDeployments" | "updateDeployment">,
+  storage: Pick<StorageAdapter, "listProjects" | "listBuilds" | "updateBuild">,
 ): Promise<number> {
   let marked = 0
   let projects: Awaited<ReturnType<StorageAdapter["listProjects"]>>
@@ -103,11 +103,11 @@ export async function reconcileActivations(
   }
   for (const project of projects) {
     try {
-      for (const row of await storage.listDeployments(project.id)) {
-        if (row.status !== "deployed" || row.activatedAt !== null || row.id === project.activeDeploymentId) continue
-        await storage.updateDeployment(row.id, {
+      for (const row of await storage.listBuilds(project.id)) {
+        if (row.status !== "deployed" || row.activatedAt !== null || row.id === project.activeBuildId) continue
+        await storage.updateBuild(row.id, {
           status: "failed",
-          failureReason: INTERRUPTED_DEPLOYMENT_REASON,
+          failureReason: INTERRUPTED_BUILD_REASON,
           buildLog: `${row.buildLog}\nThe Viewer stopped before this build went live. Rebuild it.\n`,
         })
         marked++
@@ -120,41 +120,41 @@ export async function reconcileActivations(
 }
 
 /**
- * Whether a `deployed` row ever became its project's active deployment: it
+ * Whether a `deployed` row ever became its project's active build: it
  * is the current one, or it carries the `activatedAt` stamp activation
- * writes right after the project's `activeDeploymentId` (codex round 48).
- * Creation order cannot say (round 43's rule): an upload can go live while
+ * writes right after the project's `activeBuildId`.
+ * Creation order cannot say: an upload can go live while
  * an older build is still running, and a Viewer killed as that build was
  * marked `deployed` left a row older than the active one that never went
  * live. A row that is active but not yet stamped is a kill between the two
  * activation writes, and it IS live.
  */
-async function wentLive(storage: Pick<StorageAdapter, "getProject">, row: Deployment): Promise<boolean> {
+async function wentLive(storage: Pick<StorageAdapter, "getProject">, row: Build): Promise<boolean> {
   if (row.activatedAt !== null) return true
   const project = await storage.getProject(row.projectId)
-  return (project?.activeDeploymentId ?? null) === row.id
+  return (project?.activeBuildId ?? null) === row.id
 }
 
 /**
  * Checkouts carry `node_modules`, so the main branch keeps fewer of them than
- * of built files (`DEPLOYMENT_RETENTION_COUNT` is 5): the one the project
+ * of built files (`BUILD_RETENTION_COUNT` is 5): the one the project
  * opens, and the newest other one that finished.
  */
 export const CHECKOUT_RETENTION_COUNT = 2
 
 /**
- * Same shape as `pruneSupersededDeploymentAssets`, and best effort for the
+ * Same shape as `pruneSupersededBuildAssets`, and best effort for the
  * same reason. `beforeRemove` lets the process manager stop a process whose
  * directory is about to go; `afterRemove` lets it forget that id entirely once
  * the directory is actually gone.
  *
- * Only a deployment that HAS a checkout is looked at. A failed or a static
- * build has none, and counting it cost the real previous checkout its place
- * (codex rounds 9 and 18). It also keeps `beforeRemove` from running again for
- * every deployment removed before, which left the process manager an entry for
- * each, for good (codex round 3, item 4).
+ * Only a build that HAS a checkout is looked at. A failed or a static
+ * build has none, and counting it cost the real previous checkout its place.
+ * It also keeps `beforeRemove` from running again for
+ * every build removed before, which would leave the process manager an entry
+ * for each, for good.
  *
- * And only one that FINISHED can be kept (codex round 13). The runner moves a
+ * And only one that FINISHED can be kept. The runner moves a
  * checkout into place before the rows are written, so a failure there leaves a
  * directory behind that nobody can open.
  */
@@ -162,13 +162,13 @@ export async function pruneSupersededCheckouts(
   storage: RetentionStorage,
   checkoutsRoot: string,
   projectId: string,
-  beforeRemove?: (deploymentId: string) => Promise<void>,
-  afterRemove?: (deploymentId: string) => Promise<void>,
+  beforeRemove?: (buildId: string) => Promise<void>,
+  afterRemove?: (buildId: string) => Promise<void>,
 ): Promise<void> {
-  const unfinished: Deployment[] = []
-  let stale: Deployment[]
+  const unfinished: Build[] = []
+  let stale: Build[]
   try {
-    stale = await supersededDeployments(storage, projectId, CHECKOUT_RETENTION_COUNT, async (d) => {
+    stale = await supersededBuilds(storage, projectId, CHECKOUT_RETENTION_COUNT, async (d) => {
       const present = await stat(checkoutDirFor(checkoutsRoot, d.id)).then(
         () => true,
         () => false,
@@ -187,7 +187,7 @@ export async function pruneSupersededCheckouts(
       await rm(dir, { recursive: true, force: true })
       await afterRemove?.(id)
     } catch (error) {
-      console.error(`[viewer] failed to prune checkout for deployment ${id}:`, error)
+      console.error(`[viewer] failed to prune checkout for build ${id}:`, error)
     }
   }
 }

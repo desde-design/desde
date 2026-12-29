@@ -3,7 +3,7 @@
  *
  * The `profile` selects which infrastructure impls the process wires up
  * (see server/index.ts): `selfhost` = SQLite + local disk. It is the only
- * Firestore + GCS (Phase 4). Everything else in the server reads its
+ * Firestore + GCS. Everything else in the server reads its
  * dependencies through interfaces, so this is the only place a profile
  * is named.
  */
@@ -17,7 +17,7 @@ import { isLikelyContainerized } from "./serve/container-detect"
  * remains an explicit, validated concept rather than dead config — a second
  * backend plugs in here and at the single selection site in `index.ts`.
  * A Firestore/GCS profile existed briefly and was removed: its justification
- * was a deployment that is now maintained separately, and a second impl whose
+ * was a server that is now maintained separately, and a second impl whose
  * conformance tests skip by default rots silently while the suite stays green.
  */
 export type ViewerProfile = "selfhost"
@@ -61,10 +61,9 @@ export type ViewerLoopbackListenersMode = "auto" | "on" | "off"
  * - `"loopback"` — always bind loopback alone. Use this on `--network host`.
  * - `"all"` — always bind every interface. The Docker image sets this: a
  *   published `-p` range only reaches the host through a wide bind.
- * - `"auto"` — never widens (codex round 18). No reading of the container's
+ * - `"auto"` — never widens. No reading of the container's
  *   interfaces can tell a bridged container from a `--network host` one on
- *   a host whose NIC is named `eth0` (codex round 31 retired the last such
- *   heuristic), and the wrong guess puts a credential-free port range on
+ *   a host whose NIC is named `eth0`, and the wrong guess puts a credential-free port range on
  *   the LAN. A container under `auto` keeps its own loopback and the banner
  *   names `all` for published ports. See `ViewerConfig.loopbackBindAllInterfaces`.
  *
@@ -97,7 +96,7 @@ export interface ViewerConfig {
    * `.localhost` resolves to loopback in Chrome and Firefox with no DNS setup.
    */
   publicUrl: string
-  /** Static bearer token guarding write endpoints until real auth lands (Phase 3). */
+  /** Static bearer token guarding write endpoints until real auth lands. */
   adminToken: string | null
   /** Optional `{slug}.{domain}` host routing. Null = path-based only. */
   serveDomain: string | null
@@ -169,7 +168,7 @@ export interface ViewerConfig {
    *
    * When neither `VIEWER_GITHUB_CLIENT_ID` nor `VIEWER_GITHUB_CLIENT_SECRET`
    * is set, a `githubApp` record persisted by the GitHub App Manifest flow
-   * (Task 10) supplies `clientId`/`clientSecret` instead — an App created
+   * supplies `clientId`/`clientSecret` instead — an App created
    * that way carries its own OAuth client credentials, so it can provide
    * sign-in with no separate OAuth App config. The env pair still wins
    * wholesale over that fallback.
@@ -182,20 +181,19 @@ export interface ViewerConfig {
     apiBaseUrl?: string
   } | null
   /**
-   * GitHub App config (Phase 3c-1) — repo listing / connect-a-repo /
+   * GitHub App config — repo listing / connect-a-repo /
    * eventually clone-for-build. The App's installation token is minted on
    * demand (never stored) to read/clone the repos it is installed on.
    *
-   * **Same registration as `githubAuth` above, since Phase 3c-1b.**
+   * **Same registration as `githubAuth` above.**
    * `githubAuth`'s `clientId`/`clientSecret` are now this App's OWN client
    * credentials (a GitHub App has a client id/secret for user-OAuth on its
    * settings page), not a standalone OAuth App's. The two config blocks stay
    * SEPARATE because they are independently optional and carry different
    * fields — sign-in works with no App keys configured, and vice versa —
-   * but an operator now copies both from one App. See
-   * `docs/superpowers/plans/2026-08-07-oss-viewer-phase-3c1b-auth-unification.md`
-   * for why unifying was necessary: per-user installation filtering requires
-   * a GitHub App user token, which a standalone OAuth App cannot produce.
+   * but an operator copies both from one App. One App is necessary because
+   * per-user installation filtering requires a GitHub App user token, which a
+   * standalone OAuth App cannot produce.
    *
    * Null when none of the three required vars are set — same all-or-nothing
    * discipline as `githubAuth`: any one of `VIEWER_GITHUB_APP_ID` /
@@ -208,9 +206,8 @@ export interface ViewerConfig {
    * `githubApp` point at the same GitHub host, so there is one override,
    * not two.
    *
-   * `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is deliberately NOT read here — it is
-   * unused until Phase 3c-3 (push webhooks) consumes it; adding it now would
-   * be dead config.
+   * `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is optional and fills `webhookSecret`,
+   * which push webhooks use.
    */
   githubApp: {
     appId: string
@@ -240,14 +237,14 @@ export interface ViewerConfig {
    *
    * DANGER, `"off"`: prototypes are served SAME-ORIGIN with the viewer, so
    * with no CSP a hosted prototype's JS can call
-   * `fetch('/api/v1/tokens', { method: 'POST', credentials: 'include',
+   * `fetch('/api/v1/auth/tokens', { method: 'POST', credentials: 'include',
    * referrerPolicy: 'no-referrer' })` and mint a personal access token as
    * whoever is currently signed in and viewing it — a credential that
    * survives that reviewer's logout and shows up nowhere they would look.
    * No header check can stop it (the request is legitimately same-origin,
    * and the referer guard is bypassable by the page that controls it); the
-   * structural fix is per-prototype subdomains (Phase 3d). Never use `off`
-   * on a deployment where the people who can publish a prototype are a
+   * structural fix is per-prototype subdomains. Never use `off`
+   * on a server where the people who can publish a prototype are a
    * wider set than the people you would hand an API token to. Prefer a
    * custom policy that allow-lists what a prototype actually needs in
    * `connect-src`. See the README's "Prototype isolation" section.
@@ -293,7 +290,7 @@ export interface ViewerConfig {
    *
    * When `false`, a shell that would otherwise get loopback mode (a
    * loopback `VIEWER_PUBLIC_URL`) falls back to same-host path mode
-   * instead: no per-deployment listener is opened.
+   * instead: no per-build listener is opened.
    *
    * The container case needs TWO things to be reachable, and the range is
    * only one of them: a published port forwards to the container's external
@@ -318,8 +315,8 @@ export interface ViewerConfig {
    * This is a NARROWER question than `loopbackPortRange` being set. Before
    * this field existed, `loopback-listeners.ts` widened the bind whenever
    * `deps.portRange` was non-null — but an operator can set
-   * `VIEWER_LOOPBACK_PORT_RANGE` on a laptop for reasons that have nothing to
-   * do with being in a container, and that laptop is not behind Docker's
+   * `VIEWER_LOOPBACK_PORT_RANGE` on a computer for reasons that have nothing to
+   * do with being in a container, and that computer is not behind Docker's
    * port-forwarding NAT. Binding `0.0.0.0` there makes a private prototype
    * reachable from anyone else on the LAN, on a predictable port, with
    * `Host: localhost:<port>` — the loopback boundary the whole listener
@@ -329,15 +326,15 @@ export interface ViewerConfig {
    * merely told to behave like one): `"auto"` mode's own container check, or
    * `"on"` mode's container check run for this purpose alone (see
    * `loadConfig`). `"off"` is always false, since no listener opens at all.
-   * `"on"` forced by an operator on a real laptop is also false: forcing
+   * `"on"` forced by an operator on a real local computer is also false: forcing
    * listeners open is not the same statement as forcing the wildcard bind,
    * and only the second one is safe to infer from the first.
    *
-   * Directly controllable with `VIEWER_LOOPBACK_BIND` (codex round 6, Fix 1):
+   * Directly controllable with `VIEWER_LOOPBACK_BIND`:
    * `"loopback"` forces this false and `"all"` forces it true (except under
    * `VIEWER_LOOPBACK_LISTENERS=off`, where it stays false because no
    * listener opens). The default, `"auto"`, never widens: only the
-   * operator's explicit `"all"` does (codex round 18). See
+   * operator's explicit `"all"` does. See
    * `ViewerLoopbackBindMode` for why no interface listing gets a say.
    */
   loopbackBindAllInterfaces: boolean
@@ -352,7 +349,7 @@ export interface ViewerConfig {
    * name `VIEWER_LOOPBACK_BIND=all` under `auto`, and, under `all`, to say
    * what `--network host` needs instead: the wide bind is the image's
    * default and nothing here can tell the two network layouts apart, so
-   * every container under `all` hears it (codex round 31).
+   * every container under `all` hears it.
    */
   loopbackInContainer: boolean
 }
@@ -366,7 +363,7 @@ const LOOPBACK_BIND_MODES: ViewerLoopbackBindMode[] = ["auto", "loopback", "all"
  * Parses the allowlist. An entry containing `@` is an exact address; anything
  * else is a domain. Returns null for unset/blank so "not configured" stays
  * distinct from "configured with nothing", which would lock every user out of
- * their own deployment.
+ * their own server.
  *
  * The env var is now an ADMISSION SEED, not a live check: `seedDomainRulesFromEnv`
  * (`auth/gate.ts`) converts these entries into stored instance domain rules
@@ -691,7 +688,7 @@ export function loadConfig(
   // operator's requested mode — `VIEWER_LOOPBACK_LISTENERS=on` inside a
   // container still needs the default range and the wide bind, because
   // Docker only forwards a published port to the container's external
-  // interface, never to its loopback (codex round 5, Fix 3: MEASURED, `on`
+  // interface, never to its loopback (MEASURED: `on`
   // forced `inContainer` to `false`, so a container with no explicit range
   // got `null` and bound loopback-only — every prototype origin was
   // unreachable from the host). Never probed for "off": no listener opens
@@ -699,8 +696,8 @@ export function loadConfig(
   const detectContainer = overrides.isLikelyContainerized ?? isLikelyContainerized
   const actuallyInContainer = loopbackListeners === "off" ? false : detectContainer()
   const inContainer = loopbackListeners === "auto" ? actuallyInContainer : false
-  // The default range only where loopback mode can actually be selected
-  // (codex round 63): under `VIEWER_SERVE_DOMAIN` or `VIEWER_PROTOTYPE_ORIGIN`
+  // The default range only where loopback mode can actually be selected:
+  // under `VIEWER_SERVE_DOMAIN` or `VIEWER_PROTOTYPE_ORIGIN`
   // those modes win and no listener ever opens, and deriving the range
   // anyway refused a `PORT` near 65535 for twenty ports nothing would use.
   // Both read as the returned config reads them (delta review 1): a
@@ -746,7 +743,7 @@ export function loadConfig(
         ? false
         : loopbackBind === "all"
           ? true
-          : // `auto` never widens (codex round 18). The interface list cannot
+          : // `auto` never widens. The interface list cannot
             // tell a bridged container from a host-network container on a
             // host whose NIC is named `eth0`, and the wrong guess puts a
             // credential-free port range on the LAN. The image, which IS
@@ -853,7 +850,7 @@ export function loadConfig(
     /*
       Env first, stored settings as the fallback — `runtime-config.ts`'s rule,
       not a new one. An operator who has set `VIEWER_SMTP_HOST` in their
-      deployment must not have it silently replaced by something typed into a
+      server must not have it silently replaced by something typed into a
       form, and the settings page reads `emailSource` to say so rather than
       offering an edit that would not take.
     */

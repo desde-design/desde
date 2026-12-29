@@ -161,7 +161,7 @@ describe("runMigrations", () => {
  * through a raw `DatabaseSync` rather than through `SqliteStorage`, on
  * purpose: a database built by the current adapter would already be in the
  * new shape, so it would prove that the migration tolerates its own output —
- * not that it converts an old deployment's data. This is the same
+ * not that it converts an old server's data. This is the same
  * construction `sqlite-storage.test.ts` uses for the pre-3c-1 upgrade case.
  */
 describe("migration 1 — users gain a role, a status, and a unique email", () => {
@@ -296,10 +296,10 @@ describe("migration 1 — users gain a role, a status, and a unique email", () =
   /**
    * The local-operator row must never be what "the oldest account" means.
    *
-   * On a zero-config deployment the FIRST row ever written is
+   * On a zero-config server the FIRST row ever written is
    * `operator@localhost` — `ensureLocalOperatorUser` creates it the moment
    * somebody opens the boot-printed URL, before any human has signed in. So
-   * on exactly the deployments this migration exists to rescue, an
+   * on exactly the servers this migration exists to rescue, an
    * unqualified "oldest account" resolves to a synthetic identity that
    * NOBODY can sign in as once a GitHub App is configured (`/auth/local`
    * switches itself off), and every real person is left an editor. The
@@ -413,7 +413,7 @@ describe("migration 1 — users gain a role, a status, and a unique email", () =
    * NOT EXISTS ... (provider, provider_user_id)` on every single boot, while
    * migration 1 replaced it with a PARTIAL one. If that re-declaration ever
    * took effect, the accounts that legitimately carry no provider identity
-   * would start colliding — and only on an existing deployment's next
+   * would start colliding — and only on an existing build's next
    * restart, never in a fresh-database test.
    */
   it("survives a restart with identity-less accounts intact, and still accepts new ones", async () => {
@@ -583,7 +583,7 @@ describe("migration 3 — projects.visibility becomes access; project_members lo
 })
 
 /**
- * I6: a "very old deployment" — a database that predates EVERY migration in
+ * I6: a "very old build" — a database that predates EVERY migration in
  * this file, at `user_version 0`, with real data sitting in every table
  * migrations 1 and 3 rewrite AND in every sibling table they must leave
  * alone. Booting `SqliteStorage` against it runs all four migrations in one
@@ -601,7 +601,7 @@ describe("migration 3 — projects.visibility becomes access; project_members lo
  * `project_repo_configs` / `project_embedded_ids` match the same block's
  * sibling tables, which no migration here ever touches.
  */
-describe("a very old deployment: the FULL pre-branch schema, all five migrations in one boot", () => {
+describe("a very old server: the FULL pre-branch schema, all five migrations in one boot", () => {
   const dirs: string[] = []
 
   afterEach(() => {
@@ -629,7 +629,7 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
       CREATE UNIQUE INDEX users_by_provider ON users (provider, provider_user_id);
       CREATE INDEX users_by_email ON users (email);
     `)
-    // Inserted operator-FIRST, exactly as a real zero-config deployment
+    // Inserted operator-FIRST, exactly as a real zero-config server
     // would have written it: `ensureLocalOperatorUser` creates that row the
     // moment anyone opens the boot-printed URL, before any human signs in.
     // If migration 1 ever regressed to treating "oldest row" as "oldest
@@ -786,12 +786,12 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
     await store.close()
   })
 
-  it("leaves every sibling table exactly as it was — deployments, sessions, repo config, embedded id", async () => {
+  it("leaves every sibling table exactly as it was — builds, sessions, repo config, embedded id", async () => {
     const dbPath = veryOldDbPath()
     const store = new SqliteStorage(dbPath)
 
-    const deployment = await store.getDeployment("deploy-1")
-    expect(deployment).toEqual({
+    const build = await store.getBuild("deploy-1")
+    expect(build).toEqual({
       id: "deploy-1",
       projectId: "proj-locked",
       // Migration 15: the branch chosen in the project's settings.
@@ -802,12 +802,12 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
       // Migration 5 (viewer-membership row 7) added this column to the
       // pre-existing `deployments` table via ALTER TABLE — an old row that
       // predates the migration reads back as `null`, the same "no warnings
-      // recorded" state a fresh deployment starts in.
+      // recorded" state a fresh build starts in.
       warnings: null,
       // Migration 6, same shape and the same reason: an ALTER TABLE onto the
       // existing table, so a row from before it reads back as `null` — "this
-      // deployment has no build phases to show", which is exactly true of a
-      // deployment that ran before phases were recorded.
+      // build has no build phases to show", which is exactly true of a
+      // build that ran before phases were recorded.
       steps: null,
       // Migration 7, same shape again: a pre-field row honestly has no
       // commit message to show.
@@ -864,7 +864,7 @@ describe("a very old deployment: the FULL pre-branch schema, all five migrations
  * frozen baseline shape in sqlite-storage.ts, no `warnings` column) gains a
  * nullable `warnings` column with every existing row reading back `NULL`.
  */
-describe("migration 5 — deployments gains a nullable warnings column", () => {
+describe("migration 5 — builds gains a nullable warnings column", () => {
   const dirs: string[] = []
 
   afterEach(() => {
@@ -899,7 +899,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
     const dbPath = preMigration5DbPath()
     const store = new SqliteStorage(dbPath)
 
-    expect(await store.getDeployment("deploy-old")).toEqual({
+    expect(await store.getBuild("deploy-old")).toEqual({
       id: "deploy-old",
       projectId: "proj-1",
       branch: null,
@@ -908,7 +908,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
       buildLog: "ok",
       warnings: null,
       // Migration 6's column, on the same pre-existing row: `null` means
-      // "no build phases to show", which is true of every deployment that
+      // "no build phases to show", which is true of every build that
       // ran before phases were recorded.
       steps: null,
       // Migration 7's column, same reading: no commit message recorded.
@@ -959,12 +959,12 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
     db.close()
 
     const store = new SqliteStorage(dbPath)
-    expect((await store.getDeployment("was-live"))?.activatedAt).toBe("2026-02-01T00:00:00.000Z")
-    expect((await store.getDeployment("never"))?.activatedAt).toBeNull()
+    expect((await store.getBuild("was-live"))?.activatedAt).toBe("2026-02-01T00:00:00.000Z")
+    expect((await store.getBuild("never"))?.activatedAt).toBeNull()
     await store.close()
   })
 
-  it("round-trips a warnings array through updateDeployment and back", async () => {
+  it("round-trips a warnings array through updateBuild and back", async () => {
     const dbPath = preMigration5DbPath()
     const store = new SqliteStorage(dbPath)
 
@@ -975,14 +975,14 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
         findings: [{ file: "index.html", kind: "html-attr" as const, sample: '<script src="/assets/x.js">' }],
       },
     ]
-    const updated = await store.updateDeployment("deploy-old", { warnings })
+    const updated = await store.updateBuild("deploy-old", { warnings })
     expect(updated.warnings).toEqual(warnings)
-    expect((await store.getDeployment("deploy-old"))?.warnings).toEqual(warnings)
+    expect((await store.getBuild("deploy-old"))?.warnings).toEqual(warnings)
 
     // Clearing back to null is a real, distinct state, not merely "absent".
-    const cleared = await store.updateDeployment("deploy-old", { warnings: null })
+    const cleared = await store.updateBuild("deploy-old", { warnings: null })
     expect(cleared.warnings).toBeNull()
-    expect((await store.getDeployment("deploy-old"))?.warnings).toBeNull()
+    expect((await store.getBuild("deploy-old"))?.warnings).toBeNull()
 
     await store.close()
   })
@@ -994,7 +994,7 @@ describe("migration 5 — deployments gains a nullable warnings column", () => {
  * rebuilt. What matters is that no queued mention is lost, resent or
  * reordered on the way across.
  */
-describe("migration 12: deployments record who started them and why they failed; the email queue supports more than one kind of email, starting with failed deployments", () => {
+describe("migration 12: builds record who started them and why they failed; the email queue supports more than one kind of email, starting with failed builds", () => {
   const dirs: string[] = []
   afterEach(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
@@ -1046,9 +1046,9 @@ describe("migration 12: deployments record who started them and why they failed;
     return dbPath
   }
 
-  it("a deployment from before the migration has no record of who started it or why it failed", async () => {
+  it("a build from before the migration has no record of who started it or why it failed", async () => {
     const store = new SqliteStorage(await version11DbPath())
-    expect(await store.getDeployment("d-failed")).toMatchObject({
+    expect(await store.getBuild("d-failed")).toMatchObject({
       status: "failed",
       buildLog: "boom",
       startedByUserId: null,
@@ -1068,10 +1068,10 @@ describe("migration 12: deployments record who started them and why they failed;
     await store.close()
   })
 
-  it("queues a failed deployment email behind the mention emails already waiting", async () => {
+  it("queues a failed build email behind the mention emails already waiting", async () => {
     const store = new SqliteStorage(await version11DbPath())
-    const d = await store.createDeployment({ projectId: "p1" })
-    await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+    const d = await store.createBuild({ projectId: "p1" })
+    await store.failBuild(d.id, { reason: "Build failed", notify: true })
     expect((await store.listPendingNotifications(10)).map((n) => n.kind)).toEqual([
       "mention",
       "mention",
@@ -1080,11 +1080,11 @@ describe("migration 12: deployments record who started them and why they failed;
     await store.close()
   })
 
-  it("the email queue refuses a second failed deployment email for the same deployment", async () => {
+  it("the email queue refuses a second failed build email for the same build", async () => {
     const dbPath = await version11DbPath()
     const store = new SqliteStorage(dbPath)
-    const d = await store.createDeployment({ projectId: "p1" })
-    await store.failDeployment(d.id, { reason: "Build failed", notify: true })
+    const d = await store.createBuild({ projectId: "p1" })
+    await store.failBuild(d.id, { reason: "Build failed", notify: true })
     await store.close()
 
     const db = new DatabaseSync(dbPath)
@@ -1113,7 +1113,7 @@ describe("migration 12: deployments record who started them and why they failed;
   })
 })
 
-describe("migration 15: a deployment records its branch, and each branch has its own current build", () => {
+describe("migration 15: a build records its branch, and each branch has its own current build", () => {
   const dirs: string[] = []
   afterEach(() => {
     for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
@@ -1174,27 +1174,27 @@ describe("migration 15: a deployment records its branch, and each branch has its
 
   it("gives unpushed work the repo its project has, whatever its capitals", async () => {
     const store = new SqliteStorage(await version14DbPath())
-    expect((await store.getWorkingVersion("v1"))?.repo).toBe("acme/proto")
-    expect((await store.getWorkingVersion("v2"))?.repo).toBeNull()
+    expect((await store.getDraft("v1"))?.repo).toBe("acme/proto")
+    expect((await store.getDraft("v2"))?.repo).toBeNull()
     await store.close()
   })
 
-  it("gives existing deployments the branch chosen in the project's settings, and none where no repo is connected", async () => {
+  it("gives existing builds the branch chosen in the project's settings, and none where no repo is connected", async () => {
     const store = new SqliteStorage(await version14DbPath())
-    expect((await store.getDeployment("d1"))?.branch).toBe("develop")
-    expect((await store.getDeployment("d2"))?.branch).toBe("develop")
-    expect((await store.getDeployment("d3"))?.branch).toBeNull()
+    expect((await store.getBuild("d1"))?.branch).toBe("develop")
+    expect((await store.getBuild("d2"))?.branch).toBe("develop")
+    expect((await store.getBuild("d3"))?.branch).toBeNull()
     await store.close()
   })
 
   it("the chosen branch keeps the build the project opens, and the last commit that was tried", async () => {
     const store = new SqliteStorage(await version14DbPath())
     expect(await store.listProjectBranches("repo")).toEqual([
-      { id: expect.stringMatching(/^[a-z0-9]{16}$/), projectId: "repo", branch: "develop", activeDeploymentId: "d1", lastPushSha: "sha-2" },
+      { id: expect.stringMatching(/^[a-z0-9]{16}$/), projectId: "repo", branch: "develop", activeBuildId: "d1", lastPushSha: "sha-2" },
     ])
     expect(await store.listProjectBranches("upload")).toEqual([])
     expect(await store.hasStartingBranches("repo")).toBe(false)
-    expect((await store.getProject("repo"))?.activeDeploymentId).toBe("d1")
+    expect((await store.getProject("repo"))?.activeBuildId).toBe("d1")
     await store.close()
   })
 
@@ -1262,7 +1262,7 @@ describe("migration 20: each clone has its own sync problem", () => {
       `)
       db.close()
       const store = new SqliteStorage(dbPath)
-      expect(await store.getWorkingVersion("v1")).toMatchObject({ branch: "main", uncommittedFiles: 3, problems: [] })
+      expect(await store.getDraft("v1")).toMatchObject({ branch: "main", uncommittedFiles: 3, problems: [] })
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -1290,7 +1290,7 @@ describe("migration 21: an entry keeps what Claude said, and where its lines sta
       `)
       db.close()
       const store = new SqliteStorage(dbPath)
-      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+      expect(await store.listDraftEntries("v1", 10)).toMatchObject([
         { commitSha: "c1", files: ["a.txt"], baseSha: null, said: null, isStopped: false },
       ])
       await store.close()
@@ -1317,11 +1317,11 @@ describe("migration 22: an entry has a name of its own", () => {
       `)
       db.close()
       const store = new SqliteStorage(dbPath)
-      expect(await store.listWorkingVersionEntries("v1", 10)).toMatchObject([
+      expect(await store.listDraftEntries("v1", 10)).toMatchObject([
         { id: "c2", commitSha: "c2" },
         { id: "c1", commitSha: "c1" },
       ])
-      expect(await store.getWorkingVersionEntry("v1", "c1")).toMatchObject({ files: ["a.txt"] })
+      expect(await store.getDraftEntry("v1", "c1")).toMatchObject({ files: ["a.txt"] })
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })

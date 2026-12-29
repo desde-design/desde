@@ -111,25 +111,25 @@ class FlakyAssetStore implements AssetStore {
   private putCount = 0
   constructor(private readonly inner: AssetStore) {}
 
-  put(deploymentId: string, relPath: string, body: Buffer): Promise<void> {
+  put(buildId: string, relPath: string, body: Buffer): Promise<void> {
     this.putCount += 1
     if (this.putCount === 2) {
       return Promise.reject(new Error("simulated disk failure"))
     }
-    return this.inner.put(deploymentId, relPath, body)
+    return this.inner.put(buildId, relPath, body)
   }
 
-  get(deploymentId: string, relPath: string): Promise<StoredAsset | null> {
-    return this.inner.get(deploymentId, relPath)
+  get(buildId: string, relPath: string): Promise<StoredAsset | null> {
+    return this.inner.get(buildId, relPath)
   }
 
-  deleteDeployment(deploymentId: string): Promise<void> {
-    return this.inner.deleteDeployment(deploymentId)
+  deleteBuild(buildId: string): Promise<void> {
+    return this.inner.deleteBuild(buildId)
   }
 }
 
 /**
- * Wraps a real StorageAdapter but rejects the FIRST `failDeployment` call —
+ * Wraps a real StorageAdapter but rejects the FIRST `failBuild` call —
  * simulates `fail()`'s own storage write throwing, so tests can prove the route responds exactly once (a 5xx via
  * Express's default error handling) instead of crashing on a second
  * `res.json()` after headers are already sent.
@@ -138,13 +138,13 @@ function makeStorageThatFailsMarkingFailedOnce(inner: StorageAdapter): StorageAd
   let thrown = false
   return new Proxy(inner, {
     get(target, prop, receiver) {
-      if (prop === "failDeployment") {
-        return async (...args: Parameters<StorageAdapter["failDeployment"]>) => {
+      if (prop === "failBuild") {
+        return async (...args: Parameters<StorageAdapter["failBuild"]>) => {
           if (!thrown) {
             thrown = true
-            throw new Error("simulated storage failure while marking deployment failed")
+            throw new Error("simulated storage failure while marking build failed")
           }
-          return target.failDeployment(...args)
+          return target.failBuild(...args)
         }
       }
       return Reflect.get(target, prop, receiver)
@@ -197,7 +197,7 @@ async function createProject(app: ReturnType<typeof createApp>) {
   return res.body as { id: string; slug: string }
 }
 
-describe("deployments API", () => {
+describe("builds API", () => {
   let ctx: ReturnType<typeof setup>
 
   beforeEach(() => {
@@ -217,7 +217,7 @@ describe("deployments API", () => {
   it("refuses an anonymous upload with 403", async () => {
     const project = await createProject(ctx.app)
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>hi</body>" }))
       .expect(403)
@@ -225,7 +225,7 @@ describe("deployments API", () => {
 
   it("404s an unknown project", async () => {
     await request(ctx.app)
-      .post("/api/v1/projects/unknown/deployments")
+      .post("/api/v1/projects/unknown/upload")
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>hi</body>" }))
@@ -236,7 +236,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments?commitSha=abc123`)
+      .post(`/api/v1/projects/${project.id}/upload?commitSha=abc123`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -252,10 +252,10 @@ describe("deployments API", () => {
     expect(res.body.fileCount).toBe(2)
     // The response carries the activation stamp storage holds (codex round 49).
     expect(res.body.activatedAt).toBeTypeOf("string")
-    expect((await ctx.deps.storage.getDeployment(res.body.id as string))?.activatedAt).toBe(res.body.activatedAt)
+    expect((await ctx.deps.storage.getBuild(res.body.id as string))?.activatedAt).toBe(res.body.activatedAt)
 
     const updated = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(updated.body.activeDeploymentId).toBe(res.body.id)
+    expect(updated.body.activeBuildId).toBe(res.body.id)
 
     const page = await request(ctx.app).get("/p/acme/").expect(200)
     expect(page.text).toContain("<h1>hello</h1>")
@@ -279,18 +279,18 @@ describe("deployments API", () => {
     expect(asset.text).toBe("export const a = 1")
   })
 
-  it("replaces the active deployment on a second upload", async () => {
+  it("replaces the active build on a second upload", async () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>first</body>" }))
       .expect(201)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>second</body>" }))
@@ -301,7 +301,7 @@ describe("deployments API", () => {
     expect(page.text).not.toContain("first")
   })
 
-  it("S5: reclaims a superseded deployment's assets once it falls off the retention window", async () => {
+  it("S5: reclaims a superseded build's assets once it falls off the retention window", async () => {
     // Its own app, with a listener registry this test can watch: `setup()`
     // leaves `prototypeListeners` for `createApp` to default, out of reach.
     const listenerDeps: AppDeps = {
@@ -312,17 +312,17 @@ describe("deployments API", () => {
       github: testGithubRuntime(),
     }
     const listeners = createTestPrototypeListeners(listenerDeps)
-    const close = vi.spyOn(listeners, "closeForDeployment")
+    const close = vi.spyOn(listeners, "closeForBuild")
     stable.use(createApp({ ...listenerDeps, prototypeListeners: listeners }))
     const local = { app: stable.app, deps: listenerDeps }
     const project = await createProject(local.app)
 
     const ids: string[] = []
-    // DEPLOYMENT_RETENTION_COUNT is 5 — the active deployment plus the 4
+    // BUILD_RETENTION_COUNT is 5 — the active build plus the 4
     // before it are kept; the 6th upload pushes the very first one out.
     for (let i = 0; i < 6; i++) {
       const res = await request(local.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(makeBundle({ "index.html": `<body>${i}</body>` }))
@@ -330,33 +330,33 @@ describe("deployments API", () => {
       ids.push(res.body.id as string)
     }
 
-    // The oldest deployment's assets are gone from disk...
+    // The oldest build's assets are gone from disk...
     expect(await local.deps.assets.get(ids[0], "index.html")).toBeNull()
     // ...and the listener pinned to it was closed first, the others left alone.
     const closed = close.mock.calls.map(([id]) => id)
     expect(closed).toContain(ids[0])
     for (const id of ids.slice(1)) expect(closed).not.toContain(id)
     // ...but its ROW survives (asset-only reclamation — see
-    // `pruneSupersededDeploymentAssets`'s doc comment for why row pruning is
+    // `pruneSupersededBuildAssets`'s doc comment for why row pruning is
     // a separate follow-up).
     const list = await request(local.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments.map((d: { id: string }) => d.id)).toContain(ids[0])
+    expect(list.body.builds.map((d: { id: string }) => d.id)).toContain(ids[0])
 
     // The 4 before the active one, and the active one itself, are retained.
     for (const id of ids.slice(1)) {
       expect(await local.deps.assets.get(id, "index.html")).not.toBeNull()
     }
 
-    // The currently active deployment still serves correctly.
+    // The currently active build still serves correctly.
     const page = await request(local.app).get("/p/acme/").expect(200)
     expect(page.text).toContain("<body>5")
   })
 
   /**
    * Codex round 2, item 4. Upload activation called
-   * `pruneSupersededDeploymentAssets` (the test above) but never
+   * `pruneSupersededBuildAssets` (the test above) but never
    * `pruneSupersededCheckouts`, so a project that had server builds before
    * kept their checkouts on disk forever — `node_modules` and all — once
    * uploads took over. The build-queue lane (`build-queue.ts`) already calls
@@ -386,16 +386,16 @@ describe("deployments API", () => {
 
     const project = await createProject(app)
 
-    // Three older SERVER deployments, each with its own on-disk checkout,
+    // Three older SERVER builds, each with its own on-disk checkout,
     // the shape `pruneSupersededCheckouts` reaps. `CHECKOUT_RETENTION_COUNT`
     // is 2, and an active UPLOAD has no checkout so it takes no slot (codex
     // round 18): once the upload below activates, the two newest of these
     // survive and the oldest is pruned.
     const older: string[] = []
     for (let i = 0; i < 3; i++) {
-      const d = await deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
+      const d = await deps.storage.createBuild({ projectId: project.id, status: "deployed" })
       // Builds that went live: stamped as activation stamps them (codex round 59).
-      await deps.storage.updateDeployment(d.id, {
+      await deps.storage.updateBuild(d.id, {
         serve: "server",
         serverStart: ["node", "x.js"],
         activatedAt: "2026-09-12T00:00:00.000Z",
@@ -406,7 +406,7 @@ describe("deployments API", () => {
     const [oldest, , newest] = older
 
     await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "index.html": "<body>uploaded</body>" }))
@@ -425,7 +425,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -454,7 +454,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -483,7 +483,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -503,7 +503,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -522,7 +522,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -541,7 +541,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -561,7 +561,7 @@ describe("deployments API", () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -575,11 +575,11 @@ describe("deployments API", () => {
     expect(res.body.error).toMatch(/index\.html/i)
   })
 
-  it("rejects a bundle with no index.html and marks the deployment failed", async () => {
+  it("rejects a bundle with no index.html and marks the build failed", async () => {
     const project = await createProject(ctx.app)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "readme.txt": "no entry point" }))
@@ -588,43 +588,43 @@ describe("deployments API", () => {
     expect(res.body.error).toMatch(/index\.html/i)
 
     const list = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments[0].status).toBe("failed")
+    expect(list.body.builds[0].status).toBe("failed")
 
     const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(project2.body.activeDeploymentId).toBeNull()
+    expect(project2.body.activeBuildId).toBeNull()
   })
 
   it("rejects a corrupt archive", async () => {
     const project = await createProject(ctx.app)
     await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(Buffer.from("this is not a tarball"))
       .expect(400)
   })
 
-  it("lists deployments newest first", async () => {
+  it("lists builds newest first", async () => {
     const project = await createProject(ctx.app)
     for (const body of ["one", "two"]) {
       await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(makeBundle({ "index.html": `<body>${body}</body>` }))
         .expect(201)
     }
     const res = await request(ctx.app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(res.body.deployments).toHaveLength(2)
-    expect(res.body.deployments.every((d: { status: string }) => d.status === "deployed")).toBe(true)
+    expect(res.body.builds).toHaveLength(2)
+    expect(res.body.builds.every((d: { status: string }) => d.status === "deployed")).toBe(true)
   })
 
   it(
-    "rejects a zip-bomb-shaped archive that exceeds the extracted-bytes cap, and marks the deployment failed",
+    "rejects a zip-bomb-shaped archive that exceeds the extracted-bytes cap, and marks the build failed",
     async () => {
       const project = await createProject(ctx.app)
 
@@ -635,7 +635,7 @@ describe("deployments API", () => {
       expect(bomb.length).toBeLessThan(5 * 1024 * 1024)
 
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(bomb)
@@ -644,12 +644,12 @@ describe("deployments API", () => {
       expect(res.body.error).toMatch(/extracted contents too large/i)
 
       const list = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
-      expect(list.body.deployments[0].status).toBe("failed")
+      expect(list.body.builds[0].status).toBe("failed")
 
       const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-      expect(project2.body.activeDeploymentId).toBeNull()
+      expect(project2.body.activeBuildId).toBeNull()
     },
     // Generating + gzipping a 205 MiB fixture is legitimately slower than
     // vitest's default per-test timeout.
@@ -657,7 +657,7 @@ describe("deployments API", () => {
   )
 
   it(
-    "rejects a bundle with more entries than MAX_BUNDLE_ENTRIES (S4), and marks the deployment failed",
+    "rejects a bundle with more entries than MAX_BUNDLE_ENTRIES (S4), and marks the build failed",
     async () => {
       const project = await createProject(ctx.app)
 
@@ -667,7 +667,7 @@ describe("deployments API", () => {
       const bundle = makeManyEntriesBundle(20_001)
 
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(bundle)
@@ -676,12 +676,12 @@ describe("deployments API", () => {
       expect(res.body.error).toMatch(/more than 20000 (entries|files)/i)
 
       const list = await request(ctx.app)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .expect(200)
-      expect(list.body.deployments[0].status).toBe("failed")
+      expect(list.body.builds[0].status).toBe("failed")
 
       const project2 = await request(ctx.app).get(`/api/v1/projects/${project.id}`).expect(200)
-      expect(project2.body.activeDeploymentId).toBeNull()
+      expect(project2.body.activeBuildId).toBeNull()
     },
     30_000,
   )
@@ -703,7 +703,7 @@ describe("deployments API", () => {
     const bundle = readFileSync(archive)
 
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(bundle)
@@ -716,7 +716,7 @@ describe("deployments API", () => {
     const project = await createProject(app)
 
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -728,20 +728,20 @@ describe("deployments API", () => {
       .expect(400)
 
     expect(res.body.error).toMatch(/simulated disk failure/i)
-    const deploymentId = res.body.deploymentId as string
+    const buildId = res.body.buildId as string
 
     const list = await request(app)
-      .get(`/api/v1/projects/${project.id}/deployments`)
+      .get(`/api/v1/projects/${project.id}/builds`)
       .expect(200)
-    expect(list.body.deployments[0].status).toBe("failed")
+    expect(list.body.builds[0].status).toBe("failed")
 
     const project2 = await request(app).get(`/api/v1/projects/${project.id}`).expect(200)
-    expect(project2.body.activeDeploymentId).toBeNull()
+    expect(project2.body.activeBuildId).toBeNull()
 
     // The first file's put() succeeded before the second failed — assert
     // fail()'s cleanup removed it instead of leaving it orphaned on disk.
-    expect(await assets.get(deploymentId, "index.html")).toBeNull()
-    expect(await assets.get(deploymentId, "assets/app.js")).toBeNull()
+    expect(await assets.get(buildId, "index.html")).toBeNull()
+    expect(await assets.get(buildId, "assets/app.js")).toBeNull()
   })
 
   it("responds exactly once when fail() itself throws while marking a bad bundle failed", async () => {
@@ -758,11 +758,11 @@ describe("deployments API", () => {
     const project = await createProject(app)
 
     // No index.html triggers the fail() call inside the try block; the
-    // storage wrapper makes that fail() call's own failDeployment throw,
+    // storage wrapper makes that fail() call's own failBuild throw,
     // which used to make the catch block re-run fail() and attempt a
     // second res.json() after the first had (partially) run.
     const res = await request(app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(makeBundle({ "readme.txt": "no entry point" }))
@@ -776,7 +776,7 @@ describe("deployments API", () => {
   it("records a warning when the uploaded HTML bakes a root-absolute <script src>", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -799,7 +799,7 @@ describe("deployments API", () => {
   it("records a warning for a CSS url(/...) reference", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -817,7 +817,7 @@ describe("deployments API", () => {
   it("records no warnings for a bundle with no root-absolute references", async () => {
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -839,7 +839,7 @@ describe("deployments API", () => {
     // flag a generic string literal in app JS — see root-absolute-scan.ts.
     const project = await createProject(ctx.app)
     const res = await request(ctx.app)
-      .post(`/api/v1/projects/${project.id}/deployments`)
+      .post(`/api/v1/projects/${project.id}/upload`)
       .set(auth)
       .set("Content-Type", "application/gzip")
       .send(
@@ -872,7 +872,7 @@ describe("deployments API", () => {
 
     try {
       const res = await request(ctx.app)
-        .post(`/api/v1/projects/${project.id}/deployments`)
+        .post(`/api/v1/projects/${project.id}/upload`)
         .set(auth)
         .set("Content-Type", "application/gzip")
         .send(
@@ -916,7 +916,7 @@ describe("deployments API", () => {
       return project
     }
 
-    it("GET deployments: 404s a non-member on a locked project, byte-identical to an unknown project", async () => {
+    it("GET builds: 404s a non-member on a locked project, byte-identical to an unknown project", async () => {
       const storage = new InMemoryStorage()
       const project = await createLockedProject(storage)
       stable.use(
@@ -930,14 +930,14 @@ describe("deployments API", () => {
       )
       const lockedApp = stable.app
 
-      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/deployments`)
-      const missing = await request(lockedApp).get(`/api/v1/projects/nope/deployments`)
+      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/builds`)
+      const missing = await request(lockedApp).get(`/api/v1/projects/nope/builds`)
       expect(denied.status).toBe(404)
       expect(denied.status).toBe(missing.status)
       expect(denied.body).toEqual(missing.body)
     })
 
-    it("GET deployments: a signed-in member CAN read a locked project's deployment history", async () => {
+    it("GET builds: a signed-in member CAN read a locked project's build history", async () => {
       const storage = new InMemoryStorage()
       const project = await createLockedProject(storage)
       const member = await upsertTestUser(storage, {
@@ -966,7 +966,7 @@ describe("deployments API", () => {
       )
       const lockedApp = stable.app
 
-      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/deployments`).set("Cookie", cookie)
+      const res = await request(lockedApp).get(`/api/v1/projects/${project.id}/builds`).set("Cookie", cookie)
       expect(res.status).toBe(200)
     })
 
@@ -981,9 +981,9 @@ describe("deployments API", () => {
      * membership row is deliberately given to the VIEWER to prove a row grants
      * no authority.
      */
-    it("S7: a signed-in VIEWER sees the deployment but NOT its buildLog — an EDITOR gets the content", async () => {
+    it("S7: a signed-in VIEWER sees the build but NOT its buildLog — an EDITOR gets the content", async () => {
       const storage = new InMemoryStorage()
-      // `all-members`: both callers can read the deployment list, so the
+      // `all-members`: both callers can read the build list, so the
       // buildLog omission is the only thing under test.
       const project = await storage.createProject({ slug: "open", name: "Open" })
       const outsider = await upsertTestUser(storage, {
@@ -1011,8 +1011,8 @@ describe("deployments API", () => {
       })
       const outsiderName = sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))
       const outsiderCookie = `${outsiderName}=${signSessionId(authedConfig.sessionSecret, outsiderSession.id)}`
-      const dep = await storage.createDeployment({ projectId: project.id })
-      await storage.updateDeployment(dep.id, {
+      const dep = await storage.createBuild({ projectId: project.id })
+      await storage.updateBuild(dep.id, {
         status: "deployed",
         buildLog: "Installing dependencies\nNPM_TOKEN=super-secret npm ci\n",
       })
@@ -1028,15 +1028,15 @@ describe("deployments API", () => {
       const openApp = stable.app
 
       const asOutsider = await request(openApp)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", outsiderCookie)
       expect(asOutsider.status).toBe(200)
-      expect(asOutsider.body.deployments).toHaveLength(1)
-      // The deployment itself (status, id, createdAt) is visible...
-      expect(asOutsider.body.deployments[0].id).toBe(dep.id)
-      expect(asOutsider.body.deployments[0].status).toBe("deployed")
+      expect(asOutsider.body.builds).toHaveLength(1)
+      // The build itself (status, id, createdAt) is visible...
+      expect(asOutsider.body.builds[0].id).toBe(dep.id)
+      expect(asOutsider.body.builds[0].status).toBe("deployed")
       // ...but buildLog is omitted entirely, not blanked, for a viewer.
-      expect(asOutsider.body.deployments[0]).not.toHaveProperty("buildLog")
+      expect(asOutsider.body.builds[0]).not.toHaveProperty("buildLog")
 
       // An EDITOR holding NO membership row sees the real content.
       const memberSession = await storage.createSession({
@@ -1046,14 +1046,14 @@ describe("deployments API", () => {
       const memberName = sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))
       const memberCookie = `${memberName}=${signSessionId(authedConfig.sessionSecret, memberSession.id)}`
       const asMember = await request(openApp)
-        .get(`/api/v1/projects/${project.id}/deployments`)
+        .get(`/api/v1/projects/${project.id}/builds`)
         .set("Cookie", memberCookie)
-      expect(asMember.body.deployments[0].buildLog).toContain("Installing dependencies")
+      expect(asMember.body.builds[0].buildLog).toContain("Installing dependencies")
     })
 
     // MOD-122 S0. The reason is written for the people who can fix it, and the
     // starter is an account id. Neither is a reader's business.
-    it("a VIEWER and an anonymous visitor get neither the failure reason nor who started the deployment, an EDITOR gets both", async () => {
+    it("a VIEWER and an anonymous visitor get neither the failure reason nor who started the build, an EDITOR gets both", async () => {
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
       const cookieFor = async (role: "viewer" | "editor") => {
@@ -1071,12 +1071,12 @@ describe("deployments API", () => {
         })
         return `${sessionCookieName(isSecurePublicUrl(authedConfig.publicUrl))}=${signSessionId(authedConfig.sessionSecret, session.id)}`
       }
-      const dep = await storage.createDeployment({
+      const dep = await storage.createBuild({
         projectId: project.id,
         status: "building",
         startedByUserId: "u-starter",
       })
-      await storage.failDeployment(dep.id, { reason: "Install failed", notify: false })
+      await storage.failBuild(dep.id, { reason: "Install failed", notify: false })
       stable.use(
         createApp({
           storage,
@@ -1087,9 +1087,9 @@ describe("deployments API", () => {
         }),
       )
       const list = async (cookie?: string) => {
-        const pending = request(stable.app).get(`/api/v1/projects/${project.id}/deployments`)
+        const pending = request(stable.app).get(`/api/v1/projects/${project.id}/builds`)
         const res = await (cookie ? pending.set("Cookie", cookie) : pending).expect(200)
-        return res.body.deployments[0]
+        return res.body.builds[0]
       }
 
       for (const row of [await list(), await list(await cookieFor("viewer"))]) {
@@ -1104,7 +1104,7 @@ describe("deployments API", () => {
       })
     })
 
-    // MOD-122 S0. Whoever starts a deployment hears about its failure, however
+    // MOD-122 S0. Whoever starts a build hears about its failure, however
     // they started it. A script uploading with a token may have nobody reading
     // its response.
     describe("deploying by uploading a build", () => {
@@ -1145,7 +1145,7 @@ describe("deployments API", () => {
         )
         const upload = (files: Record<string, string>, headers: Record<string, string> = bySession) =>
           request(stable.app)
-            .post(`/api/v1/projects/${project.id}/deployments`)
+            .post(`/api/v1/projects/${project.id}/upload`)
             .set(headers)
             .set("Content-Type", "application/gzip")
             .send(makeBundle(files))
@@ -1157,7 +1157,7 @@ describe("deployments API", () => {
         const { storage, editor, onBuilds, upload } = await uploader()
         const bad = await upload(BAD)
         expect(bad.status).toBe(400)
-        expect(await storage.getDeployment(bad.body.deploymentId)).toMatchObject({
+        expect(await storage.getBuild(bad.body.buildId)).toMatchObject({
           status: "failed",
           startedByUserId: editor.id,
           failureReason: bad.body.error,
@@ -1165,11 +1165,11 @@ describe("deployments API", () => {
         })
         expect(onBuilds).toHaveBeenCalledTimes(1)
         expect(await storage.listPendingNotifications(10)).toMatchObject([
-          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+          { kind: "deployment-failed", buildId: bad.body.buildId },
         ])
       })
 
-      it("when the build was uploaded with an access token, records the token's owner as the person who started the deployment, and queues one email", async () => {
+      it("when the build was uploaded with an access token, records the token's owner as the person who started the build, and queues one email", async () => {
         const { storage, editor, upload } = await uploader()
         const { id, token, tokenHash } = generateMachineToken()
         await storage.createMachineToken({
@@ -1182,9 +1182,9 @@ describe("deployments API", () => {
         })
         const bad = await upload(BAD, { Authorization: `Bearer ${token}` })
         expect(bad.status).toBe(400)
-        expect((await storage.getDeployment(bad.body.deploymentId))?.startedByUserId).toBe(editor.id)
+        expect((await storage.getBuild(bad.body.buildId))?.startedByUserId).toBe(editor.id)
         expect(await storage.listPendingNotifications(10)).toMatchObject([
-          { kind: "deployment-failed", deploymentId: bad.body.deploymentId },
+          { kind: "deployment-failed", buildId: bad.body.buildId },
         ])
       })
 
@@ -1198,7 +1198,7 @@ describe("deployments API", () => {
         const { storage, editor, onBuilds, upload } = await uploader()
         const good = await upload({ "index.html": "<body>hi</body>" })
         expect(good.status).toBe(201)
-        expect(await storage.getDeployment(good.body.id)).toMatchObject({
+        expect(await storage.getBuild(good.body.id)).toMatchObject({
           status: "deployed",
           startedByUserId: editor.id,
           failureReason: null,
@@ -1210,9 +1210,9 @@ describe("deployments API", () => {
 
     // Authorization v2 INVERTED this. A zero-member `all-members` project is
     // no longer readable by anyone — the migration rule is deleted — so its
-    // deployment history follows the project's own read gate down to the
+    // build history follows the project's own read gate down to the
     // byte-identical 404, and a `public-link` project is what stays open.
-    it("a zero-member project's deployment history follows the project read gate: 404 anonymously, 200 on public-link", async () => {
+    it("a zero-member project's build history follows the project read gate: 404 anonymously, 200 on public-link", async () => {
       const storage = new InMemoryStorage()
       const gated = await storage.createProject({ slug: "open", name: "Open" })
       const open = await storage.createProject({ slug: "pub", name: "Pub", access: "public-link" })
@@ -1226,11 +1226,11 @@ describe("deployments API", () => {
         }),
       )
       const openApp = stable.app
-      const denied = await request(openApp).get(`/api/v1/projects/${gated.id}/deployments`)
-      const missing = await request(openApp).get(`/api/v1/projects/nope/deployments`)
+      const denied = await request(openApp).get(`/api/v1/projects/${gated.id}/builds`)
+      const missing = await request(openApp).get(`/api/v1/projects/nope/builds`)
       expect(denied.status).toBe(404)
       expect(denied.body).toEqual(missing.body)
-      expect((await request(openApp).get(`/api/v1/projects/${open.id}/deployments`)).status).toBe(200)
+      expect((await request(openApp).get(`/api/v1/projects/${open.id}/builds`)).status).toBe(200)
     })
   })
 })

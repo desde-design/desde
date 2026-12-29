@@ -20,8 +20,8 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * and the email all moved inside the menu, which is where they do their job
  * of confirming which account this is. A fixture that showed the closed
  * button would be showing one icon, seven times. It takes no data props — every
- * state below comes from mocking `GET /api/v1/me`, the one call
- * `useCurrentUser()` makes on mount (see `desde/app/use-current-user.ts`).
+ * state below comes from mocking `GET /api/v1/auth/me`, the one call
+ * `useCurrentUser()` makes on mount (see `desde/app/use-current-user.tsx`).
  *
  * Reusing `SAMPLE_USER`'s identity (id/email/provider/createdAt) and varying
  * only `displayName`/`avatarUrl` per state, rather than inventing new people,
@@ -64,7 +64,7 @@ const ME_LONG_NAME = ok({
  * Opens the menu, so a state can show what is inside it.
  *
  * `waitForElement` rather than an immediate query: the trigger only mounts
- * after `useCurrentUser`'s `/api/v1/me` fetch resolves, which is a tick after
+ * after `useCurrentUser`'s `/api/v1/auth/me` fetch resolves, which is a tick after
  * the first commit.
  */
 function OpenMenu({ me }: { me: FetchOverrideResult }) {
@@ -82,7 +82,7 @@ function OpenMenu({ me }: { me: FetchOverrideResult }) {
     }
   }, [])
   return (
-    <Scenario routes={{ "/api/v1/me": me }}>
+    <Scenario routes={{ "/api/v1/auth/me": me }}>
       <PanelFrame>
         <AccountMenu />
       </PanelFrame>
@@ -130,7 +130,7 @@ export const ACCOUNT_MENU_SURFACE: SurfaceEntry = {
       id: "account-menu/signed-out",
       label: "Signed out — Sign in",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_OUT) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_OUT) }}>
           <PanelFrame>
             <AccountMenu />
           </PanelFrame>
@@ -143,10 +143,10 @@ export const ACCOUNT_MENU_SURFACE: SurfaceEntry = {
       render: () => (
         // `ME_AUTH_DISABLED`: `user: null` and `signInUrl: null` together —
         // the third of the component's three states. `AccountMenu` keys off
-        // `signInUrl`, not `authEnabled`; this deployment has no GitHub App
+        // `signInUrl`, not `authEnabled`; this server has no GitHub App
         // configured, so both are set (see the fixture's own doc comment),
         // but it's `signInUrl: null` that the component actually reads.
-        <Scenario routes={{ "/api/v1/me": ok(ME_AUTH_DISABLED) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_AUTH_DISABLED) }}>
           <PanelFrame>
             {/* The chip renders null here — this line is the only reason
                 the panel isn't empty. A fetch failure (network error,

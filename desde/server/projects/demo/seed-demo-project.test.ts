@@ -43,16 +43,16 @@ const deps = () => ({
 function assetStoreFailingOnNthPut(inner: AssetStore, n: number): AssetStore {
   let calls = 0
   return {
-    async put(deploymentId, relPath, body) {
+    async put(buildId, relPath, body) {
       calls++
       if (calls === n) throw new Error(`simulated write failure on put #${n}`)
-      return inner.put(deploymentId, relPath, body)
+      return inner.put(buildId, relPath, body)
     },
-    async get(deploymentId, relPath) {
-      return inner.get(deploymentId, relPath)
+    async get(buildId, relPath) {
+      return inner.get(buildId, relPath)
     },
-    async deleteDeployment(deploymentId) {
-      return inner.deleteDeployment(deploymentId)
+    async deleteBuild(buildId) {
+      return inner.deleteBuild(buildId)
     },
   }
 }
@@ -78,12 +78,12 @@ function storageFailingDeleteProject(inner: StorageAdapter): StorageAdapter {
   }) as StorageAdapter
 }
 
-it("creates a public-link project with an active deployment", async () => {
+it("creates a public-link project with an active build", async () => {
   const d = deps()
   await expect(seedDemoProject(d)).resolves.toBe("seeded")
   const project = await d.storage.getProjectBySlug("demo")
   expect(project?.access).toBe("public-link")
-  expect(project?.activeDeploymentId).not.toBeNull()
+  expect(project?.activeBuildId).not.toBeNull()
 })
 
 /**
@@ -113,19 +113,19 @@ it("copies every fixture file into the asset store, including nested ones", asyn
   const d = deps()
   await seedDemoProject(d)
   const project = await d.storage.getProjectBySlug("demo")
-  const id = project!.activeDeploymentId!
+  const id = project!.activeBuildId!
   expect(await d.assets.get(id, "index.html")).not.toBeNull()
   expect(await d.assets.get(id, "assets/app.js")).not.toBeNull()
 })
 
-it("marks the deployment deployed, not building", async () => {
+it("marks the build deployed, not building", async () => {
   const d = deps()
   await seedDemoProject(d)
   const project = await d.storage.getProjectBySlug("demo")
-  const deployment = await d.storage.getDeployment(project!.activeDeploymentId!)
-  expect(deployment?.status).toBe("deployed")
+  const build = await d.storage.getBuild(project!.activeBuildId!)
+  expect(build?.status).toBe("deployed")
   // Activated through the one activation path, stamp and all (codex round 58).
-  expect(deployment?.activatedAt).toBeTypeOf("string")
+  expect(build?.activatedAt).toBeTypeOf("string")
 })
 
 it("does not seed twice", async () => {
@@ -201,7 +201,7 @@ it("rolls back the half-built project when a mid-seed write fails, and a later c
   // "any project exists" skip on a leftover row either.
   await expect(seedDemoProject(d)).resolves.toBe("seeded")
   const project = await d.storage.getProjectBySlug("demo")
-  expect(project?.activeDeploymentId).not.toBeNull()
+  expect(project?.activeBuildId).not.toBeNull()
 })
 
 it("propagates the original failure, not a cleanup failure, when rollback's own deleteProject also throws", async () => {

@@ -163,7 +163,7 @@ describe("commentPinPoint", () => {
 
   it("keeps the pin at the same PROPORTIONAL spot when the element resizes", () => {
     // The case that rules out storing a pixel offset. Clicked 25% across a
-    // 1200px-wide hero on a laptop; the same hero is 400px wide on a phone.
+    // 1200px-wide hero on a computer; the same hero is 400px wide on a phone.
     // A stored pixel offset of 300 would put the pin 300px into a 400px box —
     // three quarters of the way across, nowhere near where it was clicked.
     const ratios = { offsetRatioX: 0.25, offsetRatioY: 0.5 }

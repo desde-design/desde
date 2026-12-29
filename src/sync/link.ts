@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto"
 import { GitError, tryGit } from "./git"
 
 /**
- * Which project a repo belongs to, and which working version a branch belongs
+ * Which project a repo belongs to, and which draft a branch belongs
  * to. Both are in this copy's own git settings, which a clone never brings
  * along, so a downloaded repo can't connect itself.
  */
@@ -66,7 +66,7 @@ export async function readByItself(repo: string): Promise<"off" | "asked" | null
 
 export const writeAsked = (repo: string): Promise<void> => saveSetting(repo, "desde.by-itself", "asked")
 
-/** Each branch keeps its working version, so connecting again goes on where it stopped. */
+/** Each branch keeps its draft, so connecting again goes on where it stopped. */
 export async function removeRepoLink(repo: string): Promise<void> {
   await saveSetting(repo, "desde.by-itself", "off")
   await saveSetting(repo, "desde.server", null)
@@ -76,7 +76,7 @@ export async function removeRepoLink(repo: string): Promise<void> {
 export interface BranchLink {
   /** The project it was made for: connecting to another one starts again. */
   projectId: string
-  versionId: string
+  draftId: string
   ref: string
 }
 
@@ -89,13 +89,13 @@ export async function readBranchLink(
   repo: string,
   branch: string,
 ): Promise<{ link: BranchLink; renamed: boolean } | null> {
-  const [projectId, versionId, ref, name] = await Promise.all(
+  const [projectId, draftId, ref, name] = await Promise.all(
     ["project", "version", "ref", "name"].map((key) => setting(repo, `branch.${branch}.desde-${key}`)),
   )
-  if (!projectId || !versionId || !ref) return null
-  const link = { projectId, versionId, ref }
+  if (!projectId || !draftId || !ref) return null
+  const link = { projectId, draftId, ref }
   if (!name || name === branch) return { link, renamed: false }
-  return (await setting(repo, `branch.${name}.desde-version`)) === versionId ? null : { link, renamed: true }
+  return (await setting(repo, `branch.${name}.desde-version`)) === draftId ? null : { link, renamed: true }
 }
 
 /** True the first time a branch has this address. It is kept with the branch, so a renamed branch gets its new one. */
@@ -109,7 +109,7 @@ export async function isNewAddress(repo: string, branch: string, url: string): P
 }
 
 export async function writeBranchLink(repo: string, branch: string, link: BranchLink): Promise<void> {
-  const values = { project: link.projectId, version: link.versionId, ref: link.ref, name: branch }
+  const values = { project: link.projectId, version: link.draftId, ref: link.ref, name: branch }
   for (const [key, value] of Object.entries(values)) {
     await saveSetting(repo, `branch.${branch}.desde-${key}`, value)
   }

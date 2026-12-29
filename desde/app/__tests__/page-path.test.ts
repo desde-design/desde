@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../project/page-path"
+import { addressOfPage, framePrefix, pageKeyInProject, pagePath } from "../projects/page-path"
 
 describe("pagePath", () => {
   it("shows the path in the prototype, not its address", () => {

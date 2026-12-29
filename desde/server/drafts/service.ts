@@ -9,13 +9,13 @@ import { createKeyedLock } from "../shared/keyed-lock"
 import type { RunnerStatus } from "../../runner/updater"
 import type { PausedFor, ProcessStatus } from "../serve"
 import { projectAtBranch, type FirstBuildState } from "../branches"
-import type { Project, StorageAdapter, User, WorkingVersion, WorkingVersionEntry, WorkingVersionProblem } from "../shared/storage/types"
+import type { Project, StorageAdapter, User, Draft, DraftEntry, DraftProblem } from "../shared/storage/types"
 import type { ChangedLines } from "./changed-lines"
 import type { GitStore, StoredEntry } from "./git-store"
 import type { RunnerLauncher, RunnerSpec } from "./runner-launcher"
-import { liveRef, newVersionId } from "./version-id"
+import { liveRef, newDraftId } from "./draft-id"
 
-export interface WorkingVersionView {
+export interface DraftView {
   id: string
   branch: string
   owner: { id: string; name: string }
@@ -25,7 +25,7 @@ export interface WorkingVersionView {
   commitsToPull: number
   updatedAt: string
   /** One for each clone that has one, the newest first. */
-  problems: (WorkingVersionProblem & { id: string })[]
+  problems: (DraftProblem & { id: string })[]
   process: ProcessStatus
   waitingForMemory: boolean
   /** Why it is paused. Null when it isn't, and when the server doesn't know, as after a restart. */
@@ -42,32 +42,32 @@ export interface AlsoWorking {
   changedAt: string
 }
 
-/** Where a person's laptop is, seen from a page of theirs that shows one branch. */
-export interface LaptopState {
+/** Where a person's computer is, seen from a page of theirs that shows one branch. */
+export interface LocalState {
   /** The branch the page shows. */
   page: string
   /** Whether that branch is checked out in a copy of the repo that syncs. */
   isCheckedOut: boolean
   /** The checked-out branch that was synced last. */
   on: string
-  /** The branch where files changed last, or that the laptop went to, and when. Null while this server has seen neither. */
+  /** The branch where files changed last, or that the local computer went to, and when. Null while this server has seen neither. */
   changed: { branch: string; at: number } | null
   /** When this server started. */
   since: string
 }
 
-export interface WorkingVersions {
+export interface Drafts {
   /** The person's version for a branch. An older one with the same branch name is used again. */
-  findOrCreate(user: User, project: Project, branch: string): Promise<WorkingVersion>
+  findOrCreate(user: User, project: Project, branch: string): Promise<Draft>
   /** The version, when this person owns it and may still sync it. */
-  own(user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  own(user: User, draftId: string): Promise<{ version: Draft; project: Project } | null>
   /** The project, when this signed-in person may open it. */
   readableProject(user: User | null, projectId: string): Promise<Project | null>
   /**
    * The version, when this signed-in person may open it. Only its owner may:
    * unpushed work is private, also from admins.
    */
-  readable(user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
+  readable(user: User | null, draftId: string): Promise<{ version: Draft; project: Project } | null>
   /**
    * This person's version of a branch, when the branch's link shows that instead
    * of the last build: while they have work that is not on GitHub, while a push
@@ -78,40 +78,40 @@ export interface WorkingVersions {
     project: Project,
     branch: string,
     last: { built: { commit: string | null } | null; state: FirstBuildState },
-  ): Promise<WorkingVersion | null>
+  ): Promise<Draft | null>
   /** The version, for a page on the owner's own machine, where the address itself is the access. */
-  local(versionId: string): Promise<{ version: WorkingVersion; project: Project } | null>
-  authorizeGit(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
-  onPushed(versionId: string): Promise<void>
-  rename(versionId: string, branch: string): Promise<void>
+  local(draftId: string): Promise<{ version: Draft; project: Project } | null>
+  authorizeGit(req: IncomingMessage, draftId: string): Promise<GitGrant | null>
+  onPushed(draftId: string): Promise<void>
+  rename(draftId: string, branch: string): Promise<void>
   /**
    * Notes that the owner has this version's branch checked out, and no longer
    * `left`, their version of another branch. Returns who else is working on the
    * branch: people who have unfinished work there and have it checked out.
    */
-  checkedOut(user: User, version: WorkingVersion, project: Project, left: string | null): Promise<AlsoWorking[]>
+  checkedOut(user: User, version: Draft, project: Project, left: string | null): Promise<AlsoWorking[]>
   /** Null for somebody who has not synced this project. Without `branch`, the page shows the main one. */
-  laptop(user: User | null, projectId: string, branch?: string): Promise<LaptopState | null>
+  localState(user: User | null, projectId: string, branch?: string): Promise<LocalState | null>
   /** What one clone of the repo says after a sync. Only that clone can say that its problem is over. */
-  report(versionId: string, clone: string, problem: WorkingVersionProblem | null): Promise<void>
+  report(draftId: string, clone: string, problem: DraftProblem | null): Promise<void>
   /**
    * This person's versions with changes that are not on GitHub yet, and the
    * ones they have checked out, most recently changed first.
    */
-  list(projectId: string, userId: string): Promise<WorkingVersionView[]>
-  view(version: WorkingVersion): Promise<WorkingVersionView>
+  list(projectId: string, userId: string): Promise<DraftView[]>
+  view(version: Draft): Promise<DraftView>
   /**
    * This person's own last changes on a branch, newest first, also after they
    * were pushed. Without `branch`, on the main one. Null when they have no
    * version there.
    */
-  history(user: User | null, projectId: string, branch: string | undefined, limit: number): Promise<{ versionId: string; entries: WorkingVersionEntry[] } | null>
+  history(user: User | null, projectId: string, branch: string | undefined, limit: number): Promise<{ draftId: string; entries: DraftEntry[] } | null>
   /** Another value as soon as that history has changed. */
   historyMark(user: User | null, projectId: string, branch: string | undefined): Promise<string | null>
   /** The lines that one entry of this version changed, or null when there is no such entry. */
-  changedLines(version: WorkingVersion, entryId: string): Promise<ChangedLines | null>
+  changedLines(version: Draft, entryId: string): Promise<ChangedLines | null>
   /** Starts it when it isn't running, and brings it up to date. */
-  start(version: WorkingVersion, project: Project): Promise<void>
+  start(version: Draft, project: Project): Promise<void>
   /**
    * The owner has its page open, until the returned function is called. A sync
    * starts a version only then. One that arrived while no page was open starts
@@ -119,7 +119,7 @@ export interface WorkingVersions {
    * So does a page that `lostItsServer`: it was open while the server restarted.
    * Once no page is open, the version makes room when another needs the memory.
    */
-  pageOpened(version: WorkingVersion, project: Project, lostItsServer?: boolean): () => void
+  pageOpened(version: Draft, project: Project, lostItsServer?: boolean): () => void
   /** Fetches GitHub's branches, builds what was pushed, and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
@@ -139,30 +139,30 @@ export function maySync(user: User): boolean {
 }
 
 /** Two reports are about the same problem when the page says the same about both. */
-function isSameProblem(a: WorkingVersionProblem, b: WorkingVersionProblem): boolean {
+function isSameProblem(a: DraftProblem, b: DraftProblem): boolean {
   const [one, other] = [a, b].map((problem) => JSON.stringify(syncProblemText(problem, "page")))
   return one === other
 }
 
-const isUnfinished = (version: WorkingVersion): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
+const isUnfinished = (version: Draft): boolean => version.uncommittedFiles > 0 || version.unpushedCommits > 0
 
 export function bearerOf(req: Pick<IncomingMessage, "headers">): string | null {
   return /^bearer\s+(\S+)$/i.exec(req.headers.authorization ?? "")?.[1] ?? null
 }
 
 /** One version for each branch name: the one that was synced last. Keeps the order. */
-function newestPerBranch(versions: WorkingVersion[]): WorkingVersion[] {
-  const syncedAt = (v: WorkingVersion): string => v.syncedAt ?? v.updatedAt
+function newestPerBranch(versions: Draft[]): Draft[] {
+  const syncedAt = (v: Draft): string => v.syncedAt ?? v.updatedAt
   return versions.filter((v) => !versions.some((other) => other.branch === v.branch && syncedAt(other) > syncedAt(v)))
 }
 
-export function createWorkingVersions(deps: {
+export function createDrafts(deps: {
   storage: StorageAdapter
   store: GitStore
   launcher: RunnerLauncher
   github: Pick<GithubRuntime, "appClient" | "config" | "buildQueue">
   now?: () => number
-}): WorkingVersions {
+}): Drafts {
   const { storage, store, launcher } = deps
   const now = deps.now ?? Date.now
   const lock = createKeyedLock()
@@ -177,10 +177,10 @@ export function createWorkingVersions(deps: {
   const notStarted = new Set<string>()
   const since = new Date(now()).toISOString()
   /** Where each person changed something last, per project. An open page of theirs goes there. */
-  const lastChange = new Map<string, { versionId: string; at: number }>()
+  const lastChange = new Map<string, { draftId: string; at: number }>()
   const changeKey = (userId: string, projectId: string): string => `${userId} ${projectId}`
-  const noteChange = ({ userId, projectId, id }: WorkingVersion): void =>
-    void lastChange.set(changeKey(userId, projectId), { versionId: id, at: now() })
+  const noteChange = ({ userId, projectId, id }: Draft): void =>
+    void lastChange.set(changeKey(userId, projectId), { draftId: id, at: now() })
   const changed = (projectId: string): void => {
     for (const listener of listeners.get(projectId) ?? []) listener()
   }
@@ -194,33 +194,33 @@ export function createWorkingVersions(deps: {
    * A version belongs to the repo it was made from. While its project uses
    * another repo, or none, it is kept and is nowhere to be seen.
    */
-  const isOfRepo = (version: WorkingVersion, project: Project | null): boolean =>
+  const isOfRepo = (version: Draft, project: Project | null): boolean =>
     !!project?.repoConfig && version.repo === repoKey(project.repoConfig)
 
-  const versionsOf = async (projectId: string): Promise<WorkingVersion[]> => {
+  const versionsOf = async (projectId: string): Promise<Draft[]> => {
     const project = await storage.getProject(projectId)
-    return (await storage.listWorkingVersions(projectId)).filter((version) => isOfRepo(version, project))
+    return (await storage.listDrafts(projectId)).filter((version) => isOfRepo(version, project))
   }
 
-  const withProject = async (versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
-    const version = await storage.getWorkingVersion(versionId)
+  const withProject = async (draftId: string): Promise<{ version: Draft; project: Project } | null> => {
+    const version = await storage.getDraft(draftId)
     const project = version ? await storage.getProject(version.projectId) : null
     return version && project && isOfRepo(version, project) ? { version, project } : null
   }
 
-  const readable = async (user: User | null, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> => {
-    const found = await withProject(versionId)
+  const readable = async (user: User | null, draftId: string): Promise<{ version: Draft; project: Project } | null> => {
+    const found = await withProject(draftId)
     if (!found || found.version.userId !== user?.id) return null
     return (await canRead(user, found.project)) ? found : null
   }
 
-  const own = async (user: User, versionId: string): Promise<{ version: WorkingVersion; project: Project } | null> =>
-    maySync(user) ? readable(user, versionId) : null
+  const own = async (user: User, draftId: string): Promise<{ version: Draft; project: Project } | null> =>
+    maySync(user) ? readable(user, draftId) : null
 
-  const recount = async (version: WorkingVersion): Promise<void> => {
+  const recount = async (version: Draft): Promise<void> => {
     const facts = await store.facts(version.projectId, liveRef(version.userId, version.id), version.branch)
     if (facts) {
-      await storage.updateWorkingVersion(version.id, {
+      await storage.updateDraft(version.id, {
         uncommittedFiles: facts.uncommittedFiles,
         unpushedCommits: facts.unpushedCommits,
       })
@@ -229,12 +229,12 @@ export function createWorkingVersions(deps: {
 
   /**
    * This person's version of a branch. A branch can get the name of an older one,
-   * which keeps its work, so there may be two. The one synced last is on the laptop.
+   * which keeps its work, so there may be two. The one synced last is on the local computer.
    */
-  const ofBranch = async (user: User, projectId: string, branch: string): Promise<WorkingVersion | undefined> =>
+  const ofBranch = async (user: User, projectId: string, branch: string): Promise<Draft | undefined> =>
     newestPerBranch((await versionsOf(projectId)).filter((v) => v.userId === user.id && v.branch === branch))[0]
 
-  const historyOf = async (user: User | null, projectId: string, branch: string | undefined): Promise<WorkingVersion | null> => {
+  const historyOf = async (user: User | null, projectId: string, branch: string | undefined): Promise<Draft | null> => {
     const project = await storage.getProject(projectId)
     const page = branch ?? project?.repoConfig?.branch
     if (user === null || !project || page === undefined || !(await canRead(user, project))) return null
@@ -246,12 +246,12 @@ export function createWorkingVersions(deps: {
    * goes into the turn's one entry: it starts where the first one started, and
    * ends at the last one. A turn that took everything back has no entry.
    */
-  const addToHistory = async ({ id: versionId, projectId }: WorkingVersion, found: StoredEntry[]): Promise<void> => {
-    const entries = new Map<string, WorkingVersionEntry>()
+  const addToHistory = async ({ id: draftId, projectId }: Draft, found: StoredEntry[]): Promise<void> => {
+    const entries = new Map<string, DraftEntry>()
     const gone = new Set<string>()
     for (const { turn, commit, base, at, files: own, said, ...entry } of found) {
       const id = turn ?? commit
-      const before = entries.get(id) ?? (turn === null || gone.has(id) ? null : await storage.getWorkingVersionEntry(versionId, id))
+      const before = entries.get(id) ?? (turn === null || gone.has(id) ? null : await storage.getDraftEntry(draftId, id))
       let files = own
       if (before?.baseSha) {
         const touched = new Set([...before.files, ...own])
@@ -264,9 +264,9 @@ export function createWorkingVersions(deps: {
         continue
       }
       gone.delete(id)
-      entries.set(id, { ...entry, versionId, id, commitSha: commit, baseSha: before?.baseSha ?? base, createdAt: at, files, said: said ?? before?.said ?? null })
+      entries.set(id, { ...entry, draftId, id, commitSha: commit, baseSha: before?.baseSha ?? base, createdAt: at, files, said: said ?? before?.said ?? null })
     }
-    await storage.saveWorkingVersionEntries(versionId, [...entries.values()], [...gone])
+    await storage.saveDraftEntries(draftId, [...entries.values()], [...gone])
   }
 
   const refresh = async (project: Project, force = false): Promise<void> => {
@@ -293,25 +293,25 @@ export function createWorkingVersions(deps: {
     changed(project.id)
   }
 
-  const noteRunner = (projectId: string, versionId: string, status: RunnerStatus | null): void => {
-    if (status?.failed && status.shownAt) installFailed.set(versionId, { showing: status.shownAt })
-    else installFailed.delete(versionId)
+  const noteRunner = (projectId: string, draftId: string, status: RunnerStatus | null): void => {
+    if (status?.failed && status.shownAt) installFailed.set(draftId, { showing: status.shownAt })
+    else installFailed.delete(draftId)
     changed(projectId)
   }
 
-  const watch = (version: WorkingVersion): void => {
+  const watch = (version: Draft): void => {
     if (watched.has(version.id)) return
     watched.add(version.id)
     launcher.subscribe(version.id, () => changed(version.projectId))
   }
 
-  const spec = (version: WorkingVersion, project: Project): RunnerSpec => ({
-    versionId: version.id,
+  const spec = (version: Draft, project: Project): RunnerSpec => ({
+    draftId: version.id,
     ref: liveRef(version.userId, version.id),
     installCommand: project.repoConfig?.installCommand ?? "npm ci",
   })
 
-  const start = async (version: WorkingVersion, project: Project): Promise<void> => {
+  const start = async (version: Draft, project: Project): Promise<void> => {
     watch(version)
     notStarted.delete(version.id)
     await launcher.open(spec(version, project))
@@ -320,7 +320,7 @@ export function createWorkingVersions(deps: {
     noteRunner(project.id, version.id, await launcher.update(version.id))
   }
 
-  const view = async (version: WorkingVersion): Promise<WorkingVersionView> => {
+  const view = async (version: Draft): Promise<DraftView> => {
     watch(version)
     const owner = await storage.getUser(version.userId)
     return {
@@ -345,7 +345,7 @@ export function createWorkingVersions(deps: {
     view,
     async history(user, projectId, branch, limit) {
       const version = await historyOf(user, projectId, branch)
-      return version && { versionId: version.id, entries: await storage.listWorkingVersionEntries(version.id, limit) }
+      return version && { draftId: version.id, entries: await storage.listDraftEntries(version.id, limit) }
     },
     async historyMark(user, projectId, branch) {
       const version = await historyOf(user, projectId, branch)
@@ -353,17 +353,17 @@ export function createWorkingVersions(deps: {
       return version && `${version.id} ${version.commitSha ?? ""}`
     },
     async changedLines(version, entryId) {
-      const entry = await storage.getWorkingVersionEntry(version.id, entryId)
+      const entry = await storage.getDraftEntry(version.id, entryId)
       return entry && store.lines(version.projectId, { base: entry.baseSha, commit: entry.commitSha, files: entry.files })
     },
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
         const known = await ofBranch(user, project.id, branch)
-        // GitHub's branches first, so the laptop only sends what GitHub doesn't have.
+        // GitHub's branches first, so the local computer only sends what GitHub doesn't have.
         await store.ensure(project.id)
         await refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
         const repo = project.repoConfig && repoKey(project.repoConfig)
-        return known ?? storage.createWorkingVersion({ id: newVersionId(), projectId: project.id, userId: user.id, branch, repo })
+        return known ?? storage.createDraft({ id: newDraftId(), projectId: project.id, userId: user.id, branch, repo })
       })
     },
     own,
@@ -385,30 +385,30 @@ export function createWorkingVersions(deps: {
       return (await store.isIn(project.id, liveRef(user.id, version.id), built.commit)) ? null : version
     },
     local: withProject,
-    async authorizeGit(req, versionId) {
+    async authorizeGit(req, draftId) {
       const key = bearerOf(req)
       if (key === null) return null
-      const found = await withProject(versionId)
+      const found = await withProject(draftId)
       if (!found) return null
-      const grant = { repoDir: store.dirFor(found.project.id), ref: liveRef(found.version.userId, versionId) }
-      if (launcher.versionForKey(key) === versionId) return { ...grant, canWrite: false }
+      const grant = { repoDir: store.dirFor(found.project.id), ref: liveRef(found.version.userId, draftId) }
+      if (launcher.draftForKey(key) === draftId) return { ...grant, canWrite: false }
       const verified = await verifyMachineToken({ storage }, key)
       if (!verified?.token.scopes.includes("sync")) return null
       if (found.version.userId !== verified.user.id || !maySync(verified.user)) return null
       return (await canRead(verified.user, found.project)) ? { ...grant, canWrite: true } : null
     },
-    async onPushed(versionId) {
+    async onPushed(draftId) {
       // One at a time: two syncs of a turn can arrive right after each other, and they change the same entry.
-      const pushed = await lock.run(`history:${versionId}`, async () => {
-        const found = await withProject(versionId)
+      const pushed = await lock.run(`history:${draftId}`, async () => {
+        const found = await withProject(draftId)
         if (!found) return null
         const { version, project } = found
-        const ref = liveRef(version.userId, versionId)
+        const ref = liveRef(version.userId, draftId)
         const facts = await store.facts(project.id, ref, version.branch)
         if (!facts || facts.commit === version.commitSha) return null
         const entries = await store.entries(project.id, ref, version.commitSha)
         await addToHistory(version, entries)
-        const updated = await storage.updateWorkingVersion(versionId, {
+        const updated = await storage.updateDraft(draftId, {
           commitSha: facts.commit,
           uncommittedFiles: facts.uncommittedFiles,
           unpushedCommits: facts.unpushedCommits,
@@ -421,32 +421,32 @@ export function createWorkingVersions(deps: {
       if (!pushed) return
       const { updated, project } = pushed
       changed(project.id)
-      // Not waited for: the laptop's push is done, and an install can take minutes.
+      // Not waited for: the local computer's push is done, and an install can take minutes.
       void (async () => {
-        launcher.touch(versionId)
-        await launcher.filesChanged(versionId)
-        const { state } = launcher.status(versionId)
-        if (state === "running" || state === "starting" || openPages.has(versionId)) await start(updated, project)
-        else notStarted.add(versionId)
-      })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
+        launcher.touch(draftId)
+        await launcher.filesChanged(draftId)
+        const { state } = launcher.status(draftId)
+        if (state === "running" || state === "starting" || openPages.has(draftId)) await start(updated, project)
+        else notStarted.add(draftId)
+      })().catch((error: unknown) => console.error(`[viewer] draft ${draftId}:`, error))
       void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
     },
-    async rename(versionId, branch) {
-      const before = await withProject(versionId)
+    async rename(draftId, branch) {
+      const before = await withProject(draftId)
       // Their comments first, so that an open page that goes to the new name finds
       // them there. A pushed branch keeps its comments: everyone else still has it.
       if (before && !(await projectAtBranch(storage, before.project, before.version.branch))) {
         const { userId, branch: from } = before.version
         await storage.moveComments(before.project.id, { authorUid: `user:${userId}`, from, to: branch })
       }
-      const version = await storage.updateWorkingVersion(versionId, { branch })
+      const version = await storage.updateDraft(draftId, { branch })
       changed(version.projectId)
     },
     async checkedOut(user, version, project, left) {
       const before = left !== null && left !== version.id ? await own(user, left) : null
-      // The new one first: an open page that looks in between must not see a laptop that is nowhere.
-      await storage.updateWorkingVersion(version.id, { checkedOut: true, syncedAt: new Date(now()).toISOString() })
-      if (before) await storage.updateWorkingVersion(before.version.id, { checkedOut: false })
+      // The new one first: an open page that looks in between must not see a computer that is nowhere.
+      await storage.updateDraft(version.id, { checkedOut: true, syncedAt: new Date(now()).toISOString() })
+      if (before) await storage.updateDraft(before.version.id, { checkedOut: false })
       if (before) noteChange(version)
       changed(project.id)
       // Somebody's work may have reached GitHub by now.
@@ -461,7 +461,7 @@ export function createWorkingVersions(deps: {
       }
       return [...others.values()]
     },
-    async laptop(user, projectId, branch) {
+    async localState(user, projectId, branch) {
       const page = branch ?? (await storage.getProject(projectId))?.repoConfig?.branch
       if (user === null || page === undefined) return null
       const versions = (await versionsOf(projectId)).filter((v) => v.userId === user.id)
@@ -470,7 +470,7 @@ export function createWorkingVersions(deps: {
       if (!last) return null
       const change = lastChange.get(changeKey(user.id, projectId))
       // By its id, because a branch can get another name.
-      const where = versions.find((v) => v.id === change?.versionId)
+      const where = versions.find((v) => v.id === change?.draftId)
       return {
         page,
         isCheckedOut: checkedOut.some((v) => v.branch === page),
@@ -479,13 +479,13 @@ export function createWorkingVersions(deps: {
         since,
       }
     },
-    async report(versionId, clone, problem) {
-      await lock.run(`problems:${versionId}`, async () => {
-        const before = (await storage.getWorkingVersion(versionId))?.problems ?? []
+    async report(draftId, clone, problem) {
+      await lock.run(`problems:${draftId}`, async () => {
+        const before = (await storage.getDraft(draftId))?.problems ?? []
         const others = before.filter((other) => other.clone !== clone)
         const last = before.find((other) => other.clone === clone)
         const id = problem && last && isSameProblem(last, problem) ? last.id : randomUUID()
-        const version = await storage.updateWorkingVersion(versionId, {
+        const version = await storage.updateDraft(draftId, {
           problems: problem ? [{ id, clone, ...problem }, ...others] : others,
         })
         changed(version.projectId)
@@ -501,7 +501,7 @@ export function createWorkingVersions(deps: {
       openPages.set(version.id, (openPages.get(version.id) ?? 0) + 1)
       launcher.setPageOpen(version.id, true)
       if (lostItsServer || notStarted.has(version.id)) {
-        void start(version, project).catch((error: unknown) => console.error(`[viewer] working version ${version.id}:`, error))
+        void start(version, project).catch((error: unknown) => console.error(`[viewer] draft ${version.id}:`, error))
       }
       return () => {
         const left = (openPages.get(version.id) ?? 1) - 1
@@ -523,13 +523,13 @@ export function createWorkingVersions(deps: {
     },
     async repoChanged(projectId) {
       const project = await storage.getProject(projectId)
-      for (const version of await storage.listWorkingVersions(projectId)) {
+      for (const version of await storage.listDrafts(projectId)) {
         if (!isOfRepo(version, project)) await launcher.stop(version.id)
       }
       changed(projectId)
     },
     async removeProject(projectId, deleteRows) {
-      const versions = await storage.listWorkingVersions(projectId)
+      const versions = await storage.listDrafts(projectId)
       await deleteRows()
       // Only now: an open page could start a version again while its project is still there.
       // The project is gone, so something left behind is not a failed delete.

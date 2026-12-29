@@ -17,10 +17,10 @@ import {
   resolveReadContext,
 } from "../auth"
 import { pruneSupersededCheckouts } from "./checkouts"
-import { pruneSupersededDeploymentAssets, publishOutputDir } from "./publish-output"
+import { pruneSupersededBuildAssets, publishOutputDir } from "./publish-output"
 import { scanOutputTreeForRootAbsoluteAssets } from "./root-absolute-scan"
 import { withProjectLock } from "../projects"
-import type { Deployment, DeploymentWarning } from "../shared/storage/types"
+import type { Build, BuildWarning } from "../shared/storage/types"
 
 /**
  * Hard cap on the COMPRESSED upload as it arrives over the wire.
@@ -39,7 +39,7 @@ const MAX_BUNDLE_BYTES = 200 * 1024 * 1024
 const MAX_EXTRACTED_BYTES = 200 * 1024 * 1024
 
 /**
- * Hard cap on the number of entries in an uploaded bundle (S4). The byte caps
+ * Hard cap on the number of entries in an uploaded bundle. The byte caps
  * above bound TOTAL size, but the dominant cost here is per-ENTRY, not
  * per-byte: one `mkdir`+`writeFile` per file during extraction, then one more
  * `readFile`+asset-store `put` per file during publish — so a huge count of
@@ -95,46 +95,45 @@ function isUnsafeRelativePath(p: string): boolean {
 }
 
 /**
- * Publish-time honesty check (design spec § Serving model, mechanism 4;
- * generalized viewer-membership row 7). HTML attribute rewriting cannot
+ * Publish-time honesty check for root-absolute assets. HTML attribute rewriting cannot
  * reach root-absolute URLs baked inside JS/CSS, or written literally into
  * the HTML itself; those are served by the root-asset-fallback middleware
  * on a best-effort basis (Referer, or a content-hash match), which does not
  * cover every case — a non-hashed path with no Referer still 404s. Rather
  * than rewriting content (rejected as brittle — see
- * `build/root-absolute-scan.ts`'s header) or failing silently, the shared
- * scanner's result is recorded on the deployment (`Deployment.warnings`) so
+ * `builds/root-absolute-scan.ts`'s header) or failing silently, the shared
+ * scanner's result is recorded on the build (`Build.warnings`) so
  * the uploader learns at publish time instead of from a blank page.
  */
 async function scanUploadedBundleForWarnings(
   extractDir: string,
   files: string[],
-): Promise<DeploymentWarning[] | null> {
+): Promise<BuildWarning[] | null> {
   const { findings, summary } = await scanOutputTreeForRootAbsoluteAssets(extractDir, files)
   if (findings.length === 0 || summary === null) return null
   return [{ kind: "root-absolute-assets", summary, findings }]
 }
 
 /**
- * A deployment as someone who can open the project, but not manage it, sees
- * it: without `buildLog` (S7), and without why it failed or who started it
- * (MOD-122). Each key is left out rather than blanked, so a client can't
- * mistake "not shown to you" for "this deployment genuinely logged nothing"
+ * A build as someone who can open the project, but not manage it, sees
+ * it: without `buildLog`, and without why it failed or who started it.
+ * Each key is left out rather than blanked, so a client can't
+ * mistake "not shown to you" for "this build genuinely logged nothing"
  * (same reasoning as `access/user-routes.ts`'s `includeEmail`).
  *
- * Everything else on `Deployment` passes through, so a new private field has
+ * Everything else on `Build` passes through, so a new private field has
  * to be added HERE.
  *
  * `steps` deliberately SURVIVES this projection and goes to every reader. The
  * log is withheld because it carries the operator's install/build command line
  * and the full stdout of a private repo's toolchain; the phase list carries
  * four fixed names and two timestamps each, and nothing project-specific. A
- * reader who can see that a deployment failed is better served knowing it
+ * reader who can see that a build failed is better served knowing it
  * failed at Install than being told only that it failed.
  */
-function toReaderDeployment(
-  d: Deployment,
-): Omit<Deployment, "buildLog" | "failureReason" | "startedByUserId"> {
+function toReaderBuild(
+  d: Build,
+): Omit<Build, "buildLog" | "failureReason" | "startedByUserId"> {
   const { buildLog: _buildLog, failureReason: _reason, startedByUserId: _starter, ...rest } = d
   return rest
 }
@@ -250,7 +249,7 @@ function resolveRootFrom(files: string[], prefix: string, depth: number): Bundle
 // note as projects/routes.ts: typing the params that way widens `req.params`
 // to Express 5's generic `ParamsDictionary`, which fails strict typecheck.
 // Leaving the callbacks untyped lets TS infer the precise per-route params.
-export function createDeploymentsHandlers(
+export function createBuildsHandlers(
   deps: AppDeps,
   requireWrite: RequestHandler,
 ) {
@@ -263,10 +262,10 @@ export function createDeploymentsHandlers(
     // already-resolved context precisely so a caller in that position does not
     // have to hand-write the disclosure rule a third time.
     //
-    // What the scoping decides here is whether `buildLog` is included at all
-    // (S7): it can carry the operator's install/build command line and the
+    // What the scoping decides here is whether `buildLog` is included at all:
+    // it can carry the operator's install/build command line and the
     // full stdout/stderr of a private repo's toolchain, a much higher-trust
-    // artifact than "this project has a deployment history" — which stays
+    // artifact than "this project has a build history" — which stays
     // visible to every project reader. Only the LOG CONTENT is raised to the
     // manage set, matching the dedicated log-stream route's gate.
     const projectId = String(req.params.id)
@@ -287,25 +286,25 @@ export function createDeploymentsHandlers(
     const canManage = hasProjectManageAuthority(ctx)
 
     // The project's own builds are the main branch's and uploads. Any other
-    // branch is asked for by name, and `?deployment=` adds the one build that a
+    // branch is asked for by name, and `?build=` adds the one build that a
     // link in an email is about.
-    const all = await deps.storage.listDeployments(project.id)
+    const all = await deps.storage.listBuilds(project.id)
     // Without a repo, the main branch is the one whose build the project still opens.
-    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeDeploymentId)?.branch
-    const deployments = all.filter((d) =>
+    const main = project.repoConfig?.branch ?? all.find((d) => d.id === project.activeBuildId)?.branch
+    const builds = all.filter((d) =>
       branch !== undefined && branch !== main
         ? d.branch === branch
-        : d.branch === null || d.branch === main || d.id === project.activeDeploymentId || d.id === req.query.deployment,
+        : d.branch === null || d.branch === main || d.id === project.activeBuildId || d.id === req.query.build,
     )
     res.json({
-      deployments: canManage ? deployments : deployments.map(toReaderDeployment),
+      builds: canManage ? builds : builds.map(toReaderBuild),
     })
   }
 
   /**
    * Bundle upload — the no-GitHub escape hatch (spec §5). The request
-   * body is a gzipped tar of the build output; Phase 3's build runner
-   * will reuse this same extract-and-activate path.
+   * body is a gzipped tar of the build output; the build runner
+   * uses the same extract-and-activate path.
    */
   const upload: Handler<"id">[] = [requireWrite, async (req, res) => {
     // Composing the plain `RequestHandler`-typed guard (`requireWrite`) with
@@ -316,26 +315,26 @@ export function createDeploymentsHandlers(
     // coercion, not a cast past a real ambiguity.
     const projectId = String(req.params.id)
     const commitShaParam = req.query.commitSha
-    // Fix wave 10, item 2: only the "does the project still exist, create a
-    // deployment row" start is serialized against a concurrent project
+    // Only the "does the project still exist, create a
+    // build row" start is serialized against a concurrent project
     // DELETE (`projects/locks.ts`) — same split as the build queue's own
     // start path. The extraction/publish work below is the long-running
     // part and runs OUTSIDE the lock.
     const started = await withProjectLock(projectId, async () => {
       const project = await deps.storage.getProject(projectId)
       if (!project) return null
-      const deployment = await deps.storage.createDeployment({
+      const build = await deps.storage.createBuild({
         projectId: project.id,
         commitSha: typeof commitShaParam === "string" ? commitShaParam : null,
         startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
-      return { project, deployment }
+      return { project, build }
     })
     if (!started) {
       res.status(404).json({ error: "Project not found" })
       return
     }
-    const { project, deployment } = started
+    const { project, build } = started
 
     const workDir = await mkdtemp(join(tmpdir(), "viewer-upload-"))
     const extractDir = join(workDir, "out")
@@ -344,7 +343,7 @@ export function createDeploymentsHandlers(
     // Guards against responding twice: the no-index.html branch below calls
     // `fail()` from inside the `try`, whose `catch` also calls `fail()` on
     // any thrown error. If `fail()` itself throws partway through (e.g.
-    // `failDeployment` rejects), the `catch` would otherwise re-run it and
+    // `failBuild` rejects), the `catch` would otherwise re-run it and
     // fire a second `res.status(...).json(...)` after headers are already
     // sent. Setting the guard as the very first step — before any of
     // `fail()`'s own async work — means a re-entrant call always short-
@@ -353,10 +352,10 @@ export function createDeploymentsHandlers(
     const fail = async (message: string): Promise<void> => {
       if (responded) return
       responded = true
-      await deps.storage.updateDeployment(deployment.id, { buildLog: message })
-      // Emailed like any other failed deployment. The response reaches whoever
+      await deps.storage.updateBuild(build.id, { buildLog: message })
+      // Emailed like any other failed build. The response reaches whoever
       // sent the request, but that can be a script nobody is watching.
-      await deps.storage.failDeployment(deployment.id, {
+      await deps.storage.failBuild(build.id, {
         reason: message,
         notify: deps.email?.isConfigured() ?? false,
       })
@@ -364,20 +363,20 @@ export function createDeploymentsHandlers(
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
-      // don't leave them orphaned under a deployment that never activated.
+      // don't leave them orphaned under a build that never activated.
       // A cleanup failure here must not mask the original error/response.
       try {
-        await deps.assets.deleteDeployment(deployment.id)
+        await deps.assets.deleteBuild(build.id)
       } catch (cleanupError) {
         console.error(
-          `[viewer] failed to clean up assets for deployment ${deployment.id}:`,
+          `[viewer] failed to clean up assets for build ${build.id}:`,
           cleanupError,
         )
       }
-      res.status(400).json({ error: message, deploymentId: deployment.id })
+      res.status(400).json({ error: message, buildId: build.id })
     }
 
-    // S4: counted OUTSIDE the pipeline so the `catch` below can tell "too
+    // Counted OUTSIDE the pipeline so the `catch` below can tell "too
     // many entries" apart from every other extraction failure and report a
     // clear reason instead of whatever message `AbortError` happens to carry.
     let entryCount = 0
@@ -432,7 +431,7 @@ export function createDeploymentsHandlers(
 
       const files = await collectFiles(extractDir)
 
-      // Second, INDEPENDENT check (S4): the `filter` above counts tar
+      // Second, INDEPENDENT check: the `filter` above counts tar
       // entries as the parser walks the incoming stream and aborts once
       // that count is exceeded, but the abort racing already-in-flight
       // writes means a few entries can land on disk before extraction
@@ -470,49 +469,48 @@ export function createDeploymentsHandlers(
           ? files
           : files.filter((f) => f.startsWith(bundleRoot)).map((f) => f.slice(bundleRoot.length))
 
-      // Reuses the build lane's shared publish step (S4's total-published-
+      // Reuses the build lane's shared publish step (with its total-published-
       // bytes bound, checked via a `stat` per file) instead of a bespoke
-      // read+put loop — the two lanes converge here on purpose, see this
-      // module's own header comment ("Phase 3's build runner will reuse
-      // this same extract-and-activate path").
-      await publishOutputDir(deps.assets, deployment.id, publishDir, publishFiles, MAX_PUBLISHED_BYTES)
+      // read+put loop — the two lanes converge here on purpose, see the header
+      // comment of `publish-output.ts`.
+      await publishOutputDir(deps.assets, build.id, publishDir, publishFiles, MAX_PUBLISHED_BYTES)
 
       // Never allowed to fail the upload — a scan bug must not turn a
       // successful publish into a reported failure. See this function's own
       // doc comment above for why the RESULT still matters.
-      let warnings: DeploymentWarning[] | null = null
+      let warnings: BuildWarning[] | null = null
       try {
         warnings = await scanUploadedBundleForWarnings(publishDir, publishFiles)
       } catch (scanError) {
         console.error(
-          `[viewer] root-absolute asset scan failed for deployment ${deployment.id} (continuing without warnings):`,
+          `[viewer] root-absolute asset scan failed for build ${build.id} (continuing without warnings):`,
           scanError,
         )
       }
-      const deployed = await deps.storage.updateDeployment(deployment.id, {
+      const deployed = await deps.storage.updateBuild(build.id, {
         status: "deployed",
         // The re-root is stated in the log so an unexpected serving layout
-        // is diagnosable from the deployment record, not a mystery.
+        // is diagnosable from the build record, not a mystery.
         buildLog: `Uploaded ${publishFiles.length} files${bundleRoot ? ` (bundle root: ${bundleRoot})` : ""}\n${warnings ? `Warning: ${warnings[0].summary}\n` : ""}`,
         warnings,
       })
-      // The pointer and the durable "went live" stamp, as one change (codex
-      // rounds 48 and 49); the stamped row is what the response carries.
-      const activated = await deps.storage.activateDeployment(project.id, deployment.id)
+      // The pointer and the durable "went live" stamp, as one change; the
+      // stamped row is what the response carries.
+      const activated = await deps.storage.activateBuild(project.id, build.id)
       deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
 
-      // S5: this project just got a new active deployment — reclaim
+      // This project just got a new active build — reclaim
       // whatever fell off the retained-history window. See
-      // `pruneSupersededDeploymentAssets` for why this is asset-only and
+      // `pruneSupersededBuildAssets` for why this is asset-only and
       // best-effort (it never throws, so it can't turn a successful upload
       // into a failed response).
-      // The listener pinned to a pruned deployment closes with its assets
-      // (codex round 32): it held one of the fixed range's ports until the
-      // idle reap, and enough rapid uploads left the current deployment
+      // The listener pinned to a pruned build closes with its assets:
+      // it held one of the fixed range's ports until the
+      // idle reap, and enough rapid uploads left the current build
       // with `ports-exhausted`.
-      await pruneSupersededDeploymentAssets(deps.storage, deps.assets, project.id, (id) =>
-        deps.prototypeListeners.closeForDeployment(id),
+      await pruneSupersededBuildAssets(deps.storage, deps.assets, project.id, (id) =>
+        deps.prototypeListeners.closeForBuild(id),
       )
       // Same follow-up the build-queue lane already makes (`build-queue.ts`):
       // a project that had SERVER builds before this upload keeps their
@@ -525,7 +523,7 @@ export function createDeploymentsHandlers(
         join(deps.config.dataDir, "checkouts"),
         project.id,
         async (id) => {
-          await deps.prototypeListeners.closeForDeployment(id)
+          await deps.prototypeListeners.closeForBuild(id)
           await deps.prototypeProcesses.retire(id)
         },
         (id) => deps.prototypeProcesses.forget(id),

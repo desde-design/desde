@@ -15,7 +15,7 @@ export interface Migration {
 }
 
 /**
- * Rebuild `users` for instance membership (viewer-membership Task 2):
+ * Rebuild `users` for instance membership:
  *
  * - `role` — what the account may do on this INSTANCE. Backfilled `editor`
  *   for everyone except the single oldest HUMAN account, which becomes
@@ -45,8 +45,8 @@ export interface Migration {
  *   pair therefore moves to a PARTIAL index — several accounts may have no
  *   identity, and "no identity" must not collide with "no identity".
  * - `email` becomes UNIQUE, and is lowercased on the way across. This is the
- *   constraint that makes email THE identity, and it is what finally makes
- *   the audit-S18 ambiguity (two rows, one address) unrepresentable rather
+ *   constraint that makes email THE identity, and it is what makes the
+ *   ambiguity of two rows with one address unrepresentable rather
  *   than merely refused at read time.
  *
  * A full table rebuild rather than `ALTER TABLE ... ADD COLUMN` because
@@ -56,7 +56,7 @@ export interface Migration {
  * REFUSES to migrate a database that already holds two accounts on one
  * address: there is no safe automatic answer (merging picks a winner among
  * two people's memberships, dropping one deletes an account), so it names
- * the addresses and stops. That is S18's own rule — a half-migrated or
+ * the addresses and stops. That is the same refuse-on-ambiguity rule — a half-migrated or
  * silently-merged identity table is worse than a viewer that will not boot.
  */
 const usersInstanceMembership: Migration = {
@@ -163,7 +163,7 @@ const usersInstanceMembership: Migration = {
 }
 
 /**
- * Four new tables for instance membership (viewer-membership Task 3):
+ * Four new tables for instance membership:
  * invites, single-use sign-in tokens, domain auto-admit rules, and a flat
  * key/value settings table. All net-new — no existing table changes shape —
  * so this could have gone in the baseline `CREATE TABLE IF NOT EXISTS` block
@@ -219,7 +219,7 @@ const instanceMembershipTables: Migration = {
 
 /**
  * Rebuilds `projects` (`visibility` → `access`, a tri-state) and
- * `project_members` (drops `role`) for viewer-membership Task 9.
+ * `project_members` (drops `role`).
  *
  * `projects.visibility` was two states, `"members" | "public-link"`, and a
  * `"members"` project's actual readability depended on a RUNTIME fact — did
@@ -234,13 +234,12 @@ const instanceMembershipTables: Migration = {
  *   "listed members only."
  * - `'members'` with zero `project_members` rows becomes `'all-members'` —
  *   this is exactly the set the old zero-members rule made world-readable,
- *   so the READ behavior this migration ships with is unchanged (Task 10
- *   narrows `'all-members'` to instance members only; see that task's
- *   `ProjectReadPolicy` note).
+ *   so this migration leaves the READ behavior unchanged (`'all-members'`
+ *   is narrowed to instance members separately; see `ProjectReadPolicy`).
  *
  * `project_members` is rebuilt without `role` in the SAME migration —
  * per-project ownership is retired along with the column that recorded it;
- * Tasks 10-12 decide manage authority from the caller's INSTANCE role
+ * manage authority is decided from the caller's INSTANCE role
  * instead. Both tables are full rebuilds (not `ALTER TABLE`) for the same
  * reason migration 1 rebuilds `users`: SQLite cannot drop a column or
  * relax/tighten a constraint on an existing table.
@@ -310,12 +309,11 @@ const projectAccessTriState: Migration = {
 }
 
 /**
- * Three indexes on `signin_tokens`, for viewer-membership Task 14's two new
- * access patterns. Pure DDL — no row is read or written.
+ * Three indexes on `signin_tokens`, for two access patterns. Pure DDL — no row is read or written.
  *
  * Migration 2 created the table with a primary key and nothing else, which
- * was right while `getSignInToken(id)` was the only query. Task 14 added two
- * that are not keyed on the id:
+ * is right only while `getSignInToken(id)` is the only query. Two queries are
+ * not keyed on the id:
  *
  * - `signin_tokens_by_expires_at` — the sweep
  *   (`deleteExpiredSignInTokens`), a range scan run every 6 hours.
@@ -344,8 +342,8 @@ const signInTokenIndexes: Migration = {
 
 /**
  * `deployments.warnings` — nullable JSON, the deploy-time root-absolute
- * asset scan's result (viewer-membership row 7; see
- * `build/root-absolute-scan.ts`). `NULL` means "no warnings" (also the
+ * asset scan's result (see
+ * `builds/root-absolute-scan.ts`). `NULL` means "no warnings" (also the
  * default for every deployment ever created before this migration ran —
  * indistinguishable from "scanned, found nothing" until the next build or
  * upload re-scans it, which is the honest reading: nobody claimed to have
@@ -360,7 +358,7 @@ const signInTokenIndexes: Migration = {
  * column only ever arrives through this migration, on both a fresh and an
  * upgraded database alike.
  */
-const deploymentWarnings: Migration = {
+const buildWarnings: Migration = {
   version: 5,
   description: "deployments: nullable warnings JSON column (deploy-time root-absolute asset scan)",
   up(db) {
@@ -377,7 +375,7 @@ const deploymentWarnings: Migration = {
  * predates this migration is either an upload or a build whose phases were
  * never recorded, and both are honestly `null`.
  */
-const deploymentSteps: Migration = {
+const buildSteps: Migration = {
   version: 6,
   description: "deployments: nullable steps JSON column (build phase list)",
   up(db) {
@@ -389,7 +387,7 @@ const deploymentSteps: Migration = {
  * Same nullable-column shape again: existing rows honestly read back `null`
  * — an upload has no commit, and older builds never captured a message.
  */
-const deploymentCommitMessage: Migration = {
+const buildCommitMessage: Migration = {
   version: 7,
   description: "deployments: nullable commit_message column (built commit's subject line)",
   up(db) {
@@ -403,7 +401,7 @@ const deploymentCommitMessage: Migration = {
  * every build before this migration published files. `server_start` is a
  * JSON array, nullable for the same reason `steps` is.
  */
-const deploymentServe: Migration = {
+const buildServe: Migration = {
   version: 8,
   description: "deployments: serve mode column and server_start JSON column",
   up(db) {
@@ -414,10 +412,10 @@ const deploymentServe: Migration = {
 
 /**
  * The directory a server deployment's `server_start` runs in, relative to
- * its checkout (codex round 39). Nullable: `NULL` is the checkout root,
+ * its checkout. Nullable: `NULL` is the checkout root,
  * which is true of every row written before this migration.
  */
-const deploymentServerCwd: Migration = {
+const buildServerCwd: Migration = {
   version: 9,
   description: "deployments: server_cwd column",
   up(db) {
@@ -426,12 +424,12 @@ const deploymentServerCwd: Migration = {
 }
 
 /**
- * When a deployment became its project's active one (codex round 48).
+ * When a deployment became its project's active one.
  * Nullable: every row written before this migration reads as never
  * activated, which boot's checkout reconcile treats as "keep only if it is
  * the current active deployment".
  */
-const deploymentActivatedAt: Migration = {
+const buildActivatedAt: Migration = {
   version: 10,
   description: "deployments: activated_at column",
   up(db) {
@@ -441,14 +439,14 @@ const deploymentActivatedAt: Migration = {
 
 /**
  * Every `deployed` row written before the activation stamp existed went
- * live the old way, with nothing to say so (codex round 56): the sweeps
+ * live the old way, with nothing to say so: the sweeps
  * now read a `deployed` row without a stamp as an activation still in
  * flight and leave its assets alone for ever. Stamped here with the row's
  * own creation time, the closest fact there is; a row left unstamped
  * after this is one the Viewer was killed in the middle of activating,
  * which boot marks failed (`reconcileActivations`).
  */
-const deploymentActivationBackfill: Migration = {
+const buildActivationBackfill: Migration = {
   version: 11,
   description: "deployments: stamp every pre-existing deployed row as activated",
   up(db) {
@@ -457,7 +455,7 @@ const deploymentActivationBackfill: Migration = {
 }
 
 /**
- * Failed deployments are visible (MOD-122 S0).
+ * Failed deployments are visible.
  *
  * `deployments` gains who started it and why it failed. Both nullable, and
  * `NULL` on every existing row is the honest reading: nobody recorded either.
@@ -470,7 +468,7 @@ const deploymentActivationBackfill: Migration = {
  * deployment" rule; SQLite treats `NULL`s as distinct, so mentions are
  * unaffected by it.
  */
-const deploymentFailures: Migration = {
+const buildFailures: Migration = {
   version: 12,
   description: "deployments: starter and failure reason; notification_outbox: a second kind of email",
   up(db) {
@@ -501,8 +499,8 @@ const deploymentFailures: Migration = {
   },
 }
 
-/** Working versions: one person's current files on one branch, and their history. */
-const workingVersions: Migration = {
+/** Drafts: one person's current files on one branch, and their history. */
+const drafts: Migration = {
   version: 13,
   description: "working_versions and working_version_entries",
   up(db) {
@@ -532,8 +530,8 @@ const workingVersions: Migration = {
   },
 }
 
-/** Whether a person still has the branch of a working version checked out. */
-const workingVersionCheckedOut: Migration = {
+/** Whether a person still has the branch of a draft checked out. */
+const draftCheckedOut: Migration = {
   version: 14,
   description: "working_versions.checked_out",
   up(db) {
@@ -550,7 +548,7 @@ const workingVersionCheckedOut: Migration = {
  * starts at the newest one's commit, so opening the project builds only what
  * was pushed since.
  */
-const deploymentBranches: Migration = {
+const buildBranches: Migration = {
   version: 15,
   description: "deployments.branch, project_branches, project_repo_configs.starting_branches",
   up(db) {
@@ -576,7 +574,7 @@ const deploymentBranches: Migration = {
   },
 }
 
-/** Every push is built since phase 1, so nothing reads this setting any more. */
+/** Every push is built, so nothing reads this setting any more. */
 const dropAutoDeploy: Migration = {
   version: 16,
   description: "project_repo_configs: no auto_deploy",
@@ -586,7 +584,7 @@ const dropAutoDeploy: Migration = {
 }
 
 /** Names the branch a person synced last, also when nothing had changed there. */
-const workingVersionSyncedAt: Migration = {
+const draftSyncedAt: Migration = {
   version: 17,
   description: "working_versions.synced_at",
   up(db) {
@@ -595,7 +593,7 @@ const workingVersionSyncedAt: Migration = {
 }
 
 /** A project can get another repo. Work from before it belongs to the repo that the project has now. */
-const workingVersionRepo: Migration = {
+const draftRepo: Migration = {
   version: 18,
   description: "working_versions.repo",
   up(db) {
@@ -620,7 +618,7 @@ const commentBranch: Migration = {
 }
 
 /** A person's clones share a version, and each can have a problem of its own. A clone says its problem again at every sync. */
-const workingVersionProblems: Migration = {
+const draftProblems: Migration = {
   version: 20,
   description: "working_versions.problems, one for each clone",
   up(db) {
@@ -635,7 +633,7 @@ const workingVersionProblems: Migration = {
  * What an entry in History says, and the commit its changed lines are counted
  * from. Entries that changed no file are no longer kept.
  */
-const workingVersionEntryWords: Migration = {
+const draftEntryWords: Migration = {
   version: 21,
   description: "working_version_entries.base_sha, said, is_stopped",
   up(db) {
@@ -652,7 +650,7 @@ const workingVersionEntryWords: Migration = {
  * One Claude turn is one entry, however often it synced. Its commit moves while
  * the turn goes on, so an entry needs a name of its own.
  */
-const workingVersionEntryId: Migration = {
+const draftEntryId: Migration = {
   version: 22,
   description: "working_version_entries.id",
   up(db) {
@@ -679,24 +677,24 @@ export const MIGRATIONS: Migration[] = [
   instanceMembershipTables,
   projectAccessTriState,
   signInTokenIndexes,
-  deploymentWarnings,
-  deploymentSteps,
-  deploymentCommitMessage,
-  deploymentServe,
-  deploymentServerCwd,
-  deploymentActivatedAt,
-  deploymentActivationBackfill,
-  deploymentFailures,
-  workingVersions,
-  workingVersionCheckedOut,
-  deploymentBranches,
+  buildWarnings,
+  buildSteps,
+  buildCommitMessage,
+  buildServe,
+  buildServerCwd,
+  buildActivatedAt,
+  buildActivationBackfill,
+  buildFailures,
+  drafts,
+  draftCheckedOut,
+  buildBranches,
   dropAutoDeploy,
-  workingVersionSyncedAt,
-  workingVersionRepo,
+  draftSyncedAt,
+  draftRepo,
   commentBranch,
-  workingVersionProblems,
-  workingVersionEntryWords,
-  workingVersionEntryId,
+  draftProblems,
+  draftEntryWords,
+  draftEntryId,
 ]
 
 /**

@@ -10,8 +10,8 @@ import { requireInstanceEditor, requireProjectManage } from "./auth/authorize"
 import { createCommentChangeBus } from "./comments/change-bus"
 import { createCommentsHandlers } from "./comments/routes"
 import { createBranchesHandlers } from "./branches/routes"
-import { createPrototypeOriginHandlers } from "./branches/prototype-origin-routes"
-import { createDeploymentsHandlers } from "./builds/routes"
+import { createOpenHandlers } from "./branches/open"
+import { createBuildsHandlers } from "./builds/routes"
 import { createBuildHandlers } from "./builds/start-and-log-routes"
 import { createHistoryHandlers } from "./history/routes"
 import { createMembersHandlers } from "./access/user-routes"
@@ -35,7 +35,7 @@ import type { Handler } from "./shared/handler"
 
 /**
  * The write guard for `POST /projects`, `PATCH /projects/:id`, and
- * `POST /projects/:id/deployments`.
+ * `POST /projects/:id/upload`.
  *
  * It is a thin ROUTER between the two authorization questions those three
  * routes ask, and it holds no rule of its own — that is the point of its
@@ -77,7 +77,7 @@ import type { Handler } from "./shared/handler"
  * and did not resolve. See `requireInstanceRole`'s doc comment; this guard
  * follows it rather than keeping a second opinion.
  *
- * ## What the handlers behind it get for free (M2 review fix)
+ * ## What the handlers behind it get for free
  *
  * Both delegates park the identity they resolved on `res.locals`, so a handler
  * behind this guard reads it with `getRequestContext(res)` (auth/authorize.ts)
@@ -90,7 +90,7 @@ import type { Handler } from "./shared/handler"
  * `requireProjectManage` returns only the project (its contract is
  * authorization, not data), so this middleware never holds the `:id` branch's
  * context to park. Putting it in `authorize.ts` also means every OTHER guard
- * in that file gets it — `DELETE /projects/:id/members` reads the same way
+ * in that file gets it — `DELETE /projects/:id/access/users` reads the same way
  * without going through this middleware at all.
  */
 export function requireWrite(deps: AppDeps): RequestHandler {
@@ -143,10 +143,10 @@ const DOCUMENT_NAVIGATION_ROUTES = new Set([
   // App from a manifest — a top-level navigation, so `Sec-Fetch-Dest:
   // document`. Without this entry the whole two-click setup flow 403s at its
   // final step, and no curl-driven test can see it (the guard fails open when
-  // the header is absent). Its sibling `/setup/github/manifest` is
+  // the header is absent). Its sibling `/settings/github/manifest` is
   // deliberately NOT here: page JS `fetch`es that one, so a document request
   // for it is never legitimate.
-  "/setup/github/callback",
+  "/settings/github/callback",
 ])
 
 /**
@@ -167,7 +167,7 @@ const DOCUMENT_NAVIGATION_ROUTES = new Set([
  * because each needs something an embedding page can't supply on its own:
  * `/auth/github`+callback needs GitHub's own state/code round trip,
  * `/auth/local` needs the out-of-band boot-token secret, `/unsubscribe` and
- * `/setup/github/callback` carry no session side effect a GET can trigger.
+ * `/settings/github/callback` carry no session side effect a GET can trigger.
  * These two are different: POSSESSION of the token alone is sufficient to
  * spend it, with no further exchange. A same-origin prototype (path mode)
  * that knows or is served a valid link could
@@ -179,12 +179,12 @@ const DOCUMENT_NAVIGATION_ROUTES = new Set([
  * `Sec-Fetch-Dest: document` and nothing else — so narrowing these exemptions
  * to `document` costs the legitimate flows nothing.
  *
- * `/auth/signin/<token>` (viewer-membership Task 14) gets the IDENTICAL
+ * `/auth/signin/<token>` gets the IDENTICAL
  * treatment because it is the identical hazard, and it shares this code path
  * rather than getting a second bounded-prefix check of its own: a copy is a
  * place for the `document`-only narrowing to be forgotten on one of them.
  *
- * **The exemption is method-blind, and both verbs need it (fix wave 6).**
+ * **The exemption is method-blind, and both verbs need it.**
  * Since the GET/POST split, the GET renders a confirmation page and the POST
  * that page's form performs is what redeems — and a form submission is itself
  * a top-level navigation carrying `Sec-Fetch-Dest: document`, so refusing it
@@ -211,7 +211,7 @@ function isDocumentNavigationExempt(path: string, dest: string): boolean {
 /**
  * Refuses `/api/v1/**` requests the browser is fetching as a DOCUMENT.
  *
- * Closes the auxiliary-browsing-context read (security audit finding B2).
+ * Closes the auxiliary-browsing-context read.
  * Under path serving a prototype is same-origin with the API, and no CSP
  * directive governs `window.open`: `connect-src` covers fetch/XHR,
  * `frame-src`/`object-src` cover NESTED contexts, `form-action` covers form
@@ -233,7 +233,7 @@ function isDocumentNavigationExempt(path: string, dest: string): boolean {
  *
  * The refusal itself carries `Content-Security-Policy: sandbox`. Without
  * it a 403 is still a same-origin document in the opener's hands, and
- * `w.document.write('<script>fetch("/api/v1/tokens"…)')` would turn the
+ * `w.document.write('<script>fetch("/api/v1/auth/tokens"…)')` would turn the
  * blocked popup into a general credentialed API agent — the sandbox gives
  * the error page an opaque origin, so the opener cannot touch it at all.
  *
@@ -314,8 +314,8 @@ export function listAddresses(deps: AppDeps): Address[] {
   }
   const comments = createCommentsHandlers({ ...deps, changeBus })
   const branches = createBranchesHandlers(deps, follow)
-  const origins = createPrototypeOriginHandlers(deps)
-  const builds = createDeploymentsHandlers(deps, guard)
+  const links = createOpenHandlers(deps)
+  const builds = createBuildsHandlers(deps, guard)
   const buildRuns = createBuildHandlers(deps)
   const history = createHistoryHandlers(deps)
   const accessUsers = createMembersHandlers(deps)
@@ -341,36 +341,37 @@ export function listAddresses(deps: AppDeps): Address[] {
     address("PATCH", "/projects/:id/comments/:commentId", "can comment", comments.change),
     address("DELETE", "/projects/:id/comments/:commentId", "can comment", comments.remove),
     address("POST", "/projects/:id/comments/:commentId/replies", "can comment", comments.reply),
-    address("GET", "/projects/:id/comments/stream", "can open", comments.live),
+    address("GET", "/projects/:id/branches/:branch", "can open", links.open),
+    address("GET", "/projects/:id/branches/:branch/live", "can open", links.live),
     address("GET", "/projects/:id/branches", "can open", branches.list),
-    address("GET", "/projects/:id/working-versions/stream", "can open", branches.liveList),
-    address("GET", "/projects/:id/shown", "can open", branches.whatIsShown),
-    address("GET", "/projects/:id/prototype-origin", "can open", origins.origin),
-    address("GET", "/projects/:id/prototype-origin/stream", "can open", origins.liveOrigin),
-    address("GET", "/projects/:id/deployments", "can open", builds.list),
-    address("POST", "/projects/:id/deployments/build", "can manage", buildRuns.start),
-    address("POST", "/projects/:id/deployments", "can manage", builds.upload),
-    address("GET", "/deployments/:id/log/stream", "can manage", buildRuns.liveLog),
-    address("GET", "/deployments/:id/server-log", "can manage", buildRuns.serverLog),
+    address("GET", "/projects/:id/latest", "can open", links.open),
+    address("GET", "/projects/:id/latest/live", "can open", links.live),
+    address("GET", "/projects/:id/live/comments", "can open", comments.live),
+    address("GET", "/projects/:id/live/branches", "can open", branches.liveList),
+    address("GET", "/projects/:id/builds", "can open", builds.list),
+    address("POST", "/projects/:id/builds", "can manage", buildRuns.start),
+    address("GET", "/projects/:id/builds/:buildId/log/live", "can manage", buildRuns.liveLog),
+    address("GET", "/projects/:id/builds/:buildId/server-log", "can manage", buildRuns.serverLog),
+    address("POST", "/projects/:id/upload", "can manage", builds.upload),
     address("GET", "/projects/:id/history", "everyone", history.list),
-    address("GET", "/projects/:id/members", "can open", accessUsers.list),
-    address("POST", "/projects/:id/members", "can manage", accessUsers.add),
-    address("DELETE", "/projects/:id/members/:userId", "can manage", accessUsers.remove),
-    address("GET", "/projects/:id/participants", "can open", participants.list),
-    address("POST", "/projects/:id/participants", "can comment", participants.add),
+    address("GET", "/projects/:id/access/users", "can open", accessUsers.list),
+    address("POST", "/projects/:id/access/users", "can manage", accessUsers.add),
+    address("DELETE", "/projects/:id/access/users/:userId", "can manage", accessUsers.remove),
+    address("GET", "/projects/:id/access/participants", "can open", participants.list),
+    address("POST", "/projects/:id/access/participants", "can comment", participants.add),
     address("PUT", "/projects/:id/repo", "can manage", repo.connect),
     address("DELETE", "/projects/:id/repo", "can manage", repo.disconnect),
-    address("GET", "/working-versions/:versionId", "its owner", drafts.open),
-    address("GET", "/working-versions/:versionId/stream", "its owner", drafts.live),
-    address("GET", "/working-versions/:versionId/log", "its owner", drafts.log),
-    address("GET", "/working-versions/:versionId/history/:entryId", "its owner", drafts.changedLines),
+    address("GET", "/drafts/:id", "its owner", drafts.open),
+    address("GET", "/drafts/:id/live", "its owner", drafts.live),
+    address("GET", "/drafts/:id/log", "its owner", drafts.log),
+    address("GET", "/drafts/:id/history/:entryId", "its owner", drafts.changedLines),
     address("GET", "/projects", "everyone", projects.list),
     address("POST", "/projects", "editors", projects.create),
     address("GET", "/projects/:id", "can open", projects.read),
     address("PATCH", "/projects/:id", "can manage", projects.change),
     address("DELETE", "/projects/:id", "can manage", projects.remove),
     address("POST", "/projects/resolve", "everyone", projects.resolve),
-    address("GET", "/me", "everyone", auth.me),
+    address("GET", "/auth/me", "everyone", auth.me),
     address("GET", "/auth/local", "everyone", auth.localSignIn),
     address("POST", "/auth/logout", "everyone", auth.signOut),
     address("GET", "/auth/github", "everyone", auth.githubSignIn),
@@ -384,39 +385,39 @@ export function listAddresses(deps: AppDeps): Address[] {
     address("GET", "/auth/page-asset/cats.svg", "everyone", pageAssets.cats),
     address("GET", "/auth/page-asset/wordmark.png", "everyone", pageAssets.wordmark),
     address("GET", "/auth/page-asset/wordmark.woff2", "everyone", pageAssets.wordmarkFont),
-    address("POST", "/tokens", "signed in", tokens.create),
-    address("GET", "/tokens", "signed in", tokens.list),
-    address("DELETE", "/tokens/:id", "signed in", tokens.remove),
-    address("GET", "/instance/members", "admins", users.list),
-    address("PATCH", "/instance/members/:userId", "admins", users.change),
-    address("DELETE", "/instance/members/:userId", "admins", users.remove),
-    address("POST", "/instance/members/:userId/restore", "admins", users.restore),
-    address("POST", "/instance/members/:userId/signin-link", "admins", users.createSignInLink),
-    address("POST", "/admin/users/:userId/tokens/revoke-all", "admins", tokens.revokeAll),
-    address("GET", "/instance/invites", "admins", users.listInvites),
-    address("POST", "/instance/invites", "admins", users.invite),
-    address("POST", "/instance/invites/:id/regenerate", "admins", users.regenerateInvite),
-    address("DELETE", "/instance/invites/:id", "admins", users.removeInvite),
-    address("GET", "/connect/account", "signed in", connect.account),
-    address("POST", "/connect/approve", "signed in", connect.approve),
-    address("POST", "/connect/token", "everyone", connect.token),
-    address("GET", "/sync/projects", "the plugin", sync.projects),
-    address("POST", "/sync/versions", "the plugin", sync.createDraft),
-    address("PUT", "/sync/versions/:id/checkout", "the plugin", sync.checkout),
-    address("PUT", "/sync/versions/:id/branch", "the plugin", sync.branch),
-    address("PUT", "/sync/versions/:id/problem", "the plugin", sync.problem),
-    address("GET", "/instance/settings", "admins", settings.read),
-    address("PATCH", "/instance/settings", "admins", settings.change),
-    address("PUT", "/instance/email", "admins", settings.setEmail),
-    address("DELETE", "/instance/email", "admins", settings.removeEmail),
-    address("GET", "/instance/domain-rules", "admins", settings.listDomainRules),
-    address("PUT", "/instance/domain-rules/:domain", "admins", settings.setDomainRule),
-    address("DELETE", "/instance/domain-rules/:domain", "admins", settings.removeDomainRule),
-    address("GET", "/setup/github/manifest", "admins", githubSetup.manifest),
-    address("GET", "/setup/github/callback", "admins", githubSetup.callback),
-    address("GET", "/github/installations", "signed in", github.installations),
-    address("GET", "/github/installations/:id/repos", "signed in", github.repos),
-    address("GET", "/github/installations/:id/repos/:owner/:name/branches", "signed in", github.repoBranches),
+    address("POST", "/auth/tokens", "signed in", tokens.create),
+    address("GET", "/auth/tokens", "signed in", tokens.list),
+    address("DELETE", "/auth/tokens/:id", "signed in", tokens.remove),
+    address("GET", "/users", "admins", users.list),
+    address("PATCH", "/users/:userId", "admins", users.change),
+    address("DELETE", "/users/:userId", "admins", users.remove),
+    address("POST", "/users/:userId/restore", "admins", users.restore),
+    address("POST", "/users/:userId/signin-link", "admins", users.createSignInLink),
+    address("DELETE", "/users/:userId/tokens", "admins", tokens.revokeAll),
+    address("GET", "/users/invites", "admins", users.listInvites),
+    address("POST", "/users/invites", "admins", users.invite),
+    address("POST", "/users/invites/:id/regenerate", "admins", users.regenerateInvite),
+    address("DELETE", "/users/invites/:id", "admins", users.removeInvite),
+    address("GET", "/plugin/connect/account", "signed in", connect.account),
+    address("POST", "/plugin/connect/approve", "signed in", connect.approve),
+    address("POST", "/plugin/connect/token", "everyone", connect.token),
+    address("GET", "/plugin/projects", "the plugin", sync.projects),
+    address("POST", "/plugin/drafts", "the plugin", sync.createDraft),
+    address("PUT", "/plugin/drafts/:id/checkout", "the plugin", sync.checkout),
+    address("PUT", "/plugin/drafts/:id/branch", "the plugin", sync.branch),
+    address("PUT", "/plugin/drafts/:id/problem", "the plugin", sync.problem),
+    address("GET", "/settings", "admins", settings.read),
+    address("PATCH", "/settings", "admins", settings.change),
+    address("PUT", "/settings/email", "admins", settings.setEmail),
+    address("DELETE", "/settings/email", "admins", settings.removeEmail),
+    address("GET", "/settings/domain-rules", "admins", settings.listDomainRules),
+    address("PUT", "/settings/domain-rules/:domain", "admins", settings.setDomainRule),
+    address("DELETE", "/settings/domain-rules/:domain", "admins", settings.removeDomainRule),
+    address("GET", "/settings/github/manifest", "admins", githubSetup.manifest),
+    address("GET", "/settings/github/callback", "admins", githubSetup.callback),
+    address("GET", "/settings/github/installations", "signed in", github.installations),
+    address("GET", "/settings/github/installations/:id/repos", "signed in", github.repos),
+    address("GET", "/settings/github/installations/:id/repos/:owner/:name/branches", "signed in", github.repoBranches),
     address("POST", "/webhooks/github", "everyone", webhooks.githubPush),
     address("GET", "/unsubscribe", "everyone", unsubscribe.page),
     address("POST", "/unsubscribe", "everyone", unsubscribe.oneClick),
@@ -451,7 +452,7 @@ export function createApiRouter(deps: AppDeps): Router {
    * refresh, the one kind of reload that bypasses the HTTP cache.
    *
    * `Vary: Cookie` is the other half, and the more serious one. These
-   * responses are per-caller by construction — `/github/installations`
+   * responses are per-caller by construction — `/settings/github/installations`
    * returns the accounts THIS user may see, which is authorization input for
    * the connect-repo surface, at a URL with no user in it. A cache keyed on
    * the URL alone would hand one reader's account list to the next. Four

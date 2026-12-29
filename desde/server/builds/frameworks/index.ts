@@ -34,7 +34,7 @@ export async function inspectBuild(
 ): Promise<BuildShape> {
   if (outputDir === "") return findBuild(checkoutRoot, adapters, before)
   // The configured output dir says which app the prototype is: its owning
-  // package is where every adapter looks first (codex round 34).
+  // package is where every adapter looks first.
   const target: BuildTarget = { within: await owningPackageDir(checkoutRoot, outputDir, { self: true }) }
   return (
     (await askAdapters(checkoutRoot, adapters, target)) ?? {

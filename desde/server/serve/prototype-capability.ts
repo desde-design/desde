@@ -1,7 +1,7 @@
 /**
- * A short-lived, cookie-free read capability for ONE deployment of ONE
+ * A short-lived, cookie-free read capability for ONE build of ONE
  * prototype — the thing that lets the review iframe be sandboxed even when
- * the prototype is private (security audit finding B1).
+ * the prototype is private.
  *
  * ## The problem it solves
  *
@@ -18,10 +18,9 @@
  *   unsandboxed control).
  *
  * So sandboxing a private prototype served its HTML and then 404'd
- * everything the page needed. The previous fix wave therefore sandboxed
- * only prototypes whose assets already load anonymously, and left private
- * ones same-origin and uncontained — a deliberate, documented, still-open
- * gap.
+ * everything the page needed. Sandboxing only the prototypes whose assets
+ * already load anonymously would leave private ones same-origin and
+ * uncontained.
  *
  * This module closes it by supplying the credential the cookie can no
  * longer be: one carried in the prototype's own URL PREFIX, which every
@@ -31,19 +30,19 @@
  * ## Shape and bounds
  *
  * `<expiry-base36>.<hmac-base64url>`, where the HMAC covers a
- * domain-separated, length-prefixed encoding of the slug, the deployment id
+ * domain-separated, length-prefixed encoding of the slug, the build id
  * and the expiry, keyed by `VIEWER_SESSION_SECRET`.
  *
- * - **Scoped to one project AND one deployment.** The slug and deployment
+ * - **Scoped to one project AND one build.** The slug and build
  *   id are INPUTS to the MAC, not fields inside the token — the verifier
  *   recomputes the signature from the slug in the request path and the
- *   project's current `activeDeploymentId`. A token minted for project A
+ *   project's current `activeBuildId`. A token minted for project A
  *   therefore cannot verify under project B's slug: there is no comparison
  *   step to forget, because a mismatch simply produces a different MAC.
  * - **Expires in minutes.** `CAPABILITY_TTL_MS` below.
  * - **Read-only, and only here.** Nothing under `/api/v1/**` parses the
  *   `~c` segment or calls `verifyPrototypeCapability`, so a leaked
- *   capability grants exactly "fetch this deployment's static files" — not
+ *   capability grants exactly "fetch this build's static files" — not
  *   a comment write, not a token mint, not project metadata.
  * - **Never persisted, never logged.** It is derived on demand from the
  *   secret; there is no table to leak and no revocation list to maintain,
@@ -101,17 +100,17 @@ const CAPABILITY_DOMAIN = "desde-viewer/prototype-capability/v1"
 const MAX_TOKEN_LENGTH = 256
 
 /**
- * Length-prefixed, not just delimiter-joined. `${slug}\n${deploymentId}` is
+ * Length-prefixed, not just delimiter-joined. `${slug}\n${buildId}` is
  * ambiguous if either value could contain the delimiter — slugs cannot
  * today, but a signing preimage is exactly the wrong place to depend on a
  * validation rule enforced somewhere else, because the failure is silent
  * and grants access rather than denying it.
  */
-function signCapability(secret: string, slug: string, deploymentId: string, exp: number): string {
+function signCapability(secret: string, slug: string, buildId: string, exp: number): string {
   const preimage =
     `${CAPABILITY_DOMAIN}\n` +
     `${slug.length}:${slug}\n` +
-    `${deploymentId.length}:${deploymentId}\n` +
+    `${buildId.length}:${buildId}\n` +
     `${exp}`
   return createHmac("sha256", secret).update(preimage).digest("base64url")
 }
@@ -134,8 +133,8 @@ export interface MintCapabilityArgs {
   /** `config.sessionSecret` in real server code; `null` is only used by tests. `null` disables minting. */
   secret: string | null
   slug: string
-  /** The project's `activeDeploymentId`. `null` disables minting. */
-  deploymentId: string | null
+  /** The project's `activeBuildId`. `null` disables minting. */
+  buildId: string | null
   /** Injectable clock, for tests. */
   now?: number
   /** Injectable TTL, for tests. Defaults to `CAPABILITY_TTL_MS`. */
@@ -148,7 +147,7 @@ export interface MintCapabilityArgs {
  * `null` is a legitimate, safe outcome, not an error: it means the caller
  * should fall back to the pre-capability behaviour (an unsandboxed
  * same-origin iframe authorized by the session cookie). That mainly
- * happens when the deployment has not been published yet. The secret itself
+ * happens when the build has not been published yet. The secret itself
  * is now always present (`config.sessionSecret`), so the "auth unconfigured"
  * arm of this function is unreachable in the real server and remains only
  * for callers that pass an explicit null in tests. Note that the old
@@ -157,18 +156,18 @@ export interface MintCapabilityArgs {
  * members with no GitHub App configured at all.
  *
  * The CALLER is responsible for only minting for a caller that may read the
- * project. `app/project/[slug]/page.tsx` mints after `GET /api/v1/projects`
+ * project. `app/projects/[slug]/page.tsx` mints after `GET /api/v1/projects`
  * has already filtered to readable projects — this function deliberately
  * takes no request and performs no authorization of its own, so that it
  * cannot be mistaken for the gate.
  */
 export function mintPrototypeCapability(args: MintCapabilityArgs): string | null {
-  const { secret, slug, deploymentId } = args
-  if (!secret || !deploymentId) return null
+  const { secret, slug, buildId } = args
+  if (!secret || !buildId) return null
   const now = args.now ?? Date.now()
   const ttlMs = args.ttlMs ?? CAPABILITY_TTL_MS
   const exp = Math.floor((now + ttlMs) / 1000)
-  return `${exp.toString(36)}.${signCapability(secret, slug, deploymentId, exp)}`
+  return `${exp.toString(36)}.${signCapability(secret, slug, buildId, exp)}`
 }
 
 export interface VerifyCapabilityArgs {
@@ -178,14 +177,14 @@ export interface VerifyCapabilityArgs {
   secret: string | null
   /** The slug from the request path. */
   slug: string
-  /** The project's CURRENT `activeDeploymentId`. */
-  deploymentId: string | null
+  /** The project's CURRENT `activeBuildId`. */
+  buildId: string | null
   /** Injectable clock, for tests. */
   now?: number
 }
 
 /**
- * True iff `token` is a live capability for exactly this slug + deployment.
+ * True iff `token` is a live capability for exactly this slug + build.
  *
  * Every refusal returns the same `false` — the caller turns that into the
  * ordinary cookie-authorized path, whose denial is the byte-identical 404.
@@ -200,8 +199,8 @@ export interface VerifyCapabilityArgs {
  * also have had to reject.
  */
 export function verifyPrototypeCapability(args: VerifyCapabilityArgs): boolean {
-  const { token, secret, slug, deploymentId } = args
-  if (!secret || !deploymentId) return false
+  const { token, secret, slug, buildId } = args
+  if (!secret || !buildId) return false
   if (typeof token !== "string" || token.length === 0 || token.length > MAX_TOKEN_LENGTH) {
     return false
   }
@@ -225,5 +224,5 @@ export function verifyPrototypeCapability(args: VerifyCapabilityArgs): boolean {
   const now = args.now ?? Date.now()
   if (exp * 1000 <= now) return false
 
-  return signaturesMatch(signature, signCapability(secret, slug, deploymentId, exp))
+  return signaturesMatch(signature, signCapability(secret, slug, buildId, exp))
 }

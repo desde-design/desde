@@ -136,7 +136,7 @@ export function createViewerHttpCommentStore(
   const commentUrl = (id: string) => `${commentsUrl}/${encodeURIComponent(id)}`
   const onBranch = branch === undefined ? "" : `?branch=${encodeURIComponent(branch)}`
   const listUrl = `${commentsUrl}${onBranch}`
-  const streamUrl = `${commentsUrl}/stream${onBranch}`
+  const streamUrl = `${baseUrl}/api/v1/projects/${encodeURIComponent(projectId)}/live/comments${onBranch}`
 
   // See `attachBearer` above — kept as a one-line closure so the single
   // fetch call site below reads the same as it always did.

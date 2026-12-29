@@ -2,14 +2,13 @@ import { EmptyState } from "@/components/blocks"
 
 /**
  * Where a visitor lands when this instance is invite-only and they aren't a
- * member (viewer-membership Task 8, Milestone 1). Three copy variants, chosen
- * by the `reason` query param:
+ * member. Three copy variants, chosen by the `reason` query param:
  *
  * - default: a signed-in (or signed-out) visitor who isn't invited.
  * - `reason=invite-invalid`: they followed an invite link that no longer
  *   works (already used, revoked, or expired).
  * - `reason=link-invalid`: they followed a SIGN-IN link (a magic link, or one
- *   an admin issued) that no longer works. Task 14.
+ *   an admin issued) that no longer works.
  *
  * Each `reason` is one bucket covering several server-side causes on purpose.
  * `link-invalid` is sent for a malformed token, an expired one, an already-used
@@ -20,7 +19,7 @@ import { EmptyState } from "@/components/blocks"
  * Deliberately bare: no sign-in button, no "request access" link, no
  * mention of whether the instance itself, or any project on it, exists.
  * This is the same indistinguishable-404 discipline
- * `project/[slug]/not-found.tsx` uses — an affordance here would tell an
+ * `projects/[slug]/not-found.tsx` uses — an affordance here would tell an
  * outsider something about a private instance that the plain refusal does
  * not.
  */

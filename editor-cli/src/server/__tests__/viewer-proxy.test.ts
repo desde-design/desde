@@ -18,16 +18,16 @@ import { writeViewerToken } from "../viewer-token-store"
  * here, not against a reading of them.
  */
 describe("the mention-directory URL the Editor builds", () => {
-  const PARTICIPANTS_URL = "/api/editor/viewer/api/v1/projects/proj_1/participants"
+  const PARTICIPANTS_URL = "/api/editor/viewer/api/v1/projects/proj_1/access/participants"
 
   it("is forwardable, and addresses the configured project", () => {
     const apiPath = proxyTargetPath(PARTICIPANTS_URL)
-    expect(apiPath).toBe("/api/v1/projects/proj_1/participants")
+    expect(apiPath).toBe("/api/v1/projects/proj_1/access/participants")
     expect(isAllowedProjectPath(apiPath!, "proj_1")).toBe(true)
   })
 
   it("cannot reach a different project on the same viewer", () => {
-    expect(isAllowedProjectPath("/api/v1/projects/proj_1/participants", "proj_2")).toBe(false)
+    expect(isAllowedProjectPath("/api/v1/projects/proj_1/access/participants", "proj_2")).toBe(false)
   })
 })
 
@@ -79,8 +79,8 @@ describe("isAllowedProjectPath", () => {
   it("refuses paths that name no project", () => {
     // Permissive defaults are how a narrow credential path becomes a
     // general-purpose one.
-    expect(isAllowedProjectPath("/api/v1/me", "p1")).toBe(false)
-    expect(isAllowedProjectPath("/api/v1/tokens", "p1")).toBe(false)
+    expect(isAllowedProjectPath("/api/v1/auth/me", "p1")).toBe(false)
+    expect(isAllowedProjectPath("/api/v1/auth/tokens", "p1")).toBe(false)
     expect(isAllowedProjectPath("/api/v1/projects", "p1")).toBe(false)
   })
 
@@ -275,7 +275,7 @@ describe("the checked-out branch goes along with comments", () => {
   })
 
   it("does not go along with anything else", async () => {
-    await ask("participants")
-    expect(asked).toEqual(["GET /api/v1/projects/p1/participants"])
+    await ask("access/participants")
+    expect(asked).toEqual(["GET /api/v1/projects/p1/access/participants"])
   })
 })

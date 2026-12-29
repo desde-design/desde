@@ -110,15 +110,15 @@ export function createSettingsHandlers(deps: AppDeps) {
     if (allowPublicLinks !== undefined) {
       const before = await getAllowPublicLinks(deps.storage)
       await deps.storage.setInstanceSetting(ALLOW_PUBLIC_LINKS_KEY, String(allowPublicLinks))
-      // The cache first, BEFORE the rotation below (codex round 53): while
+      // The cache first, BEFORE the rotation below: while
       // the listeners were closing, an anonymous request could still pass
       // the read gate on the cached `true` and open a fresh listener the
       // rotation's snapshot never saw.
       invalidateInstanceSettingsCache(deps.storage)
       // Anonymous readers of every public-link project may hold a loopback
-      // origin with no stream open (codex round 46). Only turning links OFF
+      // origin with no stream open. Only turning links OFF
       // revokes anyone; turning them on must not spend a slot of a fixed
-      // range for every open review (round 47).
+      // range for every open review.
       if (before && !allowPublicLinks) await rotateAllListeners(deps)
       // IMMEDIATELY after the write, and before the read below. The reader is
       // cached (`instance-settings.ts`) so that `serve-router.ts` does not hit
@@ -149,7 +149,7 @@ export function createSettingsHandlers(deps: AppDeps) {
     - The password is written to the data directory by the server and is
       never returned. `emailSettingsView` reports `hasPassword`, and that is
       the only thing any client learns about it.
-    - The environment still WINS. A deployment that sets `VIEWER_SMTP_HOST`
+    - The environment still WINS. A server that sets `VIEWER_SMTP_HOST`
       cannot have it replaced by this route, which refuses with 409 rather
       than storing settings that `loadConfig` would then ignore. Accepting
       the write and silently not applying it is the worse failure.
@@ -161,7 +161,7 @@ export function createSettingsHandlers(deps: AppDeps) {
     if (deps.config.emailSource === "env") {
       res.status(409).json({
         error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
+          "This server sets its mail server in the environment, so it cannot be changed here.",
       })
       return
     }
@@ -220,7 +220,7 @@ export function createSettingsHandlers(deps: AppDeps) {
     if (deps.config.emailSource === "env") {
       res.status(409).json({
         error:
-          "This deployment sets its mail server in the environment, so it cannot be changed here.",
+          "This server sets its mail server in the environment, so it cannot be changed here.",
       })
       return
     }

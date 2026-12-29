@@ -42,12 +42,12 @@ it("tells Claude that new work syncs by itself", async () => {
 it("takes only one side of a conflict, and says so before it does anything", async () => {
   const repo = await makeRepo()
   const said = await new Promise<{ code: number | null; err: string }>((done) => {
-    const child = spawn(process.execPath, [PROGRAM, "sync", "--keep-laptop", "--keep-desde"], { cwd: repo, stdio: ["ignore", "ignore", "pipe"] })
+    const child = spawn(process.execPath, [PROGRAM, "sync", "--keep-local", "--keep-desde"], { cwd: repo, stdio: ["ignore", "ignore", "pipe"] })
     let err = ""
     child.stderr.on("data", (chunk) => (err += chunk))
     child.on("close", (code) => done({ code, err }))
   })
-  expect(said).toEqual({ code: 1, err: "Choose one: --keep-laptop or --keep-desde.\n" })
+  expect(said).toEqual({ code: 1, err: "Choose one: --keep-local or --keep-desde.\n" })
 })
 
 it("offers three ways to settle a conflict", async () => {

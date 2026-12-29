@@ -363,7 +363,7 @@ describe("admitSignIn — rung 1: an existing account", () => {
    * invited earlier, or auto-created by a domain rule — at a role BELOW
    * admin. Rung 3 never fires in that case (rung 1 already found a row), so
    * without this the operator's own handoff sign-in would silently stay
-   * "viewer" forever on the very deployment they own.
+   * "viewer" forever on the very server they own.
    */
   it("promotes an existing row to admin when the caller proves an operator session (handoff onto an existing account)", async () => {
     const storage = new InMemoryStorage()
@@ -405,7 +405,7 @@ describe("admitSignIn — rung 1: an existing account", () => {
 
   /**
    * Fix wave 10, item 1. Reachable via the duplicate-invite race
-   * `POST /instance/invites` documents: two live invites for the same
+   * `POST /users/invites` documents: two live invites for the same
    * address, the first click creates the account (rung 2), the second lands
    * here at rung 1 — an existing account. Before this fix rung 1 returned
    * admitted without ever calling `claimInstanceInvite`, so the SECOND
@@ -909,10 +909,10 @@ describe("admitSignIn — rung 4: first-user bootstrap", () => {
    * boot, so a brand-new instance with GitHub sign-in AND
    * `VIEWER_ALLOWED_EMAIL_DOMAINS` has a matching rule waiting before its very
    * first sign-in. With the rule checked first, the person who set the
-   * deployment up was created at `viewer` and NOBODY could administer the
+   * server up was created at `viewer` and NOBODY could administer the
    * instance short of the `VIEWER_ADMIN_TOKEN` escape hatch. A standing
    * blanket policy must not outrank the one-shot fact of who owns this
-   * deployment.
+   * server.
    */
   it("makes the first account an admin even when a domain rule matches them", async () => {
     const storage = new InMemoryStorage()
@@ -1008,7 +1008,7 @@ describe("admitSignIn — rung 6: refusal", () => {
   /**
    * Only `ConflictError` is a refusal. An unexpected storage failure must
    * propagate: silently converting it to "not invited" would turn a broken
-   * database into a deployment that quietly refuses everyone, which reads
+   * database into a server that quietly refuses everyone, which reads
    * exactly like a working invite-only instance.
    */
   it("propagates an unexpected storage failure rather than refusing", async () => {

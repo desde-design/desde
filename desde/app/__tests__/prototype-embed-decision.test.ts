@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { decidePrototypeEmbed } from "../project/[slug]/prototype-embed-decision"
+import { decidePrototypeEmbed } from "../projects/[slug]/prototype-embed-decision"
 
 describe("decidePrototypeEmbed", () => {
   it("embeds a static prototype in every mode", () => {
@@ -77,7 +77,7 @@ describe("decidePrototypeEmbed", () => {
   /**
    * Codex round 6, Fix 2. `reason: "listener-failed"` is the generic 503 —
    * any `ensure()` failure other than exhausted ports. Same rule as
-   * ports-exhausted: a SERVER deployment has no other way to get an origin,
+   * ports-exhausted: a SERVER build has no other way to get an origin,
    * so it gets a panel; a STATIC one still loads from the shell's own path
    * prefix in fallback mode, so embedding it is unaffected.
    */

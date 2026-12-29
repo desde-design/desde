@@ -8,7 +8,7 @@
  *
  * ## The three legs, and who owns each
  *
- * 1. `GET /setup/github/manifest` (here) mints a `state` nonce, pairs it
+ * 1. `GET /settings/github/manifest` (here) mints a `state` nonce, pairs it
  *    with an HttpOnly cookie, and hands the browser a manifest describing
  *    the App we want.
  * 2. The BROWSER posts that manifest to github.com as a real form — see
@@ -16,7 +16,7 @@
  *    github.com in this leg, and the form's target URL is what decides
  *    whether the App lands on a personal account or an organization.
  * 3. GitHub creates the App and navigates the browser back to
- *    `GET /setup/github/callback?code=…&state=…` (here), which exchanges
+ *    `GET /settings/github/callback?code=…&state=…` (here), which exchanges
  *    the code for credentials, persists them, and reloads the GitHub
  *    runtime in place.
  *
@@ -58,22 +58,22 @@
  *
  * They were briefly gated by `requireWrite`, the guard the rest of the API
  * uses, and that was wrong. With no `:id` in the path `requireWrite` passes
- * ANY signed-in user. On a deployment that has GitHub sign-in configured but
+ * ANY signed-in user. On a server that has GitHub sign-in configured but
  * no App yet, that is every reviewer who has ever logged in — and completing
  * this flow provisions a private key, a client secret and repository read
  * access under an App on the CREATOR'S GitHub account, which the whole
- * deployment then builds through. A reviewer being able to install
- * themselves as the deployment's GitHub identity is a privilege escalation,
+ * server then builds through. A reviewer being able to install
+ * themselves as the server's GitHub identity is a privilege escalation,
  * not a write.
  *
  * The accepted credentials, and why each:
  *
  * - **The admin bearer.** The README's existing doctrine is that the admin
  *   token IS the operator; it is the only credential that already means
- *   deployment-wide authority.
- * - **An `admin`-role session or PAT-less account** (viewer-membership I2).
+ *   server-wide authority.
+ * - **An `admin`-role session or PAT-less account**.
  *   Instance Admins can already do everything else that touches the
- *   deployment as a whole — manage members, domains, every project. Provisioning
+ *   server as a whole — manage members, domains, every project. Provisioning
  *   the GitHub App the whole instance builds through is the same kind of act,
  *   not a narrower one, so gating it to ONLY the out-of-band bearer/operator
  *   session left every instance Admin unable to run a flow the product
@@ -81,7 +81,7 @@
  *   owner is an Admin — see below.)
  * - **A local-operator session** (`isLocalOperatorUser`, keyed on the
  *   unforgeable `local-operator` sentinel), independently of its CURRENT row
- *   role. On a zero-config deployment — the flow this feature exists for —
+ *   role. On a zero-config server — the flow this feature exists for —
  *   the person clicking the button reached it through the stdout boot token,
  *   so they ARE the operator whether or not their row has since been
  *   demoted from admin by someone else.
@@ -94,16 +94,16 @@
  * ## The consequence to know about
  *
  * `shouldMintLocalOperatorToken` returns false once GitHub sign-in is
- * configured, so on such a deployment there is NO local operator and the
+ * configured, so on such a server there is NO local operator and the
  * admin bearer is the only key. And a bearer cannot ride the callback: that
  * request is a top-level navigation GitHub performs, and no browser attaches
- * an `Authorization` header to one. So on a sign-in-configured deployment
+ * an `Authorization` header to one. So on a sign-in-configured server
  * this flow can be started but not finished, and the operator registers the
  * App by hand — the path the README keeps verbatim for GitHub Enterprise and
  * locked-down orgs anyway.
  *
  * That is the correct trade. The alternative is letting any reviewer on such
- * a deployment provision the credentials, which is the defect this replaced.
+ * a server provision the credentials, which is the defect this replaced.
  */
 
 import { createPrivateKey, randomUUID } from "node:crypto"
@@ -211,7 +211,7 @@ export function buildAppName(publicUrl: string): string {
   if (full.length <= MAX_APP_NAME_LENGTH) return full
   // Keep the LEADING characters of the host: for a long name the
   // distinguishing part is the subdomain (`viewer.`, `staging.`), not the
-  // registrable domain every one of the operator's deployments shares.
+  // registrable domain every one of the operator's servers shares.
   const budget = MAX_APP_NAME_LENGTH - APP_NAME_PREFIX.length - APP_NAME_SUFFIX.length
   return `${APP_NAME_PREFIX}${host.slice(0, budget)}${APP_NAME_SUFFIX}`
 }
@@ -237,7 +237,7 @@ function buildAppManifest(publicUrl: string): Record<string, unknown> {
   return {
     name: buildAppName(publicUrl),
     url: publicUrl,
-    redirect_url: `${publicUrl}/api/v1/setup/github/callback`,
+    redirect_url: `${publicUrl}/api/v1/settings/github/callback`,
     callback_urls: [`${publicUrl}/api/v1/auth/github/callback`],
     // Where GitHub sends the person after they INSTALL the App. Without it
     // the flow ends stranded on github.com's installation-settings page.
@@ -246,7 +246,7 @@ function buildAppManifest(publicUrl: string): Record<string, unknown> {
     // even though a setup redirect happens in the operator's own browser and
     // SHOULD be fine on loopback: the manifest endpoint provably validates
     // some URLs (the hook rejection below is MEASURED) and its docs say
-    // nothing about which, and a rejected manifest on a localhost deployment
+    // nothing about which, and a rejected manifest on a localhost server
     // would break the zero-config first boot to gain nothing. Omitting it
     // there keeps exactly the pre-setup_url behavior. If a live loopback
     // manifest run ever proves it accepted, lift it out of the guard.
@@ -395,7 +395,7 @@ async function exchangeManifestCodeWithGitHub(
  *
  * The manifest form target itself is github.com-hardcoded in the client, so
  * the flow as a whole is not GHES-ready either way; this at least keeps the
- * two halves from disagreeing on a deployment that has configured sign-in
+ * two halves from disagreeing on a server that has configured sign-in
  * against GHES already.
  */
 function resolveApiBaseUrl(config: ViewerConfig): string {
@@ -427,7 +427,7 @@ function clearSetupState(secure: boolean): RequestHandler {
  * 404 that `authorize.ts` uses for a private project: that pattern exists to
  * hide whether a resource EXISTS, and these routes' existence is not secret
  * — the settings GitHub section links to them. What must not leak is
- * anything about the deployment's configuration, and a fixed sentence leaks
+ * anything about the server's configuration, and a fixed sentence leaks
  * nothing.
  *
  * "Admin", not "deployment operator" (Mo, 2026-08-31: "I don't know what a
@@ -442,7 +442,7 @@ const OPERATOR_ONLY = "Only an admin of this viewer can set up the GitHub App."
  * `hasAdminAuthority` (the admin bearer, or an `admin`-role session/account),
  * or a local-operator session. See this file's doc comment for why "any
  * signed-in user" is the wrong bar here, and why instance Admins now clear
- * it (I2) where they previously did not.
+ * it where they previously did not.
  *
  * Status discipline matches the rest of the API: no credential, or one that
  * resolves to nobody, is 401 (missing credential); a credential that is
@@ -466,7 +466,7 @@ function requireOperator(deps: AppDeps): RequestHandler {
     }
     // The admin bearer asserts authority, not an identity, so it authorizes
     // with or without a session cookie alongside. An `admin`-role
-    // session/PAT-less account (I2) authorizes the same way, because the
+    // session/PAT-less account authorizes the same way, because the
     // `scopes !== null` check above already ruled out the PAT case for it.
     if (hasAdminAuthority(ctx)) {
       next()
@@ -507,7 +507,7 @@ export function createSetupHandlers(deps: AppDeps) {
     // second App to anyone who reloaded the setup page without restarting —
     // which is the entire scenario the runtime holder exists for.
     if (deps.github.config.githubApp) {
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 
@@ -537,7 +537,7 @@ export function createSetupHandlers(deps: AppDeps) {
       // the credentials on disk are backing a live App the operator has
       // probably already installed, and silently swapping them out would
       // break every project connected through it.
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 
@@ -576,13 +576,13 @@ export function createSetupHandlers(deps: AppDeps) {
     // overwrite the first — leaving an orphaned App the operator has no way
     // to notice. Refusing here keeps the first App: it costs the second
     // operator a spent code and an App they must delete, which is strictly
-    // better than a deployment quietly pointing at the wrong one.
+    // better than a server quietly pointing at the wrong one.
     if (deps.github.config.githubApp) {
       console.warn(
-        "[viewer] discarding a second GitHub App created concurrently — this deployment was " +
+        "[viewer] discarding a second GitHub App created concurrently — this server was " +
           "configured while the conversion was in flight. Delete the unused App on GitHub.",
       )
-      res.status(409).json({ error: "This deployment already has a GitHub App configured" })
+      res.status(409).json({ error: "This server already has a GitHub App configured" })
       return
     }
 

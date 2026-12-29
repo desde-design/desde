@@ -9,7 +9,7 @@
  * the local operator is how the session started.
  *
  * Threat model, stated plainly: the token is equivalent to a password for
- * the whole deployment, and it is printed to stdout. That is acceptable
+ * the whole server, and it is printed to stdout. That is acceptable
  * because it is only ever offered when no real sign-in provider exists,
  * and the viewer's README already requires a trusted network regardless —
  * the build runner executes repository code untrusted. Configure GitHub
@@ -36,23 +36,23 @@ export const LOCAL_OPERATOR_EMAIL = "operator@localhost"
  * test can drive it through, and an inline condition would have been
  * unprotected by the whole suite.
  *
- * One condition, and it is load-bearing: a deployment with a real identity
+ * One condition, and it is load-bearing: a server with a real identity
  * provider must never ALSO carry a stdout-printed master key. Mutual exclusion
  * by construction, not by precedence. `auth/routes.ts` enforces the same
  * condition independently at request time, so this is a gate at both ends
  * rather than one gate trusted twice.
  *
  * **A second conjunct on `allowedEmailDomains` used to live here** and was
- * removed with the admission gate (viewer-membership Task 4). Its reason was
+ * removed with the admission gate. Its reason was
  * that `VIEWER_ALLOWED_EMAIL_DOMAINS` was itself an admission gate, rechecked
- * against the stored email on every request (audit K08) — and
+ * against the stored email on every request — and
  * `operator@localhost` can never be in a real allowlist, so an operator under
  * one would sign in and be dead on their next request. Admission is now
  * `auth/gate.ts`'s job and the env var is converted into stored domain rules
  * at boot (`seedDomainRulesFromEnv`), which have no say over an account that
  * already exists. So the env var no longer has any bearing on whether local
  * sign-in can work, and reading it here would only be a way to disable the
- * one sign-in an unconfigured deployment has.
+ * one sign-in an unconfigured server has.
  */
 export function shouldMintLocalOperatorToken(
   config: Pick<ViewerConfig, "githubAuth">,
@@ -73,13 +73,13 @@ export function shouldMintLocalOperatorToken(
 export const LOCAL_OPERATOR_PROVIDER_USER_ID = "local-operator"
 
 /**
- * Is this user the deployment's local operator?
+ * Is this user the server's local operator?
  *
  * Exported so that a route needing OPERATOR authority — as opposed to the
  * "any signed-in person" authority `requireWrite` grants — can ask without
  * hardcoding the sentinel. `settings/github-setup-routes.ts` is the first such caller:
  * provisioning a GitHub App writes a private key and a client secret that
- * every project on the deployment then builds through, which is not a
+ * every project on the server then builds through, which is not a
  * capability an ordinary signed-in reviewer should hold.
  *
  * Matching on `providerUserId` and not on `email`: the sentinel is
@@ -192,7 +192,7 @@ export type LocalOperatorSignInResult =
 
 /**
  * Mints a session for the local operator — UNLESS that row has been
- * explicitly `removed` (Fix wave M1 review).
+ * explicitly `removed`.
  *
  * This bypasses `admitSignIn`/`gate.ts` entirely (it isn't a provider
  * sign-in), so without this check `removed` had no effect here: an admin

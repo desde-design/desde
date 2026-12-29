@@ -72,7 +72,7 @@ describe("the git endpoint", () => {
 
   const as = (who: string, ...args: string[]) => git(work, "-c", `http.extraHeader=Authorization: Bearer ${who}`, ...args)
 
-  it("accepts a push to my own working version", async () => {
+  it("accepts a push to my own draft", async () => {
     const push = await as("mine", "push", `${base}/${MINE}.git`, `main:${myRef}`)
     expect(push).toMatchObject({ code: 0 })
     expect((await git(store, "rev-parse", myRef)).out).toBe((await git(work, "rev-parse", "main")).out)

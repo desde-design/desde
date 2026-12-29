@@ -1,7 +1,6 @@
 /**
  * The cookies one server prototype's child has set, kept HERE and replayed to
- * the child on every proxied request, so the browser never has to store them
- * (codex round 60).
+ * the child on every proxied request, so the browser never has to store them.
  *
  * In loopback mode the shell (`localhost:3100`) and a prototype
  * (`127.0.0.1:<port>`, or `<id>.localhost:<port>`) are different SITES to a
@@ -11,7 +10,7 @@
  * blocking refuses the rest. A session-backed prototype, the very thing a
  * server prototype exists to review, could not keep a session. Sharing the
  * shell's host across ports would hand the shell's own cookies to the
- * prototype, so the jar lives on this side instead: one per deployment, in
+ * prototype, so the jar lives on this side instead: one per build, in
  * memory, for the machine's one reviewer (loopback mode is a same-machine
  * mode by construction).
  *
@@ -20,7 +19,7 @@
  * when the child names none), `Max-Age` and `Expires`. A cookie is keyed by
  * name AND path, as a browser keys it, so `session` for `/` and `session`
  * for `/admin` coexist, and a request gets the matching ones longest path
- * first (codex round 61). Everything else (`Secure`, `HttpOnly`,
+ * first. Everything else (`Secure`, `HttpOnly`,
  * `SameSite`, `Domain`) speaks to a browser and has no meaning for a jar the
  * browser never sees.
  */

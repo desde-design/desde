@@ -14,8 +14,7 @@ import { NETWORK_ERROR, PENDING, fail, ok, type FetchOverrideResult } from "@/co
 import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/types"
 
 /**
- * The access dialog (viewer-membership Task 12, review-fixed) — replaces the
- * old `project-members` surface. Always mounted inside a Dialog by its one
+ * The access dialog. Always mounted inside a Dialog by its one
  * real caller (`review-shell.tsx`, `DialogContent size="xl"`, title `Access:
  * {project.name}`) — the component itself renders no dialog chrome, so every
  * state below wraps it in `DialogFrame` to match production.
@@ -24,15 +23,14 @@ import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/ty
  * pick — it does NOT `PATCH`. A `DialogFooter` "Save access" button (enabled
  * only once the pick differs from the saved value) performs the write; a
  * failed save keeps the pending pick and shows the server's error, rather
- * than rolling back, so the user can retry or explicitly Cancel. The first
- * version of this dialog wired the picker straight to the `PATCH` (one click
- * = world-readable, no confirmation) — see `project-access.tsx`'s own doc
- * comment for why that was wrong. `pending-change`, `access-change-saving`,
- * `access-change-error` and `access-change-409` below exercise the fixed
+ * than rolling back, so the user can retry or explicitly Cancel. Wiring the
+ * picker straight to the `PATCH` would mean one click = world-readable, with
+ * no confirmation. See `project-access.tsx`'s own doc comment. `pending-change`, `access-change-saving`,
+ * `access-change-error` and `access-change-409` below exercise that
  * flow end to end.
  */
 
-const MEMBERS_PATH = `/api/v1/projects/${SAMPLE_PROJECT.id}/members`
+const MEMBERS_PATH = `/api/v1/projects/${SAMPLE_PROJECT.id}/access/users`
 const MEMBERS_ROUTE = `GET ${MEMBERS_PATH}`
 const POST_MEMBERS_ROUTE = `POST ${MEMBERS_PATH}`
 const DELETE_MEMBER_ROUTE = `DELETE ${MEMBERS_PATH}`

@@ -12,7 +12,7 @@ export type BuildShape =
       reason: string
       /**
        * The directory `start` runs in, relative to the checkout root;
-       * absent means the root (codex round 39). A workspace app's launcher
+       * absent means the root. A workspace app's launcher
        * resolves its own relative paths against the working directory, so
        * `start`'s paths are relative to this directory too.
        */
@@ -24,7 +24,7 @@ export type BuildShape =
        *
        * Exists for Next's `output: "standalone"`: the standalone server
        * needs `<distDir>/static` and `public/` copied alongside it, or it
-       * starts but every asset 404s (codex round 4, Fix 3) — see
+       * starts but every asset 404s — see
        * `frameworks/next.ts`. Never touches source, only build output
        * already inside the checkout, so it does not run afoul of "never
        * modify prototype source" (a VIEWER rule, and one this route does not
@@ -34,11 +34,11 @@ export type BuildShape =
       prepare?: (checkoutRoot: string) => Promise<void>
     }
   /**
-   * Codex round 15, Fix 3. The checkout IS a server build an adapter
+   * The checkout IS a server build an adapter
    * recognises, but the adapter also knows recording a `server` shape here
    * would be a lie: something a `start` command needs to actually run is
    * missing (a launcher binary that a bare `npm install` does not always
-   * pull in). Recording `server` anyway marks the deployment `deployed`
+   * pull in). Recording `server` anyway marks the build `deployed`
    * and spends the restart budget on a cold start that ENOENTs every
    * single time. `inspectBuild` (`frameworks/index.ts`) returns this
    * straight through — an adapter that reaches it is DONE, not merely
@@ -49,14 +49,14 @@ export type BuildShape =
   | { kind: "unsupported"; reason: string }
 
 /**
- * Where the prototype's configured output dir points (codex round 34).
+ * Where the prototype's configured output dir points.
  * `within` is the package directory that owns it, relative to the checkout
  * root, or `null` when the root's own package does. A workspace build can
  * write outputs for several apps, and each adapter used to take the first
  * one its scan met, so a prototype configured to publish `apps/web` could
  * start the root app or a sibling instead. Adapters look inside `within`
  * and nowhere else: a sibling package's output is another app, whatever
- * framework it was built with (codex round 36).
+ * framework it was built with.
  */
 export interface BuildTarget {
   within: string | null

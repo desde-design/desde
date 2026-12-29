@@ -22,7 +22,7 @@ import { loadConfig } from "../config"
 // shape — so building it as the real type is what keeps `prototypeListeners`
 // genuinely present rather than merely assigned to an optional field.
 import type { AppDeps } from "../create-app"
-import { createApp, createTestPrototypeListeners, idleWorkingVersions, nullPrototypeProcesses } from "../__tests__/test-app"
+import { createApp, createTestPrototypeListeners, idleDrafts, nullPrototypeProcesses } from "../__tests__/test-app"
 import { createSwappableApp } from "../__tests__/swappable-app"
 import { tmpViewerDataDir } from "../__tests__/test-config"
 import { testGithubRuntime } from "../__tests__/test-github-runtime"
@@ -142,7 +142,7 @@ describe("createPrototypeRouteWriteRule", () => {
    * and got Express's automatic `200 Allow: GET, HEAD` out of the bare-slug
    * redirect route, from inside the router where the terminal fence could not
    * reach it. Nothing is lost: that host is path-namespaced, so the serve
-   * router refuses a server deployment on it anyway.
+   * router refuses a server build on it anyway.
    */
   it("refuses every path on a host with no rewrite, the prototype route included", () => {
     for (const url of ["/p/acme/orders", "/p/acme", "/api/v1/auth/logout", "/signin", "/"]) {
@@ -268,10 +268,10 @@ describe("createPrototypeHostScope + the two fences", () => {
    * which is the gap the terminal fence closes.
    *
    * GET and HEAD only, which is also what the real router ANSWERS for a
-   * static deployment: since task 8b it takes every method, but it hands a
-   * write back to the stack (`next()`) unless the deployment is a
+   * static build: since task 8b it takes every method, but it hands a
+   * write back to the stack (`next()`) unless the build is a
    * `serve: "server"` one on an origin of its own. Nothing in this chain
-   * reads storage, so a static deployment is the only case it can model —
+   * reads storage, so a static build is the only case it can model —
    * and it is the one that decides whether a write can still reach a shell
    * router, which is what this suite is about.
    */
@@ -386,7 +386,7 @@ describe("createPrototypeHostScope + the two fences", () => {
       expect(res.headers["set-cookie"]).toBeUndefined()
     })
 
-    it("refuses a mutating method on a genuine prototype path for a deployment that is not a server", async () => {
+    it("refuses a mutating method on a genuine prototype path for a build that is not a server", async () => {
       const res = await request(app).put("/p/acme/x").set("Host", SUBDOMAIN_HOST).expect(404)
       expect(res.text).toBe(PROTOTYPE_NOT_FOUND_BODY)
       expect(res.headers[SENTINEL]).toBeUndefined()
@@ -439,7 +439,7 @@ describe("createPrototypeHostScope + the two fences", () => {
 
   /**
    * A loopback listener port with no rewrite mounted — exactly the state
-   * Task 5's per-deployment apps start in. The fence is what holds the
+   * Task 5's per-build apps start in. The fence is what holds the
    * invariant there: without it, `/api/v1/ping` on that host would reach the
    * shell API with a full session cookie.
    */
@@ -574,10 +574,10 @@ describe("prototype-host scoping in the real app", () => {
   function assetsWith(files: Record<string, StoredAsset>): AssetStore {
     return {
       async put() {},
-      async get(_deploymentId, relPath) {
+      async get(_buildId, relPath) {
         return files[relPath] ?? null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
   }
 
@@ -588,13 +588,13 @@ describe("prototype-host scoping in the real app", () => {
       name: "acme",
       access: "public-link",
     })
-    const deployment = await storage.createDeployment({
+    const build = await storage.createBuild({
       projectId: project.id,
       status: "deployed",
     })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets: assetsWith({ "index.html": html("<!doctype html><h1>prototype</h1>") }),
       config: loadConfig({
@@ -610,7 +610,7 @@ describe("prototype-host scoping in the real app", () => {
       // because the route-table walk below hands this same `deps` to the REAL
       // `createApiRouter`, whose `AppDeps` requires the field. Nothing here
       // ever opens a listener — a serve domain is configured, so the
-      // prototype-origin route answers "subdomain" and never calls `ensure`.
+      // `open` answers "subdomain" and never calls `ensure`.
       prototypeListeners: createTestPrototypeListeners({
         storage,
         assets: assetsWith({}),
@@ -631,10 +631,10 @@ describe("prototype-host scoping in the real app", () => {
   })
 
   it("answers the shell's own identity route with prototype content and no cookie", async () => {
-    const onShell = await request(stable.app).get("/api/v1/me").set("Host", SHELL_HOST)
+    const onShell = await request(stable.app).get("/api/v1/auth/me").set("Host", SHELL_HOST)
     expect(onShell.headers["content-type"]).toMatch(/application\/json/)
 
-    const onPrototype = await request(stable.app).get("/api/v1/me").set("Host", SUBDOMAIN_HOST)
+    const onPrototype = await request(stable.app).get("/api/v1/auth/me").set("Host", SUBDOMAIN_HOST)
     expect(onPrototype.headers["content-type"] ?? "").not.toMatch(/application\/json/)
     expect(onPrototype.headers["set-cookie"]).toBeUndefined()
     // The SPA fallback: an extensionless miss is the prototype's own route.
@@ -655,7 +655,7 @@ describe("prototype-host scoping in the real app", () => {
    * prototype origin — a CSRF-shaped attack, and the reason the write-method
    * fence exists at all. Task 8b relaxed that fence so a server prototype can
    * take writes; this is the assertion that it relaxed nothing else. The
-   * project here is a `serve: "static"` deployment, which is what every
+   * project here is a `serve: "static"` build, which is what every
    * prototype on this instance is unless a build says otherwise.
    */
   it("still refuses a write aimed at the API on a prototype host", async () => {
@@ -774,7 +774,7 @@ describe("prototype-host scoping in the real app", () => {
     // A walker that silently found nothing would pass every assertion below.
     expect(routes.length).toBeGreaterThan(30)
     const signatures = routes.map((r) => `${r.method} ${r.path}`)
-    expect(signatures).toContain("GET /api/v1/me")
+    expect(signatures).toContain("GET /api/v1/auth/me")
     expect(signatures).toContain("GET /api/v1/health")
     expect(signatures).toContain("POST /api/v1/auth/logout")
 
@@ -797,7 +797,7 @@ describe("prototype-host scoping in the real app", () => {
         // WHICH layer refuses is not the claim, and on this host it is no
         // longer the scope: since task 8b the subdomain rewrite runs and
         // `createPrototypeHostTerminalFence` is what ends the request, after
-        // the serve router hands a write back for a static deployment. The
+        // the serve router hands a write back for a static build. The
         // body and the absent cookie are the contract.
         expect(res.status, `${route.method} ${path}`).toBe(404)
         expect(res.text, `${route.method} ${path}`).toBe(PROTOTYPE_NOT_FOUND_BODY)
@@ -807,11 +807,11 @@ describe("prototype-host scoping in the real app", () => {
 
   it("leaves the byte-identical 404 for an unreadable project intact", async () => {
     const locked = await storage.createProject({ slug: "locked", name: "L", access: "invited" })
-    const deployment = await storage.createDeployment({
+    const build = await storage.createBuild({
       projectId: locked.id,
       status: "deployed",
     })
-    await storage.updateProject(locked.id, { activeDeploymentId: deployment.id })
+    await storage.updateProject(locked.id, { activeBuildId: build.id })
 
     const missing = await request(stable.app).get("/").set("Host", `nosuchslug.${DOMAIN}:3100`)
     const unreadable = await request(stable.app).get("/").set("Host", `locked.${DOMAIN}:3100`)
@@ -827,7 +827,7 @@ describe("prototype-host scoping in the real app", () => {
  *
  * This is the only place the two halves of the change are shown working
  * together — the write-method fence letting a write past on a slug host, and
- * the serve router proxying it because the deployment is a server. Everything
+ * the serve router proxying it because the build is a server. Everything
  * else in this file proves the half that must NOT change.
  */
 describe("a server prototype on a subdomain takes writes (task 8b)", () => {
@@ -848,18 +848,18 @@ describe("a server prototype on a subdomain takes writes (task 8b)", () => {
     const childPort = (child.address() as AddressInfo).port
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "srv", name: "srv", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
-    await storage.updateDeployment(deployment.id, { serve: "server", serverStart: ["node", "x.js"] })
+    const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
+    await storage.updateBuild(build.id, { serve: "server", serverStart: ["node", "x.js"] })
     const assets: AssetStore = {
       async put() {},
       async get() {
         return null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets,
       config: loadConfig({
@@ -1011,20 +1011,20 @@ describe("prototype-origin host scoping in the real app (VIEWER_PROTOTYPE_ORIGIN
   function assetsWith(files: Record<string, StoredAsset>): AssetStore {
     return {
       async put() {},
-      async get(_deploymentId, relPath) {
+      async get(_buildId, relPath) {
         return files[relPath] ?? null
       },
-      async deleteDeployment() {},
+      async deleteBuild() {},
     }
   }
 
   beforeEach(async () => {
     storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "acme", name: "acme", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
     deps = {
-      ...idleWorkingVersions({ storage, github: testGithubRuntime() }),
+      ...idleDrafts({ storage, github: testGithubRuntime() }),
       storage,
       assets: assetsWith({ "index.html": html("<!doctype html><head></head><h1>prototype</h1>") }),
       config: loadConfig({
@@ -1106,7 +1106,7 @@ describe("prototype-origin host scoping in the real app (VIEWER_PROTOTYPE_ORIGIN
     const onShell = await request(stable.app).get("/api/v1/health").set("Host", SHELL)
     expect(onShell.status).toBe(200)
 
-    const onProto = await request(stable.app).get("/api/v1/me").set("Host", PROTO_HOST)
+    const onProto = await request(stable.app).get("/api/v1/auth/me").set("Host", PROTO_HOST)
     expect(onProto.headers["content-type"] ?? "").not.toMatch(/application\/json/)
     expect(onProto.headers["set-cookie"]).toBeUndefined()
   })

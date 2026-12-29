@@ -26,8 +26,8 @@ import { NETWORK_ERROR, ok, routeTable, useFetchOverride, type FetchOverrideResu
 import { ProjectAccess } from "../project-access"
 
 const PROJECT_ID = "p-1"
-const MEMBERS_ROUTE = `GET /api/v1/projects/${PROJECT_ID}/members`
-const REMOVE_ROUTE = `DELETE /api/v1/projects/${PROJECT_ID}/members`
+const MEMBERS_ROUTE = `GET /api/v1/projects/${PROJECT_ID}/access/users`
+const REMOVE_ROUTE = `DELETE /api/v1/projects/${PROJECT_ID}/access/users`
 
 const MEMBERS = [
   { userId: "u-1", createdAt: "2026-01-01T00:00:00.000Z", email: "rin@x.com", displayName: "Rin", avatarUrl: "" },

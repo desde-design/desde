@@ -33,10 +33,10 @@ import { CurrentUserBoundary } from "../current-user-boundary"
  * Stays a Server Component: nothing here reads request state or needs
  * `headers()`/cookies at render time. Everything interactive is below.
  *
- * `CurrentUserBoundary` (viewer-membership, Fix wave M1 review) wraps the whole
+ * `CurrentUserBoundary` wraps the whole
  * surface so `AccountMenu` and every panel inside `SettingsNav` — including
  * the admin-only Members / Domain rules / Instance sections — share ONE
- * `GET /api/v1/me` fetch instead of firing one each.
+ * `GET /api/v1/auth/me` fetch instead of firing one each.
  */
 export default function SettingsPage() {
   return (

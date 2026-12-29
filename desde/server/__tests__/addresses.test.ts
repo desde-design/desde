@@ -23,7 +23,7 @@ const deps: AppDeps = {
   config,
   bridgeScript: "",
   github: testGithubRuntime({ overrides: { appClient: {} as never } }),
-  assets: { put: async () => {}, get: async () => null, deleteDeployment: async () => {} },
+  assets: { put: async () => {}, get: async () => null, deleteBuild: async () => {} },
 }
 const stable = createSwappableApp()
 stable.use(createApp(deps))
@@ -54,7 +54,7 @@ describe("the list of addresses", () => {
   it("names each address once", () => {
     const all = addresses.map(({ method, path }) => `${method} ${path}`)
     expect(all.filter((a, i) => all.indexOf(a) !== i)).toEqual([])
-    expect(all).toHaveLength(85)
+    expect(all).toHaveLength(86)
   })
   it.each(of("signed in", "can open", "can comment", "can manage", "its owner", "editors", "admins", "the plugin"))(
     "%s %s refuses somebody without an account", async (method, path) => {

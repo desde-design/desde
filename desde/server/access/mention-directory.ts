@@ -3,7 +3,7 @@
  *
  * Until this module existed the answer was "whoever is in the project's
  * `participants` table", and that table has exactly two writers: an explicit
- * invite-by-email (`POST /projects/:id/participants`) and
+ * invite-by-email (`POST /projects/:id/access/participants`) and
  * `upsertAuthorParticipant`, which runs after somebody posts a comment. So on
  * a freshly connected project the mention picker was EMPTY — an instance with
  * two admitted members offered neither of them, because instance membership
@@ -36,7 +36,7 @@
  * An anonymous holder of a `public-link` URL gets exactly the list they got
  * before this module: the project's own participants, nothing more. Signing in
  * is what makes the instance's roster visible, and that is the same line
- * `field-visibility.ts` draws for email disclosure (security audit S3) — a
+ * `field-visibility.ts` draws for email disclosure — a
  * review link is not membership of anything.
  */
 

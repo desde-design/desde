@@ -10,7 +10,7 @@ import { decideBrowserOpen, openUrl, type BrowserOpenInputs } from "./open-brows
 const DASHBOARD = "http://localhost:3100"
 const SIGN_IN = "http://localhost:3100/api/v1/auth/local?token=abc"
 
-/** A fresh `npm run dev` on a laptop: the case that opens. */
+/** A fresh `npm run dev` on a computer: the case that opens. */
 function freshRun(overrides: Partial<BrowserOpenInputs> = {}): BrowserOpenInputs {
   return {
     dashboardUrl: DASHBOARD,
@@ -30,7 +30,7 @@ describe("decideBrowserOpen", () => {
 
   it("still opens a tab when GitHub is configured, falling back to the dashboard", () => {
     // Mo, 2026-09-01: the expectation is that `npm run dev` opens a tab, not
-    // that it opens one only on deployments that print a token.
+    // that it opens one only on servers that print a token.
     expect(decideBrowserOpen(freshRun({ signInUrl: null }))).toEqual({
       open: true,
       url: DASHBOARD,

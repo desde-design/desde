@@ -1,7 +1,6 @@
 /**
  * The `BuildRunner` seam (spec §5). One in-process impl ships today; the
- * `gcp` profile's Cloud Build impl is Phase 4, and the seam is what keeps
- * that from becoming a fork.
+ * seam keeps a second one from becoming a fork.
  *
  * Progress is reported through a callback rather than returned at the end.
  * A build runs for minutes; a runner that only resolves when it is finished
@@ -9,7 +8,7 @@
  * onto a resolve-at-the-end interface means changing every impl. The
  * callback is the interface's shape from the start for that reason.
  */
-import type { BuildStep, Deployment, DeploymentWarning, Project, ProjectRepoConfig } from "../shared/storage/types"
+import type { BuildStep, Build, BuildWarning, Project, ProjectRepoConfig } from "../shared/storage/types"
 
 /** A chunk of build output, already scrubbed of credentials. */
 export interface BuildLogChunk {
@@ -21,8 +20,8 @@ export interface BuildLogChunk {
 export interface BuildRequest {
   project: Project
   repo: ProjectRepoConfig
-  deployment: Deployment
-  /** Explicit commit to build. When absent, the newest one of the deployment's branch. */
+  build: Build
+  /** Explicit commit to build. When absent, the newest one of the build's branch. */
   commitSha?: string | null
   onLog: (chunk: BuildLogChunk) => void
   /**
@@ -53,15 +52,15 @@ export interface BuildResult {
   /**
    * The deploy-time root-absolute asset scan's result, when `ok` is true —
    * see `root-absolute-scan.ts`. Absent (not merely `null`) on a failed
-   * build, since `BuildQueue` never reaches the deployment's terminal
-   * `updateDeployment` call in that branch.
+   * build, since `BuildQueue` never reaches the build's terminal
+   * `updateBuild` call in that branch.
    */
-  warnings?: DeploymentWarning[] | null
-  /** How the published deployment is served. See `Deployment.serve`. */
+  warnings?: BuildWarning[] | null
+  /** How the published build is served. See `Build.serve`. */
   serve: "static" | "server"
-  /** The argv for a `server` result; `null` otherwise. See `Deployment.serverStart`. */
+  /** The argv for a `server` result; `null` otherwise. See `Build.serverStart`. */
   serverStart: string[] | null
-  /** Where that argv runs, relative to the checkout; `null` or absent for its root. See `Deployment.serverCwd`. */
+  /** Where that argv runs, relative to the checkout; `null` or absent for its root. See `Build.serverCwd`. */
   serverCwd?: string | null
 }
 

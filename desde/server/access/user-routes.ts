@@ -37,7 +37,7 @@ export interface MemberView {
  * defensive skip here keeps one bad row from breaking the whole list.
  *
  * `includeEmail` (Important fix, whole-branch review): `GET
- * /projects/:id/members` is gated only on project READABILITY, which on a
+ * /projects/:id/access/users` is gated only on project READABILITY, which on a
  * `public-link` project (the anonymous-review product) means any
  * unauthenticated visitor can call it. Unlike `access/participant-routes.ts`'s
  * self-declared display names, a member's `email` is a verified GitHub
@@ -62,10 +62,10 @@ async function toMemberView(
 }
 
 /**
- * `GET /projects/:id/members` (readable-project gated, same rule as every
+ * `GET /projects/:id/access/users` (readable-project gated, same rule as every
  * other read path — see `authorize.ts` — but `email` is FURTHER scoped to
  * any signed-in member of the viewer instance or an admin, see
- * `toMemberView`) and `POST`/`DELETE /projects/:id/members` (manage-gated
+ * `toMemberView`) and `POST`/`DELETE /projects/:id/access/users` (manage-gated
  * via `requireProjectManage`: admin authority, or an `editor` who can read
  * the project).
  *
@@ -74,7 +74,7 @@ async function toMemberView(
  * invite-by-email, which creates a `pending` row for anyone). Identity comes
  * before membership: if nobody has ever signed in with that email, or the
  * account for it was removed, the invite 404s with a plain miss message
- * (Task 11) — the SAME message either way, so the response is not an oracle
+ * — the SAME message either way, so the response is not an oracle
  * for "someone used to be here." See the README for why the no-pending-state
  * scope cut is deliberate, not an oversight.
  */
@@ -95,7 +95,7 @@ export function createMembersHandlers(deps: AppDeps) {
     const project = await requireReadableProject(deps, res, ctx, projectId)
     if (!project) return
 
-    // WHO GETS `email` (M2 review fix). Two ways to be entitled to it, and
+    // WHO GETS `email`. Two ways to be entitled to it, and
     // both are about this PROJECT:
     //
     //   1. `hasProjectManageAuthority` — an admin, or an `editor`. Emails are
@@ -106,8 +106,8 @@ export function createMembersHandlers(deps: AppDeps) {
     //      colleague on it, and their own address is already in the list they
     //      are being shown.
     //
-    // Task 11 had widened this to `ctx.user !== null` — ANY signed-in account
-    // on the instance. That is too wide: it hands every verified GitHub
+    // It must not widen to `ctx.user !== null` (ANY signed-in account on the
+    // instance). That is too wide: it would hand every verified GitHub
     // address on a project's roster to a `viewer`-role account that has
     // nothing to do with that project, and on a `public-link` project the
     // route is readable by every signed-in stranger. Signing in is not
@@ -140,11 +140,10 @@ export function createMembersHandlers(deps: AppDeps) {
     // `{ email }` only. The body used to also accept a `role`; `ProjectMember`
     // no longer carries one.
     //
-    // X5: `normalizeEmailInput` trims and lowercases before the lookup below
-    // — the raw value used to be handed to `getUserByEmail` unnormalized, so
-    // a caller whose email carried surrounding whitespace (which
-    // `getUserByEmail` does not strip, only lowercase) would 404 as "not a
-    // member" even for an address that genuinely was one.
+    // `normalizeEmailInput` trims and lowercases before the lookup below.
+    // `getUserByEmail` only lowercases, so a raw value with surrounding
+    // whitespace would 404 as "not a member" even for an address that
+    // genuinely is one.
     const { email: rawEmail } = (req.body ?? {}) as Record<string, unknown>
     const email = normalizeEmailInput(rawEmail)
     if (email === null) {
@@ -153,7 +152,7 @@ export function createMembersHandlers(deps: AppDeps) {
     }
 
     const user = await deps.storage.getUserByEmail(email)
-    // Task 11: a removed account is refused with the SAME message as an
+    // A removed account is refused with the SAME message as an
     // email nobody has ever signed in with — no oracle here for "someone
     // used to be here." `user.status !== "active"` reads as `=== "removed"`
     // today (`UserStatus` is only those two values), written this way so a
@@ -185,7 +184,7 @@ export function createMembersHandlers(deps: AppDeps) {
       project is allowed, and it is allowed for everyone `requireProjectManage`
       already admits.
 
-      There WAS one, from Phase 3b-1 Task 4 until 2026-08-29: an `editor` who
+      There WAS one, until 2026-08-29: an `editor` who
       drained an `"invited"` roster to zero locked themselves out along with
       everyone else, because their read of that project came from the access
       list, so the route refused with a 400. Admins were exempted later, since
@@ -210,12 +209,12 @@ export function createMembersHandlers(deps: AppDeps) {
       member", so a DELETE is now one storage call.
     */
     // Whether there was a membership to remove decides the rotation below:
-    // the removal is idempotent, and rotating on a repeat (codex round 47)
+    // the removal is idempotent, and rotating on a repeat
     // spent a slot of a fixed range for nobody.
     const existed = (await deps.storage.getProjectMember(project.id, userId)) !== null
     await deps.storage.removeProjectMember(project.id, userId)
     // The removed member may hold this project's loopback origin with no
-    // stream open (codex round 46): rotate every port the project answers on.
+    // stream open: rotate every port the project answers on.
     if (existed) {
       try {
         await deps.prototypeListeners.rotateForProject(project.id)

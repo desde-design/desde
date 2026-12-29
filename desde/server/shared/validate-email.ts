@@ -5,13 +5,12 @@
  * `isValidEmail` is the low-level shape check; `normalizeEmailInput` is what
  * an actual write path should call — it trims, rejects whitespace/control
  * characters, runs the shape check, and lowercases (see its own doc comment
- * below for the X5 consolidation history). Every current caller goes
+ * below). Every current caller goes
  * through `normalizeEmailInput`: `POST /auth/magic-link` (auth/routes.ts),
- * `POST /instance/invites` (users/routes.ts), `POST /projects/:id/members`
- * (access/user-routes.ts), and `POST /projects/:id/participants` plus
- * `upsertAuthorParticipant` (access/participant-routes.ts — moved off a direct
- * `isValidEmail` call in the viewer-membership post-review follow-up, so a
- * participant-directory row can no longer carry interior whitespace or a
+ * `POST /users/invites` (users/routes.ts), `POST /projects/:id/access/users`
+ * (access/user-routes.ts), and `POST /projects/:id/access/participants` plus
+ * `upsertAuthorParticipant` (access/participant-routes.ts — not a direct
+ * `isValidEmail` call, so a participant-directory row cannot carry interior whitespace or a
  * control character the other write paths already reject). They all must
  * agree on what a valid email is, or one path can write a row — or admit a
  * sign-in — that another would have rejected.
@@ -55,11 +54,11 @@ const CONTROL_OR_SPACE = /[\s\x00-\x1f\x7f]/
  * character, run `isValidEmail`'s shape check, and lowercase on success.
  * Returns `null` on any failure — a caller turns that into its own 400.
  *
- * Consolidated (viewer-membership X5) from three near-identical copies that
+ * Consolidated from three near-identical copies that
  * had drifted from each other: `POST /auth/magic-link` (auth/routes.ts)
  * trimmed and rejected whitespace/control characters BEFORE validating;
- * `POST /instance/invites` and its regenerate route (users/routes.ts),
- * and `POST /projects/:id/members` (access/user-routes.ts), validated the RAW
+ * `POST /users/invites` and its regenerate route (users/routes.ts),
+ * and `POST /projects/:id/access/users` (access/user-routes.ts), validated the RAW
  * value and only trimmed afterward — which meant an address a caller could
  * satisfy with surrounding whitespace was checked in one shape and then
  * silently normalized into a different one before being stored or looked

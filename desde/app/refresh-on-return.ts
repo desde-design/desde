@@ -21,7 +21,7 @@
  * **Two things this hook does NOT bring fully up to date, and neither may be
  * described as if it did.** Both are sign-in snapshots, because the OAuth
  * callback is the only place a user token exists and none is stored
- * (`server/github/caller-installations.ts`):
+ * (`server/shared/github/caller-installations.ts`):
  *
  * - **The account list.** Installing the App on a NEW account cannot become
  *   visible without signing in again. The panel already offers exactly that,
@@ -29,7 +29,7 @@
  * - **Which repositories the reader may personally connect.** The repository
  *   LIST is a live call, so a repository granted while they were away does
  *   reappear in it. Connecting it is gated separately, against a per-user
- *   repo set captured at sign-in (security audit B4, enforced in
+ *   repo set captured at sign-in (enforced in
  *   `repo/routes.ts`), and that set does not move here. So the row
  *   can show up and the connect still refuse until the reader signs in
  *   again.

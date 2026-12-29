@@ -26,7 +26,7 @@ export const SAMPLE_USER = {
 }
 
 /**
- * `signInUrl` mirrors the real `/me` contract (`desde/server/auth/routes.ts`):
+ * `signInUrl` mirrors the real `/auth/me` contract (`desde/server/auth/routes.ts`):
  * the GitHub path when GitHub sign-in is configured, `null` when it isn't.
  * The two constants below always move together because on the real server
  * they're derived from the same `githubAuth !== null` check — there is no
@@ -37,7 +37,7 @@ const GITHUB_SIGN_IN_URL = "/api/v1/auth/github"
 /**
  * Signed in, auth configured — the default the harness boots with.
  * `emailSignInEnabled: false` throughout this file's `ME_*` constants unless
- * a state is specifically about the `/signin` page (Task 15): every OTHER
+ * a state is specifically about the `/signin` page: every OTHER
  * fixture in the catalog is exercising something else, and defaulting email
  * sign-in off keeps `AccountMenu`'s button pointed at GitHub's `signInUrl`
  * directly rather than hopping through a page those fixtures don't render.
@@ -56,10 +56,10 @@ export const ME_SIGNED_OUT = {
   emailSignInEnabled: false,
 }
 /**
- * A deployment with no GitHub App and no SMTP at all — nothing for
+ * A server with no GitHub App and no SMTP at all — nothing for
  * `AccountMenu` to send a visitor to, so it hides itself entirely rather
- * than showing a dead button. (Local-mode deployments have a way in — the
- * boot console URL — but `/me` never advertises it; see `signInUrl`'s doc
+ * than showing a dead button. (Local-mode servers have a way in — the
+ * boot console URL — but `/auth/me` never advertises it; see `signInUrl`'s doc
  * comment on `UseCurrentUserResult`.) `/signin`'s own "neither" state
  * reuses this exact shape — see `gallery/fixtures/signin.tsx`.
  */
@@ -95,11 +95,11 @@ export const ME_BOTH_SIGN_IN_METHODS = {
  * A member signed into an SMTP-only (or local-operator-only) instance — no
  * GitHub App configured at all (`authEnabled: false`, `signInUrl: null`),
  * but genuinely signed in via an invite link or a magic link
- * (`emailSignInEnabled: true`). Exists for viewer-membership Fix wave 4
- * (codex round-4): `authEnabled` means ONLY "GitHub sign-in is configured",
- * and a legacy consumer that checked it BEFORE `user` (`TokensPanel`,
- * `ProjectRepoPanel`) showed this person "Sign-in isn't configured" instead
- * of their own signed-in UI. This is the fixture that proves the fix — see
+ * (`emailSignInEnabled: true`). Exists because
+ * `authEnabled` means ONLY "GitHub sign-in is configured",
+ * and a consumer that checks it BEFORE `user` (`TokensPanel`,
+ * `ProjectRepoPanel`) would show this person "Sign-in isn't configured" instead
+ * of their own signed-in UI. This fixture proves they do not; see
  * `settings.tsx`'s `settings/signed-in-email-only-instance` state and
  * `project-repo-panel.tsx`'s email-only signed-in state.
  */
@@ -120,7 +120,7 @@ export const ME_SIGNED_IN_EMAIL_ONLY = {
 }
 
 /**
- * The zero-config deployment, viewed by the person who booted it: signed in
+ * The zero-config server, viewed by the person who booted it: signed in
  * as Admin through the local-operator boot link, with no GitHub App and no
  * SMTP behind it.
  *
@@ -155,10 +155,10 @@ export interface SampleProject {
   id: string
   slug: string
   name: string
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   access: "all-members" | "invited" | "public-link"
   createdAt: string
-  activeDeployment?: { status: "building" | "deployed" | "failed"; createdAt: string } | null
+  activeBuild?: { status: "building" | "deployed" | "failed"; createdAt: string } | null
 }
 
 /**
@@ -167,7 +167,7 @@ export interface SampleProject {
  * Deliberately relative rather than the fixed dates the other fixtures use.
  * The card renders these through `formatRelativeTime`, which switches to a
  * plain date past ~30 days — so a hard-coded 2026-06-01 would show every
- * deployment as "6/1/2026" and the gallery would never exercise the wording
+ * build as "6/1/2026" and the gallery would never exercise the wording
  * the product actually ships. The cost is that these screens are not
  * byte-reproducible across days; that is the right trade for an instrument
  * whose job is to show how the copy reads.
@@ -180,7 +180,7 @@ function minutesAgo(minutes: number): string {
  * Five rows chosen so one screenshot shows every row variant the list can
  * produce: deployed + members, deployed + public link, the effectively-public
  * warning, a project with nothing deployed yet, and a name long enough to
- * truncate. The deployment states cover all four strip variants too —
+ * truncate. The build states cover all four strip variants too —
  * deployed, building, failed, never.
  */
 export const SAMPLE_PROJECTS: SampleProject[] = [
@@ -188,46 +188,46 @@ export const SAMPLE_PROJECTS: SampleProject[] = [
     id: "proj-gateway",
     slug: "ai-gateway",
     name: "AI Gateway",
-    activeDeploymentId: "dep-401",
+    activeBuildId: "dep-401",
     access: "invited",
     createdAt: "2026-05-02T09:00:00.000Z",
-    activeDeployment: { status: "deployed", createdAt: minutesAgo(3 * 60) },
+    activeBuild: { status: "deployed", createdAt: minutesAgo(3 * 60) },
   },
   {
     id: "proj-checkout",
     slug: "checkout-redesign",
     name: "Checkout redesign",
-    activeDeploymentId: "dep-402",
+    activeBuildId: "dep-402",
     access: "public-link",
     createdAt: "2026-06-11T09:00:00.000Z",
-    activeDeployment: { status: "deployed", createdAt: minutesAgo(2 * 24 * 60) },
+    activeBuild: { status: "deployed", createdAt: minutesAgo(2 * 24 * 60) },
   },
   {
     id: "proj-onboarding",
     slug: "onboarding-flow",
     name: "Onboarding flow",
-    activeDeploymentId: "dep-403",
+    activeBuildId: "dep-403",
     access: "all-members",
     createdAt: "2026-07-19T09:00:00.000Z",
-    activeDeployment: { status: "building", createdAt: minutesAgo(1) },
+    activeBuild: { status: "building", createdAt: minutesAgo(1) },
   },
   {
     id: "proj-billing",
     slug: "billing-portal",
     name: "Billing portal",
-    activeDeploymentId: null,
+    activeBuildId: null,
     access: "invited",
     createdAt: "2026-08-14T09:00:00.000Z",
-    activeDeployment: null,
+    activeBuild: null,
   },
   {
     id: "proj-long",
     slug: "quarterly-planning-workspace",
     name: "Quarterly planning workspace, Q4 concepts, revision 3 (do not share externally)",
-    activeDeploymentId: "dep-404",
+    activeBuildId: "dep-404",
     access: "invited",
     createdAt: "2026-08-01T09:00:00.000Z",
-    activeDeployment: { status: "failed", createdAt: minutesAgo(40) },
+    activeBuild: { status: "failed", createdAt: minutesAgo(40) },
   },
 ]
 
@@ -307,7 +307,7 @@ export const SAMPLE_REPOS = [
   },
 ]
 
-/** `GET /api/v1/github/installations` — the whole body, not just the list. */
+/** `GET /api/v1/settings/github/installations` — the whole body, not just the list. */
 export const SAMPLE_INSTALLATIONS_RESPONSE = {
   configured: true,
   appSlug: "desde-viewer",
@@ -330,7 +330,7 @@ export const SAMPLE_BUILD_LOG = [
   "dist/assets/index-Bq7dP1nX.js  318.44 kB │ gzip: 98.11 kB",
   "✓ built in 6.42s",
   "Publishing 34 files to the asset store…",
-  "Deployment dep-401 is live.",
+  "Build dep-401 is live.",
 ].join("\n")
 
 export const SAMPLE_FAILED_BUILD_LOG = [
@@ -359,7 +359,7 @@ export const SAMPLE_TOKENS = [
   },
   {
     id: "tok-editor",
-    name: "Editor on the review laptop",
+    name: "Editor on the review local computer",
     scopes: ["read"],
     createdAt: "2026-07-12T08:30:00.000Z",
     lastUsedAt: null,
@@ -388,7 +388,7 @@ export const SAMPLE_TOKENS = [
 /** Shown once at mint time and never again — see `machine-token.ts`. */
 export const SAMPLE_PLAINTEXT_TOKEN = "dsv_9f2c41ba7d6e4c0fa8b35172e94d0c6a"
 
-/** `ReviewParticipant` (`desde/app/project/use-participants.ts`) — the @-mention directory. */
+/** `ReviewParticipant` (`desde/app/projects/use-participants.ts`) — the @-mention directory. */
 export const SAMPLE_PARTICIPANTS = [
   { id: "user-mo", email: "mo@example.com", displayName: "Mo Chang", status: "active" as const },
   { id: "user-rin", email: "rin@example.com", displayName: "Rin Adeyemi", status: "active" as const },
@@ -512,15 +512,15 @@ export const SAMPLE_COMMENTS: Comment[] = [
   },
 ]
 
-/** Matches `DeploymentWarning` (`server/storage/types.ts` / `desde/app/build-log-utils.ts`). */
-export interface SampleDeploymentWarning {
+/** Matches `BuildWarning` (`server/shared/storage/types.ts` / `desde/app/build-log-utils.ts`). */
+export interface SampleBuildWarning {
   kind: "root-absolute-assets"
   summary: string
   findings: { file: string; kind: "html-attr" | "css-url" | "js-runtime-base"; sample: string }[]
 }
 
 /** A realistic root-absolute-asset warning, the shape the deploy-time scan records. */
-export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleDeploymentWarning = {
+export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleBuildWarning = {
   kind: "root-absolute-assets",
   summary: "3 root-absolute asset references found in 2 files",
   findings: [
@@ -530,7 +530,7 @@ export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleDeploymentWarning = {
   ],
 }
 
-/** One deployment row, shaped as `DeploymentView` (`desde/app/build-log-utils.ts`). */
+/** One build row, shaped as `BuildView` (`desde/app/build-log-utils.ts`). */
 /** A step list, as a completed build records it. */
 export type SampleBuildStep = {
   name: string
@@ -578,14 +578,14 @@ export function sampleRunningBuildSteps(now: number = Date.now()): SampleBuildSt
   ]
 }
 
-export function sampleDeployment(
+export function sampleBuild(
   overrides: Partial<{
     id: string
     status: "building" | "deployed" | "failed"
     commitSha: string | null
     commitMessage: string | null
     buildLog: string
-    warnings: SampleDeploymentWarning[] | null
+    warnings: SampleBuildWarning[] | null
     steps: SampleBuildStep[] | null
     failureReason: string | null
     createdAt: string
@@ -597,7 +597,7 @@ export function sampleDeployment(
     commitSha: "4f1c9a2e7b30d5c81ea6f3927b04d5c1a8e2f6b9",
     commitMessage: "Tighten checkout summary spacing",
     buildLog: SAMPLE_BUILD_LOG,
-    warnings: null as SampleDeploymentWarning[] | null,
+    warnings: null as SampleBuildWarning[] | null,
     steps: SAMPLE_BUILD_STEPS as SampleBuildStep[] | null,
     createdAt: "2026-08-19T11:42:00.000Z",
     ...overrides,

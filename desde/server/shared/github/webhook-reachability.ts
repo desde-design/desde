@@ -1,5 +1,5 @@
 /**
- * Can GitHub deliver a webhook to this deployment at all?
+ * Can GitHub deliver a webhook to this server at all?
  *
  * MEASURED (2026-08-20, live App-manifest run): GitHub rejects the whole
  * manifest with "Hook url is not supported because it isn't reachable over the
@@ -31,7 +31,7 @@ export function webhooksReachable(publicUrl: string): boolean {
   } catch {
     // An unparseable public URL is a configuration error other code reports.
     // Answering "reachable" here keeps this function from being the thing that
-    // silently disables a deployment's webhook over a typo.
+    // silently disables a server's webhook over a typo.
     return true
   }
   return !(

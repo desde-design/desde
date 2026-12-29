@@ -40,7 +40,7 @@ describe("useEditorParticipants", () => {
 
     await waitFor(() => expect(result.current).toHaveLength(1))
     expect(fetchMock).toHaveBeenCalledWith(
-      "/api/editor/viewer/api/v1/projects/proj_1/participants",
+      "/api/editor/viewer/api/v1/projects/proj_1/access/participants",
     )
     expect(result.current[0]).toMatchObject({ id: "p_rin", displayName: "Rin Adeyemi" })
   })
@@ -58,7 +58,7 @@ describe("useEditorParticipants", () => {
     // The proxy rejects dot segments in every spelling, so a raw id would
     // turn a directory load into a 403 the user never sees.
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "/api/editor/viewer/api/v1/projects/a%2F..%2Fb/participants",
+      "/api/editor/viewer/api/v1/projects/a%2F..%2Fb/access/participants",
     )
   })
 

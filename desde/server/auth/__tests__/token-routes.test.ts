@@ -18,7 +18,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function authedConfig() {
@@ -34,7 +34,7 @@ function authedConfig() {
 
 const adminAuth = { Authorization: "Bearer secret" }
 
-describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
+describe("tokens API — /api/v1/auth/tokens (Phase 3b-2 Task 4)", () => {
   let storage: InMemoryStorage
   let app: express.Express
   const config = authedConfig()
@@ -91,11 +91,11 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     return `Bearer ${gen.token}`
   }
 
-  describe("POST /tokens — mint", () => {
+  describe("POST /auth/tokens — mint", () => {
     it("a signed-in user mints a token; the response carries the plaintext ONCE, plus metadata, and no hash", async () => {
       const { cookie } = await signInAs("mo@x.com")
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "editor-macbook", scopes: ["read", "write"] })
         .expect(201)
@@ -122,25 +122,25 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       // only its holder could, which is the wrong actor when it has leaked.
       const { cookie } = await signInAs("mo@x.com")
       await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "one", scopes: ["read"] })
         .expect(201)
 
-      const before = await request(app).get("/api/v1/tokens").set("Cookie", cookie).expect(200)
+      const before = await request(app).get("/api/v1/auth/tokens").set("Cookie", cookie).expect(200)
       expect(before.body.tokens).toHaveLength(1)
       const userId = (await storage.getUserByEmail("mo@x.com"))!.id
 
       // Without the admin bearer it must be indistinguishable from a route
       // that does not exist — no existence oracle for user ids.
-      await request(app).post(`/api/v1/admin/users/${userId}/tokens/revoke-all`).expect(404)
+      await request(app).delete(`/api/v1/users/${userId}/tokens`).expect(404)
 
       await request(app)
-        .post(`/api/v1/admin/users/${userId}/tokens/revoke-all`)
+        .delete(`/api/v1/users/${userId}/tokens`)
         .set("Authorization", "Bearer secret")
         .expect(204)
 
-      const after = await request(app).get("/api/v1/tokens").set("Cookie", cookie).expect(200)
+      const after = await request(app).get("/api/v1/auth/tokens").set("Cookie", cookie).expect(200)
       expect(after.body.tokens).toHaveLength(0)
     })
 
@@ -157,18 +157,18 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     it("also admits an active ADMIN-role session, not just the adminToken bearer", async () => {
       const { cookie: targetCookie, user: target } = await signInAs("mo@x.com")
       await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", targetCookie)
         .send({ name: "one", scopes: ["read"] })
         .expect(201)
 
       const { cookie: adminCookie } = await signInAs("boss@x.com", "admin")
       await request(app)
-        .post(`/api/v1/admin/users/${target.id}/tokens/revoke-all`)
+        .delete(`/api/v1/users/${target.id}/tokens`)
         .set("Cookie", adminCookie)
         .expect(204)
 
-      const after = await request(app).get("/api/v1/tokens").set("Cookie", targetCookie).expect(200)
+      const after = await request(app).get("/api/v1/auth/tokens").set("Cookie", targetCookie).expect(200)
       expect(after.body.tokens).toHaveLength(0)
     })
 
@@ -177,10 +177,10 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       const { cookie: editorCookie } = await signInAs("editor@x.com", "editor")
 
       const anonymous = await request(app)
-        .post(`/api/v1/admin/users/${target.id}/tokens/revoke-all`)
+        .delete(`/api/v1/users/${target.id}/tokens`)
         .expect(404)
       const editorRes = await request(app)
-        .post(`/api/v1/admin/users/${target.id}/tokens/revoke-all`)
+        .delete(`/api/v1/users/${target.id}/tokens`)
         .set("Cookie", editorCookie)
         .expect(404)
       expect(editorRes.body).toEqual(anonymous.body)
@@ -189,7 +189,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     it("still admits the raw adminToken bearer with no session at all", async () => {
       const { user: target } = await signInAs("mo@x.com")
       await request(app)
-        .post(`/api/v1/admin/users/${target.id}/tokens/revoke-all`)
+        .delete(`/api/v1/users/${target.id}/tokens`)
         .set("Authorization", "Bearer secret")
         .expect(204)
     })
@@ -197,7 +197,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     it("persists the token so it verifies against the storage row it was seeded from", async () => {
       const { user, cookie } = await signInAs("mo@x.com")
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"] })
         .expect(201)
@@ -218,7 +218,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     it("expiresInDays sets a future expiresAt", async () => {
       const { cookie } = await signInAs("mo@x.com")
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"], expiresInDays: 30 })
         .expect(201)
@@ -228,13 +228,13 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     })
 
     it("401s an anonymous caller with no credential at all", async () => {
-      const res = await request(app).post("/api/v1/tokens").send({ name: "t", scopes: ["read"] }).expect(401)
+      const res = await request(app).post("/api/v1/auth/tokens").send({ name: "t", scopes: ["read"] }).expect(401)
       expect(res.body.error).toBe("Sign in required")
     })
 
     it("401s the admin bearer alone (no session) — admin is not a session", async () => {
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set(adminAuth)
         .send({ name: "t", scopes: ["read"] })
         .expect(401)
@@ -245,7 +245,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       const { user } = await signInAs("mo@x.com")
       const bearer = await patFor(user, ["write"])
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Authorization", bearer)
         .send({ name: "self-renew", scopes: ["write"] })
         .expect(403)
@@ -256,7 +256,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       const { user, cookie } = await signInAs("mo@x.com")
       const bearer = await patFor(user, ["write"])
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Authorization", bearer)
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"] })
@@ -267,7 +267,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     it("401s a garbage bearer, even with a valid session cookie attached — never falls through", async () => {
       const { cookie } = await signInAs("mo@x.com")
       const res = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Authorization", "Bearer not-a-real-token")
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"] })
@@ -292,19 +292,19 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
         ["expiresInDays non-integer", { name: "t", scopes: ["read"], expiresInDays: 1.5 }],
       ])("400s: %s", async (_label, body) => {
         const { cookie } = await signInAs("mo@x.com")
-        const res = await request(app).post("/api/v1/tokens").set("Cookie", cookie).send(body).expect(400)
+        const res = await request(app).post("/api/v1/auth/tokens").set("Cookie", cookie).send(body).expect(400)
         expect(res.body.error).toEqual(expect.any(String))
       })
 
       it("accepts the boundary-valid shape (name at 64 chars, expiresInDays at 1 and 365)", async () => {
         const { cookie } = await signInAs("mo@x.com")
         await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "x".repeat(64), scopes: ["read"], expiresInDays: 1 })
           .expect(201)
         await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "y", scopes: ["write"], expiresInDays: 365 })
           .expect(201)
@@ -313,7 +313,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       it("trims the name before storing", async () => {
         const { cookie } = await signInAs("mo@x.com")
         const res = await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "  padded  ", scopes: ["read"] })
           .expect(201)
@@ -330,7 +330,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       async function mintN(cookie: string, n: number) {
         for (let i = 0; i < n; i++) {
           await request(app)
-            .post("/api/v1/tokens")
+            .post("/api/v1/auth/tokens")
             .set("Cookie", cookie)
             .send({ name: `t${i}`, scopes: ["read"] })
             .expect(201)
@@ -342,7 +342,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
         await mintN(cookie, 50)
 
         const res = await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "one-too-many", scopes: ["read"] })
           .expect(400)
@@ -356,7 +356,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
         const { cookie: bCookie } = await signInAs("fresh@x.com")
 
         await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", bCookie)
           .send({ name: "b1", scopes: ["read"] })
           .expect(201)
@@ -365,11 +365,11 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       it("revoking frees a slot — the cap counts LIVE tokens, not lifetime mints", async () => {
         const { cookie } = await signInAs("recycler@x.com")
         await mintN(cookie, 50)
-        const listed = await request(app).get("/api/v1/tokens").set("Cookie", cookie).expect(200)
+        const listed = await request(app).get("/api/v1/auth/tokens").set("Cookie", cookie).expect(200)
 
-        await request(app).delete(`/api/v1/tokens/${listed.body.tokens[0].id}`).set("Cookie", cookie).expect(204)
+        await request(app).delete(`/api/v1/auth/tokens/${listed.body.tokens[0].id}`).set("Cookie", cookie).expect(204)
         await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "replacement", scopes: ["read"] })
           .expect(201)
@@ -395,7 +395,7 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
         }
 
         await request(app)
-          .post("/api/v1/tokens")
+          .post("/api/v1/auth/tokens")
           .set("Cookie", cookie)
           .send({ name: "live-replacement", scopes: ["read"] })
           .expect(201)
@@ -403,15 +403,15 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     })
   })
 
-  describe("GET /tokens — list own tokens", () => {
+  describe("GET /auth/tokens — list own tokens", () => {
     it("lists only the caller's own tokens, never tokenHash or any secret material", async () => {
       const { cookie: aCookie } = await signInAs("a@x.com")
       const { cookie: bCookie } = await signInAs("b@x.com")
-      await request(app).post("/api/v1/tokens").set("Cookie", aCookie).send({ name: "a1", scopes: ["read"] }).expect(201)
-      await request(app).post("/api/v1/tokens").set("Cookie", aCookie).send({ name: "a2", scopes: ["write"] }).expect(201)
-      await request(app).post("/api/v1/tokens").set("Cookie", bCookie).send({ name: "b1", scopes: ["read"] }).expect(201)
+      await request(app).post("/api/v1/auth/tokens").set("Cookie", aCookie).send({ name: "a1", scopes: ["read"] }).expect(201)
+      await request(app).post("/api/v1/auth/tokens").set("Cookie", aCookie).send({ name: "a2", scopes: ["write"] }).expect(201)
+      await request(app).post("/api/v1/auth/tokens").set("Cookie", bCookie).send({ name: "b1", scopes: ["read"] }).expect(201)
 
-      const res = await request(app).get("/api/v1/tokens").set("Cookie", aCookie).expect(200)
+      const res = await request(app).get("/api/v1/auth/tokens").set("Cookie", aCookie).expect(200)
       expect(res.body.tokens).toHaveLength(2)
       const names = res.body.tokens.map((t: { name: string }) => t.name)
       expect(names.sort()).toEqual(["a1", "a2"])
@@ -423,32 +423,32 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
     })
 
     it("401s an anonymous caller", async () => {
-      await request(app).get("/api/v1/tokens").expect(401)
+      await request(app).get("/api/v1/auth/tokens").expect(401)
     })
 
     it("403s a PAT-bearing request", async () => {
       const { user } = await signInAs("mo@x.com")
       const bearer = await patFor(user, ["read"])
-      await request(app).get("/api/v1/tokens").set("Authorization", bearer).expect(403)
+      await request(app).get("/api/v1/auth/tokens").set("Authorization", bearer).expect(403)
     })
 
     it("an empty list for a user with no tokens is [], not an error", async () => {
       const { cookie } = await signInAs("nobody@x.com")
-      const res = await request(app).get("/api/v1/tokens").set("Cookie", cookie).expect(200)
+      const res = await request(app).get("/api/v1/auth/tokens").set("Cookie", cookie).expect(200)
       expect(res.body.tokens).toEqual([])
     })
   })
 
-  describe("DELETE /tokens/:id — revoke", () => {
+  describe("DELETE /auth/tokens/:id — revoke", () => {
     it("the owner revokes their own token", async () => {
       const { cookie } = await signInAs("mo@x.com")
       const created = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"] })
         .expect(201)
 
-      await request(app).delete(`/api/v1/tokens/${created.body.id}`).set("Cookie", cookie).expect(204)
+      await request(app).delete(`/api/v1/auth/tokens/${created.body.id}`).set("Cookie", cookie).expect(204)
       expect(await storage.getMachineToken(created.body.id)).toBeNull()
     })
 
@@ -456,17 +456,17 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
       const { cookie: ownerCookie } = await signInAs("owner@x.com")
       const { cookie: outsiderCookie } = await signInAs("outsider@x.com")
       const created = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", ownerCookie)
         .send({ name: "t", scopes: ["read"] })
         .expect(201)
 
       const stolen = await request(app)
-        .delete(`/api/v1/tokens/${created.body.id}`)
+        .delete(`/api/v1/auth/tokens/${created.body.id}`)
         .set("Cookie", outsiderCookie)
         .expect(404)
       const missing = await request(app)
-        .delete(`/api/v1/tokens/definitely-not-a-real-id`)
+        .delete(`/api/v1/auth/tokens/definitely-not-a-real-id`)
         .set("Cookie", outsiderCookie)
         .expect(404)
       expect(stolen.body).toEqual(missing.body)
@@ -477,23 +477,23 @@ describe("tokens API — /api/v1/tokens (Phase 3b-2 Task 4)", () => {
 
     it("404s an already-revoked (or never-existed) id, idempotently", async () => {
       const { cookie } = await signInAs("mo@x.com")
-      await request(app).delete("/api/v1/tokens/nope").set("Cookie", cookie).expect(404)
+      await request(app).delete("/api/v1/auth/tokens/nope").set("Cookie", cookie).expect(404)
     })
 
     it("401s an anonymous caller", async () => {
-      await request(app).delete("/api/v1/tokens/whatever").expect(401)
+      await request(app).delete("/api/v1/auth/tokens/whatever").expect(401)
     })
 
     it("403s a PAT-bearing request, even one that owns the target token", async () => {
       const { user, cookie } = await signInAs("mo@x.com")
       const created = await request(app)
-        .post("/api/v1/tokens")
+        .post("/api/v1/auth/tokens")
         .set("Cookie", cookie)
         .send({ name: "t", scopes: ["read"] })
         .expect(201)
       const bearer = await patFor(user, ["write"])
 
-      await request(app).delete(`/api/v1/tokens/${created.body.id}`).set("Authorization", bearer).expect(403)
+      await request(app).delete(`/api/v1/auth/tokens/${created.body.id}`).set("Authorization", bearer).expect(403)
       // Refused — the token must still exist.
       expect(await storage.getMachineToken(created.body.id)).not.toBeNull()
     })

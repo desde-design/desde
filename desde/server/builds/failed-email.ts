@@ -1,5 +1,5 @@
 /**
- * The "a deployment failed" email: what it says, and who gets it.
+ * The "a build failed" email: what it says, and who gets it.
  *
  * It never carries any of the build log. The log can hold private values and
  * an email cannot be taken back, so this module is given the failed step and
@@ -17,12 +17,12 @@ import {
   emailShell,
   escapeHtml,
 } from "../auth"
-import type { Deployment, Project, StorageAdapter, User } from "../shared/storage/types"
+import type { Build, Project, StorageAdapter, User } from "../shared/storage/types"
 import { branchHref } from "../branches"
 import { headerSafe } from "../comments"
 
-export interface DeploymentFailedEmailInput {
-  deploymentId: string
+export interface BuildFailedEmailInput {
+  buildId: string
   projectName: string
   projectSlug: string
   /** The build step that failed, or `null` when none was running. */
@@ -52,16 +52,16 @@ function whatFailed(step: string | null, reason: string | null): string {
   return `${stepFailed} ${asSentence(reason)}`
 }
 
-function versionLine(input: DeploymentFailedEmailInput): string | null {
+function versionLine(input: BuildFailedEmailInput): string | null {
   if (input.commitMessage) return `Version: "${input.commitMessage}"`
   if (input.commitSha) return `Version: ${input.commitSha.slice(0, 7)}`
   return null
 }
 
-export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subject: string; html: string } {
+export function buildFailedEmail(input: BuildFailedEmailInput): { subject: string; html: string } {
   const own = input.branch !== null && input.branch !== input.mainBranch ? input.branch : null
-  const path = own ? branchHref(input.projectSlug, own) : `/project/${encodeURIComponent(input.projectSlug)}`
-  const url = `${input.baseUrl}${path}?deployment=${encodeURIComponent(input.deploymentId)}`
+  const path = own ? branchHref(input.projectSlug, own) : `/projects/${encodeURIComponent(input.projectSlug)}`
+  const url = `${input.baseUrl}${path}?build=${encodeURIComponent(input.buildId)}`
   const lines = [
     whatFailed(input.failedStep, input.failureReason),
     input.branch ? `Branch: ${input.branch}` : null,
@@ -80,20 +80,20 @@ export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subj
 }
 
 /**
- * Who to tell: the person who started the deployment, or nobody. Decided when
- * the email is SENT, so a role changed since the deployment started counts.
+ * Who to tell: the person who started the build, or nobody. Decided when
+ * the email is SENT, so a role changed since the build started counts.
  *
  * They get it only if they can act on it: an active Admin or Editor who can
  * open the project. There is no fallback to anyone else, because the failure
  * already shows on the review page, the project card and the Builds tab.
  * The built-in local account gets none, because its address cannot receive mail.
  */
-export async function deploymentFailureRecipient(
+export async function buildFailureRecipient(
   storage: StorageAdapter,
-  deployment: Pick<Deployment, "startedByUserId">,
+  build: Pick<Build, "startedByUserId">,
   project: Project,
 ): Promise<User | null> {
-  const starter = deployment.startedByUserId ? await storage.getUser(deployment.startedByUserId) : null
+  const starter = build.startedByUserId ? await storage.getUser(build.startedByUserId) : null
   if (!starter || starter.status !== "active" || isLocalOperatorUser(starter)) return null
   const ctx = { user: starter, isAdmin: false }
   if (!hasProjectManageAuthority(ctx)) return null

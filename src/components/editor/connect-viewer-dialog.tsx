@@ -328,10 +328,10 @@ export function ConnectViewerDialog({
               resistance produces a token that cannot post a comment.
 
               This is PREVENTION, not the only guard: `viewer-probe.ts` already
-              calls `/api/v1/me` and refuses a read-only token at connect time
+              calls `/api/v1/auth/me` and refuses a read-only token at connect time
               with a message naming the fix. Saying it here saves the round
               trip through that refusal. It is also the only thing standing up
-              against a viewer old enough that `/me` does not report scopes,
+              against a viewer old enough that `/auth/me` does not report scopes,
               which the probe deliberately accepts rather than blocking a
               connection outright.
             */}

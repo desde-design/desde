@@ -10,7 +10,7 @@
  * `domain-rules-panel.tsx` each used to declare their own identical
  * `type InstanceRole = "admin" | "editor" | "viewer"` plus an `isInstanceRole`
  * guard — three places a fourth role could be added to two of them and
- * silently forgotten in the third. Consolidated here (Fix wave M1 review) so
+ * silently forgotten in the third. Consolidated here so
  * they cannot drift apart.
  */
 export type InstanceRole = "admin" | "editor" | "viewer"
@@ -27,7 +27,7 @@ export function isInstanceRole(v: unknown): v is InstanceRole {
  * never anything derived from a `ProjectMember` row (an access-LIST entry
  * decides readability of an `invited` project, never authority).
  *
- * ONE copy, not four (Fix wave M2 review). `projects-list.tsx`,
+ * ONE copy, not four. `projects-list.tsx`,
  * `review-shell.tsx` and `project-repo-panel.tsx` each carried their own
  * `user?.role === "admin" || user?.role === "editor"`. That expression is a
  * SECURITY rule's UI mirror, and four hand-written copies is four places a

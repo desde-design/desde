@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { fail, ok, routeTable, useFetchOverride, type FetchOverrideResult } from "@/components/gallery/fetch-override"
 import { ConnectCard } from "../connect/connect-card"
 
-const ACCOUNT = "GET /api/v1/connect/account"
-const APPROVE = "POST /api/v1/connect/approve"
+const ACCOUNT = "GET /api/v1/plugin/connect/account"
+const APPROVE = "POST /api/v1/plugin/connect/approve"
 const SAM = ok({ name: "Sam", canSync: true })
 
 const go = vi.fn()
@@ -21,8 +21,8 @@ afterEach(() => {
   go.mockReset()
 })
 
-describe("signing a laptop in", () => {
-  it("names the laptop and the person, and sends the code to the program that asked", async () => {
+describe("signing a computer in", () => {
+  it("names the local computer and the person, and sends the code to the program that asked", async () => {
     render(<Page routes={{ [ACCOUNT]: SAM, [APPROVE]: ok({ code: "a+b" }) }} />)
     expect(screen.getByText("Sign in to Desde on MacBookPro")).toBeTruthy()
     expect(await screen.findByText("Account: Sam")).toBeTruthy()

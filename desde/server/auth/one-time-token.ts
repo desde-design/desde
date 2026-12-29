@@ -65,7 +65,7 @@ export function hashOneTimeToken(token: string): string {
  * which is not cryptographically secure and must never back a credential.
  *
  * `existingId` — pass the id of a row being REGENERATED (e.g.
- * `POST /instance/invites/:id/regenerate`), so the fresh secret is minted
+ * `POST /users/invites/:id/regenerate`), so the fresh secret is minted
  * for the SAME storage primary key rather than a new one. That matters
  * because `resetInstanceInviteToken(id, tokenHash, expiresAt)` updates the
  * row `id` names — it does not (and must not: `id` is a foreign key

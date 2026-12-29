@@ -38,7 +38,7 @@ const SCOPE_LABELS: Record<MachineTokenScope, string> = {
   sync: "Sync from Claude Code",
 }
 
-/** What `POST /api/v1/tokens` returns: the metadata plus the ONE-TIME plaintext. */
+/** What `POST /api/v1/auth/tokens` returns: the metadata plus the ONE-TIME plaintext. */
 interface CreatedToken extends MachineTokenView {
   token: string
 }
@@ -48,13 +48,12 @@ function isCreatedToken(v: unknown): v is CreatedToken {
 }
 
 /**
- * Machine token (PAT) management panel — Phase 3b-2 Task 5. Handles all
+ * Machine token (PAT) management panel. Handles all
  * top-level states itself so `page.tsx` can stay a plain Server Component
- * shell. Decision order (viewer-membership Fix wave 4, codex round-4 — see
- * `use-current-user.tsx`'s doc comment on `authEnabled` for the underlying
- * contract):
+ * shell. Decision order (see `use-current-user.tsx`'s doc comment on
+ * `authEnabled` for the underlying contract):
  *
- * - loading `/api/v1/me` → renders nothing (matches `AccountChip`'s own
+ * - loading `/api/v1/auth/me` → renders nothing (matches `AccountChip`'s own
  *   "don't flash a wrong state" convention)
  * - `user` present → the list, plus a dialog that creates, regardless of
  *   `authEnabled`. `authEnabled` means ONLY "GitHub sign-in is configured" —
@@ -93,7 +92,7 @@ export function TokensPanel() {
   return (
     <EmptyState
       title="Sign-in isn't configured"
-      description="This deployment has no GitHub OAuth configured, so machine tokens aren't available here. (Machine tokens authenticate as a signed-in user.)"
+      description="This server has no GitHub OAuth configured, so machine tokens aren't available here. (Machine tokens authenticate as a signed-in user.)"
     />
   )
 }
@@ -133,7 +132,7 @@ function SignedInTokensPanel() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/tokens")
+      const res = await fetch("/api/v1/auth/tokens")
       if (!res.ok) throw new Error(`GET tokens ${res.status}`)
       const data = (await res.json()) as { tokens?: unknown }
       const list = Array.isArray(data.tokens) ? data.tokens.filter(isMachineTokenView) : []
@@ -154,7 +153,7 @@ function SignedInTokensPanel() {
     setRevokeError(null)
     setRevokeGone(false)
     try {
-      const res = await fetch(`/api/v1/tokens/${encodeURIComponent(pendingRevokeId)}`, { method: "DELETE" })
+      const res = await fetch(`/api/v1/auth/tokens/${encodeURIComponent(pendingRevokeId)}`, { method: "DELETE" })
       // `res.ok` is already true for 204 No Content, so the `res.status !==
       // 204` conjunct that used to sit here could never be the deciding
       // factor: whenever `!res.ok` is true the status isn't 2xx at all, hence
@@ -495,7 +494,7 @@ function CreateTokenDialog({
     setCreating(true)
     setCreateError(null)
     try {
-      const res = await fetch("/api/v1/tokens", {
+      const res = await fetch("/api/v1/auth/tokens", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

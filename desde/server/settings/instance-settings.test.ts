@@ -20,7 +20,7 @@ describe("getAllowPublicLinks", () => {
 
   it("round-trips the exact representation the admin Settings route stores", async () => {
     const storage = new InMemoryStorage()
-    // `String(boolean)` is literally what `PATCH /instance/settings` writes.
+    // `String(boolean)` is literally what `PATCH /settings` writes.
     await storage.setInstanceSetting(ALLOW_PUBLIC_LINKS_KEY, String(false))
     invalidateInstanceSettingsCache(storage)
     expect(await getAllowPublicLinks(storage)).toBe(false)

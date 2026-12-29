@@ -106,13 +106,13 @@ function EmailSignInForm() {
 }
 
 /**
- * `/signin` — viewer-membership Task 15.
+ * `/signin`.
  *
  * `AccountMenu`'s "Sign in" button already goes straight to GitHub when
  * GitHub is the only configured method (see its own doc comment), so this
  * page only has to earn a visit by having a real choice to offer: GitHub,
  * email, or both. What it shows is read off `useCurrentUser()` — the same
- * `GET /api/v1/me` fetch `AccountMenu` makes — rather than the boot-time
+ * `GET /api/v1/auth/me` fetch `AccountMenu` makes — rather than the boot-time
  * `ViewerConfig`, because `signInUrl` in particular tracks the LIVE GitHub
  * provider (it can appear mid-process via the App Manifest flow; see
  * `auth/routes.ts`'s own doc comment), and this page must agree with the
@@ -128,7 +128,7 @@ function EmailSignInForm() {
  * | null | false | The local-operator sentence |
  *
  * The last row is reachable only by someone who lands here directly (a stale
- * bookmark, a typed URL): on that deployment shape `AccountMenu` renders no
+ * bookmark, a typed URL): on that server shape `AccountMenu` renders no
  * "Sign in" button anywhere, so nothing in the product links here. (It does
  * still render a Settings link in that corner as of 2026-08-28 — what it
  * drops is the sign-in button, not the whole control.)
@@ -172,7 +172,7 @@ export default function SignInPage() {
           {/*
             "Sign in with", and the button below carries only the provider's
             name (Mo, 2026-08-28). The verb belongs to the heading, so it is
-            said once for however many methods this deployment offers rather
+            said once for however many methods this server offers rather
             than repeated on each button. It also keeps the buttons a column
             of names, which is what makes a list of providers scannable.
 
@@ -191,7 +191,7 @@ export default function SignInPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {/* Blank while `/me` is in flight, rather than guessing: this page
+          {/* Blank while `/auth/me` is in flight, rather than guessing: this page
               never had a server-rendered snapshot to show first, and a wrong
               guess (say, the local-operator sentence while GitHub is still
               loading) is worse than a one-tick blank card. */}

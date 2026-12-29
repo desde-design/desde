@@ -48,7 +48,7 @@ import { InstanceSettingsPanel } from "./instance-settings-panel"
  * ## `onNavigate`, and why a panel may move the reader
  *
  * A panel can send the reader to another section (`AccountPanel` points an
- * Admin at GitHub when this deployment has no GitHub sign-in configured).
+ * Admin at GitHub when this server has no GitHub sign-in configured).
  * The alternative was naming the section in prose and letting the reader find
  * it, which docs/design.md rules out: "check a destination exists before
  * naming it in copy", and a named destination with no control to reach it is

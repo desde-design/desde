@@ -30,7 +30,7 @@
  * time (alongside `MembersPanel`'s own admin-gating call). Without a shared
  * provider, each call falls back to its OWN independent fetch (see
  * `use-current-user.tsx`'s "no provider ancestor" fallback), which would
- * make every `/me` count below off by one from what production ever does.
+ * make every `/auth/me` count below off by one from what production ever does.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -82,7 +82,7 @@ afterEach(() => {
 })
 
 describe("MembersPanel — self-mutation refreshes the shared current-user state", () => {
-  it("refetches /me and navigates to / after removing the CALLER'S OWN row", async () => {
+  it("refetches /auth/me and navigates to / after removing the CALLER'S OWN row", async () => {
     let meCalls = 0
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })
@@ -92,13 +92,13 @@ describe("MembersPanel — self-mutation refreshes the shared current-user state
         TestScenario,
         {
           routes: {
-            "/api/v1/me": () => {
+            "/api/v1/auth/me": () => {
               meCalls += 1
               return ok(ME_SIGNED_IN)
             },
-            "GET /api/v1/instance/members": ok({ members: [SELF_MEMBER, OTHER_MEMBER] }),
-            "GET /api/v1/instance/invites": ok({ invites: [] }),
-            "DELETE /api/v1/instance/members": ok({}),
+            "GET /api/v1/users": ok({ members: [SELF_MEMBER, OTHER_MEMBER] }),
+            "GET /api/v1/users/invites": ok({ invites: [] }),
+            "DELETE /api/v1/users": ok({}),
           },
         },
         React.createElement(MembersPanel),
@@ -120,7 +120,7 @@ describe("MembersPanel — self-mutation refreshes the shared current-user state
     })
   })
 
-  it("does NOT refetch /me after removing a DIFFERENT member's row", async () => {
+  it("does NOT refetch /auth/me after removing a DIFFERENT member's row", async () => {
     let meCalls = 0
     let membersCalls = 0
 
@@ -129,16 +129,16 @@ describe("MembersPanel — self-mutation refreshes the shared current-user state
         TestScenario,
         {
           routes: {
-            "/api/v1/me": () => {
+            "/api/v1/auth/me": () => {
               meCalls += 1
               return ok(ME_SIGNED_IN)
             },
-            "GET /api/v1/instance/members": () => {
+            "GET /api/v1/users": () => {
               membersCalls += 1
               return ok({ members: [SELF_MEMBER, OTHER_MEMBER] })
             },
-            "GET /api/v1/instance/invites": ok({ invites: [] }),
-            "DELETE /api/v1/instance/members": ok({}),
+            "GET /api/v1/users/invites": ok({ invites: [] }),
+            "DELETE /api/v1/users": ok({}),
           },
         },
         React.createElement(MembersPanel),
@@ -156,13 +156,13 @@ describe("MembersPanel — self-mutation refreshes the shared current-user state
     })
 
     // Waits for the DELETE's own follow-up `load()` (which re-fetches the
-    // member list) to settle before asserting `/me` silence — otherwise this
+    // member list) to settle before asserting `/auth/me` silence — otherwise this
     // could pass simply because the mutation hadn't finished yet.
     await waitFor(() => expect(membersCalls).toBe(2))
     expect(meCalls).toBe(1)
   })
 
-  it("refetches /me after changing the CALLER'S OWN role via the row Select, not another member's", async () => {
+  it("refetches /auth/me after changing the CALLER'S OWN role via the row Select, not another member's", async () => {
     let meCalls = 0
 
     render(
@@ -170,13 +170,13 @@ describe("MembersPanel — self-mutation refreshes the shared current-user state
         TestScenario,
         {
           routes: {
-            "/api/v1/me": () => {
+            "/api/v1/auth/me": () => {
               meCalls += 1
               return ok(ME_SIGNED_IN)
             },
-            "GET /api/v1/instance/members": ok({ members: [SELF_MEMBER, OTHER_MEMBER] }),
-            "GET /api/v1/instance/invites": ok({ invites: [] }),
-            "PATCH /api/v1/instance/members": ok({}),
+            "GET /api/v1/users": ok({ members: [SELF_MEMBER, OTHER_MEMBER] }),
+            "GET /api/v1/users/invites": ok({ invites: [] }),
+            "PATCH /api/v1/users": ok({}),
           },
         },
         React.createElement(MembersPanel),

@@ -22,19 +22,19 @@ async function setup({ maxBuilds, emailOn = false }: { maxBuilds?: number; email
   const runs: Array<{ id: string; branch: string | null; commitSha: string | null; finish: (over?: Partial<BuildResult>) => void }> = []
   const queue = createBuildQueue({
     storage,
-    assets: { async put() {}, get: async () => null, deleteDeployment: async (id) => void deletedAssets.push(id) },
+    assets: { async put() {}, get: async () => null, deleteBuild: async (id) => void deletedAssets.push(id) },
     checkoutsRoot,
     emailConfigured: () => emailOn,
     ...(maxBuilds === undefined ? {} : { maxBuilds }),
     runner: {
-      run: ({ deployment, commitSha = null, signal }) =>
+      run: ({ build, commitSha = null, signal }) =>
         new Promise((resolve) => {
           const finish = (over: Partial<BuildResult> = {}) => {
-            if (over.serve === "server") mkdirSync(checkoutDirFor(checkoutsRoot, deployment.id), { recursive: true })
+            if (over.serve === "server") mkdirSync(checkoutDirFor(checkoutsRoot, build.id), { recursive: true })
             resolve({ ok: true, commitSha, commitMessage: null, fileCount: 1, serve: "static", serverStart: null, ...over })
           }
           signal?.addEventListener("abort", () => finish({ ok: false }))
-          runs.push({ id: deployment.id, branch: deployment.branch, commitSha, finish })
+          runs.push({ id: build.id, branch: build.branch, commitSha, finish })
         }),
     },
   })
@@ -46,7 +46,7 @@ async function setup({ maxBuilds, emailOn = false }: { maxBuilds?: number; email
   const push = (branch: string, commitSha: string | null, startedByUserId: string | null = null) =>
     queue.startFromPush(project.id, { branch, commitSha, startedByUserId, stillWanted: () => true })
   const running = (n: number) => vi.waitFor(() => expect(runs).toHaveLength(n))
-  const idle = () => vi.waitFor(() => expect(queue.activeDeploymentFor(project.id)).toBeUndefined())
+  const idle = () => vi.waitFor(() => expect(queue.activeBuildFor(project.id)).toBeUndefined())
   /** Pushes, builds and publishes one commit. */
   const build = async (branch: string, commitSha: string, over?: Partial<BuildResult>) => {
     await push(branch, commitSha)
@@ -56,7 +56,7 @@ async function setup({ maxBuilds, emailOn = false }: { maxBuilds?: number; email
     return run.id
   }
   const current = async () =>
-    Object.fromEntries((await storage.listProjectBranches(project.id)).map((b) => [b.branch, b.activeDeploymentId]))
+    Object.fromEntries((await storage.listProjectBranches(project.id)).map((b) => [b.branch, b.activeBuildId]))
   const hasCheckout = (id: string) => stat(checkoutDirFor(checkoutsRoot, id)).then(() => true, () => false)
   return { storage, queue, runs, id: project.id, push, running, idle, build, current, deletedAssets, hasCheckout }
 }
@@ -118,7 +118,7 @@ describe("the current build of a branch", () => {
     const { storage, id, build, current } = await setup()
     const main = await build("main", sha("a"))
     const feature = await build("feature", sha("b"))
-    expect((await storage.getProject(id))?.activeDeploymentId).toBe(main)
+    expect((await storage.getProject(id))?.activeBuildId).toBe(main)
     expect(await current()).toEqual({ main, feature })
   })
 
@@ -127,8 +127,8 @@ describe("the current build of a branch", () => {
     const good = await build("feature", sha("a"))
     const bad = await build("feature", sha("b"), { ok: false, failureReason: "Build failed" })
     expect(await current()).toEqual({ feature: good })
-    expect(await storage.getDeployment(bad)).toMatchObject({ branch: "feature", status: "failed" })
-    expect(await storage.listPendingNotifications(5)).toMatchObject([{ kind: "deployment-failed", deploymentId: bad }])
+    expect(await storage.getBuild(bad)).toMatchObject({ branch: "feature", status: "failed" })
+    expect(await storage.listPendingNotifications(5)).toMatchObject([{ kind: "deployment-failed", buildId: bad }])
   })
 
   it("remembers the commit of a push once its build starts, and not while it waits", async () => {
@@ -159,8 +159,8 @@ describe("a build of a repo the project no longer uses", () => {
     await push("main", null)
     runs[0].finish({ commitSha: sha("a"), serve: "server", serverStart: ["x"] })
     await running(2)
-    expect((await storage.getProject(id))?.activeDeploymentId).toBeNull()
-    expect(await storage.getDeployment(runs[0].id)).toMatchObject({
+    expect((await storage.getProject(id))?.activeBuildId).toBeNull()
+    expect(await storage.getBuild(runs[0].id)).toMatchObject({
       status: "failed",
       failureReason: "The project stopped using this repository before this build finished.",
     })
@@ -169,7 +169,7 @@ describe("a build of a repo the project no longer uses", () => {
     runs[1].finish({ commitSha: sha("b") })
     await idle()
     expect(await current()).toEqual({ main: runs[1].id })
-    expect((await storage.getProject(id))?.activeDeploymentId).toBe(runs[1].id)
+    expect((await storage.getProject(id))?.activeBuildId).toBe(runs[1].id)
     expect(queue.pendingCommits(id).size).toBe(0)
   })
 
@@ -179,7 +179,7 @@ describe("a build of a repo the project no longer uses", () => {
     await storage.clearProjectRepoConfig(id)
     runs[0].finish()
     await idle()
-    expect((await storage.getDeployment(runs[0].id))?.status).toBe("failed")
+    expect((await storage.getBuild(runs[0].id))?.status).toBe("failed")
   })
 })
 
@@ -218,7 +218,7 @@ describe("a branch deleted on GitHub", () => {
     expect(await current()).toEqual({ main, other })
     expect([...new Set(deletedAssets)]).toEqual([gone])
     expect(await hasCheckout(gone)).toBe(false)
-    expect(await storage.getDeployment(gone)).not.toBeNull()
+    expect(await storage.getBuild(gone)).not.toBeNull()
   })
 
   it("stops its running build and drops its waiting push, without an email", async () => {
@@ -229,7 +229,7 @@ describe("a branch deleted on GitHub", () => {
     await settle()
     expect(runs).toHaveLength(1)
     expect(await current()).toEqual({})
-    expect(await storage.getDeployment(runs[0].id)).toMatchObject({
+    expect(await storage.getBuild(runs[0].id)).toMatchObject({
       status: "failed",
       failureReason: "The branch was deleted on GitHub before this build finished.",
     })

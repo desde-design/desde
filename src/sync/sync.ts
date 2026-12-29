@@ -15,8 +15,8 @@ import {
 } from "./snapshot"
 
 export interface SyncTarget {
-  versionId: string
-  /** The server's git address for this working version. */
+  draftId: string
+  /** The server's git address for this draft. */
   gitUrl: string
   /** The one ref this person may write there. */
   ref: string
@@ -24,9 +24,9 @@ export interface SyncTarget {
   authHeader: string | null
 }
 
-export type FirstSyncChoice = "bring-in" | "keep-laptop"
+export type FirstSyncChoice = "bring-in" | "keep-local"
 /** Whose version of the files in conflict to keep. */
-export type ConflictChoice = "laptop" | "desde"
+export type ConflictChoice = "local" | "desde"
 
 export interface SyncOptions {
   repo: string
@@ -34,7 +34,7 @@ export interface SyncOptions {
   kind: EntryKind
   /** The Claude turn whose work this sync finds. Without one, it is `kind`. */
   ended?: TurnWords | null
-  /** The laptop's work is saved as an entry, and goes up with this sync or a later one. */
+  /** The local computer's work is saved as an entry, and goes up with this sync or a later one. */
   onSaved?: () => Promise<void>
   /** Answers the question a first sync asks when the server already has older work. */
   choice?: FirstSyncChoice
@@ -93,7 +93,7 @@ async function changedFiles(repo: string, from: string, to: string): Promise<str
 }
 
 /**
- * Turns the laptop's files from `from` into `to`, uncommitted.
+ * Turns the local computer's files from `from` into `to`, uncommitted.
  *
  * Git does the safety check: `read-tree -m -u` refuses when a file no longer
  * matches the snapshot, or when it would overwrite a file git does not track,
@@ -114,12 +114,12 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
 
   let { keep } = opts
   for (let attempt = 0; attempt < MAX_TRIES; attempt++) {
-    const mine = await takeSnapshot(repo, target.versionId, opts.ended ? "claude" : opts.kind, opts.ended)
+    const mine = await takeSnapshot(repo, target.draftId, opts.ended ? "claude" : opts.kind, opts.ended)
     await opts.onSaved?.()
     const fetched = await fetchServer(repo, target)
     if (!fetched.ok) return { state: "offline", detail: fetched.detail }
     const theirs = fetched.commit
-    const shared = await readRef(repo, sharedRef(target.versionId))
+    const shared = await readRef(repo, sharedRef(target.draftId))
 
     let result = mine.commit
     let written: string[] = []
@@ -131,9 +131,9 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
         return { state: "needs-choice", files: await changedFiles(repo, mine.tree, theirTree) }
       }
       let tree = mine.tree
-      if (differs && opts.choice !== "keep-laptop") {
+      if (differs && opts.choice !== "keep-local") {
         const base = shared ?? (await git(repo, ["merge-base", mine.commit, theirs]))
-        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, keep && (keep === "laptop" ? "ours" : "theirs"))
+        const combined = await combineTrees(repo, await treeOf(repo, base), mine.tree, theirTree, keep && (keep === "local" ? "ours" : "theirs"))
         if (!combined.ok) return { state: "conflict", files: combined.files, theirs }
         tree = combined.tree
       }
@@ -142,7 +142,7 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
         if (await opts.turnActive()) return { state: "waiting" }
         written = await changedFiles(repo, mine.tree, tree)
         if (!(await writeFiles(repo, mine.tree, tree, mine.skipped))) {
-          // Somebody saved a file just now. Giving up the laptop's version was about the older one, so ask again.
+          // Somebody saved a file just now. Giving up the local computer's version was about the older one, so ask again.
           if (keep === "desde") keep = undefined
           continue
         }
@@ -164,14 +164,14 @@ export async function syncOnce(opts: SyncOptions): Promise<SyncOutcome> {
         if (now.commit !== theirs) continue
         // The next sync starts again from the last version the server took. Built on
         // this one, it would send the refused files again, even after they are gone.
-        const back = shared === null ? ["-d", localRef(target.versionId)] : [localRef(target.versionId), shared]
+        const back = shared === null ? ["-d", localRef(target.draftId)] : [localRef(target.draftId), shared]
         await tryGit(repo, ["update-ref", ...back, mine.commit])
         return { state: "refused", detail: push.stderr.trim() || push.stdout.trim() }
       }
     }
-    await git(repo, ["update-ref", sharedRef(target.versionId), result])
+    await git(repo, ["update-ref", sharedRef(target.draftId), result])
     // Only when nobody saved a newer entry meanwhile. If somebody did, it stays the newest.
-    await tryGit(repo, ["update-ref", localRef(target.versionId), result, mine.commit])
+    await tryGit(repo, ["update-ref", localRef(target.draftId), result, mine.commit])
     return { state: "synced", commit: result, written, sent: result !== theirs, skipped: mine.skipped }
   }
   return { state: "busy" }

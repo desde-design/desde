@@ -9,9 +9,9 @@ import {
   SAMPLE_REPO_CONFIG,
   SAMPLE_ROOT_ABSOLUTE_WARNING,
   SAMPLE_USER,
-  sampleDeployment,
+  sampleBuild,
 } from "../harness/fixture-data"
-import { ReviewShellFixture, openDeploymentsTab } from "./review-shell"
+import { ReviewShellFixture, openBuildsTab } from "./review-shell"
 import { emitNamedEvent, hasOpenStream } from "../harness/fake-event-source"
 import {
   clickLikeUser,
@@ -27,7 +27,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * mount, a resolved-empty list, and a silently-failed GET all render the
  * identical "No builds" empty state (the hook's catch block is a
  * no-op). Since option 2 (Mo, 2026-08-30) the review page is only reachable
- * WITH a deployment, so no state here mocks an empty list any more.
+ * WITH a build, so no state here mocks an empty list any more.
  *
  * ## Rendered in the real review chrome, not on a card
  *
@@ -63,7 +63,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * it survives `JSON.stringify` as an absent key but reads, in the source, as
  * "there is a log and it is empty".
  */
-function omitBuildLog(d: ReturnType<typeof sampleDeployment>) {
+function omitBuildLog(d: ReturnType<typeof sampleBuild>) {
   const { buildLog: _buildLog, ...rest } = d
   return rest
 }
@@ -83,7 +83,7 @@ const PROJECT_ID = SAMPLE_PROJECT.id
  * WOULD conclude, and now the derivation runs.
  *
  * `canManage` is the caller's INSTANCE role (viewer-membership): an admin or
- * editor can manage, a viewer cannot. `useBuildAccess` reads it from `/me`, so
+ * editor can manage, a viewer cannot. `useBuildAccess` reads it from `/auth/me`, so
  * a can't-manage state is the same signed-in user downgraded to `viewer` — a
  * change to what counts as a manager shows up here rather than silently
  * agreeing with a hard-coded prop.
@@ -101,10 +101,10 @@ function accessRoutes({
   webhooksReachable?: boolean
 } = {}) {
   return {
-    "/api/v1/me": ok(
+    "/api/v1/auth/me": ok(
       canManage ? ME_SIGNED_IN : { ...ME_SIGNED_IN, user: { ...SAMPLE_USER, role: "viewer" as const } },
     ),
-    "/api/v1/github/installations": ok({ configured: buildsEnabled, installations: [] }),
+    "/api/v1/settings/github/installations": ok({ configured: buildsEnabled, installations: [] }),
     [`/api/v1/projects/${PROJECT_ID}`]: ok({
       ...SAMPLE_PROJECT,
       webhooksReachable,
@@ -112,8 +112,8 @@ function accessRoutes({
     }),
   }
 }
-const DEPLOYMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/deployments`
-const BUILD_PATH = `POST /api/v1/projects/${PROJECT_ID}/deployments/build`
+const BUILDS_PATH = `GET /api/v1/projects/${PROJECT_ID}/builds`
+const BUILD_PATH = `POST /api/v1/projects/${PROJECT_ID}/builds`
 
 // Three chunks of the same sample log, split so a streaming fixture can
 // deliver it as "first event replaces, later events append" — exactly how
@@ -178,7 +178,7 @@ function ReadyMarker({ testId }: { testId: string }) {
 }
 
 /** The newest build failed, over an older one that worked. */
-const FAILED_AGAIN = sampleDeployment({ id: "dep-430", status: "failed", buildLog: SAMPLE_FAILED_BUILD_LOG })
+const FAILED_AGAIN = sampleBuild({ id: "dep-430", status: "failed", buildLog: SAMPLE_FAILED_BUILD_LOG })
 
 /**
  * Waits for the builds to load, THEN clicks "Try again", so the busy button
@@ -190,25 +190,25 @@ function StartingFromPopulatedFixture() {
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
+        [BUILDS_PATH]: ok({ builds: [FAILED_AGAIN, sampleBuild()] }),
         [BUILD_PATH]: PENDING,
       }}
       run={async (cancelled) => {
-        await openDeploymentsTab(cancelled)
+        await openBuildsTab(cancelled)
         if (cancelled()) return
         // Waits on the status PILL, not on log text. A finished build no
         // longer renders a log box on the tab (its log is in the row's
         // detail dialog), so `logText()` stays empty here forever.
-        // Waits for a deployment ROW, which is the "old content" these two
+        // Waits for a build ROW, which is the "old content" these two
         // states exist to sit the busy/error state over. The status pill is
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
         const loaded = await waitForElement(() =>
-          document.querySelector('[data-testid^="deployment-dep"]'),
+          document.querySelector('[data-testid^="build-dep"]'),
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
-        // status pill now appears on the deployment ROWS as well as on the
+        // status pill now appears on the build ROWS as well as on the
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
@@ -229,25 +229,25 @@ function ErrorOverPopulatedFixture() {
     <ReviewShellFixture
       routes={{
         ...accessRoutes(),
-        [DEPLOYMENTS_PATH]: ok({ deployments: [FAILED_AGAIN, sampleDeployment()] }),
+        [BUILDS_PATH]: ok({ builds: [FAILED_AGAIN, sampleBuild()] }),
         /* Plain words, no status code (Mo, 2026-08-30) — the panel renders a
            server error's prose verbatim, so what this mock says is what the
            reviewer grades. */
         [BUILD_PATH]: fail(502, "Couldn't reach GitHub to start the build. Try again."),
       }}
       run={async (cancelled) => {
-        await openDeploymentsTab(cancelled)
+        await openBuildsTab(cancelled)
         if (cancelled()) return
-        // Waits for a deployment ROW, which is the "old content" these two
+        // Waits for a build ROW, which is the "old content" these two
         // states exist to sit the busy/error state over. The status pill is
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
         const loaded = await waitForElement(() =>
-          document.querySelector('[data-testid^="deployment-dep"]'),
+          document.querySelector('[data-testid^="build-dep"]'),
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
-        // status pill now appears on the deployment ROWS as well as on the
+        // status pill now appears on the build ROWS as well as on the
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
@@ -267,7 +267,7 @@ function ErrorOverPopulatedFixture() {
  * output receives `event: done` and flips live from "Building" (pulsing,
  * blocked-reason paragraph showing) to "Built" (steady, blocked-reason
  * gone, commit sha filled in). No `log` events are needed here — `done` only
- * touches `status`/`commitSha` — so the deployment loads with a partial log
+ * touches `status`/`commitSha` — so the build loads with a partial log
  * already in place, as if the build had been running a while.
  */
 function LiveTransitionFixture() {
@@ -279,14 +279,14 @@ function LiveTransitionFixture() {
     Keyed on the EVENT, not on a call count. Two consumers read this endpoint
     now — the panel for its rows and `useBuildControls` for the newest build —
     so a counter that flipped on the second request handed the hook a finished
-    deployment, which meant it never opened a log stream and the driver waited
+    build, which meant it never opened a log stream and the driver waited
     for one forever.
   */
   const settled = useRef(false)
   const listResponse = () =>
     ok({
-      deployments: [
-        sampleDeployment({
+      builds: [
+        sampleBuild({
           id: "dep-412",
           status: settled.current ? "deployed" : "building",
           commitSha: settled.current ? "9e21c7f4a83b6d0159eaa2317b6cd9f0483e2711" : null,
@@ -299,15 +299,15 @@ function LiveTransitionFixture() {
   return (
     <>
       <ReviewShellFixture
-        routes={{ ...accessRoutes(), [DEPLOYMENTS_PATH]: listResponse }}
+        routes={{ ...accessRoutes(), [BUILDS_PATH]: listResponse }}
         run={async (cancelled) => {
-          await openDeploymentsTab(cancelled)
+          await openBuildsTab(cancelled)
           if (cancelled()) return
-          const opened = await waitForCondition(() => hasOpenStream("/log/stream"))
+          const opened = await waitForCondition(() => hasOpenStream("/log/live"))
           if (cancelled() || !opened) return
 
           settled.current = true
-          emitNamedEvent("/log/stream", "done", {
+          emitNamedEvent("/log/live", "done", {
             status: "deployed",
             commitSha: "9e21c7f4a83b6d0159eaa2317b6cd9f0483e2711",
           })
@@ -332,20 +332,20 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
   id: "build-panel",
   title: "Build panel",
   kind: "inline",
-  sourceFile: "desde/app/project/deployments-panel.tsx",
+  sourceFile: "desde/app/projects/builds-panel.tsx",
   states: [
     {
       // The upload ROW survives only here: an upload-based project with
       // history, where re-uploading is the ongoing deploy path. Before the
-      // first deployment the empty state above carries the one action
+      // first build the empty state above carries the one action
       // instead (Mo, 2026-08-30).
       id: "build-panel/no-repo-upload-history",
       label: "No repo, uploads exist: Upload a build",
       readyWhen: '[data-testid="upload-a-build-button"]',
       render: () => (
         <ReviewShellFixture
-      routes={{ ...accessRoutes({ hasRepo: false }), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes({ hasRepo: false }), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -355,8 +355,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       label: "GitHub can't reach this server: when a push is found",
       render: () => (
         <ReviewShellFixture
-          routes={{ ...accessRoutes({ webhooksReachable: false }), [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) }}
-          run={openDeploymentsTab}
+          routes={{ ...accessRoutes({ webhooksReachable: false }), [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) }}
+          run={openBuildsTab}
           route={null}
         />
       ),
@@ -366,8 +366,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       label: "A reader: no button",
       render: () => (
         <ReviewShellFixture
-      routes={{ ...accessRoutes({ canManage: false }), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes({ canManage: false }), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -382,13 +382,13 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes(), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [
-                sampleDeployment({ id: "dep-410", status: "building", commitSha: null, commitMessage: null, buildLog: "" }),
+            [BUILDS_PATH]: ok({
+              builds: [
+                sampleBuild({ id: "dep-410", status: "building", commitSha: null, commitMessage: null, buildLog: "" }),
               ],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -406,8 +406,8 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
         // The common steady state: a project that has built before, loaded
         // on mount rather than arriving live.
         <ReviewShellFixture
-      routes={{ ...accessRoutes(), ...{ [DEPLOYMENTS_PATH]: ok({ deployments: [sampleDeployment()] }) } }}
-      run={openDeploymentsTab}
+      routes={{ ...accessRoutes(), ...{ [BUILDS_PATH]: ok({ builds: [sampleBuild()] }) } }}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -418,9 +418,9 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes(), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [
-                sampleDeployment({
+            [BUILDS_PATH]: ok({
+              builds: [
+                sampleBuild({
                   id: "dep-420",
                   status: "failed",
                   buildLog: SAMPLE_FAILED_BUILD_LOG,
@@ -429,16 +429,16 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
               ],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
     },
     {
-      // A caller who can't manage: the server omits `buildLog` (S7), so there
+      // A caller who can't manage: the server omits `buildLog`, so there
       // is nothing to show and the box must not appear. This state exists
       // because the old condition rendered it anyway, reading "Waiting for
-      // output" forever for a build that finished days ago. The deployment
+      // output" forever for a build that finished days ago. The build
       // HISTORY still stays visible to every project reader — only the LOG
       // content is raised to a manager.
       id: "build-panel/cannot-manage-no-log",
@@ -446,20 +446,20 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       render: () => (
         <ReviewShellFixture
       routes={{ ...accessRoutes({ canManage: false }), ...{
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [omitBuildLog(sampleDeployment())],
+            [BUILDS_PATH]: ok({
+              builds: [omitBuildLog(sampleBuild())],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
     },
     {
-      // viewer-membership row 7: a deployed build whose bundle references
+      // A deployed build whose bundle references
       // root-absolute asset URLs. The banner lives on the SHELL now, above
       // the rail tabs (Mo, 2026-08-30), read from the project GET's
-      // `activeDeployment.warnings` — hence the project-route override
+      // `activeBuild.warnings` — hence the project-route override
       // below. It shows because the default fixture project is
       // `access: "invited"` in PATH mode (`serveDomain: null`), exactly the
       // condition `shouldShowRootAbsoluteWarning` surfaces it for.
@@ -471,17 +471,17 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
             [`/api/v1/projects/${PROJECT_ID}`]: ok({
               ...SAMPLE_PROJECT,
               repoConfig: SAMPLE_REPO_CONFIG,
-              activeDeployment: {
+              activeBuild: {
                 status: "deployed",
                 createdAt: "2026-08-19T11:00:00.000Z",
                 warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING],
               },
             }),
-            [DEPLOYMENTS_PATH]: ok({
-              deployments: [sampleDeployment({ warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING] })],
+            [BUILDS_PATH]: ok({
+              builds: [sampleBuild({ warnings: [SAMPLE_ROOT_ABSOLUTE_WARNING] })],
             }),
           } }}
-      run={openDeploymentsTab}
+      run={openBuildsTab}
       route={null}
     />
       ),
@@ -494,11 +494,11 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       readyWhen: "button[aria-busy]",
     },
     {
-      id: "build-panel/error-over-populated-deployment",
+      id: "build-panel/error-over-populated-build",
       label: "Error banner stacked above an untouched prior build",
       render: () => <ErrorOverPopulatedFixture />,
       // `startBuild` sets `error` and returns without ever touching
-      // `deployment` (build-panel.tsx:140-143), so the destructive Callout
+      // `build` (build-panel.tsx:140-143), so the destructive Callout
       // renders above the OLD commit line, pill and log — unchanged. This one
       // composite also stands in for the plainer "error over an empty body"
       // and the two other copy variants ("Could not start the build" when

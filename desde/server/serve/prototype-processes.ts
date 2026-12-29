@@ -21,21 +21,21 @@ import {
   type ProcessRecord,
   type TransitionResult,
 } from "./process-state"
-import type { Deployment } from "../shared/storage/types"
+import type { Build } from "../shared/storage/types"
 
 /**
  * Runs a server prototype's own server as a child process, on demand.
  *
- * One process per deployment, started by the first request that needs it
+ * One process per build, started by the first request that needs it
  * and stopped when idle, at the cap, on prune, or at shutdown. The spawn
- * discipline is `build/exec.ts`'s: an env ALLOWLIST (the Viewer's secrets
+ * discipline is `builds/exec.ts`'s: an env ALLOWLIST (the Viewer's secrets
  * never reach the child), `detached` so the whole tree dies together, and
  * a loopback bind only. See the server-prototypes spec, "Process manager".
  *
  * This file is the RUNTIME. Every rule about when a start, stop, reap or
  * eviction is allowed lives in the pure machine next door
  * (`process-state.ts`); this file drives that machine under one lock per
- * deployment id and executes the effects it returns. See the rework spec,
+ * build id and executes the effects it returns. See the rework spec,
  * "The process manager becomes an explicit state machine"
  * (`docs/superpowers/specs/2026-09-11-server-prototypes-rework-design.md`).
  */
@@ -60,7 +60,7 @@ export type ProcessStatus =
       port: number
       since: string
       /**
-       * Increments on every spawn for this deployment.
+       * Increments on every spawn for this build.
        *
        * The one public fact the state machine added. The review page keys
        * the iframe on it, so a restart remounts the frame without any
@@ -112,7 +112,7 @@ export class PrototypeProcessError extends Error {
      * Set when the refusal is expected to clear on its own (every slot busy
      * right now). The serve router turns it into a `Retry-After` header
      * and a page that reloads itself, because the record is left `stopped`
-     * and nothing else would ever ask again (codex round 26).
+     * and nothing else would ever ask again.
      */
     public readonly retryAfterSeconds?: number,
     /** Set when it is waiting for memory, so the page can say how much there is. */
@@ -122,7 +122,7 @@ export class PrototypeProcessError extends Error {
   }
 }
 
-/** How to start something that is not a deployment. */
+/** How to start something that is not a build. */
 export interface ProcessLaunch {
   /** The folder it runs in. It must exist. */
   root: string
@@ -132,14 +132,14 @@ export interface ProcessLaunch {
   readyTimeoutMs: number
 }
 
-export type ProcessTarget = Pick<Deployment, "id" | "serverStart"> & {
+export type ProcessTarget = Pick<Build, "id" | "serverStart"> & {
   serverCwd?: string | null
   launch?: ProcessLaunch
 }
 
 export interface PrototypeProcesses {
   ensure(target: ProcessTarget): Promise<{ port: number }>
-  touch(deploymentId: string): void
+  touch(buildId: string): void
   /**
    * Somebody has its page open, or nobody has any more. One that nobody has
    * open makes room for another, however recently it was used. Without a call,
@@ -147,7 +147,7 @@ export interface PrototypeProcesses {
    */
   setPageOpen(id: string, isOpen: boolean): void
   /**
-   * Runs `fn` with a request lease held against this deployment's process,
+   * Runs `fn` with a request lease held against this build's process,
    * so neither the idle reaper nor eviction can stop it while `fn` is still
    * running.
    *
@@ -155,35 +155,35 @@ export interface PrototypeProcesses {
    * before this function's first await, and released in a `finally` however
    * `fn` settles. The serve router wraps the whole of "ensure the process,
    * then proxy to it" in one of these, so the lease covers the cold start
-   * AND the response (codex rounds 2 and 11). The two defects the pair-of-
+   * AND the response. The two defects the pair-of-
    * calls shape kept producing were a release that never ran (the client
    * gave up before `res.once("close", release)` was registered) and a window
    * at the start of a request with no lease at all, during which a
    * concurrent cold start could evict the just-ready process.
    *
-   * Safe for a deployment the manager has never seen: the record is created
+   * Safe for a build the manager has never seen: the record is created
    * on demand, and a lease on an idle record only decides whether a FUTURE
    * reap or eviction skips it.
    */
-  withLease<T>(deploymentId: string, fn: () => Promise<T>): Promise<T>
-  stop(deploymentId: string): Promise<void>
+  withLease<T>(buildId: string, fn: () => Promise<T>): Promise<T>
+  stop(buildId: string): Promise<void>
   /**
-   * `stop`, and then forget the deployment entirely — its status, its log,
+   * `stop`, and then forget the build entirely — its status, its log,
    * its restart history.
    *
-   * For a deployment that will never be asked for again: the project was
+   * For a build that will never be asked for again: the project was
    * deleted, so its checkout is about to be removed too. `stop` alone would
    * leave the entry in the map forever, still reporting a crash reason for
    * something that no longer exists.
    */
-  forget(deploymentId: string): Promise<void>
+  forget(buildId: string): Promise<void>
   /**
    * Stops the process, like `forget`, but does NOT drop the entry —
    * instead it leaves a permanent, non-retryable `crashed` status behind,
    * so every `ensure` for this id is refused until a later `forget` (project
    * delete) or a fresh id (a new build).
    *
-   * For a deployment whose checkout `pruneSupersededCheckouts` is about to
+   * For a build whose checkout `pruneSupersededCheckouts` is about to
    * delete: between stopping the process and removing the directory, a
    * request can still land and call `ensure`. `stop` alone would leave the
    * entry `stopped`, which `ensure` treats as "safe to start again" — that
@@ -191,7 +191,7 @@ export interface PrototypeProcesses {
    * mid-delete). `retire` closes it by making the SAME entry refuse, before
    * the directory is ever touched.
    */
-  retire(deploymentId: string): Promise<void>
+  retire(buildId: string): Promise<void>
   /**
    * The proxy's own signal that a `running` entry lied: the child gave no
    * response at all — the connection could not be made, or failed before any
@@ -202,7 +202,7 @@ export interface PrototypeProcesses {
    * crash (an ordinary entry in the attempt list, the same as an exit or a
    * timeout), so the next `ensure` restarts it under the normal budget.
    *
-   * `stop()` was the wrong call for this (codex round 5, Fix 2): it leaves
+   * `stop()` was the wrong call for this: it leaves
    * the entry `stopped`, which says the viewer put the child away on purpose.
    * It did not — the child stopped answering. The reader's frame is showing a
    * 502 page that makes no further request on its own, so the difference is
@@ -218,21 +218,21 @@ export interface PrototypeProcesses {
    * neither state claims the child is up, so there is nothing to correct.
    * All four of those rows are the machine's, not this file's.
    */
-  markUnreachable(deploymentId: string): Promise<void>
+  markUnreachable(buildId: string): Promise<void>
   /**
    * What this one runs was replaced, so it gets all its tries back. Without
-   * this, a working version whose packages could not be installed stayed
+   * this, a draft whose packages could not be installed stayed
    * stopped for minutes after they were put right.
    */
   filesChanged(id: string): Promise<void>
-  status(deploymentId: string): ProcessStatus
-  serverLog(deploymentId: string): string
+  status(buildId: string): ProcessStatus
+  serverLog(buildId: string): string
   /** True while somebody has its page open and there is no memory to start it. */
   waitingForMemory(id: string): boolean
   /** Why it was put away, or null when it wasn't, or when this server doesn't know. */
   pausedFor(id: string): PausedFor | null
   /**
-   * Calls `listener` with the new status every time this deployment's
+   * Calls `listener` with the new status every time this build's
    * status CHANGES, and returns the unsubscribe.
    *
    * Same shape as `build-change-bus.ts`, except that the status rides the
@@ -241,12 +241,12 @@ export interface PrototypeProcesses {
    * between. A transition that leaves the exposed status identical (the
    * `spawned` acknowledgement, a touch) fires nothing.
    */
-  subscribe(deploymentId: string, listener: (status: ProcessStatus) => void): () => void
+  subscribe(buildId: string, listener: (status: ProcessStatus) => void): () => void
   startReaper(): () => void
-  /** How many deployment records the manager holds. For tests and diagnostics; a forgotten deployment must not count. */
+  /** How many build records the manager holds. For tests and diagnostics; a forgotten build must not count. */
   recordCount(): number
   /**
-   * Kills every child a PREVIOUS manager left running (codex round 33) and
+   * Kills every child a PREVIOUS manager left running and
    * answers how many. `shutdown()` only runs on a graceful exit; a Viewer
    * killed with SIGKILL, or brought down by an uncaught exception, leaves
    * its detached children alive with nobody counting or stopping them, and
@@ -273,7 +273,7 @@ const PORT_PICK_ATTEMPTS = 10
 
 /**
  * Inside the child's scratch HOME, so it is pruned with the checkout, and
- * named by GENERATION (codex round 43): a crashed child's unawaited write
+ * named by GENERATION: a crashed child's unawaited write
  * could land after its successor's and name the dead pid, and its exit
  * handler could remove the successor's file, so a Viewer killed right then
  * left the live child unreaped. Each generation writes and removes its own
@@ -281,7 +281,7 @@ const PORT_PICK_ATTEMPTS = 10
  * See `PrototypeProcesses.reapOrphans`.
  */
 const pidFileName = (generation: number): string => `server.${generation}.pid`
-/** A record, or the temp file it is written through: a kill between the write and the rename leaves the latter (codex round 62). */
+/** A record, or the temp file it is written through: a kill between the write and the rename leaves the latter. */
 const PID_FILE_PATTERN = /^server\.\d+\.pid(\.tmp)?$/
 /** The scratch HOME a child gets, inside its checkout. */
 const HOME_DIR = ".desde-home"
@@ -291,7 +291,7 @@ const execFileAsync = promisify(execFile)
 /**
  * What tells one process from another that later reused its pid: the
  * command line AND the moment it started. On Linux both come from `/proc`
- * (the shipped image has no `ps`, codex round 35); elsewhere from `ps`.
+ * (the shipped image has no `ps`); elsewhere from `ps`.
  * `null` when no such process exists; any other failure rejects, so the
  * caller can tell "gone" from "could not look".
  */
@@ -317,7 +317,7 @@ export function startedAtFromProcStat(stat: string): string | null {
 
 /**
  * The child's start time, synchronously, for the record written right after
- * a spawn (codex round 60): the parent can be killed at any moment, and
+ * a spawn: the parent can be killed at any moment, and
  * every await between the spawn and the record was a window in which the
  * child outlived its parent with nothing a later boot could find. One
  * `/proc` read, or one `ps` call, is quick enough to hold the event loop for.
@@ -437,20 +437,20 @@ const RESTART_WINDOW_MS = 5 * 60_000
  *
  * Both call sites used to build `reason` from the raw Node error's own
  * message, and that message routinely carries the checkout's absolute path
- * and the deployment id — exactly the kind of detail the crashed panel and
+ * and the build id — exactly the kind of detail the crashed panel and
  * the 503 body must not leak, since both reach every reader including a
- * public-link one with no sign-in (codex round 7, Fix 4). The raw error is
+ * public-link one with no sign-in. The raw error is
  * logged with `console.error` at each site instead — the manager's own
  * server log, never the reader-visible one.
  */
 const SETUP_FAILED_REASON = "The server could not be started. See the viewer's log."
 
 /**
- * The public `reason` for a checkout that is not on disk, or a deployment id
+ * The public `reason` for a checkout that is not on disk, or a build id
  * that cannot name one. Fixed and generic on purpose: `checkoutDirFor`'s own
  * message echoes the id, which is not safe to hand back as a crash reason.
  */
-const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Rebuild it."
+const MISSING_CHECKOUT_REASON = "The checkout for this build is missing. Rebuild it."
 
 /**
  * The public message for a failure to reserve a slot at the concurrency cap
@@ -458,9 +458,9 @@ const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Re
  *
  * Reader-visible (it reaches the proxy's 503 body via `PrototypeProcessError`,
  * same as `SETUP_FAILED_REASON`), so it is a plain sentence with nothing
- * deployment-specific in it — there is nothing deployment-specific TO leak
- * here, since this is never that deployment's own fault. A reload retries the
- * `ensure` and nothing else is needed on the client (codex round 8, Fix 2).
+ * build-specific in it — there is nothing build-specific TO leak
+ * here, since this is never that build's own fault. A reload retries the
+ * `ensure` and nothing else is needed on the client.
  */
 const BUSY_MESSAGE = "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops."
 
@@ -489,7 +489,7 @@ export interface PrototypeProcessesDeps {
    *
    * This exists only so tests can drive the fixture child's own knobs
    * (`FAKE_DELAY_MS`, `FAKE_EXIT_CODE`) without a second env channel riding
-   * inside the recorded argv, which a real deployment's `serverStart` never
+   * inside the recorded argv, which a real build's `serverStart` never
    * carries. Never wire this to anything request- or user-derived.
    */
   spawnEnv?: Record<string, string>
@@ -511,7 +511,7 @@ export async function pickLoopbackPort(): Promise<number> {
 /**
  * Substitutes `$PORT` in each argv entry. The first entry is the executable.
  *
- * A bare `"node"` first entry (codex round 4, Fix 3 — a standalone Next
+ * A bare `"node"` first entry (a standalone Next
  * build's recorded `start`, see `frameworks/next.ts`) is resolved to
  * `process.execPath`, THIS manager's own currently-running Node binary,
  * rather than left for a PATH lookup at spawn time. The checkout has no
@@ -519,7 +519,7 @@ export async function pickLoopbackPort(): Promise<number> {
  * string rather than an absolute path baked in at build time: resolving it
  * HERE, fresh on every spawn, means a Viewer image upgrade (Node moving to a
  * new absolute path in a later version) is picked up for every existing
- * deployment automatically, instead of every deployment's `serverStart` row
+ * build automatically, instead of every build's `serverStart` row
  * going stale until it happens to be rebuilt. Checked with `===`, not
  * `startsWith`, so `node_modules/.bin/next` (the generic `next start` case's
  * own first entry) is never mistaken for it.
@@ -532,7 +532,7 @@ export function substitutePort(argv: string[], port: number): { file: string; ar
 }
 
 /**
- * Everything the runtime holds for one deployment that the pure record does
+ * Everything the runtime holds for one build that the pure record does
  * not: the child handle, the log ring buffer, and the in-flight cold start.
  */
 interface Entry {
@@ -556,8 +556,7 @@ interface Entry {
    * True only while the record is `starting`: `applySync` clears it the
    * moment the record leaves that state, whichever way it left (ready,
    * crashed, stopped, retired). A start that is still INSIDE `makeRoom`
-   * occupies nothing, which is the whole of codex round 14, Fix 2 — see the
-   * room-making loop.
+   * occupies nothing, which matters to the room-making loop.
    */
   admitted: boolean
 }
@@ -590,10 +589,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   const readStartedAt = deps.processStartedAt ?? processStartedAtSync
   /**
    * Every port a child of this manager has been handed and not yet given
-   * back (codex round 32). `pickLoopbackPort` binds an ephemeral port and
+   * back. `pickLoopbackPort` binds an ephemeral port and
    * RELEASES it for the child to take, so two cold starts under way at once
    * could be handed the same number: the first child to bind it answered
-   * both readiness probes, and the other deployment was marked running and
+   * both readiness probes, and the other build was marked running and
    * proxied to that child until its own failed child exited. A port is
    * reserved from the pick until the child's exit (or its spawn failure, or
    * a setup failure before spawn), and a pick that repeats a reserved port
@@ -613,13 +612,12 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   const entries = new Map<string, Entry>()
   /**
    * Kept OUTSIDE the entry, so a `forget` (which drops the record) does not
-   * silently drop the SSE stream watching that deployment with it.
+   * silently drop the SSE stream watching that build with it.
    */
   const listeners = new Map<string, Set<(status: ProcessStatus) => void>>()
   /**
-   * One lock per deployment id. Every mutating operation on a record runs
-   * under it, so the await gaps that codex rounds 1, 3, 4, 5 and 11 found
-   * cannot interleave: a child ignoring SIGTERM holds its own id's lock for
+   * One lock per build id. Every mutating operation on a record runs
+   * under it, so operations cannot interleave at its await gaps: a child ignoring SIGTERM holds its own id's lock for
    * up to five seconds and other operations on THAT id wait, which is
    * correct. Different ids never wait on each other.
    *
@@ -689,7 +687,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * The single place `retryable` is decided, and it is decided at READ time
    * on purpose — see `ProcessStatus`. A `retired` record reports the same
    * shape a permanent crash does, because that is what it is to a reader:
-   * this deployment will not start again until it is rebuilt.
+   * this build will not start again until it is rebuilt.
    */
   const exposedStatus = (record: ProcessRecord): ProcessStatus => {
     switch (record.state.kind) {
@@ -803,7 +801,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * it is still there — and SIGKILL to the group as soon as the leader is
    * gone, whether it went on its own or on the SIGTERM.
    *
-   * That last kill is the point (codex round 14, Fix 1). What this manager
+   * That last kill is the point. What this manager
    * spawns is a process GROUP, not a process: the child is `detached`, so it
    * is the group leader, and anything it spawns for itself — a Next server
    * with `experimental.cpus`, a Nitro worker, a sidecar the app starts —
@@ -836,7 +834,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       }
       child.once("exit", settle)
       // A spawn that fails (ENOENT, EACCES) emits `error` and `close` but
-      // never `exit` (codex round 34). A stop, a retire or a shutdown that
+      // never `exit`. A stop, a retire or a shutdown that
       // raced such a failure waited here for ever, past its own SIGKILL
       // timer, and a project delete or a graceful shutdown hung on it.
       child.once("close", settle)
@@ -850,10 +848,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * `kill` effect has run, so nothing points at the process any more, and it
    * is still alive until its `killAndWait` resolves.
    *
-   * Counted against the cap, and waited on by the room-making loop (codex
-   * round 20, item 5). Eviction marks the victim idle in the same synchronous
-   * step the kill starts in, so before this set existed a cold start racing
-   * that window saw a free slot and spawned while the victim was still
+   * Counted against the cap, and waited on by the room-making loop.
+   * Eviction marks the victim idle in the same synchronous
+   * step the kill starts in, so without this set a cold start racing
+   * that window would see a free slot and spawn while the victim was still
    * listening on its own port — one server more than the budget allows, for the
    * whole SIGTERM grace.
    *
@@ -940,9 +938,9 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    *
    * Kills it and hands back the refusal to reject `ensure` with. Deliberately
    * does NOT apply an event: every event goes through `entryFor`, which would
-   * CREATE a record for a deployment the manager has just been told to forget
+   * CREATE a record for a build the manager has just been told to forget
    * — a record nothing would ever drop. The sentence is the retired one,
-   * which is what a reader in this position needs: this deployment is gone,
+   * which is what a reader in this position needs: this build is gone,
    * rebuild it.
    */
   const abandonedStart = (child: ChildProcess): PrototypeProcessError => {
@@ -956,7 +954,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * probe used to be an HTTP GET of `/` with one second to answer, and a
    * healthy app whose root page took longer than that to render (a slow
    * loader, a cold data fetch) had every probe destroyed before it could
-   * reply, until the outer deadline killed it (codex round 22). Whether the
+   * reply, until the outer deadline killed it. Whether the
    * app then answers requests is the proxy's business: a child that accepts
    * connections but never answers gets the proxy's timeout and 502, not a
    * spurious "did not start".
@@ -984,11 +982,11 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * When there are no others at all it always fits, so a small machine can
    * still show one prototype.
    *
-   * Admission is the whole of codex round 14, Fix 2. The count used to be
-   * every `starting` record, admitted or not: fire more concurrent cold
-   * starts than the cap and every one of them saw the cap exceeded, one
-   * leader went through, and the rest found nothing evictable and gave the
-   * reader the busy refusal with most of the slots still free.
+   * Admission matters. If every `starting` record counted, admitted or not,
+   * then with more concurrent cold starts than the cap every one of them
+   * would see the cap exceeded, one leader would go through, and the rest
+   * would find nothing evictable and give the reader the busy refusal with
+   * most of the slots still free.
    *
    * When there is no room, in order: evict the least recently used `running`
    * record with no open lease (`chooseVictim`, which never returns a leased
@@ -1010,15 +1008,15 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
    * busy refusal.
    *
    * A `running` record with an open lease (a response still being streamed)
-   * is never a victim (codex round 8, Fix 2), and neither is one used within
+   * is never a victim, and neither is one used within
    * `inUseMs`, unless its page was closed. The rules are `chooseVictim`'s.
    */
   /**
    * `stillOurs` says whether the record this start was granted on is still
    * the one in the map. The waits below can outlive a `forget`, and the busy
    * refusal must not then apply by id: `entryFor` would recreate a record
-   * for a forgotten deployment, or stop a fresh start that already took
-   * the id (codex round 19).
+   * for a forgotten build, or stop a fresh start that already took
+   * the id.
    */
   async function makeRoom(id: string, stillOurs: () => boolean): Promise<void> {
     for (;;) {
@@ -1101,8 +1099,8 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     // The record this start was granted on. `forget` (a prune, a project
     // delete) can drop it while the awaits below are pending, and every
     // apply after an await goes through `entryFor`, which would CREATE a
-    // fresh record for a deployment the manager was just told to forget:
-    // a phantom nothing ever drops (codex round 17). So each post-await
+    // fresh record for a build the manager was just told to forget:
+    // a phantom nothing ever drops. So each post-await
     // apply first checks the record is still this one.
     const startEntry = entries.get(id)
     const stillOurs = (): boolean => startEntry !== undefined && entries.get(id) === startEntry
@@ -1115,12 +1113,12 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       // synchronously, and that must land here too, not escape as an
       // uncaught rejection.
       checkoutDir = launch?.root ?? checkoutDirFor(deps.checkoutsRoot, id)
-      // A workspace app runs from its own directory inside the checkout
-      // (codex round 39). The stored path is only ever a plain relative one
+      // A workspace app runs from its own directory inside the checkout.
+      // The stored path is only ever a plain relative one
       // the adapter wrote, but it is checked here all the same: a value
       // that resolves outside the checkout runs nothing.
       cwd = serverCwd === null ? checkoutDir : resolve(checkoutDir, serverCwd)
-      // Real paths, not lexical ones (codex round 48): a symlinked app
+      // Real paths, not lexical ones: a symlinked app
       // directory (`apps/web -> /somewhere`) resolves under the checkout on
       // paper and runs the child outside it, where pruning and boot's
       // reconcile no longer control the code.
@@ -1170,11 +1168,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     // wrapped so a throw here cannot leave the record stuck `starting`
     // forever: `pickPort` can reject (ports exhausted), `substitutePort`
     // throws synchronously on an empty `serverStart`, and `mkdir` can reject
-    // (permissions, disk full). Before this wrap, any of those rejected
+    // (permissions, disk full). Without this wrap, any of those would reject
     // `ensure` while leaving the record `starting`, permanently occupying
     // room in the memory budget — enough of them and the room-making loop
-    // waits forever on records that will never resolve (codex round 3,
-    // item 3).
+    // waits forever on records that will never resolve.
     let port: number
     let file: string
     let args: string[]
@@ -1197,9 +1194,9 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       // The raw error goes to the manager's own log ONLY — never into
       // `reason`, which a reader (including a public-link one) can see
       // through the crashed panel and the 503 body. See `SETUP_FAILED_REASON`.
-      // Charged to the restart budget like any other failed attempt (codex
-      // round 9): uncharged, a failure that repeats on every attempt stayed
-      // retryable for ever, and the review page remounted the frame every
+      // Charged to the restart budget like any other failed attempt:
+      // uncharged, a failure that repeats on every attempt would stay
+      // retryable for ever, and the review page would remount the frame every
       // five seconds without end. The machine charges it, because the
       // `permanent` flag below is false.
       if (reserved !== null) reservedPorts.delete(reserved)
@@ -1228,7 +1225,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         if (closed) throw closedError()
       } catch (error) {
         // Refused before any child existed: no exit handler will ever give
-        // this port back (codex round 35).
+        // this port back.
         reservedPorts.delete(port)
         throw error
       }
@@ -1257,10 +1254,10 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       spawned.stdout?.on("data", (b: Buffer) => append(entry, b.toString("utf8")))
       spawned.stderr?.on("data", (b: Buffer) => append(entry, b.toString("utf8")))
       // The pid record, synchronously and atomically, before this function
-      // yields (codex round 60): no await sits between the spawn and the
+      // yields: no await sits between the spawn and the
       // record, and a temp file renamed into place means a later boot never
       // reads half of one. A child that cannot be recorded is stopped here
-      // and the start fails, since no later boot could find it (round 50).
+      // and the start fails, since no later boot could find it.
       if (spawned.pid !== undefined) {
         const startedAt = readStartedAt(spawned.pid)
         let recorded = false
@@ -1293,15 +1290,14 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     // that read it before queueing could act on a record a newer start had
     // already taken over.
     //
-    // Codex round 15, Fix 1. This is the NATURAL-exit path: the leader
-    // crashed, or just stopped, on its own — nobody here sent it a signal.
-    // Round 14 (see `killAndWait`'s doc comment) only closed this gap for
-    // the path where OUR OWN kill sends SIGTERM/SIGKILL to the whole group.
-    // A leader that exits by itself was only ever recorded as crashed, with
-    // the handle dropped and nothing sent to the group it leads — so a
-    // worker that leader forked for itself (a Next server with
-    // `experimental.cpus`, a Nitro worker, anything the app spawns) lived on
-    // in the detached group, holding its port past the restart budget, past
+    // This is the NATURAL-exit path: the leader crashed, or just stopped,
+    // on its own — nobody here sent it a signal. `killAndWait` (see its doc
+    // comment) covers only the path where OUR OWN kill sends SIGTERM/SIGKILL
+    // to the whole group. If a leader that exits by itself were only recorded
+    // as crashed, with the handle dropped and nothing sent to the group it
+    // leads, a worker that leader forked for itself (a Next server with
+    // `experimental.cpus`, a Nitro worker, anything the app spawns) would
+    // live on in the detached group, holding its port past the restart budget, past
     // a later `ensure`, and past shutdown. `killTree` swallows ESRCH, so a
     // group that already has nothing left in it costs nothing.
     child.once("exit", (code) => {
@@ -1353,7 +1349,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         const ready = await lock.run(id, async () => {
           // The record this start belongs to is gone (a `forget` while the
           // child was coming up). Applying anything here would CREATE a
-          // record for a deployment the manager has deliberately forgotten,
+          // record for a build the manager has deliberately forgotten,
           // so the child is killed and the start rejected without one.
           if (entries.get(id) !== entry) throw abandonedStart(child)
           try {
@@ -1395,16 +1391,16 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
   }
 
   return {
-    async ensure(deployment) {
+    async ensure(build) {
       // Before anything else, including the record lookup: after `shutdown()`
       // there is nothing this manager can honestly promise, and a spawn here
       // outlives the process (children are detached).
       if (closed) throw closedError()
-      const serverStart = deployment.launch?.command ?? deployment.serverStart
+      const serverStart = build.launch?.command ?? build.serverStart
       if (!serverStart) {
-        throw new PrototypeProcessError({ state: "stopped" }, "This deployment is served as files, not as a server.")
+        throw new PrototypeProcessError({ state: "stopped" }, "This build is served as files, not as a server.")
       }
-      const id = deployment.id
+      const id = build.id
       // Under the lock: reuse, join, or start. Only the DECISION is taken
       // here; the cold start itself runs outside (see `startChild`). The
       // decision is returned as a promise WRAPPED IN AN OBJECT rather than
@@ -1430,7 +1426,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
           // Assigned in this same lock hold, so a record that is `starting` is
           // never seen without its `opening` — the room-making loop's leader
           // wait depends on that.
-          const started = startChild(id, serverStart, deployment.serverCwd ?? null, generation, deployment.launch).finally(() => {
+          const started = startChild(id, serverStart, build.serverCwd ?? null, generation, build.launch).finally(() => {
             entry.opening = null
           })
           entry.opening = started
@@ -1461,8 +1457,8 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       //
       // The acquire CREATES the record when there is none, which is the
       // point: the cold start `fn` is about to ask for must find the lease
-      // already on the record it creates, or the round 11 window is still
-      // open.
+      // already on the record it creates, or an idle stop can still
+      // happen in between.
       //
       // The release applies to THAT record and no other. Checking only that
       // some record exists under this id was not enough: a `forget` during
@@ -1498,8 +1494,7 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
     async markUnreachable(id) {
       // Inside the lock, like `stop`'s guard: a `forget` already queued
       // ahead of this call drops the record, and an apply after it would
-      // recreate one through `entryFor` that nothing ever drops again
-      // (codex round 21).
+      // recreate one through `entryFor` that nothing ever drops again.
       await lock.run(id, () => {
         if (!entries.has(id)) return Promise.resolve()
         return applyAllowingRefusal(id, { type: "unreachable" })
@@ -1521,15 +1516,14 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       await lock.run(id, () => applyAllowingRefusal(id, { type: "forget" }))
     },
     async retire(id) {
-      // The refusal is recorded even for a deployment that was never
+      // The refusal is recorded even for a build that was never
       // `ensure`d: a later `ensure` for this same id must never fall through
       // to a start and find an inviting empty slot.
       //
       // It lands promptly, too. `lock.run` queues this transition
       // SYNCHRONOUSLY, before any caller can queue one of its own, so a
       // request landing on a still-open pinned listener in the seconds this
-      // takes to stop a SIGTERM-ignoring child is refused rather than raced
-      // (codex round 3, item 1).
+      // takes to stop a SIGTERM-ignoring child is refused rather than raced.
       await lock.run(id, () => applyAllowingRefusal(id, { type: "retire" }))
     },
     status(id) {
@@ -1568,11 +1562,11 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
         // SSE stream, a large download) must not be cut out from under the
         // client — see `withLease`. `stop`/`retire`/`forget`/`shutdown` are
         // unaffected: they kill regardless, because they are explicit "this
-        // deployment is going away" actions, not the passive idle sweep.
+        // build is going away" actions, not the passive idle sweep.
         for (const id of [...entries.keys()]) {
           // Same guard as `markUnreachable`: a `forget` queued ahead of this
           // sweep drops the record, and a reap applied after it would
-          // recreate one (codex round 21).
+          // recreate one.
           void lock.run(id, () => {
             if (!entries.has(id)) return Promise.resolve()
             return applyAllowingRefusal(id, { type: "reap", now: now(), idleMs })

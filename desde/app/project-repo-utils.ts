@@ -84,7 +84,7 @@ export function isProjectRepoConfigView(v: unknown): v is ProjectRepoConfigView 
 }
 
 /**
- * `GET /api/v1/github/installations` never fails its own shape (always
+ * `GET /api/v1/settings/github/installations` never fails its own shape (always
  * `{configured, installations}` — see `github-routes.ts`), but a malformed
  * or unreachable response (network error, non-JSON body) still needs a
  * safe fallback so a transient hiccup degrades to "nothing found" rather
@@ -102,7 +102,7 @@ export function parseInstallationsResponse(v: unknown): {
   appSlug: string | null
   installations: GithubInstallationView[]
   /**
-   * Phase 3c-1b. The list is now filtered to the caller, and it is a
+   * The list is filtered to the caller, and it is a
    * SNAPSHOT captured at sign-in — `installationsStale` means "we don't
    * have a usable snapshot for you", which needs different advice ("sign in
    * again") than a genuinely empty one ("install the App"). Defaults to
@@ -169,7 +169,7 @@ export function parseReposResponse(v: unknown): { configured: boolean; repos: Gi
 }
 
 /**
- * Narrow `GET /github/installations/:id/repos/:owner/:name/branches`.
+ * Narrow `GET /settings/github/installations/:id/repos/:owner/:name/branches`.
  *
  * Degrades to an empty list rather than throwing, matching
  * `parseReposResponse`: the branch picker falls back to a plain text input
@@ -194,14 +194,12 @@ export function parseBranchesResponse(v: unknown): { configured: boolean; branch
  * reason about (a caller who can't manage never reaches a flow stage
  * regardless of what the flow input says).
  *
- * The authorized branch is `"can-manage"`. It was `"owner"` until the M2
- * review fix — a holdover from when the panel derived authority from whether
- * the caller's id appeared on the project's member list. There is no owner
- * concept left anywhere in this product: authority is the caller's INSTANCE
+ * The authorized branch is `"can-manage"`, not `"owner"`. There is no owner
+ * concept anywhere in this product: authority is the caller's INSTANCE
  * role (`admin`/`editor`), mirroring the server's `hasProjectManageAuthority`
  * (`server/auth/authorize.ts`), and a `ProjectMember` row is an access-LIST
  * entry that decides readability of an `invited` project, never a grant of
- * authority. A label that still said "owner" was the last thing telling a
+ * authority. A label that said "owner" would tell a
  * reader otherwise. See `derivePanelAccess`'s `canManage` param.
  */
 export type PanelAccess = "loading" | "signed-out" | "read-only" | "can-manage"
@@ -240,7 +238,7 @@ export function derivePanelAccess(input: {
  * 3. **The project has loaded.** THE FIX. `repoConfig` is null both before
  *    the project fetch lands and when the project genuinely has no
  *    connection, and only the second is an answer. The role comes from a
- *    different request (`/me`), so when that one won the race the old code
+ *    different request (`/auth/me`), so when that one won the race the old code
  *    read the not-yet-loaded null as "nothing connected" and opened the fresh
  *    wizard for a project that had a repo. Check 1 then made that permanent.
  * 4. **Nothing connected**: the from-scratch wizard, which a project with no
@@ -314,7 +312,7 @@ export type ConnectFlowStage =
   | { kind: "loading-installations" }
   | { kind: "no-installations" }
   /**
-   * Phase 3c-1b: the caller's installation snapshot is missing or expired,
+   * The caller's installation snapshot is missing or expired,
    * so the server can't authorize them for anything yet. Deliberately its
    * own stage rather than folded into `no-installations`: the fix is "sign
    * in again" (which re-captures the snapshot), not "install the App", and
@@ -332,7 +330,7 @@ export function deriveConnectFlowStage(input: {
   configured: boolean
   initialRepoRef: RepoRef | null
   installations: GithubInstallationView[] | null
-  /** Optional so callers predating Phase 3c-1b (and tests) keep the old behavior. */
+  /** Optional so callers that don't pass it (and tests) keep the old behavior. */
   installationsStale?: boolean
   selectedInstallationId: number | null
   repos: GithubRepoView[] | null

@@ -17,7 +17,7 @@ import { generateMachineToken } from "../../auth/machine-token"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { testGithubRuntime } from "../../__tests__/test-github-runtime"
 import { upsertTestUser } from "../../__tests__/user-fixtures"
-import type { Deployment, InstanceRole, ProjectRepoConfig, StorageAdapter } from "../../shared/storage/types"
+import type { Build, InstanceRole, ProjectRepoConfig, StorageAdapter } from "../../shared/storage/types"
 import type { LoopbackListenerRegistry } from "../../serve/loopback-listeners"
 
 class NullAssetStore implements AssetStore {
@@ -25,7 +25,7 @@ class NullAssetStore implements AssetStore {
   async get(): Promise<StoredAsset | null> {
     return null
   }
-  async deleteDeployment(): Promise<void> {}
+  async deleteBuild(): Promise<void> {}
 }
 
 /**
@@ -189,18 +189,18 @@ describe("projects API", () => {
 
     expect(res.body.slug).toBe("acme")
     expect(res.body.access).toBe("all-members")
-    expect(res.body.activeDeploymentId).toBeNull()
+    expect(res.body.activeBuildId).toBeNull()
     expect(res.body.id).toBeTruthy()
   })
 
-  // viewer-membership row 7: `activeDeployment` carries the deploy-time
+  // viewer-membership row 7: `activeBuild` carries the deploy-time
   // root-absolute asset scan's result, so a reader learns about it from the
   // same project fetch that already tells them what's live — no separate
   // request. Unlike `commitSha`/`buildLog`, `warnings` is safe to include
-  // for any reader (see `ActiveDeploymentView.warnings`'s doc comment): it
-  // describes asset references already present in what this deployment
+  // for any reader (see `ActiveBuildView.warnings`'s doc comment): it
+  // describes asset references already present in what this build
   // serves, not anything from a private repo's build log.
-  it("GET /projects/:id surfaces the active deployment's warnings", async () => {
+  it("GET /projects/:id surfaces the active build's warnings", async () => {
     const created = await request(ctx.app)
       .post("/api/v1/projects")
       .set(auth)
@@ -213,15 +213,15 @@ describe("projects API", () => {
         findings: [{ file: "index.html", kind: "html-attr" as const, sample: '<script src="/a.js">' }],
       },
     ]
-    const deployment = await ctx.deps.storage.createDeployment({ projectId: created.body.id, status: "deployed" })
-    await ctx.deps.storage.updateDeployment(deployment.id, { warnings })
-    await ctx.deps.storage.updateProject(created.body.id, { activeDeploymentId: deployment.id })
+    const build = await ctx.deps.storage.createBuild({ projectId: created.body.id, status: "deployed" })
+    await ctx.deps.storage.updateBuild(build.id, { warnings })
+    await ctx.deps.storage.updateProject(created.body.id, { activeBuildId: build.id })
 
     const res = await request(ctx.app).get(`/api/v1/projects/${created.body.id}`).set(auth).expect(200)
-    expect(res.body.activeDeployment.warnings).toEqual(warnings)
+    expect(res.body.activeBuild.warnings).toEqual(warnings)
 
     const list = await request(ctx.app).get("/api/v1/projects").set(auth).expect(200)
-    expect(list.body.projects[0].activeDeployment.warnings).toEqual(warnings)
+    expect(list.body.projects[0].activeBuild.warnings).toEqual(warnings)
   })
 
   // MOD-122 S0. What the project card reads.
@@ -229,36 +229,36 @@ describe("projects API", () => {
     const entry = async (pending: request.Test) => (await pending.expect(200)).body.projects[0]
     const manager = () => entry(request(ctx.app).get("/api/v1/projects").set(auth))
 
-    it("names the failed deployment and when the live version was made, for a manager", async () => {
+    it("names the failed build and when the live version was made, for a manager", async () => {
       const { storage } = ctx.deps
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       expect(await manager()).toHaveProperty("latestFailure", null)
 
-      const live = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-      await storage.updateProject(project.id, { activeDeploymentId: live.id })
+      const live = await storage.createBuild({ projectId: project.id, status: "deployed" })
+      await storage.updateProject(project.id, { activeBuildId: live.id })
       expect(await manager()).toHaveProperty("latestFailure", null)
 
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       expect((await manager()).latestFailure).toEqual({
-        deploymentId: failed.id,
+        buildId: failed.id,
         liveVersionCreatedAt: live.createdAt,
       })
 
       // Choice B: a retry in progress has not fixed anything yet.
-      const retry = await storage.createDeployment({ projectId: project.id, status: "building" })
-      expect((await manager()).latestFailure?.deploymentId).toBe(failed.id)
-      await storage.updateDeployment(retry.id, { status: "deployed" })
+      const retry = await storage.createBuild({ projectId: project.id, status: "building" })
+      expect((await manager()).latestFailure?.buildId).toBe(failed.id)
+      await storage.updateBuild(retry.id, { status: "deployed" })
       expect((await manager()).latestFailure).toBeNull()
     })
 
-    it("says nothing is live when the first deployment failed", async () => {
+    it("says nothing is live when the first build failed", async () => {
       const { storage } = ctx.deps
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       expect((await manager()).latestFailure).toEqual({
-        deploymentId: failed.id,
+        buildId: failed.id,
         liveVersionCreatedAt: null,
       })
     })
@@ -266,8 +266,8 @@ describe("projects API", () => {
     it("leaves the key out for a Viewer and for an anonymous visitor", async () => {
       const storage = ctx.deps.storage
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-      const failed = await storage.createDeployment({ projectId: project.id, status: "building" })
-      await storage.failDeployment(failed.id, { reason: "Install failed", notify: false })
+      const failed = await storage.createBuild({ projectId: project.id, status: "building" })
+      await storage.failBuild(failed.id, { reason: "Install failed", notify: false })
       const viewer = await upsertTestUser(storage, {
         provider: "github",
         providerUserId: "reader",
@@ -489,14 +489,14 @@ describe("projects API", () => {
 
     /** The EXACT keys an outsider may see on a project entity. Adding a field must fail here. */
     const PUBLIC_KEYS = [
-      // Status + a start time for the deployment currently served. Public on
+      // Status + a start time for the build currently served. Public on
       // purpose: both are already implied by what any reader can observe at
       // `/p/{slug}/`. `commitSha` and `buildLog` are deliberately NOT here —
       // the log can carry install/build output, the same class of secret
       // `repoConfig` is owner-gated for.
       "access",
-      "activeDeployment",
-      "activeDeploymentId",
+      "activeBuild",
+      "activeBuildId",
       "createdAt",
       "id",
       "name",
@@ -1135,7 +1135,7 @@ describe("projects API", () => {
      * The setting's reader is cached now — it runs once per prototype ASSET
      * via `loadProjectReadPolicy`, so an uncached read put a database
      * round-trip in front of every image and chunk a prototype loads — and
-     * `PATCH /instance/settings` is what invalidates that cache. A test that
+     * `PATCH /settings` is what invalidates that cache. A test that
      * writes straight to storage after a read has already warmed the cache is
      * asserting against a value the product would never be in, and both of
      * these tests were doing exactly that. Going through the route makes them
@@ -1143,7 +1143,7 @@ describe("projects API", () => {
      */
     async function setPublicLinks(enabled: boolean): Promise<void> {
       await request(ctx.app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(auth)
         .send({ allowPublicLinks: enabled })
         .expect(200)
@@ -1182,8 +1182,8 @@ describe("projects API", () => {
   })
 
   describe("DELETE /projects/:id (Task 11)", () => {
-    it("closes each deployment's loopback listener on delete, whatever the asset delete does (codex round 23)", async () => {
-      // A pinned listener serves by deployment id with no project lookup, so
+    it("closes each build's loopback listener on delete, whatever the asset delete does (codex round 23)", async () => {
+      // A pinned listener serves by build id with no project lookup, so
       // one left open kept a deleted prototype reachable to anyone who knew
       // the port.
       const closed: string[] = []
@@ -1193,10 +1193,10 @@ describe("projects API", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: async (id) => {
+        closeForBuild: async (id) => {
           closed.push(id)
         },
-        rotateForDeployment: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: () => Promise.resolve(),
         hasOrigin: () => true,
@@ -1206,8 +1206,8 @@ describe("projects API", () => {
       }
       const ctx = setup({ prototypeListeners: listeners })
       const project = await ctx.deps.storage.createProject({ slug: "acme", name: "Acme" })
-      const a = await ctx.deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
-      const b = await ctx.deps.storage.createDeployment({ projectId: project.id, status: "deployed" })
+      const a = await ctx.deps.storage.createBuild({ projectId: project.id, status: "deployed" })
+      const b = await ctx.deps.storage.createBuild({ projectId: project.id, status: "deployed" })
 
       await request(ctx.app).delete(`/api/v1/projects/${project.id}`).set(auth).expect(204)
 
@@ -1222,8 +1222,8 @@ describe("projects API", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: async (id) => {
           rotated.push(id)
         },
@@ -1274,16 +1274,16 @@ describe("projects API", () => {
 
     // Review fix (Important): `storage.deleteProject` only ever cleans DB
     // rows — it has no reach into `deps.assets`, which stores each
-    // deployment's built files in a directory keyed by DEPLOYMENT id.
+    // build's built files in a directory keyed by BUILD id.
     // Nothing else reclaims those directories on a project delete (the only
-    // other caller of `deleteDeployment` is `pruneSupersededDeploymentAssets`,
-    // which fires on a NEW deployment activating, never on a delete), so
-    // without the route doing it itself every deployment directory a
+    // other caller of `deleteBuild` is `pruneSupersededBuildAssets`,
+    // which fires on a NEW build activating, never on a delete), so
+    // without the route doing it itself every build directory a
     // deleted project ever had is orphaned on disk forever. Uses a REAL
     // `DiskAssetStore` against a tmp dir — the same fixture pattern
     // `disk-asset-store.test.ts` uses — because the `NullAssetStore` used by
     // every other test in this file is a no-op and could not catch this.
-    it("cascades: deployment asset directories on disk are reclaimed, not just the DB rows", async () => {
+    it("cascades: build asset directories on disk are reclaimed, not just the DB rows", async () => {
       const storage = new InMemoryStorage()
       const assetsDir = mkdtempSync(join(tmpdir(), "viewer-assets-delete-"))
       const assets = new DiskAssetStore(assetsDir)
@@ -1292,8 +1292,8 @@ describe("projects API", () => {
         // `status: "deployed"` explicitly — the fix-wave-7 building-in-flight
         // guard would otherwise refuse this delete, and that is not what
         // this test is checking.
-        const dep1 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-        const dep2 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await storage.createBuild({ projectId: project.id, status: "deployed" })
+        const dep2 = await storage.createBuild({ projectId: project.id, status: "deployed" })
         await assets.put(dep1.id, "index.html", Buffer.from("<html>1</html>"))
         await assets.put(dep2.id, "index.html", Buffer.from("<html>2</html>"))
         expect(await assets.get(dep1.id, "index.html")).not.toBeNull()
@@ -1306,7 +1306,7 @@ describe("projects API", () => {
 
         expect(await assets.get(dep1.id, "index.html")).toBeNull()
         expect(await assets.get(dep2.id, "index.html")).toBeNull()
-        expect(await storage.listDeployments(project.id)).toHaveLength(0)
+        expect(await storage.listBuilds(project.id)).toHaveLength(0)
       } finally {
         rmSync(assetsDir, { recursive: true, force: true })
       }
@@ -1314,19 +1314,19 @@ describe("projects API", () => {
 
     /**
      * The same leak one layer down, found in the final review of the
-     * server-prototypes branch. A server deployment keeps its CHECKOUT (with
-     * `node_modules`, hundreds of MB) at `<dataDir>/checkouts/<deployment>`,
+     * server-prototypes branch. A server build keeps its CHECKOUT (with
+     * `node_modules`, hundreds of MB) at `<dataDir>/checkouts/<build>`,
      * and may have a child process still serving it. Neither was touched by
      * a project delete: `pruneSupersededCheckouts` is keyed on a project
      * that no longer exists, so nothing would ever reclaim them.
      */
-    it("cascades: each deployment's checkout is removed and its process forgotten", async () => {
+    it("cascades: each build's checkout is removed and its process forgotten", async () => {
       const storage = new InMemoryStorage()
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-delete-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep1 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
-        const dep2 = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await storage.createBuild({ projectId: project.id, status: "deployed" })
+        const dep2 = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkoutFor = (id: string) => join(dataDir, "checkouts", id)
         for (const id of [dep1.id, dep2.id]) {
           mkdirSync(join(checkoutFor(id), "node_modules"), { recursive: true })
@@ -1373,7 +1373,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-forget-fail-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1426,7 +1426,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-retire-order-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1490,7 +1490,7 @@ describe("projects API", () => {
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-ensure-refused-"))
       try {
         const project = await storage.createProject({ slug: "acme", name: "Acme" })
-        const dep = await storage.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep = await storage.createBuild({ projectId: project.id, status: "deployed" })
         const checkout = join(dataDir, "checkouts", dep.id)
         mkdirSync(join(checkout, "node_modules"), { recursive: true })
         writeFileSync(join(checkout, "package.json"), "{}")
@@ -1502,11 +1502,11 @@ describe("projects API", () => {
             retired = true
           },
           forget: async (_id: string) => {},
-          ensure: async (_deployment: Pick<Deployment, "id" | "serverStart">): Promise<{ port: number }> => {
+          ensure: async (_build: Pick<Build, "id" | "serverStart">): Promise<{ port: number }> => {
             if (retired) {
               throw new PrototypeProcessError(
                 { state: "stopped" },
-                "The checkout for this deployment was removed. Rebuild it.",
+                "The checkout for this build was removed. Rebuild it.",
               )
             }
             return { port: 1234 }
@@ -1534,14 +1534,14 @@ describe("projects API", () => {
         // checkout — the SAME id is refused, simulating a request that
         // landed anywhere from `retire` onward.
         await expect(fakeProcesses.ensure({ id: dep.id, serverStart: ["node", "server.js"] })).rejects.toThrow(
-          "The checkout for this deployment was removed. Rebuild it.",
+          "The checkout for this build was removed. Rebuild it.",
         )
       } finally {
         rmSync(dataDir, { recursive: true, force: true })
       }
     })
 
-    // Wave 2, codex round 2: the route used to reclaim the deployment ASSET
+    // Wave 2, codex round 2: the route used to reclaim the build ASSET
     // directories on disk BEFORE calling `storage.deleteProject`. If that DB
     // call then threw (a lock, an IO error), the project row survived with
     // its built files already gone — a project the operator could still see
@@ -1555,9 +1555,9 @@ describe("projects API", () => {
       try {
         const project = await inner.createProject({ slug: "acme", name: "Acme" })
         // `status: "deployed"` — same reason as the cascade test above: a
-        // `"building"` deployment would trip the fix-wave-7 guard before this
+        // `"building"` build would trip the fix-wave-7 guard before this
         // test ever reaches the DB-failure path it exists to check.
-        const dep1 = await inner.createDeployment({ projectId: project.id, status: "deployed" })
+        const dep1 = await inner.createBuild({ projectId: project.id, status: "deployed" })
         await assets.put(dep1.id, "index.html", Buffer.from("<html>1</html>"))
         expect(await assets.get(dep1.id, "index.html")).not.toBeNull()
 
@@ -1582,14 +1582,14 @@ describe("projects API", () => {
     // unconditionally, so a build finishing its own asset write AFTER the
     // delete had already reclaimed the directory would leave orphaned files
     // pointing at a project that no longer exists. Refusing while any
-    // deployment is still `"building"` closes that.
-    it("refuses to delete while a deployment is still building — 409, nothing deleted", async () => {
+    // build is still `"building"` closes that.
+    it("refuses to delete while a build is still building — 409, nothing deleted", async () => {
       const created = await request(ctx.app)
         .post("/api/v1/projects")
         .set(auth)
         .send({ slug: "acme-building", name: "A" })
         .expect(201)
-      const building = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
+      const building = await ctx.deps.storage.createBuild({ projectId: created.body.id })
 
       const res = await request(ctx.app)
         .delete(`/api/v1/projects/${created.body.id}`)
@@ -1600,15 +1600,15 @@ describe("projects API", () => {
       })
 
       expect(await ctx.deps.storage.getProject(created.body.id)).not.toBeNull()
-      expect(await ctx.deps.storage.getDeployment(building.id)).not.toBeNull()
+      expect(await ctx.deps.storage.getBuild(building.id)).not.toBeNull()
     })
 
     /**
      * Fix wave 10, item 2 — `projects/locks.ts`. Before this, a delete and a
      * build start racing on the SAME project could both observe the project
      * as still existing and both proceed: the delete cascades the project's
-     * DB rows away while the build queue is mid-`createDeployment`,
-     * stranding a deployment (and the asset directory its build eventually
+     * DB rows away while the build queue is mid-`createBuild`,
+     * stranding a build (and the asset directory its build eventually
      * writes) under a project id nothing can look up any more.
      * `withProjectLock` makes the two brief "does the project exist, then
      * commit one write" starts serialize.
@@ -1713,10 +1713,10 @@ describe("projects API", () => {
         let releaseGate: () => void = () => {}
         const gate = new Promise<void>((r) => (releaseGate = r))
         let buildReachedLock = false
-        // `createDeployment` runs ONLY inside the build queue's lock section
+        // `createBuild` runs ONLY inside the build queue's lock section
         // (`build-queue.ts`), never from the delete route — an exclusive
         // hook into "build is now holding the lock".
-        const storage = makeStorageThatPausesOn(inner, "createDeployment", gate, () => {
+        const storage = makeStorageThatPausesOn(inner, "createBuild", gate, () => {
           buildReachedLock = true
         })
 
@@ -1741,7 +1741,7 @@ describe("projects API", () => {
         const app = stable.app
 
         const buildReq = fire(
-          request(app).post(`/api/v1/projects/${project.id}/deployments/build`).set(auth),
+          request(app).post(`/api/v1/projects/${project.id}/builds`).set(auth),
         )
         await waitUntil(() => buildReachedLock)
 
@@ -1762,7 +1762,7 @@ describe("projects API", () => {
           error: "A build is in progress. Wait for it to finish, then delete the project.",
         })
         expect(await inner.getProject(project.id)).not.toBeNull()
-        expect((await inner.listDeployments(project.id)).some((d) => d.status === "building")).toBe(
+        expect((await inner.listBuilds(project.id)).some((d) => d.status === "building")).toBe(
           true,
         )
       })
@@ -1775,11 +1775,11 @@ describe("projects API", () => {
         let releaseGate: () => void = () => {}
         const gate = new Promise<void>((r) => (releaseGate = r))
         let deleteReachedLock = false
-        // `listDeployments` is the FIRST storage call inside the delete
+        // `listBuilds` is the FIRST storage call inside the delete
         // route's lock section, and the delete route is its only caller in
         // this whole race — an exclusive hook into "delete is now holding
         // the lock".
-        const storage = makeStorageThatPausesOn(inner, "listDeployments", gate, () => {
+        const storage = makeStorageThatPausesOn(inner, "listBuilds", gate, () => {
           deleteReachedLock = true
         })
 
@@ -1808,7 +1808,7 @@ describe("projects API", () => {
         // project is (from the build route's own up-front `requireProjectManage`
         // check) still readable — exactly the window this fix has to close.
         const buildReq = fire(
-          request(app).post(`/api/v1/projects/${project.id}/deployments/build`).set(auth),
+          request(app).post(`/api/v1/projects/${project.id}/builds`).set(auth),
         )
         // Give the build request every chance to reach (and finish) its own
         // handler if it were NOT queued behind the lock.
@@ -1821,8 +1821,8 @@ describe("projects API", () => {
         expect(deleteRes.status).toBe(204)
         expect(await inner.getProject(project.id)).toBeNull()
         // The build's own lock section only ran once the project was
-        // already gone, so it never created a deployment row for it.
-        expect(await inner.listDeployments(project.id)).toEqual([])
+        // already gone, so it never created a build row for it.
+        expect(await inner.listBuilds(project.id)).toEqual([])
         // Refused rather than started — `requireProjectManage` already found
         // the project before the delete committed, so the refusal comes from
         // inside the lock (queue.start()'s own "Project not found"), which
@@ -1843,13 +1843,13 @@ describe("projects API", () => {
         .set(auth)
         .send({ slug: "acme-stale-building", name: "A" })
         .expect(201)
-      const stale = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
+      const stale = await ctx.deps.storage.createBuild({ projectId: created.body.id })
 
       // Still blocked before reconciliation — same guard as above.
       await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(409)
 
       expect(await ctx.deps.storage.markInterruptedBuildsFailed()).toBe(1)
-      expect((await ctx.deps.storage.getDeployment(stale.id))?.status).toBe("failed")
+      expect((await ctx.deps.storage.getBuild(stale.id))?.status).toBe("failed")
 
       await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(204)
       expect(await ctx.deps.storage.getProject(created.body.id)).toBeNull()
@@ -1863,8 +1863,8 @@ describe("projects API", () => {
           .set(auth)
           .send({ slug: `acme-${status}`, name: "A" })
           .expect(201)
-        const deployment = await ctx.deps.storage.createDeployment({ projectId: created.body.id })
-        await ctx.deps.storage.updateDeployment(deployment.id, { status })
+        const build = await ctx.deps.storage.createBuild({ projectId: created.body.id })
+        await ctx.deps.storage.updateBuild(build.id, { status })
 
         await request(ctx.app).delete(`/api/v1/projects/${created.body.id}`).set(auth).expect(204)
         expect(await ctx.deps.storage.getProject(created.body.id)).toBeNull()

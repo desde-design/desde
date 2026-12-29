@@ -39,7 +39,7 @@ import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/ty
  * `wizard-build-form-blank-guard` (the audit found no supported interaction
  * that reaches it — `buildFields` is always set before that stage renders).
  *
- * `useCurrentUser` (`/api/v1/me`) is fetched by the panel itself, independent
+ * `useCurrentUser` (`/api/v1/auth/me`) is fetched by the panel itself, independent
  * of the project fetch — so every state below sets it explicitly rather than
  * relying on which branch happens to run first.
  */
@@ -54,7 +54,7 @@ const REPO_DIALOG_TITLE = "Repository settings"
  * host actually shows each state.
  */
 const ADD_DIALOG_TITLE = "Add project"
-const REPOS_PATH = `/api/v1/github/installations/${SAMPLE_INSTALLATIONS_RESPONSE.installations[0].id}/repos`
+const REPOS_PATH = `/api/v1/settings/github/installations/${SAMPLE_INSTALLATIONS_RESPONSE.installations[0].id}/repos`
 /**
  * The branch picker's endpoint, for the repo the build form lands on.
  *
@@ -71,11 +71,10 @@ const BRANCHES_OK = ok({ configured: true, branches: ["main", "feat/new-nav", "r
 /**
  * A small wrapper rather than an inline route entry at every call site, kept
  * for the shape (every state that touches `repoConfig` builds its route
- * table the same way) — not, any more, because the panel needs a second
- * endpoint alongside it. Task 12 dropped `ProjectRepoPanel`'s own `/members`
- * fetch entirely (authority is the caller's role now, not a membership row —
- * see `READ_ONLY_USER`'s doc comment), so this used to also mock
- * `/api/v1/projects/:id/members` and no longer does.
+ * table the same way). The panel needs no
+ * second endpoint: authority is the caller's role, not a membership row (see
+ * `READ_ONLY_USER`'s doc comment), so nothing here mocks
+ * `/api/v1/projects/:id/access/users`.
  */
 function projectRoutes(repoConfig: unknown) {
   return {
@@ -84,8 +83,8 @@ function projectRoutes(repoConfig: unknown) {
 }
 
 /**
- * Signed in with the `viewer` instance role (viewer-membership Task 12:
- * authority is role-based now, not project membership — see
+ * Signed in with the `viewer` instance role (authority is role-based, not
+ * project membership; see
  * `derivePanelAccess`'s `canManage` param in `project-repo-utils.ts`). An
  * `editor` or `admin` account gets the mutating controls regardless of
  * whether they're on this project's access list at all, so the read-only
@@ -104,7 +103,7 @@ const READ_ONLY_USER = {
 
 const INSTALLATIONS_NOT_CONFIGURED = ok({ configured: false, installations: [] })
 /**
- * What `GET /api/v1/setup/github/manifest` answers the Admin whose wizard
+ * What `GET /api/v1/settings/github/manifest` answers the Admin whose wizard
  * renders the setup card inline. Every not-configured state where an Admin is
  * signed in must mock this route: the baseline fallback (`json({})`) would
  * hand the card a `state`/`manifest` of `undefined` and the form would build
@@ -114,7 +113,7 @@ const SAMPLE_MANIFEST_RESPONSE = ok({
   manifest: {
     name: "Desde Viewer (viewer.example.dev)",
     url: "https://viewer.example.dev",
-    redirect_url: "https://viewer.example.dev/api/v1/setup/github/callback",
+    redirect_url: "https://viewer.example.dev/api/v1/settings/github/callback",
     setup_url: "https://viewer.example.dev",
     public: false,
   },
@@ -131,9 +130,9 @@ const INSTALLATIONS_POPULATED = ok(SAMPLE_INSTALLATIONS_RESPONSE)
 /** Everything a fresh (no existing repoConfig) manager wizard needs to reach the
  * installation picker, and past it into the repo picker once clicked. */
 const FRESH_WIZARD_ROUTES = {
-  "/api/v1/me": ok(ME_SIGNED_IN),
+  "/api/v1/auth/me": ok(ME_SIGNED_IN),
   ...projectRoutes(null),
-  "/api/v1/github/installations": INSTALLATIONS_POPULATED,
+  "/api/v1/settings/github/installations": INSTALLATIONS_POPULATED,
   [REPOS_PATH]: ok({ configured: true, repos: SAMPLE_REPOS }),
   [BRANCHES_PATH]: BRANCHES_OK,
 }
@@ -278,9 +277,9 @@ function WizardUploadTabFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       ctx={ctx}
       title={ADD_DIALOG_TITLE}
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
         ...projectRoutes(null),
-        "/api/v1/github/installations": INSTALLATIONS_POPULATED,
+        "/api/v1/settings/github/installations": INSTALLATIONS_POPULATED,
       }}
     />
   )
@@ -308,10 +307,10 @@ function WizardGithubSetupFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       ctx={ctx}
       title={ADD_DIALOG_TITLE}
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
         ...projectRoutes(null),
-        "/api/v1/github/installations": INSTALLATIONS_NOT_CONFIGURED,
-        "/api/v1/setup/github/manifest": SAMPLE_MANIFEST_RESPONSE,
+        "/api/v1/settings/github/installations": INSTALLATIONS_NOT_CONFIGURED,
+        "/api/v1/settings/github/manifest": SAMPLE_MANIFEST_RESPONSE,
       }}
     />
   )
@@ -332,9 +331,9 @@ function WizardLoadingReposFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       ctx={ctx}
       title={ADD_DIALOG_TITLE}
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
         ...projectRoutes(null),
-        "/api/v1/github/installations": INSTALLATIONS_POPULATED,
+        "/api/v1/settings/github/installations": INSTALLATIONS_POPULATED,
         [REPOS_PATH]: PENDING,
       }}
     />
@@ -356,9 +355,9 @@ function WizardNoReposFixture({ ctx }: { ctx: SurfaceRenderContext }) {
       ctx={ctx}
       title={ADD_DIALOG_TITLE}
       routes={{
-        "/api/v1/me": ok(ME_SIGNED_IN),
+        "/api/v1/auth/me": ok(ME_SIGNED_IN),
         ...projectRoutes(null),
-        "/api/v1/github/installations": INSTALLATIONS_POPULATED,
+        "/api/v1/settings/github/installations": INSTALLATIONS_POPULATED,
         [REPOS_PATH]: ok({ configured: true, repos: [] }),
       }}
     />
@@ -498,7 +497,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": PENDING,
+            "/api/v1/auth/me": PENDING,
             ...Object.fromEntries(Object.entries(projectRoutes(null)).map(([path]) => [path, PENDING])),
           }}
         />
@@ -510,7 +509,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => (
         <BaseDialog
           ctx={ctx}
-          routes={{ "/api/v1/me": ok(ME_SIGNED_IN), [`/api/v1/projects/${PID}`]: NETWORK_ERROR }}
+          routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), [`/api/v1/projects/${PID}`]: NETWORK_ERROR }}
         />
       ),
     },
@@ -523,22 +522,22 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       id: "project-repo-panel/signed-out",
       label: "Signed out",
       render: (ctx) => (
-        <BaseDialog ctx={ctx} routes={{ "/api/v1/me": ok(ME_SIGNED_OUT), ...projectRoutes(null) }} />
+        <BaseDialog ctx={ctx} routes={{ "/api/v1/auth/me": ok(ME_SIGNED_OUT), ...projectRoutes(null) }} />
       ),
     },
     {
-      // viewer-membership Fix wave 4 (codex round-4): the signed-out CTA
-      // used to key off `authEnabled` (GitHub-only), so a deployment with no
+      // The signed-out CTA
+      // used to key off `authEnabled` (GitHub-only), so a server with no
       // GitHub App but email sign-in configured showed the "not configured"
       // copy here instead of a working "Sign in" link. `authEnabled: false`
-      // + `emailSignInEnabled: true` is exactly that deployment shape.
+      // + `emailSignInEnabled: true` is exactly that server shape.
       id: "project-repo-panel/signed-out-email-only",
       label: "Signed out — email sign-in only, no GitHub App (CTA still offered)",
       render: (ctx) => (
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
+            "/api/v1/auth/me": ok({ user: null, authEnabled: false, signInUrl: null, emailSignInEnabled: true }),
             ...projectRoutes(null),
           }}
         />
@@ -550,7 +549,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => (
         <BaseDialog
           ctx={ctx}
-          routes={{ "/api/v1/me": ok({ user: READ_ONLY_USER, authEnabled: true }), ...projectRoutes(null) }}
+          routes={{ "/api/v1/auth/me": ok({ user: READ_ONLY_USER, authEnabled: true }), ...projectRoutes(null) }}
         />
       ),
     },
@@ -561,7 +560,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok({ user: READ_ONLY_USER, authEnabled: true }),
+            "/api/v1/auth/me": ok({ user: READ_ONLY_USER, authEnabled: true }),
             ...projectRoutes(SAMPLE_REPO_CONFIG),
           }}
         />
@@ -582,10 +581,10 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(SAMPLE_REPO_CONFIG),
             [BRANCHES_PATH]: BRANCHES_OK,
-            "/api/v1/github/installations": INSTALLATIONS_CONFIGURED_EMPTY,
+            "/api/v1/settings/github/installations": INSTALLATIONS_CONFIGURED_EMPTY,
           }}
         />
       ),
@@ -597,16 +596,16 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(SAMPLE_REPO_CONFIG),
             [BRANCHES_PATH]: BRANCHES_OK,
-            "/api/v1/github/installations": INSTALLATIONS_NOT_CONFIGURED,
+            "/api/v1/settings/github/installations": INSTALLATIONS_NOT_CONFIGURED,
           }}
         />
       ),
     },
     {
-      // viewer-membership Fix wave 4 (codex round-4): a member signed in via
+      // A member signed in via
       // invite/magic link on this SMTP-only instance manages their connected
       // repo exactly like a GitHub-signed-in caller — `derivePanelAccess`
       // never looked at `authEnabled` to begin with, so this state is a
@@ -618,9 +617,9 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN_EMAIL_ONLY),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN_EMAIL_ONLY),
             ...projectRoutes(SAMPLE_REPO_CONFIG),
-            "/api/v1/github/installations": INSTALLATIONS_NOT_CONFIGURED,
+            "/api/v1/settings/github/installations": INSTALLATIONS_NOT_CONFIGURED,
           }}
         />
       ),
@@ -638,10 +637,10 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(SAMPLE_REPO_CONFIG),
             [BRANCHES_PATH]: BRANCHES_OK,
-            "/api/v1/github/installations": NETWORK_ERROR,
+            "/api/v1/settings/github/installations": NETWORK_ERROR,
           }}
         />
       ),
@@ -655,7 +654,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       // The old "no App means no way in" gap is closed (2026-08-29): the
       // Add-project dialog wraps this panel in a GitHub-repo/Upload tab
       // pair (`AddPrototypeSource`, rendered by `BaseDialog` for every
-      // add-flow state here), so a deployment with no GitHub App can still
+      // add-flow state here), so a server with no GitHub App can still
       // take a project through the Upload tab.
       id: "project-repo-panel/wizard-not-configured",
       label: "Wizard: GitHub not set up — empty state, Admin offered the setup step",
@@ -665,10 +664,10 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(null),
-            "/api/v1/github/installations": INSTALLATIONS_NOT_CONFIGURED,
-            "/api/v1/setup/github/manifest": SAMPLE_MANIFEST_RESPONSE,
+            "/api/v1/settings/github/installations": INSTALLATIONS_NOT_CONFIGURED,
+            "/api/v1/settings/github/manifest": SAMPLE_MANIFEST_RESPONSE,
           }}
         />
       ),
@@ -680,7 +679,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => <WizardUploadTabFixture ctx={ctx} />,
     },
     {
-      // The step behind that empty state's button: the deployment-wide App
+      // The step behind that empty state's button: the server-wide App
       // setup as its OWN dialog view — its own title, no tabs (Mo,
       // 2026-08-29: another step in the flow).
       id: "project-repo-panel/wizard-not-configured-setup",
@@ -689,7 +688,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => <WizardGithubSetupFixture ctx={ctx} />,
     },
     {
-      // The same deployment state seen by someone who cannot fix it: the
+      // The same server state seen by someone who cannot fix it: the
       // wizard says who can (an Admin, from Settings) instead of offering a
       // flow the server would refuse.
       id: "project-repo-panel/wizard-not-configured-non-admin",
@@ -700,9 +699,9 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN_EMAIL_ONLY),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN_EMAIL_ONLY),
             ...projectRoutes(null),
-            "/api/v1/github/installations": INSTALLATIONS_NOT_CONFIGURED,
+            "/api/v1/settings/github/installations": INSTALLATIONS_NOT_CONFIGURED,
           }}
         />
       ),
@@ -714,7 +713,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
-          routes={{ "/api/v1/me": ok(ME_SIGNED_IN), ...projectRoutes(null), "/api/v1/github/installations": PENDING }}
+          routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), ...projectRoutes(null), "/api/v1/settings/github/installations": PENDING }}
         />
       ),
     },
@@ -726,9 +725,9 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(null),
-            "/api/v1/github/installations": NETWORK_ERROR,
+            "/api/v1/settings/github/installations": NETWORK_ERROR,
           }}
         />
       ),
@@ -740,7 +739,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
         <BaseDialog
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
-          routes={{ "/api/v1/me": ok(ME_SIGNED_IN), ...projectRoutes(null), "/api/v1/github/installations": INSTALLATIONS_STALE }}
+          routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), ...projectRoutes(null), "/api/v1/settings/github/installations": INSTALLATIONS_STALE }}
         />
       ),
     },
@@ -755,9 +754,9 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(null),
-            "/api/v1/github/installations": INSTALLATIONS_CONFIGURED_EMPTY,
+            "/api/v1/settings/github/installations": INSTALLATIONS_CONFIGURED_EMPTY,
           }}
         />
       ),
@@ -770,9 +769,9 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
           ctx={ctx}
           title={ADD_DIALOG_TITLE}
           routes={{
-            "/api/v1/me": ok(ME_SIGNED_IN),
+            "/api/v1/auth/me": ok(ME_SIGNED_IN),
             ...projectRoutes(null),
-            "/api/v1/github/installations": INSTALLATIONS_POPULATED,
+            "/api/v1/settings/github/installations": INSTALLATIONS_POPULATED,
           }}
         />
       ),

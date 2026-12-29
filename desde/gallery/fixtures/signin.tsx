@@ -7,10 +7,10 @@ import { clickLikeUser, runDrivenInteraction, setNativeValue, waitForElement } f
 import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
- * `/signin` — viewer-membership Task 15.
+ * `/signin`.
  *
  * `SignInPage` takes no props; every state below comes from mocking
- * `GET /api/v1/me`, the one call `useCurrentUser()` makes on mount (same
+ * `GET /api/v1/auth/me`, the one call `useCurrentUser()` makes on mount (same
  * technique `account-menu.tsx`'s fixture uses, and for the same reason: the
  * page itself has no server-rendered snapshot, so nothing else can vary it).
  *
@@ -47,7 +47,7 @@ function SubmittedFixture() {
   return (
     <Scenario
       routes={{
-        "/api/v1/me": ok(ME_BOTH_SIGN_IN_METHODS),
+        "/api/v1/auth/me": ok(ME_BOTH_SIGN_IN_METHODS),
         // `ok({ok:true})` — the server's actual 202 body — but this form
         // decides "sent" purely off the status code, never off what's in it
         // (see `SignInPage`'s doc comment on the oracle discipline it
@@ -70,7 +70,7 @@ export const SIGNIN_SURFACE: SurfaceEntry = {
       id: "signin/github-only",
       label: "GitHub only",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_OUT) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_OUT) }}>
           <SignInPage />
         </Scenario>
       ),
@@ -79,7 +79,7 @@ export const SIGNIN_SURFACE: SurfaceEntry = {
       id: "signin/email-only",
       label: "Email only",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_EMAIL_ONLY) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_EMAIL_ONLY) }}>
           <SignInPage />
         </Scenario>
       ),
@@ -88,7 +88,7 @@ export const SIGNIN_SURFACE: SurfaceEntry = {
       id: "signin/both",
       label: "GitHub and email",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_BOTH_SIGN_IN_METHODS) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_BOTH_SIGN_IN_METHODS) }}>
           <SignInPage />
         </Scenario>
       ),
@@ -97,7 +97,7 @@ export const SIGNIN_SURFACE: SurfaceEntry = {
       id: "signin/neither",
       label: "Neither configured — local-operator sentence",
       render: () => (
-        <Scenario routes={{ "/api/v1/me": ok(ME_AUTH_DISABLED) }}>
+        <Scenario routes={{ "/api/v1/auth/me": ok(ME_AUTH_DISABLED) }}>
           <SignInPage />
         </Scenario>
       ),

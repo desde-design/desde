@@ -223,13 +223,13 @@ function resolveWriteAuthor(
  * a caller who isn't a member/owner/admin of the project — same rule as
  * `MemberView.email` and `ParticipantView.email`.
  *
- * Why (security audit S3): `resolveWriteAuthor` stamps a SIGNED-IN user's
+ * Why: `resolveWriteAuthor` stamps a SIGNED-IN user's
  * server-derived, GitHub-verified address onto every comment they write, and
  * both storage impls additionally accumulate a `participantEmails` array
  * across a thread's author and every replier. The comments read path is
  * gated only on project READABILITY, which on a `public-link` project — or
  * any zero-member legacy one — means anyone with the URL. So the redaction
- * applied to `GET /participants` is undone the moment `GET /comments`
+ * applied to `GET …/access/participants` is undone the moment `GET /comments`
  * answers, unless the same rule is applied here.
  *
  * Applied uniformly to reads AND writes. The create/reply/patch responses
@@ -292,7 +292,7 @@ function toCommentView(comment: Comment, includeEmails: boolean): CommentView {
  *
  * This is the enforcement boundary for "the `mentions` array is opaque
  * participant ids, never emails." The client-side picker
- * (`desde/app/project/[slug]/review-shell.tsx`) only ever inserts real
+ * (`desde/app/projects/[slug]/review-shell.tsx`) only ever inserts real
  * participant ids, but both textareas are freely editable — a hand-typed or
  * pasted `@[Bob](bob@example.com)` would otherwise submit `mentions:
  * ["bob@example.com"]` verbatim. `validateMentions` above is only a shape
@@ -334,16 +334,15 @@ async function resolveMentionIds(
     // An identified caller only: `buildMentionDirectory` never hands the
     // instance roster to an anonymous reviewer, so an anonymous `user:` id can
     // only have been guessed or scraped, and honouring it would put the
-    // operator's From: on mail to a member with no connection to this project
-    // (security audit B5).
+    // operator's From: on mail to a member with no connection to this project.
     if (!userId || !(ctx.user || ctx.isAdmin)) continue
     policy ??= await loadProjectReadPolicy(storage)
     const member = await isMentionableMember(storage, userId, project, policy)
     if (!member) continue
     // Materialize on first mention. The identity is server-derived, so this
     // is the VERIFIED write path: overwriting a stored display name with the
-    // account's own is correct here, and K07 (an unverified author renaming
-    // somebody) cannot apply.
+    // account's own is correct here, and there is no risk of an unverified
+    // author renaming somebody.
     const participant = await storage.upsertParticipant(project.id, {
       email: member.email,
       displayName: member.displayName.slice(0, MAX_NAME_CHARS),
@@ -367,8 +366,8 @@ async function resolveMentionIds(
  * attached to — same posture as `upsertAuthorParticipant`.
  *
  * Not called from the PATCH edit route (v1): editing a comment to add a new
- * mention does not trigger a notification. Acceptable v1 scope per the
- * phase-2b-2 task brief — see comments/routes.ts PATCH handler.
+ * mention does not trigger a notification. Acceptable v1 scope — see
+ * comments/routes.ts PATCH handler.
  */
 async function enqueueMentionNotifications(
   storage: StorageAdapter,
@@ -387,7 +386,7 @@ async function enqueueMentionNotifications(
       : undefined
     const recipientIds = mentionIds.filter((id) => id !== authorParticipantId)
     if (recipientIds.length === 0) return
-    // The hourly ceiling (security audit B5). Charged BEFORE enqueueing and
+    // The hourly ceiling. Charged BEFORE enqueueing and
     // all-or-nothing for this batch: a partial send would still put the
     // operator's From: on attacker-authored mail, just less of it. Dropping
     // the notification never fails the comment write — the comment is still
@@ -412,7 +411,7 @@ async function enqueueMentionNotifications(
  * The rule is narrow on purpose. `authorize.ts` documents anonymous post /
  * edit / delete as deliberate — anonymous review links are the product — and
  * an anonymous caller could always forge a `displayName` at CREATE time
- * anyway. What was genuinely new (security audit S20) is that PATCH and
+ * anyway. What was genuinely new is that PATCH and
  * DELETE checked only that the comment belonged to this project, never that
  * the caller had anything to do with its AUTHOR, so an anonymous request
  * could attach arbitrary words to an already-VERIFIED GitHub identity —
@@ -450,7 +449,7 @@ async function mayMutateCommentContent(
 // No `requireAdmin` on any route in this file — commenting is self-declared
 // identity, not an authenticated action, so it isn't admin-gated. Every
 // route (including the SSE stream and the write paths) IS gated on project
-// visibility via `canReadProject` (Phase 3b-1 Task 3, see
+// visibility via `canReadProject` (see
 // ../auth/authorize.ts): a non-member can't read or write comments on a
 // `members` project that already has members. Payloads are still strictly
 // validated and size-capped below.
@@ -596,7 +595,7 @@ export function createCommentsHandlers(deps: AppDeps & { changeBus: CommentChang
     // BEFORE the existence branch: with the order reversed, `Authorization:
     // Bearer garbage` got a 404 for an unknown project id and a 401 for a
     // real one — a working existence oracle over exactly the `members`
-    // projects Phase 3b-1 made indistinguishable from nonexistent. A 401 is
+    // projects that are meant to be indistinguishable from nonexistent. A 401 is
     // a statement about the CREDENTIAL, so it must never be sequenced after
     // a statement about the RESOURCE. `requireProjectRead` already gets this
     // right; this matches it.

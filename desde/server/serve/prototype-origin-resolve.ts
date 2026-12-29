@@ -74,15 +74,15 @@ export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"] as const
 
 /**
  * The header the shell states its OWN origin in when it calls
- * `GET /api/v1/projects/:id/prototype-origin`.
+ * `GET /api/v1/projects/:id/latest`.
  *
  * It exists because that call is made over an internal HTTP hop to
  * `http://127.0.0.1:<config.port>`, whose `Host` is the loopback address of
  * this process rather than the spelling the reviewer typed. Pairing off that
  * Host would put the prototype on `[::1]` for a reviewer on `localhost` — or,
  * worse, hand back the shell's OWN origin for a reviewer on `127.0.0.1`. See
- * `branches/prototype-origin-routes.ts` for the closed set of values the
- * route will believe, and `app/project/[slug]/page.tsx` for the sender.
+ * `branches/open.ts` for the closed set of values the
+ * route will believe, and `app/projects/[slug]/page.tsx` for the sender.
  *
  * Declared HERE rather than in the route module because both ends need it and
  * one of them is a page that must not pull Express, storage and the auth stack
@@ -115,7 +115,7 @@ export type PrototypeLoopbackHost = "127.0.0.1" | "[::1]" | "localhost"
  * NUMERIC pairs (changed 2026-08-22, task 4b). `"localhost"` pairs with
  * `"127.0.0.1"` — a shell reached by name is safely paired with a concrete
  * address. The two numeric addresses pair with EACH OTHER rather than both
- * back through `"localhost"`: a per-deployment loopback listener
+ * back through `"localhost"`: a per-build loopback listener
  * (`loopback-listeners.ts`) has to BIND an address, and `"localhost"` is a
  * NAME a browser is free to resolve to either `127.0.0.1` or `::1`. A
  * listener bound to one of those addresses could be unreachable through the
@@ -139,7 +139,7 @@ export type PrototypeLoopbackHost = "127.0.0.1" | "[::1]" | "localhost"
  *
  * This is keyed on `bindAllInterfaces` and NOT on whether a port range is
  * merely configured: an operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a
- * laptop that is not a container, and there the listener binds the loopback
+ * local computer that is not a container, and there the listener binds the loopback
  * address it was asked for, not the wildcard — `[::1]` answers fine, so
  * there is nothing to avoid.
  *
@@ -264,9 +264,9 @@ export function prototypeAnonymouslyReadable(
 }
 
 /**
- * How a deployment is served: a folder of files, or a process the Viewer
+ * How a build is served: a folder of files, or a process the Viewer
  * runs and proxies to. Duplicated from `storage/types.ts`'s
- * `DeploymentServe` rather than imported — same no-imports reason as every
+ * `BuildServe` rather than imported — same no-imports reason as every
  * other type in this file. The two stay assignment-compatible because
  * TypeScript compares them structurally; there is nothing to keep in sync
  * beyond the two literal members.
@@ -287,20 +287,20 @@ export type PrototypeServeMode = "static" | "server"
 export type PrototypeProcessStatus = ProcessStatus
 
 /**
- * The body of `GET /api/v1/projects/:id/prototype-origin` — where the shell
+ * The body of `GET /api/v1/projects/:id/latest` — where the shell
  * should point a browser at this prototype right now.
  *
  * Declared in this module because it is the one place both ends can reach:
- * the route builds it (`branches/prototype-origin-routes.ts`) and the
+ * the route builds it (`branches/open.ts`) and the
  * review page consumes it from a `"use client"` module, and this file has
  * no imports to drag into a browser bundle.
  *
  * `origin` is `null` whenever there is no isolated origin to offer, and the
  * three reasons are distinguishable by `mode` plus `reason`:
  *
- * - `mode: "fallback"` — the deployment has no configured way to give a
+ * - `mode: "fallback"` — the server has no configured way to give a
  *   prototype an origin of its own. Shell and prototype share one.
- * - `mode: "loopback"`, `reason: "no-deployment"` — loopback isolation IS
+ * - `mode: "loopback"`, `reason: "no-build"` — loopback isolation IS
  *   available, but this project has nothing built to serve.
  *
  * `capabilityRequired` says whether the caller must additionally mint a
@@ -310,10 +310,10 @@ export type PrototypeProcessStatus = ProcessStatus
  * only opens one for a project the caller may already read.
  *
  * `serve` and `process` (server-prototypes work, 2026-09-10) say whether
- * this project's active deployment is a folder of files or a process, and
+ * this project's active build is a folder of files or a process, and
  * what that process is doing right now. They are present in EVERY mode's
  * body, including `fallback` and `prototype-origin` — modes that cannot
- * proxy a server deployment at all — because the review page needs to know
+ * proxy a server build at all — because the review page needs to know
  * `serve: "server"` there too, to show a "this prototype needs an origin of
  * its own" panel instead of a blank frame. `process` is present only when
  * `serve === "server"`.
@@ -330,10 +330,10 @@ export type PrototypeProcessStatus = ProcessStatus
  * whether the PORT answers at all, which the serve router decides before it
  * would ever start a server prototype's process.
  *
- * `deploymentId` names which deployment the body was computed against, on
- * every mode — see `PrototypeDeployment` below.
+ * `buildId` names which build the body was computed against, on
+ * every mode — see `PrototypeBuild` below.
  */
-export type PrototypeOriginResponse = PrototypeDeployment &
+export type PrototypeOriginResponse = PrototypeBuild &
   (
     | {
         mode: "loopback"
@@ -348,7 +348,7 @@ export type PrototypeOriginResponse = PrototypeDeployment &
         mode: "loopback"
         origin: null
         capabilityRequired: false
-        reason: "no-deployment"
+        reason: "no-build"
         serve: "static"
         range: { from: number; to: number } | null
         bridgeAssetPath: string
@@ -370,7 +370,7 @@ export type PrototypeOriginResponse = PrototypeDeployment &
     | {
         mode: "fallback"
         origin: null
-        /** From the project's access, like every other mode (codex round 37); it used to be pinned `true`. */
+        /** From the project's access, like every other mode; it used to be pinned `true`. */
         capabilityRequired: boolean
         serve: PrototypeServeMode
         process?: PrototypeProcessStatus
@@ -378,22 +378,22 @@ export type PrototypeOriginResponse = PrototypeDeployment &
   )
 
 /**
- * The active deployment this answer describes, carried by every shape above.
+ * The active build this answer describes, carried by every shape above.
  *
- * The review page holds it to notice a deployment it has not been rendered
+ * The review page holds it to notice a build it has not been rendered
  * for. Nothing else in the body can stand in: a static rebuild has no process
  * to change generation, two server builds can both be at generation 1, and in
- * subdomain mode the origin is the same string for every deployment of a
+ * subdomain mode the origin is the same string for every build of a
  * project. On a private prototype the difference is load-bearing rather than
  * cosmetic, because the capability in the iframe's URL was minted for one
- * deployment id.
+ * build id.
  *
  * OMITTED, never `null`, when the project has nothing built. A body that
- * names no deployment then parses to exactly the object it did before this
+ * names no build then parses to exactly the object it did before this
  * field existed, which is what keeps an older server's answer readable.
  */
-interface PrototypeDeployment {
-  deploymentId?: string
+interface PrototypeBuild {
+  buildId?: string
 }
 
 /**
@@ -408,7 +408,7 @@ interface PrototypeDeployment {
  * `requestHost` names a PROTOTYPE, not the shell (a `{slug}.{serveDomain}`
  * host, or a loopback listener's host:port). This module stays import-free,
  * so it cannot call `slugFromHost` itself to work that out — the caller
- * already has whatever registry answers that question. See "Task 4b" below
+ * already has whatever registry answers that question. See "the request Host is trusted" below
  * for why this input exists.
  *
  * Mode precedence: a configured `serveDomain` always wins, even on a
@@ -416,28 +416,28 @@ interface PrototypeDeployment {
  * of the three loopback spellings AND `publicUrl`'s scheme is `http:` — see
  * the mixed-content note at the mode computation below. Otherwise, fallback.
  *
- * ## Task 4b: the request Host is trusted in exactly ONE case
+ * ## The request Host is trusted in exactly ONE case
  *
- * Before this task, ANY allowed Host was trusted for `shellOrigin`, and the
- * mode was decided from whatever that Host turned out to be. That broke on
+ * Trusting ANY allowed Host for `shellOrigin`, and deciding the mode from
+ * whatever that Host turned out to be, would break on
  * a DEPLOYED instance (a public `publicUrl`) whenever it was reached on its
  * own loopback address — which happens on every request, because the
  * review page's internal `GET /api/v1/projects` fetch always targets
  * `http://127.0.0.1:<config.port>` (see `host-allowlist.ts`'s "the
  * process's own loopback address" section, and
- * `app/project/[slug]/page.tsx`'s `internalApiBaseUrl`). Trusting that
+ * `app/projects/[slug]/page.tsx`'s `internalApiBaseUrl`). Trusting that
  * request's Host would flip mode to "loopback" and set `shellOrigin` to
  * `127.0.0.1:<port>` — but a deployed instance reached on its own loopback
  * address is still the deployed shell. It must not flip into loopback mode
  * (which implies opening a loopback prototype listener), and its
  * bridge/CSP origins must stay the public ones.
  *
- * So the request Host is now used for `shellOrigin` ONLY when THREE things
+ * So the request Host is used for `shellOrigin` ONLY when THREE things
  * are all true: the allowlist admitted it (`hostAllowed`), it does not name
  * a prototype (`!hostIsPrototype` — the second half of the same defect, on
  * a loopback `publicUrl` with a serve domain configured for local dev), AND
  * `publicUrl`'s own hostname is already a loopback spelling (the
- * zero-config laptop case this whole per-request lookup exists for in the
+ * zero-config local computer case this whole per-request lookup exists for in the
  * first place — see the module header's "Why `shellOrigin` is computed per
  * request, not once at boot"). Whenever any of those three is false,
  * `shellOrigin` is `publicUrl` itself and the mode is decided from
@@ -468,7 +468,7 @@ export function resolveOrigins(input: {
    * This exists for the Docker/remote case: a container reached through a
    * published port (`docker run -p 3100:3100`) with a default loopback
    * `publicUrl` looks, from every other input here, exactly like the
-   * zero-config laptop case that loopback mode is FOR. The difference is
+   * zero-config local computer case that loopback mode is FOR. The difference is
    * invisible to this function — it has no way to know it is inside a
    * container — so the caller has to say so. When `false`, a shell that
    * would otherwise get "loopback" downgrades to "fallback" instead: no
@@ -499,11 +499,11 @@ export function resolveOrigins(input: {
    * an IPv6 prototype origin would refuse the browser's connection.
    * `pairedLoopbackHost` takes the fact and does the rest; see its own doc
    * comment. Optional so the callers that only read `shellOrigin` or `mode`
-   * need no edit — absent reads as `false`, which is the laptop case and the
+   * need no edit — absent reads as `false`, which is the local computer case and the
    * behaviour every one of them had before.
    *
    * Deliberately NOT derived from whether a port range is configured: an
-   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a laptop that is not a
+   * operator can set `VIEWER_LOOPBACK_PORT_RANGE` on a computer that is not a
    * container, and there the listener binds the loopback address it was
    * asked for, so `[::1]` is fine to offer.
    */
@@ -542,7 +542,7 @@ export function resolveOrigins(input: {
   }
 
   // Loopback mode additionally requires an `http:` shell (hard requirement 7,
-  // the mixed-content rule). A per-deployment loopback listener is ALWAYS
+  // the mixed-content rule). A per-build loopback listener is ALWAYS
   // http — it binds a raw ephemeral port with no certificate and no name to
   // put one on — so an `https:` shell framing it is mixed content, which a
   // browser blocks SILENTLY. Reporting "loopback" for an https shell would
@@ -570,7 +570,7 @@ export function resolveOrigins(input: {
   // fallback. `prototypeOrigin` is checked BEFORE the loopback branch, so a
   // single alternate origin is chosen even on a loopback shell — it is an
   // explicit opt-in to isolation, exactly like a serve domain, and unlike
-  // loopback it works for a container or a remote deployment. Its own boot
+  // loopback it works for a container or a remote server. Its own boot
   // refusal (`assertPrototypeOriginConfig`) has already guaranteed it is a
   // different origin from `publicUrl` and shares its scheme, so no per-request
   // check is needed here.

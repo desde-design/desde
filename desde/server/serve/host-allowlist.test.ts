@@ -164,13 +164,13 @@ describe("buildHostAllowlist / isAllowedHost", () => {
   })
 
   /**
-   * Task 4b. `desde/app/project/[slug]/page.tsx` makes an internal fetch to
+   * Task 4b. `desde/app/projects/[slug]/page.tsx` makes an internal fetch to
    * `http://127.0.0.1:<config.port>` (`internalApiBaseUrl`) to read the
    * project list, forwarding the reviewer's cookie. Before this task, that
-   * request was refused with 400 on any deployment whose `publicUrl` was not
+   * request was refused with 400 on any server whose `publicUrl` was not
    * itself loopback, because the allowlist only accepted loopback spellings
    * when `publicUrl` was loopback too — so every review page 404'd on a real
-   * deployment.
+   * server.
    *
    * The fix: always accept the three loopback spellings on `config.port`,
    * regardless of `publicUrl`. This is the address of the PROCESS'S OWN
@@ -198,7 +198,7 @@ describe("buildHostAllowlist / isAllowedHost", () => {
       expect(accepts(PUBLIC_HTTPS, "evil.com:3100")).toBe(false)
     })
 
-    it("applies to a serve-domain deployment too", () => {
+    it("applies to a serve-domain server too", () => {
       expect(accepts(WITH_SERVE_DOMAIN, "127.0.0.1:3100")).toBe(true)
       expect(accepts(WITH_SERVE_DOMAIN, "localhost:3100")).toBe(true)
       expect(accepts(WITH_SERVE_DOMAIN, "[::1]:3100")).toBe(true)
@@ -211,7 +211,7 @@ describe("buildHostAllowlist / isAllowedHost", () => {
    * process is really listening on `config.port`, and a browser that reached
    * this socket at all used that port — so accepting it costs nothing and
    * stops a `VIEWER_PUBLIC_URL=http://localhost` typo bricking the
-   * deployment. It must NOT leak into any other branch.
+   * server. It must NOT leak into any other branch.
    */
   describe("config.port fallback (loopback publicUrl with no explicit port)", () => {
     const IMPLICIT_LOOPBACK: Pick<
@@ -301,7 +301,7 @@ describe("buildHostAllowlist / isAllowedHost", () => {
      * only when `publicUrl` itself carries no explicit port.
      *
      * `prototypeOriginFor` (subdomain.ts) emits a port-less origin even when
-     * `publicUrl` names a port, so on this deployment shape the product emits
+     * `publicUrl` names a port, so on this server shape the product emits
      * an origin this allowlist refuses. That is a defect in
      * `prototypeOriginFor`, carried forward — not a reason for a second,
      * laxer port rule here.
@@ -356,7 +356,7 @@ describe("buildHostAllowlist / isAllowedHost", () => {
   })
 
   /**
-   * The allowlist a per-deployment loopback listener runs on. It replaced an
+   * The allowlist a per-server loopback listener runs on. It replaced an
    * earlier `addRuntimeHost`/`removeRuntimeHost` pair that grew the MAIN
    * allowlist at runtime; that design is gone, because a listener turned out
    * to be a separate `http.Server` with an app of its own, so its Host never
@@ -513,7 +513,7 @@ describe("mounted in createApp", () => {
     async get() {
       return null
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 
   const config: ViewerConfig = {

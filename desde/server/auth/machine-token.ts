@@ -1,5 +1,5 @@
 /**
- * Machine tokens (PATs) — mint + verify (Phase 3b-2).
+ * Machine tokens (PATs) — mint + verify.
  *
  * A machine token authenticates AS its owning user. It is not a parallel
  * authorization system: `verifyMachineToken` below resolves a raw header
@@ -42,9 +42,9 @@ const TOKEN_PATTERN = /^dsv_([0-9a-f]{16})_([A-Za-z0-9_-]{43})$/
 /**
  * Minimum interval between `lastUsedAt` writes for the same token. Without
  * this, every authenticated request is also a write — see `verifyMachineToken`'s
- * fire-and-forget touch below. (Phase 2b-2 shipped an un-caught version of
- * this exact "background write on every request" bug as a Critical; the
- * `.catch()` there — and here — is load-bearing, not decoration.)
+ * fire-and-forget touch below. (An un-caught "background write on every
+ * request" is a serious bug: the `.catch()` there is load-bearing, not
+ * decoration.)
  */
 export const LAST_USED_COARSENING_MS = 5 * 60 * 1000
 

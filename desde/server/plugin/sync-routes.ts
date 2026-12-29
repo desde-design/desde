@@ -3,8 +3,8 @@ import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveSyncUser } from "../auth"
 import { branchHref } from "../branches"
-import { createVersionOrigin } from "../serve"
-import type { Project, User, WorkingVersion, WorkingVersionProblem } from "../shared/storage/types"
+import { createDraftOrigin } from "../serve"
+import type { Project, User, Draft, DraftProblem } from "../shared/storage/types"
 import { liveRef, maySync } from "../drafts"
 
 const PROBLEMS: readonly string[] = ["conflict", "paused", "needs-choice", "refused", "busy", "crashed"]
@@ -15,13 +15,13 @@ function readBranch(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= 250 ? value : null
 }
 
-function readProblem(value: unknown): WorkingVersionProblem | null | undefined {
+function readProblem(value: unknown): DraftProblem | null | undefined {
   if (value === null) return null
   if (typeof value !== "object" || value === undefined) return undefined
   const { state, files, detail } = value as Record<string, unknown>
   if (typeof state !== "string" || !PROBLEMS.includes(state)) return undefined
   return {
-    state: state as WorkingVersionProblem["state"],
+    state: state as DraftProblem["state"],
     files: Array.isArray(files) ? files.filter((f): f is string => typeof f === "string").slice(0, MAX_FILES) : [],
     detail: typeof detail === "string" ? detail.slice(0, 300) : "",
   }
@@ -29,7 +29,7 @@ function readProblem(value: unknown): WorkingVersionProblem | null | undefined {
 
 /** The only API a `sync` token can use. Everything here is about the caller's own work. */
 export function createSyncHandlers(deps: AppDeps) {
-  const { addressOf } = createVersionOrigin(deps)
+  const { addressOf } = createDraftOrigin(deps)
   const syncer = async (req: Request, res: Response): Promise<User | null> => {
     const user = await resolveSyncUser(deps, req)
     if (!user) {
@@ -42,16 +42,16 @@ export function createSyncHandlers(deps: AppDeps) {
     }
     return user
   }
-  const owned = async (req: Request, res: Response): Promise<{ user: User; version: WorkingVersion; project: Project } | null> => {
+  const owned = async (req: Request, res: Response): Promise<{ user: User; version: Draft; project: Project } | null> => {
     const user = await syncer(req, res)
     if (!user) return null
-    const found = await deps.workingVersions.own(user, String(req.params.id))
-    if (!found) res.status(404).json({ error: "Working version not found" })
+    const found = await deps.drafts.own(user, String(req.params.id))
+    if (!found) res.status(404).json({ error: "Draft not found" })
     return found && { user, ...found }
   }
 
   /**
-   * Every project with a repo that the caller can open. The laptop looks for a
+   * Every project with a repo that the caller can open. The local computer looks for a
    * match itself, so the addresses of its other repos never leave it.
    */
   const projects: Handler = async (req, res) => {
@@ -59,7 +59,7 @@ export function createSyncHandlers(deps: AppDeps) {
     if (!user) return
     const projects: { id: string; name: string; owner: string; repo: string }[] = []
     for (const { id } of await deps.storage.listProjects()) {
-      const project = await deps.workingVersions.readableProject(user, id)
+      const project = await deps.drafts.readableProject(user, id)
       if (project?.repoConfig) projects.push({ id, name: project.name, owner: project.repoConfig.owner, repo: project.repoConfig.name })
     }
     res.json({ projects })
@@ -74,12 +74,12 @@ export function createSyncHandlers(deps: AppDeps) {
       res.status(400).json({ error: "projectId and branch are required" })
       return
     }
-    const project = await deps.workingVersions.readableProject(user, projectId)
+    const project = await deps.drafts.readableProject(user, projectId)
     if (!project?.repoConfig) {
       res.status(404).json({ error: "Project not found" })
       return
     }
-    const version = await deps.workingVersions.findOrCreate(user, project, branch)
+    const version = await deps.drafts.findOrCreate(user, project, branch)
     res.status(200).json({ id: version.id, ref: liveRef(user.id, version.id) })
   }
 
@@ -93,7 +93,7 @@ export function createSyncHandlers(deps: AppDeps) {
       return
     }
     res.json({
-      others: await deps.workingVersions.checkedOut(found.user, found.version, found.project, left),
+      others: await deps.drafts.checkedOut(found.user, found.version, found.project, left),
       link: branchHref(found.project.slug, found.version.branch),
       project: found.project.name,
       // Only when asked, because it can open a port.
@@ -109,7 +109,7 @@ export function createSyncHandlers(deps: AppDeps) {
       res.status(400).json({ error: "branch is required" })
       return
     }
-    await deps.workingVersions.rename(found.version.id, branch)
+    await deps.drafts.rename(found.version.id, branch)
     res.status(204).end()
   }
 
@@ -123,7 +123,7 @@ export function createSyncHandlers(deps: AppDeps) {
       res.status(400).json({ error: "clone is required, and problem must be null or describe one" })
       return
     }
-    await deps.workingVersions.report(found.version.id, clone, problem)
+    await deps.drafts.report(found.version.id, clone, problem)
     res.status(204).end()
   }
   return { projects, createDraft, checkout, branch, problem }

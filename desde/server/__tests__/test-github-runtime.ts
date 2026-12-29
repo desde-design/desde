@@ -45,7 +45,7 @@ export interface TestGithubRuntimeArgs {
   config?: ViewerConfig
   storage?: StorageAdapter
   assets?: AssetStore
-  onBuildChange?: (deploymentId: string) => void
+  onBuildChange?: (buildId: string) => void
   onBuilds?: (projectId: string) => void
   overrides?: Parameters<typeof createGithubRuntime>[0]["overrides"]
 }
@@ -55,7 +55,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 /**

@@ -4,7 +4,7 @@ import { MAX_EMAIL_CHARS, isValidEmail, normalizeEmailInput } from "./validate-e
 /**
  * `normalizeEmailInput` (viewer-membership X5) consolidates what used to be
  * three near-identical copies — `POST /auth/magic-link`, `POST
- * /instance/invites` (+ regenerate), and `POST /projects/:id/members` — into
+ * /users/invites` (+ regenerate), and `POST /projects/:id/access/users` — into
  * one function every email-accepting write path now calls. Trims, rejects
  * whitespace/control characters, runs `isValidEmail`'s loose shape check, and
  * lowercases on success.

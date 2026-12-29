@@ -39,7 +39,7 @@ export interface ResolveRequest {
  * whole, which handed an anonymous caller the GitHub App `installationId`,
  * the private repo owner/name, the built branch and the raw install/build
  * command line of a `members` project that answers 404 to that same caller on
- * every other route (security audit S1). A projection also means a field
+ * every other route. A projection also means a field
  * added to `Project` later cannot start round-tripping here by accident —
  * the leak would have to be written on purpose.
  */

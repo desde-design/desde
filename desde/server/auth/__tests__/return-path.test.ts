@@ -3,7 +3,7 @@
  *
  * The attack this exists to stop: `…/auth/github?next=https://evil.example`
  * sends someone through a sign-in they trust and hands them to a page that
- * can imitate this deployment while they hold a fresh session. Every reject
+ * can imitate this server while they hold a fresh session. Every reject
  * case below is a real shape that has been used against `next` parameters,
  * not a hypothetical.
  */
@@ -13,7 +13,7 @@ import { DEFAULT_RETURN_PATH, safeReturnPath } from "../return-path"
 
 describe("safeReturnPath — accepts same-origin paths", () => {
   it("keeps a plain path", () => {
-    expect(safeReturnPath("/project/ai-gateway")).toBe("/project/ai-gateway")
+    expect(safeReturnPath("/projects/ai-gateway")).toBe("/projects/ai-gateway")
   })
 
   it("keeps a path that merely LOOKS like a host — it is same-origin", () => {
@@ -24,7 +24,7 @@ describe("safeReturnPath — accepts same-origin paths", () => {
 
   it("keeps a query string and a hash", () => {
     expect(safeReturnPath("/settings?section=github")).toBe("/settings?section=github")
-    expect(safeReturnPath("/project/x?repo=1#top")).toBe("/project/x?repo=1#top")
+    expect(safeReturnPath("/projects/x?repo=1#top")).toBe("/projects/x?repo=1#top")
   })
 })
 
@@ -72,7 +72,7 @@ describe("safeReturnPath — refuses anything that could leave this origin", () 
       "/..//evil.example",
       "/./../../evil.example",
       "\t//evil.example",
-      "/project/ok",
+      "/projects/ok",
     ]
     for (const probe of probes) {
       const resolved = new URL(safeReturnPath(probe), "https://viewer.test")

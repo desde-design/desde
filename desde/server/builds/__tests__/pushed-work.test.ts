@@ -18,17 +18,17 @@ async function setup({ maxBuilds = 2 } = {}) {
   const runs: Array<{ branch: string | null; commitSha: string | null; finish: (over?: Partial<BuildResult>) => void }> = []
   const queue = createBuildQueue({
     storage,
-    assets: { async put() {}, get: async () => null, async deleteDeployment() {} },
+    assets: { async put() {}, get: async () => null, async deleteBuild() {} },
     checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
     emailConfigured: () => false,
     maxBuilds,
     runner: {
-      run: ({ deployment, commitSha = null, signal }) =>
+      run: ({ build, commitSha = null, signal }) =>
         new Promise((resolve) => {
           const finish = (over: Partial<BuildResult> = {}) =>
             resolve({ ok: true, commitSha, commitMessage: null, fileCount: 1, serve: "static", serverStart: null, ...over })
           signal?.addEventListener("abort", () => finish({ ok: false }))
-          runs.push({ branch: deployment.branch, commitSha, finish })
+          runs.push({ branch: build.branch, commitSha, finish })
         }),
     },
   })
@@ -154,7 +154,7 @@ describe("opening a project", () => {
       runs[n - 1].finish()
     }
     await settle()
-    expect((await storage.listDeployments(id)).map((d) => [d.branch, d.commitSha, d.startedByUserId])).toEqual([
+    expect((await storage.listBuilds(id)).map((d) => [d.branch, d.commitSha, d.startedByUserId])).toEqual([
       ["newer", sha("d"), "u1"], ["same", sha("a"), "u1"], ["busy", sha("0"), "u1"],
     ])
   })
@@ -167,7 +167,7 @@ describe("opening a project", () => {
     await open()
     runs[0].finish()
     await vi.waitFor(() => expect(runs).toHaveLength(2))
-    expect((await storage.listDeployments(id))[0]).toMatchObject({ branch: "main", startedByUserId: "u1" })
+    expect((await storage.listBuilds(id))[0]).toMatchObject({ branch: "main", startedByUserId: "u1" })
   })
 
   it("a push that a restart forgot is found again", async () => {
@@ -223,7 +223,7 @@ describe("a branch that is gone from GitHub", () => {
     delete github.main
     await open()
     expect(await branches()).toEqual(["main"])
-    expect((await storage.getProject(id))?.activeDeploymentId).not.toBeNull()
+    expect((await storage.getProject(id))?.activeBuildId).not.toBeNull()
   })
 
   it("stays when it was pushed while GitHub was being asked", async () => {

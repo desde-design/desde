@@ -27,7 +27,7 @@ async function startServer(projects: object[]) {
     req.on("end", () => {
       seen.push(`${req.method} ${req.url} ${JSON.stringify(req.headers)} ${body}`)
       res.setHeader("content-type", "application/json")
-      if (req.url === "/api/v1/sync/projects") {
+      if (req.url === "/api/v1/plugin/projects") {
         if (req.headers.authorization !== `Bearer ${state.knows}`) return void res.writeHead(401).end(JSON.stringify({ error: "Sign in again" }))
         return void res.end(JSON.stringify({ projects: state.projects }))
       }
@@ -47,7 +47,7 @@ const closers: (() => Promise<unknown>)[] = []
 
 const callBack = (page: URL, state: string, code: string): Promise<Response> =>
   fetch(`http://127.0.0.1:${page.searchParams.get("port")}/connected?${new URLSearchParams({ state, code })}`)
-/** The test plays the browser: it reads the page's address and calls the laptop back, as the page does. */
+/** The test plays the browser: it reads the page's address and calls the local computer back, as the page does. */
 const approve = (address: string): void => {
   const page = new URL(address)
   pages.push(page)
@@ -74,7 +74,7 @@ afterEach(async () => {
   await Promise.all(closers.splice(0).map((close) => close()))
 })
 
-describe("signing a laptop in", () => {
+describe("signing a computer in", () => {
   it("ignores a wrong state, and saves the token and the link after a right one", async () => {
     let wrong: Response | undefined
     let savedTooEarly: unknown
@@ -84,7 +84,7 @@ describe("signing a laptop in", () => {
       open: (address) => {
         const page = new URL(address)
         void (async () => {
-          // Any program on this laptop can call the port. Fetch would tidy this address up.
+          // Any program on this computer can call the port. Fetch would tidy this address up.
           await new Promise((done) => request({ port: page.searchParams.get("port"), path: "//" }, done).end())
           wrong = await callBack(page, "somebody-else", "stolen")
           savedTooEarly = await readRepoLink(repo)
@@ -97,13 +97,13 @@ describe("signing a laptop in", () => {
     expect(savedTooEarly).toBeNull()
     expect(await readRepoLink(repo)).toEqual({ server: desde.url, projectId: "p1" })
     expect(await readToken(desde.url)).toBe("dsv_secret")
-    expect(desde.seen[0]).toContain("POST /api/v1/connect/token")
+    expect(desde.seen[0]).toContain("POST /api/v1/plugin/connect/token")
     expect(desde.seen[0]).toContain('"code":"code-1"')
     expect(printed.join("\n")).not.toContain("dsv_secret")
     expect(await readFile(join(repo, ".git", "config"), "utf8")).not.toContain("dsv_secret")
   })
 
-  it("proves with a secret that only this laptop has", async () => {
+  it("proves with a secret that only this computer has", async () => {
     await connect({ repo, server: desde.url, open: approve })
     const { verifier } = JSON.parse(desde.seen[0]!.slice(desde.seen[0]!.lastIndexOf('{"code"'))) as { verifier: string }
     expect(createHash("sha256").update(verifier).digest("base64url")).toBe(pages[0]?.searchParams.get("challenge"))
@@ -117,7 +117,7 @@ describe("signing a laptop in", () => {
     expect(existsSync(join(process.env.XDG_CONFIG_HOME!, "desde"))).toBe(false)
   })
 
-  it("keeps the repo's address on this laptop, and names the laptop without its network", async () => {
+  it("keeps the repo's address on this computer, and names the local computer without its network", async () => {
     await connect({ repo, server: desde.url, open: approve })
     const sent = pages[0]!.href + desde.seen.join("")
     expect(sent).not.toMatch(/acme|shop|hunter2/)
@@ -134,7 +134,7 @@ describe("signing a laptop in", () => {
   })
 })
 
-describe("/desde:connect on a laptop that is signed in", () => {
+describe("/desde:connect on a computer that is signed in", () => {
   beforeEach(() => saveToken(desde.url, "dsv_secret"))
 
   it("needs no address and no browser", async () => {
@@ -166,7 +166,7 @@ describe("/desde:connect on a laptop that is signed in", () => {
   it("asks for the address when it can't know it", async () => {
     await saveToken("https://second.test", "dsv_other")
     await expect(connect({ repo, open: nobody })).rejects.toThrow(
-      `This laptop uses more than one Desde. Say which: /desde:connect ${desde.url} or /desde:connect https://second.test`,
+      `This computer uses more than one Desde. Say which: /desde:connect ${desde.url} or /desde:connect https://second.test`,
     )
     await writeRepoLink(repo, { server: desde.url, projectId: "p1" })
     expect((await connect({ repo, open: nobody })).state).toBe("connected")
@@ -213,7 +213,7 @@ describe("connecting by itself", () => {
 
   it.each([
     ["no project uses the repo", () => git(repo, ["remote", "set-url", "origin", "https://github.com/acme/private-thing.git"])],
-    ["the laptop is signed out", () => saveToken(desde.url, "dsv_old")],
+    ["the local computer is signed out", () => saveToken(desde.url, "dsv_old")],
     ["the repo has no origin", () => git(repo, ["remote", "remove", "origin"])],
   ])("leaves the repo as it is when %s", async (_why, change) => {
     await saveToken(desde.url, "dsv_secret")

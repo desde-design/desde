@@ -5,18 +5,17 @@
  * ## Why this is a module and not two local helpers
  *
  * The invite URL used to be built inside `users/routes.ts`, which was fine
- * while exactly one router minted links. Task 14 added a second family that is
- * minted from BOTH routers — `auth/routes.ts` puts a sign-in URL into a magic
+ * while exactly one router minted links. The second family is minted from
+ * BOTH routers — `auth/routes.ts` puts a sign-in URL into a magic
  * link email, `users/routes.ts` returns one from the admin-issued link
  * route — so a local helper would have become two copies of one construction.
  *
- * The specific bug that shape produces is already on the record. The plan's
- * URL template said `${origin}/auth/invite/${token}`, while the route it
- * resolves to is mounted at `/api/v1/auth/invite/<token>` like every other
- * route in this router. The revealed link 404ed in a real browser and every
- * test still passed, because each test split the TOKEN out of the URL and
- * rebuilt the request path by hand — so nothing ever asked the app to resolve
- * the URL it had just produced.
+ * That shape produces a specific bug. A URL built as
+ * `${origin}/auth/invite/${token}`, while the route is mounted at
+ * `/api/v1/auth/invite/<token>` like every other route in this router, 404s in
+ * a real browser. Tests that split the TOKEN out of the URL and rebuild the
+ * request path by hand still pass, because nothing asks the app to resolve the
+ * URL it just produced.
  *
  * Hence: one constant per family, one origin rule, and (in the suites) a
  * drift-proof test that takes the RETURNED url, keeps only its path, and GETs
@@ -43,7 +42,7 @@ function linkOrigin(deps: Pick<AppDeps, "config">, req: Request): string {
  * The invite-ACCEPTANCE route's full path, `/api/v1` included — see the file
  * comment for why the prefix is written here rather than inferred.
  *
- * Exported since the GET/POST split (fix wave 6): the confirmation page the
+ * Exported since the GET/POST split: the confirmation page the
  * GET renders has to name the path its form posts to, and that path must be
  * the one the emailed URL was built from. A second literal in `auth/routes.ts`
  * would be a way for the two to drift — the exact failure this module was

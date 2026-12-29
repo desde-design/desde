@@ -113,7 +113,7 @@ function urlOf(input: RequestInfo | URL): string {
 function ambiguousViewerFetch(candidateCount: number): typeof fetch {
   return (async (input: RequestInfo | URL, _init?: RequestInit) => {
     const url = urlOf(input)
-    if (url.endsWith("/api/v1/me")) {
+    if (url.endsWith("/api/v1/auth/me")) {
       return jsonResponse(200, { id: "u1" })
     }
     if (url.includes("/api/v1/projects/resolve")) {

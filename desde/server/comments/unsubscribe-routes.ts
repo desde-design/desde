@@ -37,7 +37,7 @@ async function handleUnsubscribe(deps: AppDeps, req: Request, res: Response): Pr
 
   // `scope=global` records a `{participantId, projectId: null}` row — kept
   // working (StorageAdapter.recordOptout/isOptedOut both still support it)
-  // for forward-compat with Phase 3 identity unification, but as of today it
+  // for forward-compat with a single identity across projects, but as of today it
   // only ever suppresses the ONE project the clicked link belongs to (see
   // `unsubscribeConfirmationHtml`'s doc comment for why). The confirmation
   // copy below never claims broader scope than that project, regardless of
@@ -66,7 +66,7 @@ export function createUnsubscribeHandlers(deps: AppDeps) {
   // List-Unsubscribe=One-Click` on every email carrying a `List-Unsubscribe`
   // header, which tells Gmail/Yahoo/etc. the URI accepts a bodyless POST —
   // without this route that POST 404s, so mail-client one-click unsubscribe
-  // silently failed (Fix 4, phase-2b-2 review). Shares the exact same
+  // silently failed. Shares the exact same
   // handler as GET: the token lives in the query string either way, and
   // nothing here reads the request body.
   const oneClick: Handler = (req: Request, res: Response) => handleUnsubscribe(deps, req, res)

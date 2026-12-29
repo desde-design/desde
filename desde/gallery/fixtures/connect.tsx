@@ -10,7 +10,7 @@ const SAM = ok({ name: "Sam Rivera", canSync: true })
 
 function Fixture({ account, port = 45001, log }: { account: FetchOverrideResult; port?: number; log: SurfaceRenderContext["log"] }) {
   return (
-    <Scenario routes={{ "/api/v1/connect/account": account, "POST /api/v1/connect/approve": ok({ code: "sample" }) }}>
+    <Scenario routes={{ "/api/v1/plugin/connect/account": account, "POST /api/v1/plugin/connect/approve": ok({ code: "sample" }) }}>
       <ConnectCard challenge="sample" state="sample" port={port} device="MacBookPro" go={(url) => log("go", url)} />
     </Scenario>
   )
@@ -18,7 +18,7 @@ function Fixture({ account, port = 45001, log }: { account: FetchOverrideResult;
 
 export const CONNECT_SURFACE: SurfaceEntry = {
   id: "connect",
-  title: "Sign in on a laptop, from Claude Code",
+  title: "Sign in on a computer, from Claude Code",
   kind: "page",
   sourceFile: "desde/app/connect/connect-card.tsx",
   states: [
@@ -47,7 +47,7 @@ export const CONNECT_SURFACE: SurfaceEntry = {
 
 function StepsFixture({ account }: { account: FetchOverrideResult }) {
   return (
-    <Scenario routes={{ "/api/v1/connect/account": account }}>
+    <Scenario routes={{ "/api/v1/plugin/connect/account": account }}>
       <PanelFrame>
         <ConnectSteps />
       </PanelFrame>

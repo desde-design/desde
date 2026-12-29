@@ -3,7 +3,7 @@ import type { Handler } from "../shared/handler"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { AppDeps } from "../create-app"
-import { checkoutDirFor, loadDeploymentFailure, type DeploymentFailureView } from "../builds"
+import { checkoutDirFor, loadBuildFailure, type BuildFailureView } from "../builds"
 import {
   canReadProject,
   getRequestContext,
@@ -24,9 +24,9 @@ import { nextSlugCandidate } from "./free-slug"
 import { deriveSlug } from "../../../src/core/project-identity"
 import { decideResolution, parseRepoRemote } from "./resolve"
 import type {
-  Deployment,
-  DeploymentStatus,
-  DeploymentWarning,
+  Build,
+  BuildStatus,
+  BuildWarning,
   Project,
   ProjectAccess,
   ProjectRepoConfig,
@@ -54,22 +54,22 @@ async function findFreeSlugAttempt(
 const ACCESS_VALUES: ProjectAccess[] = ["all-members", "invited", "public-link"]
 
 /**
- * The public half of a `Deployment` — see `ProjectView.activeDeployment` for
+ * The public half of a `Build` — see `ProjectView.activeBuild` for
  * why it is this narrow.
  */
-export interface ActiveDeploymentView {
-  status: DeploymentStatus
+export interface ActiveBuildView {
+  status: BuildStatus
   /**
-   * Deploy-time warnings (viewer-membership row 7 — root-absolute asset
+   * Deploy-time warnings (root-absolute asset
    * references), or `null`. Included here, unlike `commitSha`/`buildLog`:
    * a warning describes asset REFERENCES already present in what this
-   * deployment serves at `/p/{slug}/`, so any reader can already see the
+   * build serves at `/p/{slug}/`, so any reader can already see the
    * same information by opening the page — unlike the build LOG, which can
-   * carry install/build output from a private repo's toolchain (S2/S7).
+   * carry install/build output from a private repo's toolchain.
    */
-  warnings: DeploymentWarning[] | null
+  warnings: BuildWarning[] | null
   /**
-   * When the build was STARTED, not when it finished. `Deployment` stores no
+   * When the build was STARTED, not when it finished. `Build` stores no
    * completion time, so a long `building` row reads as older than it is. That
    * is the honest reading of the data we have; adding a `completedAt` column
    * is the fix if this ever needs to mean "last successful build."
@@ -91,14 +91,14 @@ export interface ProjectView {
   slug: string
   name: string
   access: ProjectAccess
-  activeDeploymentId: string | null
+  activeBuildId: string | null
   createdAt: string
   /**
-   * The deployment currently served at `/p/{slug}/`, when the route bothered
+   * The build currently served at `/p/{slug}/`, when the route bothered
    * to load it. Three distinguishable states, on purpose:
    *
    * - **absent** — this route did not compute it (create/patch never do).
-   * - **`null`** — there is no active deployment, or `activeDeploymentId`
+   * - **`null`** — there is no active build, or `activeBuildId`
    *   dangles at a row that no longer exists.
    * - **an object** — the live one.
    *
@@ -108,17 +108,16 @@ export interface ProjectView {
    *
    * Only `status` and `createdAt` cross the wire. `commitSha` and `buildLog`
    * deliberately do not — the log can carry install/build output, which is
-   * the same class of secret `repoConfig` is owner-gated for (security audit
-   * S2). Status and a timestamp are already implied by what a reader can see
+   * the same class of secret `repoConfig` is owner-gated for. Status and a timestamp are already implied by what a reader can see
    * at `/p/{slug}/`, so they add no disclosure.
    */
-  activeDeployment?: ActiveDeploymentView | null
+  activeBuild?: ActiveBuildView | null
   /**
    * Managers only, and only in `GET /projects`, for the project card. `null`
-   * when the latest finished deployment did not fail. Absent for everyone
+   * when the latest finished build did not fail. Absent for everyone
    * else, and on every other route.
    */
-  latestFailure?: DeploymentFailureView | null
+  latestFailure?: BuildFailureView | null
   /** Owner/admin only — carries the GitHub App installation id and the build command line. */
   repoConfig?: ProjectRepoConfig | null
   /** Owner/admin only — free-text repo URL, i.e. the repo's identity. */
@@ -154,8 +153,8 @@ export interface ProjectView {
  * holder of a `public-link` URL — only ever gets the private repo
  * owner/name, the built branch, the GitHub App `installationId`, the raw
  * install/build command line (the only place an operator can put a private
- * registry credential today) and the `embeddedId` capability on purpose
- * (security audit S2), and a future addition to `Project` cannot start
+ * registry credential today) and the `embeddedId` capability on purpose,
+ * and a future addition to `Project` cannot start
  * leaking here by accident; it has to be added on purpose.
  *
  * `effectivelyPublic` — the field that used to surface the state the plain
@@ -170,12 +169,12 @@ function toProjectView(
     includePrivate: boolean
     /**
      * Pass `undefined` to omit the field, `null` to say "looked, found
-     * none". Callers that never load a deployment must pass nothing at all
-     * rather than `null` — see `ProjectView.activeDeployment`.
+     * none". Callers that never load a build must pass nothing at all
+     * rather than `null` — see `ProjectView.activeBuild`.
      */
-    activeDeployment?: Deployment | null
+    activeBuild?: Build | null
     /** `undefined` leaves the key out. Never pass it for a caller who cannot manage. */
-    latestFailure?: DeploymentFailureView | null
+    latestFailure?: BuildFailureView | null
     /**
      * Include the `repoMatch` summary. True only when the caller filtered by
      * remote — see `ProjectView.repoMatch`.
@@ -188,15 +187,15 @@ function toProjectView(
     slug: project.slug,
     name: project.name,
     access: project.access,
-    activeDeploymentId: project.activeDeploymentId,
+    activeBuildId: project.activeBuildId,
     createdAt: project.createdAt,
-    ...(opts.activeDeployment !== undefined
+    ...(opts.activeBuild !== undefined
       ? {
-          activeDeployment: opts.activeDeployment
+          activeBuild: opts.activeBuild
             ? {
-                status: opts.activeDeployment.status,
-                warnings: opts.activeDeployment.warnings,
-                createdAt: opts.activeDeployment.createdAt,
+                status: opts.activeBuild.status,
+                warnings: opts.activeBuild.warnings,
+                createdAt: opts.activeBuild.createdAt,
               }
             : null,
         }
@@ -216,7 +215,7 @@ function toProjectView(
 }
 
 /**
- * Loads the deployment currently served for a project, or `null`.
+ * Loads the build currently served for a project, or `null`.
  *
  * Returns `null` for BOTH "never built" and "the id points at a row that is
  * gone" — the card cannot act on the difference and a dangling id is not a
@@ -226,14 +225,14 @@ function toProjectView(
  * same shape `listProjects` already has for repo configs, and for the same
  * reason: this is a self-hosted single-process viewer whose project count is
  * measured in tens. If that ever stops being true, the fix is a batched
- * `getDeployments(ids)` on the storage adapter, not a cache here.
+ * `getBuilds(ids)` on the storage adapter, not a cache here.
  */
-async function loadActiveDeployment(
+async function loadActiveBuild(
   storage: AppDeps["storage"],
   project: Project,
-): Promise<Deployment | null> {
-  if (!project.activeDeploymentId) return null
-  return await storage.getDeployment(project.activeDeploymentId)
+): Promise<Build | null> {
+  if (!project.activeBuildId) return null
+  return await storage.getBuild(project.activeBuildId)
 }
 
 /**
@@ -241,8 +240,7 @@ async function loadActiveDeployment(
  * kill switch is off, writing the response itself and returning `true` when
  * it did — callers `return` immediately on `true`, the same
  * guard-writes-its-own-response shape `requireProjectRead` etc. use in
- * `authorize.ts`. Shared by create and patch (Task 11 review fix; the two
- * routes had carried identical copies of this check).
+ * `authorize.ts`. Shared by create and patch.
  *
  * A caller who explicitly asks for `"public-link"` gets told why, rather
  * than silently handed a project that quietly isn't what they asked for —
@@ -261,7 +259,7 @@ async function refuseIfPublicLinksDisabled(
 }
 
 /**
- * The creator-lockout guard (Task 11), shared by create and patch. Adds the
+ * The creator-lockout guard, shared by create and patch. Adds the
  * caller to a project's access list when — and only when — they are about to
  * make (or have just made) a project THEY cannot read:
  *
@@ -275,13 +273,13 @@ async function refuseIfPublicLinksDisabled(
  *   and adding them would put an authority grant's holder on a list that
  *   decides nothing for them.
  *
- * ## Keyed on the USER'S ROLE, not on the request's admin authority (M2 fix)
+ * ## Keyed on the USER'S ROLE, not on the request's admin authority
  *
- * This used to skip whenever `hasAdminAuthority(ctx)` was true, which folds in
- * `ctx.isAdmin` — the `adminToken` BEARER. So an editor who sent the operator
- * token alongside their own session cookie (the Editor CLI's machine path, a
- * curl script an operator hands a colleague) created an `"invited"` project
- * and was NOT added to it. The bearer is a per-REQUEST capability: it evaporates
+ * Skipping whenever `hasAdminAuthority(ctx)` is true would be wrong, because it
+ * folds in `ctx.isAdmin` — the `adminToken` BEARER. An editor who sends the
+ * operator token alongside their own session cookie (the Editor CLI's machine
+ * path, a curl script an operator hands a colleague) would create an
+ * `"invited"` project and NOT be added to it. The bearer is a per-REQUEST capability: it evaporates
  * the moment they reload the dashboard in a browser, and the project they just
  * made is then a 404 to them. The rule this guard exists to enforce is about
  * what the caller can read TOMORROW, and only their account's lasting role
@@ -291,7 +289,7 @@ async function refuseIfPublicLinksDisabled(
  * `!ctx.user` reason rather than the authority one: there is genuinely nobody
  * to add.
  *
- * ## Keyed on the REQUESTED access value, not on the stored project (fix wave 9, item 1)
+ * ## Keyed on the REQUESTED access value, not on the stored project
  *
  * This used to run AFTER `createProject`/`updateProject` had already
  * committed the `"invited"` access value, gated on `project.access` (the
@@ -407,8 +405,8 @@ export function createProjectsHandlers(
         readable.push(
           toProjectView(project, {
             includePrivate: canManage,
-            activeDeployment: await loadActiveDeployment(deps.storage, project),
-            latestFailure: canManage ? await loadDeploymentFailure(deps.storage, project) : undefined,
+            activeBuild: await loadActiveBuild(deps.storage, project),
+            latestFailure: canManage ? await loadBuildFailure(deps.storage, project) : undefined,
             repoMatch: remoteUrl !== null,
           }),
         )
@@ -420,13 +418,13 @@ export function createProjectsHandlers(
   }
 
   const read: Handler<"id"> = async (req, res) => {
-    // ONE read of the caller and ONE read of the instance policy (M2 review
-    // fix). This route previously called `requireProjectRead` (which resolves
-    // the caller and loads the policy internally), then re-resolved the caller
-    // for `includePrivate`, then re-read `allowPublicLinks` for the response —
-    // three round-trips for two facts the guard had in hand, and a
-    // `publicLinksEnabled` sampled at a DIFFERENT instant from the one that
-    // decided readability. `requireProjectReadWithPolicy` is the same guard
+    // ONE read of the caller and ONE read of the instance policy. Calling
+    // `requireProjectRead` (which resolves the caller and loads the policy
+    // internally), then re-resolving the caller for `includePrivate`, then
+    // re-reading `allowPublicLinks` for the response would be three
+    // round-trips for two facts the guard has in hand, and would sample
+    // `publicLinksEnabled` at a DIFFERENT instant from the one that decided
+    // readability. `requireProjectReadWithPolicy` is the same guard
     // handing both back instead of discarding them.
     const access = await requireProjectReadWithPolicy(deps, req, res, req.params.id)
     if (!access) return
@@ -438,10 +436,10 @@ export function createProjectsHandlers(
     const includePrivate = hasProjectManageAuthority(ctx)
     res.json({
       ...toProjectView(project, {
-        activeDeployment: await loadActiveDeployment(deps.storage, project),
+        activeBuild: await loadActiveBuild(deps.storage, project),
         includePrivate,
       }),
-      // Task 11: the instance-wide kill-switch state, merged onto the
+      // The instance-wide kill-switch state, merged onto the
       // project object rather than folded into `toProjectView` — it is a
       // fact about the INSTANCE, not a field of the project entity, and
       // `toProjectView` stays a pure per-project projection.
@@ -450,7 +448,7 @@ export function createProjectsHandlers(
       // rather than re-derived in the browser.
       //
       // The client cannot compute it: an anonymous visitor is refused
-      // `GET /instance/settings` (admin only), and the rule combines that
+      // `GET /settings` (admin only), and the rule combines that
       // instance setting with what the caller's credential resolved to. This
       // repo has shipped the same defect three times by having the client
       // reason about auth from a flag that meant something narrower than it
@@ -459,21 +457,21 @@ export function createProjectsHandlers(
       // Sent on the same read that decided visibility, so it cannot be sampled
       // at a different instant from the policy above.
       canComment: !isAnonymous(ctx) || (await getAllowAnonymousComments(deps.storage)),
-      // Whether a push could ever reach this deployment, merged on beside the
+      // Whether a push could ever reach this server, merged on beside the
       // two facts above for the same reason they are: it is a property of the
-      // DEPLOYMENT, not a field of the project entity, so it does not belong
+      // SERVER, not a field of the project entity, so it does not belong
       // inside `toProjectView`'s per-project projection.
       //
       // The Builds tab says when pushes are found, where GitHub can't reach
-      // this server (X36). The client can't compute it: it never sees
+      // this server. The client can't compute it: it never sees
       // `publicUrl`.
       //
       // **Behind `includePrivate`**, the same gate as `repoConfig` itself.
       // Two reasons, and the second is the binding one. It is only useful to
       // somebody who can push. And the field
       // scoping on this route is a security property with its own audit
-      // (S2) and exact key-set assertions: an anonymous caller's key set is
-      // fixed on purpose, and a deployment-shaped fact is not something to
+      // and exact key-set assertions: an anonymous caller's key set is
+      // fixed on purpose, and a build-shaped fact is not something to
       // add to it for a surface that only managers can see.
       ...(includePrivate ? { webhooksReachable: webhooksReachable(deps.config.publicUrl) } : {}),
     })
@@ -559,7 +557,7 @@ export function createProjectsHandlers(
     if (await refuseIfPublicLinksDisabled(deps, res, access)) return
 
     try {
-      // Fix wave 9, item 1: when the request asks for `access: "invited"`,
+      // When the request asks for `access: "invited"`,
       // the project is created on its harmless default first — never
       // `"invited"` in THIS call — so the creator-lockout guard below can add
       // the membership row before the value that depends on it is ever
@@ -599,19 +597,17 @@ export function createProjectsHandlers(
           attempt = { slug: nextSlugCandidate(slug, attempt.n + 1), n: attempt.n + 1 }
         }
       }
-      // Creator-lockout guard (Task 11; narrowed from the Phase 3b-1/3b-2
-      // membership-on-create rule, which added EVERY signed-in creator
-      // regardless of `access` — see `addCreatorBeforeLockout` for the full
-      // rule). This route is already `requireWrite`-gated, so reaching here
+      // Creator-lockout guard — see `addCreatorBeforeLockout` for the full
+      // rule. This route is already `requireWrite`-gated, so reaching here
       // always means admin authority or an `editor`-role caller (with
       // `write` scope when the credential is a PAT).
       //
-      // `getRequestContext` reads the identity that guard already resolved
-      // (M2 review fix) — this used to call `resolveReadContext` a second
-      // time, which is both a wasted session/PAT lookup and a chance for the
-      // handler to act on a different answer than the gate did.
+      // `getRequestContext` reads the identity that guard already resolved.
+      // Calling `resolveReadContext` a second time would be both a wasted
+      // session/PAT lookup and a chance for the handler to act on a different
+      // answer than the gate did.
       //
-      // Fix wave 11, item 2: the post-create steps below run AFTER the row
+      // The post-create steps below run AFTER the row
       // exists, so a throw in either leaves a PROVISIONAL project behind —
       // created at the harmless `all-members` default when the caller asked
       // for `invited`, with the slug now taken. That is worse than a clean
@@ -630,10 +626,9 @@ export function createProjectsHandlers(
           // commit the value that depends on it. Between `createProject`
           // above and this call the project briefly exists at its harmless
           // `all-members` default; that window is bounded to these two
-          // `await`s and closes on success. This ordering (row first, flip
-          // second) is the fix wave 9, item 1 trade: committing `invited`
-          // FIRST then adding the row is what could strand the creator
-          // locked out if `addProjectMember` failed.
+          // `await`s and closes on success. The ordering is row first, flip
+          // second: committing `invited` FIRST then adding the row could
+          // strand the creator locked out if `addProjectMember` failed.
           project = await deps.storage.updateProject(project.id, { access: "invited" })
         }
       } catch (postCreateError) {
@@ -684,12 +679,12 @@ export function createProjectsHandlers(
       // wildcard is), so this is a safe, non-widening coercion, not a cast
       // past a real ambiguity.
       const id = String(req.params.id)
-      // Creator-lockout guard (Task 11), the PATCH sibling of the create
+      // Creator-lockout guard, the PATCH sibling of the create
       // route's version above — see `addCreatorBeforeLockout` for the full
-      // rule. Fix wave 9, item 1: invoked BEFORE `updateProject`, not after
-      // — the old order committed the access change first and added the
-      // membership row second, so an `addProjectMember` failure there left a
-      // real, already-invited project with its own caller not on the list.
+      // rule. It is invoked BEFORE `updateProject`, not after: committing the
+      // access change first and adding the membership row second would mean
+      // an `addProjectMember` failure leaves a real, already-invited project
+      // with its own caller not on the list.
       // Reading `access` straight off the request body (rather than waiting
       // for the updated project) is what makes running it first possible; it
       // is still a no-op for a PATCH that never touches `access` (a plain
@@ -703,10 +698,9 @@ export function createProjectsHandlers(
         ...(access !== undefined ? { access } : {}),
       })
       // Who may read just NARROWED, and a loopback listener is a credential
-      // that outlives any one reader's stream (codex round 46): every port
+      // that outlives any one reader's stream: every port
       // this project answers on is rotated, and each reader still allowed
-      // gets the fresh one from their own stream. Only a narrowing (codex
-      // round 47): a widening revokes nobody, and an unchanged value saved
+      // gets the fresh one from their own stream. Only a narrowing: a widening revokes nobody, and an unchanged value saved
       // again must not spend a slot of a fixed range for every open review.
       if (before !== null && readersNarrowed(before.access, project.access)) await rotateProjectListeners(deps, id)
       // Manage-gated (`requireWrite` with an `:id` param routes to
@@ -722,99 +716,99 @@ export function createProjectsHandlers(
     }
   }]
 
-  // Task 11: route-only — the delete UI comes with Task 12. DB rows cascade
-  // via `storage.deleteProject` (comments, deployments, participants, the
+  // DB rows cascade
+  // via `storage.deleteProject` (comments, builds, participants, the
   // notification outbox/optouts, members, and the repo config all go with
   // the project row; see that method's storage-layer doc comment) — but the
   // built-prototype ASSET directories on disk are a separate store keyed by
-  // deployment id, so this route reclaims them itself below, AFTER the DB
+  // build id, so this route reclaims them itself below, AFTER the DB
   // delete has actually committed.
   const remove: Handler<"id"> = async (req, res) => {
     const project = await requireProjectManage(deps, req, res, String(req.params.id), "delete this project")
     if (!project) return
-    // Fix wave 10, item 2: the whole body below runs under the project's
+    // The whole body below runs under the project's
     // lock, so it cannot interleave with a build (or bundle-upload) START
     // racing on the same project id — see `projects/locks.ts`. The build
     // itself, once started, runs OUTSIDE any lock (it can take minutes); only
-    // its brief "does the project still exist, create a deployment row" start
+    // its brief "does the project still exist, create a build row" start
     // is what this has to serialize against.
     await withProjectLock(project.id, async () => {
-      // Snapshotted BEFORE the DB delete: the deployment ROWS are what name
+      // Snapshotted BEFORE the DB delete: the build ROWS are what name
       // the asset directories, and `deleteProject` below cascades them away,
       // so this is the last moment their ids are readable.
-      const deployments = await deps.storage.listDeployments(project.id)
-      // Fix wave 7, item 2: a build in progress writes its OWN asset
+      const builds = await deps.storage.listBuilds(project.id)
+      // A build in progress writes its OWN asset
       // directory as it goes (`in-process-build-runner.ts`) and, on success,
-      // updates the project's `activeDeploymentId` — both AFTER this route
+      // updates the project's `activeBuildId` — both AFTER this route
       // could otherwise have already cascaded the DB rows and reclaimed
-      // every deployment directory below. A build finishing into a project
+      // every build directory below. A build finishing into a project
       // that no longer exists writes files nothing will ever serve or clean
       // up, and can race the `Promise.allSettled` cleanup below into
       // deleting a directory the build is still writing. Refusing while any
-      // deployment is `"building"` closes the race at its source instead of
+      // build is `"building"` closes the race at its source instead of
       // chasing it downstream.
-      if (deployments.some((d) => d.status === "building")) {
+      if (builds.some((d) => d.status === "building")) {
         res.status(409).json({
           error: "A build is in progress. Wait for it to finish, then delete the project.",
         })
         return
       }
-      // DB FIRST (wave 2, codex round 2 review fix). `deleteProject` is
+      // DB FIRST. `deleteProject` is
       // already transactional (see its own doc comment), so it either fully
-      // lands or fully doesn't. The route used to delete the on-disk asset
-      // directories BEFORE this call — so a DB failure here (a lock, an IO
-      // error) left a project whose row (and every reference to it:
-      // comments, members, the dashboard listing) still existed, but whose
-      // built files were already gone. Doing the DB delete first means a
+      // lands or fully doesn't. Deleting the on-disk asset directories BEFORE
+      // this call would mean a DB failure here (a lock, an IO error) leaves a
+      // project whose row (and every reference to it: comments, members, the
+      // dashboard listing) still exists, but whose built files are already
+      // gone. Doing the DB delete first means a
       // failure here leaves the project exactly as it was, files included,
       // and the request 500s instead of quietly half-deleting it.
-      await deps.workingVersions.removeProject(project.id, () => deps.storage.deleteProject(project.id))
-      // Asset directories are keyed by DEPLOYMENT id, not project id, and
+      await deps.drafts.removeProject(project.id, () => deps.storage.deleteProject(project.id))
+      // Asset directories are keyed by BUILD id, not project id, and
       // `storage.deleteProject` above only ever cleans DB rows — it never
-      // touches `deps.assets`. The only other caller of `assets.deleteDeployment`
-      // is `pruneSupersededDeploymentAssets` (build/publish-output.ts), which
-      // runs on the OPPOSITE trigger (a new deployment activating for this
-      // same project), so nothing reclaims a deleted project's deployment
-      // directories unless this route does it itself (review fix, Task 11).
+      // touches `deps.assets`. The only other caller of `assets.deleteBuild`
+      // is `pruneSupersededBuildAssets` (build/publish-output.ts), which
+      // runs on the OPPOSITE trigger (a new build activating for this
+      // same project), so nothing reclaims a deleted project's build
+      // directories unless this route does it itself.
       //
-      // In PARALLEL (M2 review fix) and best-effort (`allSettled`, not
+      // In PARALLEL and best-effort (`allSettled`, not
       // `all`): these are independent directory removals with no ordering
       // between them, and the DB delete has already committed by this
       // point, so a cleanup failure here is a disk-cleanliness problem, not
       // a reason to report the delete as failed — the alternative is a
-      // project the operator can never remove because one old deployment's
+      // project the operator can never remove because one old build's
       // asset directory has a permissions problem. `all` would reject on
       // the first failure and skip the rest; `allSettled` runs them all and
       // logs each.
       //
-      // A SERVER deployment leaves two more things behind, and neither is an
+      // A SERVER build leaves two more things behind, and neither is an
       // asset directory: a kept checkout at `<dataDir>/checkouts/<id>` (with
       // `node_modules`, hundreds of MB) and possibly a running child process
       // serving it. `pruneSupersededCheckouts` cannot reclaim either once the
       // project row is gone — it is keyed on that project — so, like the
       // assets above, this route is the only thing that ever will. `forget`
-      // (not `stop`) because the deployment will never be asked for again:
+      // (not `stop`) because the build will never be asked for again:
       // it drops the manager's entry as well as the child.
       const checkoutsRoot = join(deps.config.dataDir, "checkouts")
       const cleanups: { what: string; done: Promise<unknown> }[] = []
-      for (const deployment of deployments) {
+      for (const build of builds) {
         cleanups.push({
-          what: `assets for deployment ${deployment.id}`,
-          done: deps.assets.deleteDeployment(deployment.id),
+          what: `assets for build ${build.id}`,
+          done: deps.assets.deleteBuild(build.id),
         })
-        // The pinned loopback listener serves by deployment id without a
-        // project lookup, so it outlived the rows (codex round 23). Closed
+        // The pinned loopback listener serves by build id without a
+        // project lookup, so it outlived the rows. Closed
         // here whatever the asset delete does.
         cleanups.push({
-          what: `listener for deployment ${deployment.id}`,
-          done: deps.prototypeListeners.closeForDeployment(deployment.id),
+          what: `listener for build ${build.id}`,
+          done: deps.prototypeListeners.closeForBuild(build.id),
         })
         cleanups.push({
-          what: `checkout for deployment ${deployment.id}`,
+          what: `checkout for build ${build.id}`,
           done: (async () => {
             // `retire`, not `forget`, goes first. `forget` drops the
             // manager's entry outright, so a request already in flight for
-            // this deployment could call `ensure()` in the gap between
+            // this build could call `ensure()` in the gap between
             // dropping the entry and removing the directory below, and spawn
             // a fresh child into a checkout that is mid-delete. `retire`
             // marks the entry permanently refused SYNCHRONOUSLY (see its
@@ -832,12 +826,12 @@ export function createProjectsHandlers(
             // manager's entry. Whatever each step threw still propagates
             // and is logged by name below.
             try {
-              await deps.prototypeProcesses.retire(deployment.id)
+              await deps.prototypeProcesses.retire(build.id)
             } finally {
               try {
-                await rm(checkoutDirFor(checkoutsRoot, deployment.id), { recursive: true, force: true })
+                await rm(checkoutDirFor(checkoutsRoot, build.id), { recursive: true, force: true })
               } finally {
-                await deps.prototypeProcesses.forget(deployment.id)
+                await deps.prototypeProcesses.forget(build.id)
               }
             }
           })(),

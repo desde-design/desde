@@ -5,20 +5,20 @@ import { ChevronRight } from "lucide-react"
 import { Callout } from "@/components/blocks"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { cn } from "@/lib/utils"
-import type { DeploymentWarning } from "./build-log-utils"
+import type { BuildWarning } from "./build-log-utils"
 
 /** Matches the server's cap on how many sample findings the copy asks for. */
 const MAX_SAMPLES = 3
 
 export interface RootAbsoluteWarningCalloutProps {
-  warning: DeploymentWarning
+  warning: BuildWarning
   className?: string
   /** Renders the Callout's dismiss X (top right). The caller owns the state. */
   onDismiss?: () => void
 }
 
 /**
- * The root-absolute-asset warning Callout (viewer-membership row 7).
+ * The root-absolute-asset warning Callout.
  *
  * Rendered only where the caller has already decided it's worth showing —
  * see `shouldShowRootAbsoluteWarning` in `build-log-utils.ts`, which is

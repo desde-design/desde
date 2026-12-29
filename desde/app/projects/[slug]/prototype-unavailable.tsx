@@ -1,0 +1,276 @@
+"use client"
+
+/**
+ * What sits in the review iframe's slot when there is nothing to embed.
+ *
+ * `review-shell.tsx` computes `decidePrototypeEmbed(...)` and renders this
+ * instead of the `<iframe>` whenever the answer is not `{ kind: "embed" }` —
+ * see that pure function's own doc comment for the three reasons this can
+ * happen: a server prototype with no origin of its own to run on, every
+ * loopback port already in use, or a server prototype whose process crashed.
+ *
+ * Same slot the iframe would have taken (`flex-1` in `review-shell.tsx`), so
+ * this always renders at `frame="panel"` — the rail's "fill the height and
+ * centre" layout, same as the comment rail's own empty/failure states.
+ */
+
+import { useEffect, useRef, useState } from "react"
+import { ChevronDown } from "lucide-react"
+import { Callout, EmptyState } from "@/components/blocks"
+import { Button } from "@/components/ui/button"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { fetchJson } from "../../api-client"
+import { shouldRefreshAfterRebuild } from "../rebuild-refresh"
+import { useBuildAccess } from "../use-build-access"
+import { useBuildControls } from "../use-build-controls"
+import { useRouterRefresh } from "../use-router-refresh"
+import type { PrototypeEmbed } from "./prototype-embed-decision"
+
+export interface PrototypeUnavailableProps {
+  /** Never `{ kind: "embed" }` — the caller only renders this panel otherwise. */
+  embed: Exclude<PrototypeEmbed, { kind: "embed" }>
+  projectId: string
+  /** The branch whose page is open. Absent for the main one. */
+  branch?: string
+  /** The active build's id, so a crash panel can fetch its server log. Null before it loads. */
+  buildId: string | null
+  /** Whether this caller may manage the project — gates the server log and Rebuild. */
+  canManage: boolean
+  /** A GitHub repository is connected. Rebuild needs one. */
+  hasRepo: boolean
+}
+
+export function PrototypeUnavailable({
+  embed,
+  projectId,
+  branch,
+  buildId,
+  canManage,
+  hasRepo,
+}: PrototypeUnavailableProps) {
+  // No recovery poll of its own any more. This panel used to poll the
+  // address while a crash was on screen and refresh the page
+  // when the manager's answer changed — because `embed` was resolved once,
+  // server-side, and the restart budget is a moving five-minute window that
+  // nothing on the page could see age out. `review-shell.tsx` now follows the
+  // process state over server-sent events and re-decides `embed` from it, so
+  // this panel gives way to a frame on its own, with no page refresh.
+  switch (embed.kind) {
+    case "needs-origin":
+      return (
+        <EmptyState
+          size="sm"
+          frame="panel"
+          title="This prototype needs an origin of its own"
+          description="It runs as a server, so its pages and links start at the root of an origin. Open the viewer on localhost, or set VIEWER_SERVE_DOMAIN so each prototype gets its own subdomain."
+          data-testid="prototype-needs-origin"
+        />
+      )
+    case "ports-exhausted":
+      return (
+        <EmptyState
+          size="sm"
+          frame="panel"
+          // The count comes from the range the server reported, so the
+          // sentence names the number the operator configured rather than a
+          // vague "all". Without a range there is no honest number to give.
+          title={
+            embed.count === null
+              ? "All prototype ports are in use"
+              : `All ${embed.count} prototype ports are in use`
+          }
+          description="Close some reviews, or widen VIEWER_LOOPBACK_PORT_RANGE."
+          data-testid="prototype-ports-exhausted"
+        />
+      )
+    case "listener-failed":
+      // The generic 503: `ensure()` failed for some
+      // reason other than exhausted ports (an `EADDRNOTAVAIL` on an
+      // IPv4-only host trying `::1`, say). `tone="error"` — the broken
+      // vacuum — because this is an actual fault, not "nothing is here" or
+      // "this did not load and can usually be retried" (ports-exhausted,
+      // above, uses neither tone either, but that one is a capacity limit,
+      // not a fault). No Reload control: the ports-exhausted panel beside it
+      // does not offer one either.
+      return (
+        <EmptyState
+          size="sm"
+          frame="panel"
+          tone="error"
+          title="The prototype could not be opened"
+          description="The viewer could not open a port for this prototype. Check the viewer's log, then try again."
+          data-testid="prototype-listener-failed"
+        />
+      )
+    case "crashed":
+      return (
+        <EmptyState
+          size="sm"
+          frame="panel"
+          tone="failure"
+          title="The prototype's server stopped"
+          description={embed.reason}
+          data-testid="prototype-crashed"
+        >
+          {/* Only a manager sees the log and Rebuild — same gate the server log
+              route itself enforces, so this is a courtesy, not the real fence. */}
+          {canManage ? (
+            <CrashedControls projectId={projectId} branch={branch} buildId={buildId} hasRepo={hasRepo} />
+          ) : null}
+        </EmptyState>
+      )
+  }
+}
+
+/**
+ * The manager's actions on a crashed server prototype: Rebuild, and the
+ * server log underneath it. Its own component so the log fetch and the
+ * build hooks mount only for a manager, same split `first-build.tsx` uses
+ * for its own manager-only `FirstBuild`.
+ */
+function CrashedControls({
+  projectId,
+  branch,
+  buildId,
+  hasRepo,
+}: {
+  projectId: string
+  branch?: string
+  buildId: string | null
+  hasRepo: boolean
+}) {
+  const [log, setLog] = useState<string | null>(null)
+  /** True only after a fetch actually failed — distinct from "not loaded yet". */
+  const [logFailed, setLogFailed] = useState(false)
+
+  useEffect(() => {
+    if (!buildId) return
+    let cancelled = false
+    async function loadLog(): Promise<void> {
+      try {
+        const body = await fetchJson<{ log: string }>(`/api/v1/projects/${projectId}/builds/${buildId}/server-log`)
+        if (cancelled) return
+        setLog(body.log)
+        setLogFailed(false)
+      } catch {
+        // The log is a courtesy, not the point of this panel — a failed
+        // fetch leaves Rebuild on its own, with a one-line note rather than
+        // silently showing nothing where a log might have been.
+        if (cancelled) return
+        setLog(null)
+        setLogFailed(true)
+      }
+    }
+    void loadLog()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, buildId])
+
+  const refreshRouter = useRouterRefresh()
+  const access = useBuildAccess()
+  const build = useBuildControls({
+    projectId,
+    branch,
+    hasRepo,
+    canManage: true,
+    buildsEnabled: access.buildsEnabled,
+  })
+
+  // Rebuild lands a NEW build; this page's `embed` decision was resolved
+  // server-side, in `page.tsx`, from the OLD one. Once the rebuild actually
+  // finishes (not merely starts — `deployed`, not `building`), re-resolving
+  // the server component is what lets `decidePrototypeEmbed` see the new
+  // build's process status and swap this panel for the iframe (or a
+  // fresh failure) without the reader reloading the page themselves.
+  //
+  // NOT just "the build is deployed" — see `shouldRefreshAfterRebuild`'s
+  // own doc comment. This panel mounts on an already-crashed prototype, and
+  // its latest build (what `useBuildControls` reads on mount) is
+  // usually ALREADY `"deployed"`: the build succeeded, the process died
+  // later. Refreshing on that alone would fire the moment this panel mounts,
+  // before anyone has clicked anything, and never again for a REAL rebuild.
+  // So refreshing requires a transition this panel itself caused:
+  // `rebuildRequestedRef` is set in the Rebuild button's own click handler,
+  // before `startBuild()`, and `sawBuildingRef` is set once this panel has
+  // actually observed `status === "building"` — proof the build
+  // reaching `"deployed"` is the NEW attempt, not the stale one it mounted
+  // with.
+  const rebuildRequestedRef = useRef(false)
+  const sawBuildingRef = useRef(false)
+  useEffect(() => {
+    if (build.build?.status === "building") sawBuildingRef.current = true
+  }, [build.build?.status])
+  useEffect(() => {
+    if (
+      !shouldRefreshAfterRebuild({
+        requested: rebuildRequestedRef.current,
+        sawBuilding: sawBuildingRef.current,
+        status: build.build?.status,
+      })
+    ) {
+      return
+    }
+    // Reset both, rather than a permanent one-shot: a reader can crash a
+    // SECOND time (the same repo can fail the same way twice) and click
+    // Rebuild again, and that attempt deserves its own refresh.
+    rebuildRequestedRef.current = false
+    sawBuildingRef.current = false
+    refreshRouter()
+  }, [build.build?.status, refreshRouter])
+
+  return (
+    <div className="flex w-full max-w-2xl flex-col items-center gap-3">
+      <Button
+        size="sm"
+        onClick={() => {
+          rebuildRequestedRef.current = true
+          void build.startBuild()
+        }}
+        disabled={Boolean(build.blocked)}
+        busy={build.starting}
+        title={build.blocked ?? undefined}
+        data-testid="crashed-rebuild"
+      >
+        Rebuild
+      </Button>
+      {build.error ? (
+        <div className="w-full">
+          <Callout tone="destructive">{build.error}</Callout>
+        </div>
+      ) : null}
+      {log ? (
+        <div className="w-full">
+          <ServerLog log={log} />
+        </div>
+      ) : logFailed ? (
+        <p className="text-sm text-muted-foreground">The server log could not be loaded.</p>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * The crashed process's stdout/stderr, open by default — copied from
+ * `first-build.tsx`'s `BuildLog`. Open rather than closed, unlike that
+ * one: a build failure has a step list above the log that already says
+ * where it died, but a crashed process has nothing else on this panel, so
+ * the log is the only place the reason lives beyond the one sentence above.
+ */
+function ServerLog({ log }: { log: string }) {
+  return (
+    <Collapsible defaultOpen className="group/log flex w-full flex-col items-center gap-2">
+      <CollapsibleTrigger asChild>
+        <Button variant="ghost" size="sm" className="w-fit gap-1.5 px-2 aria-expanded:bg-transparent">
+          Server log
+          <ChevronDown className="transition-transform group-data-[state=open]/log:rotate-180" aria-hidden />
+        </Button>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="w-full">
+        <pre className="max-h-96 overflow-auto rounded-md border border-border bg-muted p-2 text-left font-mono text-code whitespace-pre-wrap break-words text-foreground">
+          {log}
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}

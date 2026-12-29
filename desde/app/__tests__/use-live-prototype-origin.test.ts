@@ -2,7 +2,7 @@
 
 /**
  * `useLivePrototypeOrigin` — the review page's follow of the process-state
- * stream (`GET /api/v1/projects/:id/prototype-origin/stream`, Task 6).
+ * stream (`GET /api/v1/projects/:id/latest/live`, Task 6).
  *
  * The page used to resolve the process once, server-side, and patch around it
  * with polls, a router refresh and a frame-epoch counter. This hook replaces
@@ -20,13 +20,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, renderHook } from "@testing-library/react"
-import { useLivePrototypeOrigin } from "../project/use-live-prototype-origin"
-import type { ReviewEmbedOrigin } from "../project/[slug]/prototype-origin-response"
+import { useLivePrototypeOrigin } from "../projects/use-live-prototype-origin"
+import type { ReviewEmbedOrigin } from "../projects/[slug]/prototype-origin-response"
 import {
   installFakeEventSource,
   latestEventSource,
   openEventSources,
-} from "../project/__tests__/fake-event-source"
+} from "../projects/__tests__/fake-event-source"
 
 const PROJECT_ID = "proj-live"
 
@@ -54,14 +54,14 @@ describe("useLivePrototypeOrigin", () => {
     expect(result.current.origin).toBe(INITIAL)
     // And it opened the stream for THIS project, not the plain route.
     expect(latestEventSource()?.url).toBe(
-      `/api/v1/projects/${PROJECT_ID}/prototype-origin/stream`,
+      `/api/v1/projects/${PROJECT_ID}/latest/live`,
     )
   })
 
-  it("follows the working version's own stream when one is on screen", () => {
+  it("follows the draft's own stream when one is on screen", () => {
     installFakeEventSource()
-    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { versionId: "abcdefghijkmnpqr" }))
-    expect(latestEventSource()?.url).toBe("/api/v1/working-versions/abcdefghijkmnpqr/stream")
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { draftId: "abcdefghijkmnpqr" }))
+    expect(latestEventSource()?.url).toBe("/api/v1/drafts/abcdefghijkmnpqr/live")
     expect(result.current.version).toBeNull()
 
     const version = { id: "abcdefghijkmnpqr", branch: "feature-x" }
@@ -72,15 +72,15 @@ describe("useLivePrototypeOrigin", () => {
   it("follows a branch's build, and hears what its link shows now", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { branch: "feat/a b" }))
-    expect(latestEventSource()?.url).toBe(`/api/v1/projects/${PROJECT_ID}/prototype-origin/stream?branch=feat%2Fa%20b`)
+    expect(latestEventSource()?.url).toBe(`/api/v1/projects/${PROJECT_ID}/branches/feat%2Fa%20b/live`)
     expect(result.current.shown).toBeNull()
-    act(() => latestEventSource()?.dispatch("shown", "version"))
-    expect(result.current.shown).toBe("version")
+    act(() => latestEventSource()?.dispatch("shown", "draft"))
+    expect(result.current.shown).toBe("draft")
   })
 
-  it("hears on a working version's stream that the link shows the build now", () => {
+  it("hears on a draft's stream that the link shows the build now", () => {
     installFakeEventSource()
-    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { versionId: "abcdefghijkmnpqr" }))
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { draftId: "abcdefghijkmnpqr" }))
     act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), shown: "build" }))
     expect(result.current.shown).toBe("build")
   })
@@ -141,13 +141,13 @@ describe("useLivePrototypeOrigin", () => {
 
   /**
    * A rebuild's `router.refresh()` re-renders the page with the NEW
-   * deployment's body in the server prop. Once the stream had delivered one
+   * build's body in the server prop. Once the stream had delivered one
    * event this hook answered `live` for ever, so that refreshed prop was
-   * never read and the page stayed on the old deployment — the crashed panel
+   * never read and the page stayed on the old build — the crashed panel
    * included, which is where a reader is most likely to press Rebuild.
    *
    * A new `initial` now drops the followed body and reconnects, so the fresh
-   * connection resolves the new deployment server-side straight away rather
+   * connection resolves the new build server-side straight away rather
    * than waiting on the stream's own heartbeat to notice.
    */
   it("drops the followed body and reconnects when the server body changes identity", () => {
@@ -175,16 +175,16 @@ describe("useLivePrototypeOrigin", () => {
 
     expect(result.current.origin).toBe(rebuilt)
     // One stream, not two: the old one was closed before the new one opened.
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(1)
+    expect(openEventSources("/latest/live")).toHaveLength(1)
     expect(latestEventSource()).not.toBe(first)
   })
 
   it("closes the stream when the component unmounts", () => {
     installFakeEventSource()
     const { unmount } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL))
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(1)
+    expect(openEventSources("/latest/live")).toHaveLength(1)
 
     unmount()
-    expect(openEventSources("/prototype-origin/stream")).toHaveLength(0)
+    expect(openEventSources("/latest/live")).toHaveLength(0)
   })
 })

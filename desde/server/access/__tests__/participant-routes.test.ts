@@ -20,7 +20,7 @@ const stable = createSwappableApp()
 const nullAssets: AssetStore = {
   async put() {},
   async get() { return null },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 describe("participants API", () => {
@@ -48,28 +48,28 @@ describe("participants API", () => {
 
   it("lists participants and invites by email — pending status", async () => {
     const invited = await request(app)
-      .post(`/api/v1/projects/${projectId}/participants`)
+      .post(`/api/v1/projects/${projectId}/access/participants`)
       .set(asAdmin)
       .send({ email: "invitee@x.com" })
     expect(invited.status).toBe(201)
     expect(invited.body.status).toBe("pending")
     expect(invited.body.displayName).toBe("invitee") // local-part default
-    const listed = await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asAdmin)
+    const listed = await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin)
     expect(listed.body.participants).toHaveLength(1)
   })
 
   it("validates the invite payload and 404s an unknown project", async () => {
     const post = (body: object) =>
-      request(app).post(`/api/v1/projects/${projectId}/participants`).set(asAdmin).send(body)
+      request(app).post(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin).send(body)
     expect((await post({})).status).toBe(400)
     expect((await post({ email: "not-an-email" })).status).toBe(400)
     expect((await post({ email: "x".repeat(255) + "@x.com" })).status).toBe(400)
-    expect((await request(app).get(`/api/v1/projects/nope/participants`)).status).toBe(404)
+    expect((await request(app).get(`/api/v1/projects/nope/access/participants`)).status).toBe(404)
   })
 
   it("routes the email through normalizeEmailInput (viewer-membership post-review follow-up)", async () => {
     const post = (body: object) =>
-      request(app).post(`/api/v1/projects/${projectId}/participants`).set(asAdmin).send(body)
+      request(app).post(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin).send(body)
 
     // An interior control character (the classic header-injection payload)
     // is rejected, not just a malformed shape.
@@ -86,14 +86,14 @@ describe("participants API", () => {
 
   it("promotes a pending invitee to active when they author a comment", async () => {
     await request(app)
-      .post(`/api/v1/projects/${projectId}/participants`)
+      .post(`/api/v1/projects/${projectId}/access/participants`)
       .set(asAdmin)
       .send({ email: "later@x.com", displayName: "Later" })
     await request(app).post(`/api/v1/projects/${projectId}/comments`).send({
       position: { anchorSelector: "#x", page: "/" }, body: "hi",
       author: { uid: "viewer:l", displayName: "Later L", email: "later@x.com", photoURL: "" },
     })
-    const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asAdmin))
+    const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin))
       .body.participants
     expect(listed).toHaveLength(1) // deduped, not a second row
     expect(listed[0].status).toBe("active")
@@ -102,11 +102,11 @@ describe("participants API", () => {
   describe("field scoping — email is member-only (security audit S3)", () => {
     it("an anonymous caller gets EXACTLY {id, displayName, status} — no email", async () => {
       await request(app)
-        .post(`/api/v1/projects/${projectId}/participants`)
+        .post(`/api/v1/projects/${projectId}/access/participants`)
         .set(asAdmin)
         .send({ email: "alice.owner@corp-internal.example", displayName: "Alice Owner" })
 
-      const listed = await request(app).get(`/api/v1/projects/${projectId}/participants`)
+      const listed = await request(app).get(`/api/v1/projects/${projectId}/access/participants`)
       expect(listed.status).toBe(200)
       expect(listed.body.participants).toHaveLength(1)
       // EXACT key set, not "does not contain email": the latter keeps
@@ -117,11 +117,11 @@ describe("participants API", () => {
 
     it("an insider still gets the email — the mention picker's disambiguator", async () => {
       await request(app)
-        .post(`/api/v1/projects/${projectId}/participants`)
+        .post(`/api/v1/projects/${projectId}/access/participants`)
         .set(asAdmin)
         .send({ email: "alice.owner@corp-internal.example", displayName: "Alice Owner" })
 
-      const listed = await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asAdmin)
+      const listed = await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin)
       expect(Object.keys(listed.body.participants[0]).sort()).toEqual([
         "displayName",
         "email",
@@ -135,7 +135,7 @@ describe("participants API", () => {
   describe("K07 — an unverified author may not rename an existing participant row", () => {
     it("preserves the stored displayName when an anonymous comment claims that address", async () => {
       await request(app)
-        .post(`/api/v1/projects/${projectId}/participants`)
+        .post(`/api/v1/projects/${projectId}/access/participants`)
         .set(asAdmin)
         .send({ email: "alice.owner@corp.example", displayName: "Alice Owner" })
 
@@ -151,7 +151,7 @@ describe("participants API", () => {
       })
       expect(posted.status).toBe(201)
 
-      const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asAdmin))
+      const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin))
         .body.participants
       expect(listed).toHaveLength(1)
       expect(listed[0].displayName).toBe("Alice Owner")
@@ -166,7 +166,7 @@ describe("participants API", () => {
         body: "hi",
         author: { uid: "viewer:new", displayName: "New Reviewer", email: "new@x.com", photoURL: "" },
       })
-      const listed = (await request(app).get(`/api/v1/projects/${projectId}/participants`).set(asAdmin))
+      const listed = (await request(app).get(`/api/v1/projects/${projectId}/access/participants`).set(asAdmin))
         .body.participants
       expect(listed).toHaveLength(1)
       expect(listed[0].displayName).toBe("New Reviewer")
@@ -204,8 +204,8 @@ describe("participants API", () => {
       stable.use(createApp({ storage: store, assets: nullAssets, config: authedConfig(), bridgeScript: "// bridge", github: testGithubRuntime() }))
       const lockedApp = stable.app
 
-      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/participants`)
-      const missing = await request(lockedApp).get(`/api/v1/projects/nope/participants`)
+      const denied = await request(lockedApp).get(`/api/v1/projects/${project.id}/access/participants`)
+      const missing = await request(lockedApp).get(`/api/v1/projects/nope/access/participants`)
       expect(denied.status).toBe(404)
       expect(denied.status).toBe(missing.status)
       expect(denied.body).toEqual(missing.body)
@@ -219,7 +219,7 @@ describe("participants API", () => {
       const lockedApp = stable.app
 
       const denied = await request(lockedApp)
-        .post(`/api/v1/projects/${project.id}/participants`)
+        .post(`/api/v1/projects/${project.id}/access/participants`)
         .send({ email: "invitee@x.com" })
       expect(denied.status).toBe(404)
       expect(denied.body).toEqual({ error: "Project not found" })
@@ -239,7 +239,7 @@ describe("participants API", () => {
       const cookie = `viewer_session=${signSessionId(config.sessionSecret, session.id)}`
 
       const allowed = await request(lockedApp)
-        .post(`/api/v1/projects/${project.id}/participants`)
+        .post(`/api/v1/projects/${project.id}/access/participants`)
         .set("Cookie", cookie)
         .send({ email: "invitee@x.com" })
       expect(allowed.status).toBe(201)
@@ -277,10 +277,10 @@ describe("participants API", () => {
       const openApp = stable.app
 
       for (const id of [openProject.id, pubProject.id]) {
-        expect((await request(openApp).get(`/api/v1/projects/${id}/participants`)).status).toBe(200)
+        expect((await request(openApp).get(`/api/v1/projects/${id}/access/participants`)).status).toBe(200)
 
         const refused = await request(openApp)
-          .post(`/api/v1/projects/${id}/participants`)
+          .post(`/api/v1/projects/${id}/access/participants`)
           .send({ email: `victim-${id}@target.example` })
         // 401, not 404/403: a statement about the missing CREDENTIAL, which
         // is identical for every project id and so leaks nothing.
@@ -289,7 +289,7 @@ describe("participants API", () => {
 
         // …and an IDENTIFIED caller on the same project still may.
         const allowed = await request(openApp)
-          .post(`/api/v1/projects/${id}/participants`)
+          .post(`/api/v1/projects/${id}/access/participants`)
           .set("Authorization", "Bearer secret")
           .send({ email: `colleague-${id}@y.com` })
         expect(allowed.status).toBe(201)
@@ -317,7 +317,7 @@ describe("participants API", () => {
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
       })
       const res = await request(app2)
-        .post(`/api/v1/projects/${project.id}/participants`)
+        .post(`/api/v1/projects/${project.id}/access/participants`)
         .set("Cookie", `viewer_session=${signSessionId(config.sessionSecret, session.id)}`)
         .send({ email: "colleague@x.com" })
       expect(res.status).toBe(201)

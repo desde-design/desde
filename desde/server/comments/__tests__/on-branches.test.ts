@@ -17,7 +17,7 @@ import { upsertTestUser } from "../../__tests__/user-fixtures"
 const stable = createSwappableApp()
 const position = { anchorSelector: "#cta", page: "/" }
 const guest = { uid: "viewer:guest", displayName: "Guest", email: "", photoURL: "" }
-const nullAssets: AssetStore = { async put() {}, async get() { return null }, async deleteDeployment() {} }
+const nullAssets: AssetStore = { async put() {}, async get() { return null }, async deleteBuild() {} }
 
 type Headers = Record<string, string>
 const publicLink: Headers = {}
@@ -100,7 +100,7 @@ describe("comments belong to a branch", () => {
   const only = async (body: string) =>
     (await storage.listComments(projectId)).find((c) => c.body === body) as StoredComment
 
-  /** One comment of Ann's on `main`, on a pushed branch, and on one that is only on her laptop. */
+  /** One comment of Ann's on `main`, on a pushed branch, and on one that is only on her computer. */
   async function threeComments() {
     await post(asAnn, "on main")
     await post(asAnn, "on pushed", "pushed")
@@ -280,7 +280,7 @@ describe("comments belong to a branch", () => {
       expect(await seen(publicLink)).toEqual(["on main"])
     })
 
-    it("a new comment by somebody whose laptop is still on it is theirs again until a push", async () => {
+    it("a new comment by somebody whose computer is still on it is theirs again until a push", async () => {
       await post(asAnn, "still here", "pushed")
       expect(await seen(asAnn, "pushed")).toEqual(["on pushed", "still here"])
       expect(await seen(asBob, "pushed")).toEqual(["on pushed"])
@@ -322,7 +322,7 @@ describe("comments belong to a branch", () => {
       let text = ""
       try {
         const status = await new Promise<number>((resolve, reject) => {
-          const req = http.get({ port, path: url("/stream", branch), headers: as }, (res) => {
+          const req = http.get({ port, path: url("", branch).replace("/comments", "/live/comments"), headers: as }, (res) => {
             res.on("data", (chunk: Buffer) => {
               text += chunk.toString()
               if (text.includes("connected")) resolve(200)

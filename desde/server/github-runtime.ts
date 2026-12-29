@@ -29,7 +29,7 @@ export interface GithubRuntime {
   /**
    * The config the LAST reload ran with. `deps.config` on `AppDeps` is a
    * boot-time snapshot and goes stale the moment the manifest callback
-   * (Task 10) writes new credentials mid-process — so anything gating on
+   * writes new credentials mid-process — so anything gating on
    * GitHub state at request time must read THIS. Boot-stable values (port,
    * publicUrl, dataDir, sessionSecret) stay on `deps.config`; the split is
    * what keeps "which values can change under you" answerable from the type.
@@ -50,9 +50,9 @@ export interface GithubRuntime {
    *
    * That distinction is the whole reason the short-circuit exists.
    * `createBuildQueue` returns a fresh object per call, so without it any
-   * reload at all (Task 10 will call one whenever the manifest callback
-   * writes credentials) would abort every running build and mark its
-   * deployment `failed`. "Rebuild the clients" must not mean "kill the
+   * reload at all (such as the one when the manifest callback writes
+   * credentials) would abort every running build and mark its
+   * build `failed`. "Rebuild the clients" must not mean "kill the
    * builds" when nothing about the builds changed.
    */
   reload(config: ViewerConfig): void
@@ -62,23 +62,23 @@ export interface CreateGithubRuntimeArgs {
   config: ViewerConfig
   storage: StorageAdapter
   assets: AssetStore
-  onBuildChange: (deploymentId: string) => void
+  onBuildChange: (buildId: string) => void
   /** One of this project's builds has succeeded or failed, and is stored. */
   onBuilds: (projectId: string) => void
   /**
-   * Awaited before a superseded deployment's checkout directory is deleted
-   * (`build/build-queue.ts`), so a server prototype still running out of that
+   * Awaited before a superseded build's checkout directory is deleted
+   * (`builds/build-queue.ts`), so a server prototype still running out of that
    * directory is stopped first. `server/index.ts` passes
-   * `prototypeProcesses.retire` — not `.stop` — so the deployment also stays
+   * `prototypeProcesses.retire` — not `.stop` — so the build also stays
    * permanently refused afterward: a request landing between this hook and
    * the actual delete must not be able to spawn a fresh child into a
    * directory that is about to disappear.
    *
-   * Optional: a deployment whose checkout is pruned while nothing runs from it
+   * Optional: a build whose checkout is pruned while nothing runs from it
    * needs no hook at all, which is every test and every static-only
-   * deployment.
+   * build.
    */
-  beforeCheckoutRemove?: (deploymentId: string) => Promise<void>
+  beforeCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Awaited after a superseded checkout is actually removed, so the process
    * manager can drop the permanent, non-retryable entry `beforeCheckoutRemove`
@@ -88,13 +88,13 @@ export interface CreateGithubRuntimeArgs {
    * `beforeCheckoutRemove`) recreates a live map entry for an id whose
    * checkout is long gone.
    */
-  afterCheckoutRemove?: (deploymentId: string) => Promise<void>
+  afterCheckoutRemove?: (buildId: string) => Promise<void>
   /**
-   * Awaited before a superseded deployment's assets are deleted, whatever
+   * Awaited before a superseded build's assets are deleted, whatever
    * it was built as. `server/index.ts` passes the listener registry's
-   * `closeForDeployment` (codex round 32).
+   * `closeForBuild`.
    */
-  beforeAssetsRemove?: (deploymentId: string) => Promise<void>
+  beforeAssetsRemove?: (buildId: string) => Promise<void>
   /** Asked by the build queue when a build fails. See `BuildQueueDeps.emailConfigured`. */
   emailConfigured: () => boolean
   /** Injected fakes. Each one pins its field permanently, including across `reload`. */
@@ -177,7 +177,7 @@ export function createGithubRuntime(args: CreateGithubRuntimeArgs): GithubRuntim
       // reaches the new queue immediately and the drain happens behind them.
       //
       // Draining is not free — `shutdown()` aborts in-flight builds and marks
-      // their deployments `failed` — which is why it only happens when the
+      // their builds `failed` — which is why it only happens when the
       // queue is genuinely being REPLACED. See the fingerprint below.
       const previousQueue = runtime.buildQueue
       const previousFingerprint = buildFingerprint

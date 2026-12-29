@@ -7,15 +7,15 @@
 export const UPDATE_HOOK = `#!/bin/sh
 zero=0000000000000000000000000000000000000000
 if [ -z "$DESDE_WRITE_REF" ] || [ "$1" != "$DESDE_WRITE_REF" ]; then
-  echo "You can only sync your own working version." >&2
+  echo "You can only sync your own draft." >&2
   exit 1
 fi
 if [ "$3" = "$zero" ]; then
-  echo "A working version can't be deleted by a push." >&2
+  echo "A draft can't be deleted by a push." >&2
   exit 1
 fi
 [ "$2" = "$zero" ] && exit 0
 git merge-base --is-ancestor "$2" "$3" && exit 0
-echo "The working version has newer changes. Sync again." >&2
+echo "The draft has newer changes. Sync again." >&2
 exit 1
 `

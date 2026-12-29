@@ -29,7 +29,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function authedConfig() {
@@ -123,19 +123,19 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
   describe("admin-only guard, spot-checked on every route", () => {
     it.each([
-      ["GET", "/api/v1/instance/members"],
-      ["PATCH", "/api/v1/instance/members/whoever"],
-      ["DELETE", "/api/v1/instance/members/whoever"],
-      ["POST", "/api/v1/instance/members/whoever/restore"],
-      ["POST", "/api/v1/instance/invites"],
-      ["GET", "/api/v1/instance/invites"],
-      ["POST", "/api/v1/instance/invites/whoever/regenerate"],
-      ["DELETE", "/api/v1/instance/invites/whoever"],
-      ["GET", "/api/v1/instance/domain-rules"],
-      ["PUT", "/api/v1/instance/domain-rules/example.com"],
-      ["DELETE", "/api/v1/instance/domain-rules/example.com"],
-      ["GET", "/api/v1/instance/settings"],
-      ["PATCH", "/api/v1/instance/settings"],
+      ["GET", "/api/v1/users"],
+      ["PATCH", "/api/v1/users/whoever"],
+      ["DELETE", "/api/v1/users/whoever"],
+      ["POST", "/api/v1/users/whoever/restore"],
+      ["POST", "/api/v1/users/invites"],
+      ["GET", "/api/v1/users/invites"],
+      ["POST", "/api/v1/users/invites/whoever/regenerate"],
+      ["DELETE", "/api/v1/users/invites/whoever"],
+      ["GET", "/api/v1/settings/domain-rules"],
+      ["PUT", "/api/v1/settings/domain-rules/example.com"],
+      ["DELETE", "/api/v1/settings/domain-rules/example.com"],
+      ["GET", "/api/v1/settings"],
+      ["PATCH", "/api/v1/settings"],
     ] as const)("%s %s refuses an anonymous caller with 403 (no bearer, nothing to 401 about)", async (method, path) => {
       const res = await request(app)[method.toLowerCase() as "get"](path)
       expect(res.status).toBe(403)
@@ -143,36 +143,36 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("refuses a signed-in VIEWER session with 403", async () => {
       const { cookie } = await signInAs("v@x.com", "viewer")
-      await request(app).get("/api/v1/instance/members").set("Cookie", cookie).expect(403)
+      await request(app).get("/api/v1/users").set("Cookie", cookie).expect(403)
     })
 
     it("refuses a signed-in EDITOR session with 403", async () => {
       const { cookie } = await signInAs("e@x.com", "editor")
-      await request(app).get("/api/v1/instance/members").set("Cookie", cookie).expect(403)
+      await request(app).get("/api/v1/users").set("Cookie", cookie).expect(403)
     })
 
     it("401s a garbage bearer rather than 403ing it", async () => {
-      const res = await request(app).get("/api/v1/instance/members").set("Authorization", "Bearer nope")
+      const res = await request(app).get("/api/v1/users").set("Authorization", "Bearer nope")
       expect(res.status).toBe(401)
     })
 
     it("admits the admin token bearer", async () => {
-      await request(app).get("/api/v1/instance/members").set(adminAuth).expect(200)
+      await request(app).get("/api/v1/users").set(adminAuth).expect(200)
     })
 
     it("admits a signed-in ADMIN session", async () => {
       const { cookie } = await signInAs("a@x.com", "admin")
-      await request(app).get("/api/v1/instance/members").set("Cookie", cookie).expect(200)
+      await request(app).get("/api/v1/users").set("Cookie", cookie).expect(200)
     })
   })
 
-  describe("GET /instance/members", () => {
+  describe("GET /users", () => {
     it("lists members including removed ones, labeled", async () => {
       const { user: admin } = await signInAs("admin@x.com", "admin")
       const { user: gone } = await signInAs("gone@x.com", "editor")
       await storage.setUserStatus(gone.id, "removed")
 
-      const res = await request(app).get("/api/v1/instance/members").set(adminAuth).expect(200)
+      const res = await request(app).get("/api/v1/users").set(adminAuth).expect(200)
       expect(res.body.members).toHaveLength(2)
       const view = res.body.members.find((m: { userId: string }) => m.userId === gone.id)
       expect(view).toMatchObject({
@@ -188,11 +188,11 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("PATCH /instance/members/:userId", () => {
+  describe("PATCH /users/:userId", () => {
     it("updates a member's role", async () => {
       const { user } = await signInAs("e@x.com", "editor")
       const res = await request(app)
-        .patch(`/api/v1/instance/members/${user.id}`)
+        .patch(`/api/v1/users/${user.id}`)
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(200)
@@ -203,7 +203,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("400s an invalid role", async () => {
       const { user } = await signInAs("e@x.com", "editor")
       const res = await request(app)
-        .patch(`/api/v1/instance/members/${user.id}`)
+        .patch(`/api/v1/users/${user.id}`)
         .set(adminAuth)
         .send({ role: "superadmin" })
         .expect(400)
@@ -212,7 +212,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("404s an unknown user", async () => {
       await request(app)
-        .patch(`/api/v1/instance/members/nope`)
+        .patch(`/api/v1/users/nope`)
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(404)
@@ -221,7 +221,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("409s demoting the ONLY active admin, with the exact spec message, and does not change the role", async () => {
       const { user: onlyAdmin } = await signInAs("boss@x.com", "admin")
       const res = await request(app)
-        .patch(`/api/v1/instance/members/${onlyAdmin.id}`)
+        .patch(`/api/v1/users/${onlyAdmin.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(409)
@@ -233,7 +233,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const { user: admin1 } = await signInAs("a1@x.com", "admin")
       await signInAs("a2@x.com", "admin")
       await request(app)
-        .patch(`/api/v1/instance/members/${admin1.id}`)
+        .patch(`/api/v1/users/${admin1.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(200)
@@ -243,7 +243,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("allows patching the last admin's role to 'admin' (no-op, not a demotion)", async () => {
       const { user: onlyAdmin } = await signInAs("boss@x.com", "admin")
       await request(app)
-        .patch(`/api/v1/instance/members/${onlyAdmin.id}`)
+        .patch(`/api/v1/users/${onlyAdmin.id}`)
         .set(adminAuth)
         .send({ role: "admin" })
         .expect(200)
@@ -255,7 +255,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       await storage.setUserStatus(removedAdmin.id, "removed")
 
       const res = await request(app)
-        .patch(`/api/v1/instance/members/${onlyActiveAdmin.id}`)
+        .patch(`/api/v1/users/${onlyActiveAdmin.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(409)
@@ -302,7 +302,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       const res = await request(stableGithubConfigured.app)
-        .patch(`/api/v1/instance/members/${githubAdmin.id}`)
+        .patch(`/api/v1/users/${githubAdmin.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(409)
@@ -326,7 +326,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const { user: onlyOtherAdmin } = await signInAs("boss@x.com", "admin")
 
       await request(app)
-        .patch(`/api/v1/instance/members/${onlyOtherAdmin.id}`)
+        .patch(`/api/v1/users/${onlyOtherAdmin.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(200)
@@ -369,7 +369,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       await request(stableGithubConfigured.app)
-        .patch(`/api/v1/instance/members/${operator.id}`)
+        .patch(`/api/v1/users/${operator.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(200)
@@ -406,7 +406,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       const res = await request(stableGithubConfigured.app)
-        .patch(`/api/v1/instance/members/${operator.id}`)
+        .patch(`/api/v1/users/${operator.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(409)
@@ -449,7 +449,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       await request(stableGithubConfigured.app)
-        .patch(`/api/v1/instance/members/${operator.id}`)
+        .patch(`/api/v1/users/${operator.id}`)
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(200)
@@ -457,22 +457,22 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("DELETE /instance/members/:userId", () => {
+  describe("DELETE /users/:userId", () => {
     it("soft-removes a member, kills their sessions and tokens immediately", async () => {
       await signInAs("boss@x.com", "admin")
       const { user: member, cookie: memberCookie } = await signInAs("m@x.com", "editor")
 
-      await request(app).delete(`/api/v1/instance/members/${member.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/${member.id}`).set(adminAuth).expect(204)
 
       expect((await storage.getUser(member.id))?.status).toBe("removed")
-      const me = await request(app).get("/api/v1/me").set("Cookie", memberCookie)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", memberCookie)
       expect(me.body.user).toBeNull()
     })
 
     it("409s removing the ONLY active admin, and does not remove them", async () => {
       const { user: onlyAdmin } = await signInAs("boss@x.com", "admin")
       const res = await request(app)
-        .delete(`/api/v1/instance/members/${onlyAdmin.id}`)
+        .delete(`/api/v1/users/${onlyAdmin.id}`)
         .set(adminAuth)
         .expect(409)
       expect(res.body).toEqual({ error: "There must be at least one admin." })
@@ -482,7 +482,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("allows removing one of TWO active admins", async () => {
       const { user: admin1 } = await signInAs("a1@x.com", "admin")
       await signInAs("a2@x.com", "admin")
-      await request(app).delete(`/api/v1/instance/members/${admin1.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/${admin1.id}`).set(adminAuth).expect(204)
       expect((await storage.getUser(admin1.id))?.status).toBe("removed")
     })
 
@@ -528,7 +528,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         const { storage: configuredStorage, app: configuredApp, operator } = await setup()
 
         await request(configuredApp)
-          .delete(`/api/v1/instance/members/${operator.id}`)
+          .delete(`/api/v1/users/${operator.id}`)
           .set(adminAuth)
           .expect(204)
         expect((await configuredStorage.getUser(operator.id))?.status).toBe("removed")
@@ -538,7 +538,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         const { storage: configuredStorage, app: configuredApp, humanAdmin } = await setup()
 
         const res = await request(configuredApp)
-          .delete(`/api/v1/instance/members/${humanAdmin.id}`)
+          .delete(`/api/v1/users/${humanAdmin.id}`)
           .set(adminAuth)
           .expect(409)
         expect(res.body).toEqual({ error: "There must be at least one admin." })
@@ -581,7 +581,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         const { storage: configuredStorage, app: configuredApp, operator } = await setup()
 
         const res = await request(configuredApp)
-          .delete(`/api/v1/instance/members/${operator.id}`)
+          .delete(`/api/v1/users/${operator.id}`)
           .set(adminAuth)
           .expect(409)
         expect(res.body).toEqual({ error: "There must be at least one admin." })
@@ -600,7 +600,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         })
 
         await request(configuredApp)
-          .delete(`/api/v1/instance/members/${operator.id}`)
+          .delete(`/api/v1/users/${operator.id}`)
           .set(adminAuth)
           .expect(204)
         expect((await configuredStorage.getUser(operator.id))?.status).toBe("removed")
@@ -610,25 +610,25 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("is idempotent on an already-removed user", async () => {
       await signInAs("boss@x.com", "admin")
       const { user: member } = await signInAs("m@x.com", "editor")
-      await request(app).delete(`/api/v1/instance/members/${member.id}`).set(adminAuth).expect(204)
-      await request(app).delete(`/api/v1/instance/members/${member.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/${member.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/${member.id}`).set(adminAuth).expect(204)
       expect((await storage.getUser(member.id))?.status).toBe("removed")
     })
 
     it("404s an unknown user", async () => {
       await signInAs("boss@x.com", "admin")
-      await request(app).delete(`/api/v1/instance/members/nope`).set(adminAuth).expect(404)
+      await request(app).delete(`/api/v1/users/nope`).set(adminAuth).expect(404)
     })
   })
 
-  describe("POST /instance/members/:userId/restore", () => {
+  describe("POST /users/:userId/restore", () => {
     it("un-removes a member", async () => {
       await signInAs("boss@x.com", "admin")
       const { user: member } = await signInAs("m@x.com", "editor")
       await storage.setUserStatus(member.id, "removed")
 
       const res = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/restore`)
+        .post(`/api/v1/users/${member.id}/restore`)
         .set(adminAuth)
         .expect(200)
       expect(res.body.status).toBe("active")
@@ -636,7 +636,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
 
     it("404s an unknown user", async () => {
-      await request(app).post(`/api/v1/instance/members/nope/restore`).set(adminAuth).expect(404)
+      await request(app).post(`/api/v1/users/nope/restore`).set(adminAuth).expect(404)
     })
 
     /**
@@ -660,7 +660,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       await storage.setUserStatus(member.id, "removed")
 
       const res = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/restore`)
+        .post(`/api/v1/users/${member.id}/restore`)
         .set(adminAuth)
         .expect(200)
       expect(res.body.status).toBe("active")
@@ -691,14 +691,14 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       const res = await request(app)
-        .post(`/api/v1/instance/members/${member.id}/restore`)
+        .post(`/api/v1/users/${member.id}/restore`)
         .set(adminAuth)
         .expect(200)
       expect(res.body.status).toBe("active")
 
       // Neither credential was swept.
       expect(await storage.listMachineTokensForUser(member.id)).toHaveLength(1)
-      const me = await request(app).get("/api/v1/me").set("Cookie", memberCookie)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", memberCookie)
       expect(me.body.user).not.toBeNull()
     })
   })
@@ -767,8 +767,8 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: async () => {
           rotations++
@@ -791,7 +791,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const failingApp = stableRevocationFailure.app
 
       const res = await request(failingApp)
-        .delete(`/api/v1/instance/members/${member.id}`)
+        .delete(`/api/v1/users/${member.id}`)
         .set(adminAuth)
         .expect(500)
       expect(res.body).toEqual({
@@ -802,7 +802,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // credentials is still not rolled back to active.
       expect((await storage.getUser(member.id))?.status).toBe("removed")
       // Sessions ran and succeeded (a DIFFERENT step than the throwing one).
-      const me = await request(failingApp).get("/api/v1/me").set("Cookie", memberCookie)
+      const me = await request(failingApp).get("/api/v1/auth/me").set("Cookie", memberCookie)
       expect(me.body.user).toBeNull()
       // Both sign-in-token deletions come AFTER the throwing machine-token
       // deletion in call order, and still ran — `Promise.allSettled`, not a
@@ -814,7 +814,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // The listeners were rotated despite the 500, and a repeat DELETE of
       // an already-removed member rotates nothing more.
       expect(rotations).toBe(1)
-      await request(failingApp).delete(`/api/v1/instance/members/${member.id}`).set(adminAuth)
+      await request(failingApp).delete(`/api/v1/users/${member.id}`).set(adminAuth)
       expect(rotations).toBe(1)
     })
 
@@ -837,7 +837,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const failingApp = stableRevocationFailure.app
 
       const res = await request(failingApp)
-        .post(`/api/v1/instance/members/${member.id}/restore`)
+        .post(`/api/v1/users/${member.id}/restore`)
         .set(adminAuth)
         .expect(500)
       expect(res.body).toEqual({
@@ -847,10 +847,10 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("POST /instance/invites", () => {
+  describe("POST /users/invites", () => {
     it("creates an invite and returns the plaintext URL exactly once", async () => {
       const res = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "new@x.com", role: "editor" })
         .expect(201)
@@ -888,7 +888,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("the returned url's PATH, hit directly as a document navigation, resolves to a real sign-in (closes the class, not just the instance)", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "resolvable@x.com", role: "editor" })
         .expect(201)
@@ -906,7 +906,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("stamps createdByUserId with the admin bearer's null identity, never an invented id", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "new@x.com", role: "editor" })
         .expect(201)
@@ -917,7 +917,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("stamps createdByUserId with the signed-in admin's id", async () => {
       const { user: admin, cookie } = await signInAs("boss@x.com", "admin")
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set("Cookie", cookie)
         .send({ email: "new@x.com", role: "editor" })
         .expect(201)
@@ -927,7 +927,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("400s an invalid email", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "not-an-email", role: "editor" })
         .expect(400)
@@ -935,12 +935,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("400s a missing or invalid role", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "new@x.com" })
         .expect(400)
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "new@x.com", role: "superadmin" })
         .expect(400)
@@ -948,12 +948,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("409s a second invite for the same (unexpired, unused) email", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "dup@x.com", role: "editor" })
         .expect(201)
       const res = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "dup@x.com", role: "viewer" })
         .expect(409)
@@ -962,13 +962,13 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("allows a new invite once the previous one for that email was revoked", async () => {
       const first = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "dup@x.com", role: "editor" })
         .expect(201)
-      await request(app).delete(`/api/v1/instance/invites/${first.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${first.body.invite.id}`).set(adminAuth).expect(204)
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "dup@x.com", role: "viewer" })
         .expect(201)
@@ -976,12 +976,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("email match for the 409 check is case-insensitive", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "Case@X.com", role: "editor" })
         .expect(201)
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "case@x.com", role: "viewer" })
         .expect(409)
@@ -999,7 +999,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     it("409s inviting an email that already belongs to an ACTIVE member", async () => {
       await signInAs("already@x.com", "editor")
       const res = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "already@x.com", role: "admin" })
         .expect(409)
@@ -1020,7 +1020,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const { user } = await signInAs("gone@x.com", "editor")
       await storage.setUserStatus(user.id, "removed")
       const res = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "gone@x.com", role: "editor" })
         .expect(409)
@@ -1031,20 +1031,20 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("GET /instance/invites", () => {
+  describe("GET /users/invites", () => {
     it("derives state: pending, used, revoked, expired — and never sends the hash", async () => {
       await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "pending@x.com", role: "editor" })
         .expect(201)
 
       const toRevoke = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "revoked@x.com", role: "editor" })
         .expect(201)
-      await request(app).delete(`/api/v1/instance/invites/${toRevoke.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${toRevoke.body.invite.id}`).set(adminAuth).expect(204)
 
       const minted = generateOneTimeToken("dsi")
       await storage.createInstanceInvite({
@@ -1057,14 +1057,14 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       const used = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "used@x.com", role: "editor" })
         .expect(201)
       const usedToken = used.body.url.split("/auth/invite/")[1]
       expect((await redeem(app, `/api/v1/auth/invite/${usedToken}`)).status).toBe(302)
 
-      const res = await request(app).get("/api/v1/instance/invites").set(adminAuth).expect(200)
+      const res = await request(app).get("/api/v1/users/invites").set(adminAuth).expect(200)
       const byEmail = Object.fromEntries(
         res.body.invites.map((i: { email: string; state: string }) => [i.email, i.state]),
       )
@@ -1078,17 +1078,17 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("POST /instance/invites/:id/regenerate", () => {
+  describe("POST /users/invites/:id/regenerate", () => {
     it("mints a new token that invalidates the old one", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "re@x.com", role: "editor" })
         .expect(201)
       const oldToken = created.body.url.split("/auth/invite/")[1]
 
       const regenerated = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(200)
       const newToken = regenerated.body.url.split("/auth/invite/")[1]
@@ -1110,39 +1110,39 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("revives a used/revoked invite so it becomes pending again", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "revive@x.com", role: "editor" })
         .expect(201)
-      await request(app).delete(`/api/v1/instance/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
 
       const res = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(200)
       expect(res.body.invite.state).toBe("pending")
     })
 
     it("404s an unknown invite id", async () => {
-      await request(app).post(`/api/v1/instance/invites/nope/regenerate`).set(adminAuth).expect(404)
+      await request(app).post(`/api/v1/users/invites/nope/regenerate`).set(adminAuth).expect(404)
     })
 
     /**
-     * I1: the same existing-account guard `POST /instance/invites` applies
+     * I1: the same existing-account guard `POST /users/invites` applies
      * here too — an invite whose email has since gained an ACTIVE account
      * (the person signed up some other way while the invite sat unused)
      * must not be handed a fresh 7-day token. Point at a sign-in link.
      */
     it("409s regenerating an invite whose email now belongs to an ACTIVE member", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "became-a-member@x.com", role: "editor" })
         .expect(201)
       await signInAs("became-a-member@x.com", "viewer")
 
       const res = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(409)
       expect(res.body).toEqual({
@@ -1152,7 +1152,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("409s regenerating an invite whose email now belongs to a REMOVED member", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "became-removed@x.com", role: "editor" })
         .expect(201)
@@ -1160,7 +1160,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       await storage.setUserStatus(user.id, "removed")
 
       const res = await request(app)
-        .post(`/api/v1/instance/invites/${created.body.invite.id}/regenerate`)
+        .post(`/api/v1/users/invites/${created.body.invite.id}/regenerate`)
         .set(adminAuth)
         .expect(409)
       expect(res.body).toEqual({
@@ -1169,27 +1169,27 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("DELETE /instance/invites/:id", () => {
+  describe("DELETE /users/invites/:id", () => {
     it("revokes, idempotently", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "rv@x.com", role: "editor" })
         .expect(201)
-      await request(app).delete(`/api/v1/instance/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
-      await request(app).delete(`/api/v1/instance/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
       expect((await storage.getInstanceInvite(created.body.invite.id))?.revokedAt).toBeTruthy()
     })
 
     it("is idempotent (204) on an unknown id too", async () => {
-      await request(app).delete(`/api/v1/instance/invites/nope`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/nope`).set(adminAuth).expect(204)
     })
   })
 
   describe("invite accept → sign-in round trip", () => {
     it("creates a NEW account at the invite's role and signs them in", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "brandnew@x.com", role: "viewer" })
         .expect(201)
@@ -1211,7 +1211,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     // gate's rung 1, and the invite's role does NOT elevate the existing
     // account.
     //
-    // I1: `POST /instance/invites` now refuses to CREATE an invite for an
+    // I1: `POST /users/invites` now refuses to CREATE an invite for an
     // email that already has an active account, so this scenario can only
     // arise the other way round — the invite is minted FIRST, while the
     // address has no account yet, and the person gets an account through
@@ -1220,7 +1220,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     // gate exactly as before.
     it("an existing editor accepting an admin-role invite for their own email stays editor, same account, signed in", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "already@x.com", role: "admin" })
         .expect(201)
@@ -1233,7 +1233,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
       const setCookie = (res.headers["set-cookie"] as unknown as string[]) ?? []
       const sessionCookie = setCookie.find((c) => c.startsWith("viewer_session="))!.split(";")[0]
-      const me = await request(app).get("/api/v1/me").set("Cookie", sessionCookie)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", sessionCookie)
       expect(me.body.user.id).toBe(existing.id)
       expect(me.body.user.role).toBe("editor")
       expect(await storage.countUsers()).toBe(1)
@@ -1249,7 +1249,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("double-accept with the SAME session still carried: redirects home, mints nothing new", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "twice@x.com", role: "editor" })
         .expect(201)
@@ -1270,7 +1270,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("a spent invite refuses a second click carrying no matching session", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "spent@x.com", role: "editor" })
         .expect(201)
@@ -1291,7 +1291,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("a spent invite refuses a click carrying a DIFFERENT signed-in session too", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "spent2@x.com", role: "editor" })
         .expect(201)
@@ -1324,12 +1324,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("revoked invite redirects to /denied?reason=invite-invalid", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "revme@x.com", role: "editor" })
         .expect(201)
       const token = created.body.url.split("/auth/invite/")[1]
-      await request(app).delete(`/api/v1/instance/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
+      await request(app).delete(`/api/v1/users/invites/${created.body.invite.id}`).set(adminAuth).expect(204)
 
       const res = await redeem(app, `/api/v1/auth/invite/${token}`)
       expect(res.status).toBe(302)
@@ -1371,7 +1371,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("a REMOVED user's still-pending invite is refused via the gate — generic /denied, no reason leaked", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "removeme@x.com", role: "editor" })
         .expect(201)
@@ -1397,7 +1397,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("a REMOVED user's still-pending invite click also revokes their live session and PAT", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "revokeme@x.com", role: "editor" })
         .expect(201)
@@ -1432,7 +1432,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("survives the document-destination guard, which is how a pasted invite link arrives", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "pasted@x.com", role: "editor" })
         .expect(201)
@@ -1481,7 +1481,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       "refuses to claim the invite when it arrives framed as %s — no cookie, invite stays unclaimed",
       async (dest) => {
         const created = await request(app)
-          .post("/api/v1/instance/invites")
+          .post("/api/v1/users/invites")
           .set(adminAuth)
           .send({ email: `framed-${dest}@x.com`, role: "editor" })
           .expect(201)
@@ -1504,7 +1504,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("the SAME token still works as a top-level document navigation after being refused as an iframe", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "still-works@x.com", role: "editor" })
         .expect(201)
@@ -1534,7 +1534,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("a bare GET does not claim the invite — the link is still usable afterwards", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "unfurled@x.com", role: "editor" })
         .expect(201)
@@ -1565,7 +1565,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("renders the same page for a live invite and a random well-formed token", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "real@x.com", role: "editor" })
         .expect(201)
@@ -1592,7 +1592,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("serves the confirmation page with no-store — the URL is a credential", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "nostore@x.com", role: "editor" })
         .expect(201)
@@ -1614,7 +1614,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("refuses a POST that carries no Sec-Fetch-Dest, and claims nothing", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "scripted@x.com", role: "editor" })
         .expect(201)
@@ -1641,7 +1641,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("refuses a cross-site POST even with Sec-Fetch-Dest: document, and claims nothing", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "crosssite@x.com", role: "editor" })
         .expect(201)
@@ -1662,7 +1662,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("refuses a POST with Sec-Fetch-Dest: document but no Sec-Fetch-Site, and claims nothing", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "nositeheader@x.com", role: "editor" })
         .expect(201)
@@ -1683,7 +1683,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
      */
     it("renders an HTML page, not JSON, when the navigation check refuses — no token echoed", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "oldbrowser@x.com", role: "editor" })
         .expect(201)
@@ -1700,7 +1700,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("redeems exactly once — the second POST is refused", async () => {
       const created = await request(app)
-        .post("/api/v1/instance/invites")
+        .post("/api/v1/users/invites")
         .set(adminAuth)
         .send({ email: "onlyonce@x.com", role: "editor" })
         .expect(201)
@@ -1721,7 +1721,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
 
     /**
-     * Fix wave 10, item 1 — the duplicate-invite race `POST /instance/invites`
+     * Fix wave 10, item 1 — the duplicate-invite race `POST /users/invites`
      * itself documents: two live invites for the same address (both created
      * while it had no account yet), the first click creates the account, the
      * second is clicked afterwards. Before this fix, `admitSignIn`'s rung 1
@@ -1775,48 +1775,48 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     })
   })
 
-  describe("GET/PUT/DELETE /instance/domain-rules", () => {
+  describe("GET/PUT/DELETE /settings/domain-rules", () => {
     it("upserts a domain rule", async () => {
       const res = await request(app)
-        .put("/api/v1/instance/domain-rules/example.com")
+        .put("/api/v1/settings/domain-rules/example.com")
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(200)
       expect(res.body).toMatchObject({ domain: "example.com", role: "viewer" })
 
-      const list = await request(app).get("/api/v1/instance/domain-rules").set(adminAuth).expect(200)
+      const list = await request(app).get("/api/v1/settings/domain-rules").set(adminAuth).expect(200)
       expect(list.body.domainRules).toHaveLength(1)
     })
 
     it("re-PUTting the same domain updates the role (upsert, not duplicate)", async () => {
       await request(app)
-        .put("/api/v1/instance/domain-rules/example.com")
+        .put("/api/v1/settings/domain-rules/example.com")
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(200)
       await request(app)
-        .put("/api/v1/instance/domain-rules/example.com")
+        .put("/api/v1/settings/domain-rules/example.com")
         .set(adminAuth)
         .send({ role: "editor" })
         .expect(200)
-      const list = await request(app).get("/api/v1/instance/domain-rules").set(adminAuth).expect(200)
+      const list = await request(app).get("/api/v1/settings/domain-rules").set(adminAuth).expect(200)
       expect(list.body.domainRules).toHaveLength(1)
       expect(list.body.domainRules[0].role).toBe("editor")
     })
 
     it("400s a malformed domain: uppercase, no dot, or containing @", async () => {
       await request(app)
-        .put("/api/v1/instance/domain-rules/Example.com")
+        .put("/api/v1/settings/domain-rules/Example.com")
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(400)
       await request(app)
-        .put("/api/v1/instance/domain-rules/nodothere")
+        .put("/api/v1/settings/domain-rules/nodothere")
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(400)
       await request(app)
-        .put(`/api/v1/instance/domain-rules/${encodeURIComponent("a@example.com")}`)
+        .put(`/api/v1/settings/domain-rules/${encodeURIComponent("a@example.com")}`)
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(400)
@@ -1824,7 +1824,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("400s an invalid role", async () => {
       await request(app)
-        .put("/api/v1/instance/domain-rules/example.com")
+        .put("/api/v1/settings/domain-rules/example.com")
         .set(adminAuth)
         .send({ role: "superadmin" })
         .expect(400)
@@ -1832,13 +1832,13 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("removes a domain rule, idempotently", async () => {
       await request(app)
-        .put("/api/v1/instance/domain-rules/example.com")
+        .put("/api/v1/settings/domain-rules/example.com")
         .set(adminAuth)
         .send({ role: "viewer" })
         .expect(200)
-      await request(app).delete("/api/v1/instance/domain-rules/example.com").set(adminAuth).expect(204)
-      await request(app).delete("/api/v1/instance/domain-rules/example.com").set(adminAuth).expect(204)
-      const list = await request(app).get("/api/v1/instance/domain-rules").set(adminAuth).expect(200)
+      await request(app).delete("/api/v1/settings/domain-rules/example.com").set(adminAuth).expect(204)
+      await request(app).delete("/api/v1/settings/domain-rules/example.com").set(adminAuth).expect(204)
+      const list = await request(app).get("/api/v1/settings/domain-rules").set(adminAuth).expect(200)
       expect(list.body.domainRules).toHaveLength(0)
     })
   })
@@ -1849,10 +1849,10 @@ describe("instance admin API (viewer-membership Task 6)", () => {
    * The behaviour worth pinning is not "a PUT round-trips" — it is the three
    * properties that make accepting SMTP over HTTP safe at all.
    */
-  describe("PUT/DELETE /instance/email", () => {
+  describe("PUT/DELETE /settings/email", () => {
     it("stores settings, and never returns the password", async () => {
       const res = await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({
           host: "smtp.example.com",
@@ -1870,7 +1870,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // credential, so a compromised session cannot lift it back out.
       expect(JSON.stringify(res.body)).not.toContain("hunter2")
 
-      const after = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const after = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(JSON.stringify(after.body)).not.toContain("hunter2")
       expect(after.body.email.host).toBe("smtp.example.com")
     })
@@ -1880,13 +1880,13 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // has to mean "unchanged" or editing the From address would wipe the
       // credential every time.
       await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({ host: "a.example.com", port: 25, user: "u", pass: "secret", from: "f@example.com" })
         .expect(200)
 
       const res = await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({ host: "a.example.com", port: 25, user: "u", pass: "", from: "changed@example.com" })
         .expect(200)
@@ -1900,7 +1900,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // would leave the next restart refusing to start. A settings form must
       // not be able to brick the server.
       const res = await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({ host: "smtp.example.com", port: 587, pass: "p" })
         .expect(400)
@@ -1909,7 +1909,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("rejects a nonsense port", async () => {
       await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({ host: "h", port: 70000, user: "u", pass: "p", from: "f@example.com" })
         .expect(400)
@@ -1917,12 +1917,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("turns mail off", async () => {
       await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .set(adminAuth)
         .send({ host: "h", port: 25, user: "u", pass: "p", from: "f@example.com" })
         .expect(200)
 
-      const res = await request(app).delete("/api/v1/instance/email").set(adminAuth).expect(200)
+      const res = await request(app).delete("/api/v1/settings/email").set(adminAuth).expect(200)
       expect(res.body.configured).toBe(false)
       expect(res.body.source).toBeNull()
     })
@@ -1931,13 +1931,13 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       // 403, matching every other admin route in this file: the guard refuses
       // authority rather than distinguishing "who are you" from "not you".
       await request(app)
-        .put("/api/v1/instance/email")
+        .put("/api/v1/settings/email")
         .send({ host: "h", port: 25, user: "u", pass: "p", from: "f@example.com" })
         .expect(403)
     })
   })
 
-  describe("GET/PATCH /instance/settings", () => {
+  describe("GET/PATCH /settings", () => {
     /**
      * Codex round 53. The rotation ran while the settings cache still said
      * public links were on, so a request landing during it could pass the
@@ -1952,8 +1952,8 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         touchOrigin: () => {},
         reapIdle: () => Promise.resolve(0),
         closeAll: () => Promise.resolve(),
-        closeForDeployment: () => Promise.resolve(),
-        rotateForDeployment: () => Promise.resolve(),
+        closeForBuild: () => Promise.resolve(),
+        rotateForBuild: () => Promise.resolve(),
         rotateForProject: () => Promise.resolve(),
         rotateAll: async () => {
           seenDuringRotation.push(await getAllowPublicLinks(storage))
@@ -1969,12 +1969,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       const watched = stableRevocationFailure.app
       // Warm the cache with the current value, as any read path would have.
       expect(await getAllowPublicLinks(storage)).toBe(true)
-      await request(watched).patch("/api/v1/instance/settings").set(adminAuth).send({ allowPublicLinks: false }).expect(200)
+      await request(watched).patch("/api/v1/settings").set(adminAuth).send({ allowPublicLinks: false }).expect(200)
       expect(seenDuringRotation).toEqual([false])
     })
 
     it("defaults allowPublicLinks to true when unset", async () => {
-      const res = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const res = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(res.body).toEqual({
         allowPublicLinks: true,
         allowAnonymousComments: true,
@@ -1993,11 +1993,11 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("round-trips a PATCH", async () => {
       await request(app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(adminAuth)
         .send({ allowPublicLinks: false })
         .expect(200)
-      const res = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const res = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(res.body).toEqual({
         allowPublicLinks: false,
         allowAnonymousComments: true,
@@ -2039,7 +2039,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         }),
       )
       const res = await request(stableGithubConfigured.app)
-        .get("/api/v1/instance/settings")
+        .get("/api/v1/settings")
         .set(adminAuth)
         .expect(200)
       expect(res.body).toEqual({
@@ -2065,7 +2065,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("400s a non-boolean value", async () => {
       await request(app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(adminAuth)
         .send({ allowPublicLinks: "nope" })
         .expect(400)
@@ -2079,7 +2079,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
     // and every read path on the instance — would keep answering `true` for
     // the whole TTL, i.e. the admin's kill switch would appear not to work.
     it("a PATCH takes effect immediately even after a prior GET warmed the cached value", async () => {
-      const warm = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const warm = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(warm.body).toEqual({
         allowPublicLinks: true,
         allowAnonymousComments: true,
@@ -2096,7 +2096,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
       })
 
       const patched = await request(app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(adminAuth)
         .send({ allowPublicLinks: false })
         .expect(200)
@@ -2116,7 +2116,7 @@ describe("instance admin API (viewer-membership Task 6)", () => {
         },
       })
 
-      const after = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const after = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(after.body).toEqual({
         allowPublicLinks: false,
         allowAnonymousComments: true,
@@ -2134,11 +2134,11 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
       // And back on again, from a now-warm `false`.
       await request(app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(adminAuth)
         .send({ allowPublicLinks: true })
         .expect(200)
-      const back = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      const back = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(back.body).toEqual({
         allowPublicLinks: true,
         allowAnonymousComments: true,
@@ -2157,12 +2157,12 @@ describe("instance admin API (viewer-membership Task 6)", () => {
 
     it("an empty PATCH body leaves the setting unchanged", async () => {
       await request(app)
-        .patch("/api/v1/instance/settings")
+        .patch("/api/v1/settings")
         .set(adminAuth)
         .send({ allowPublicLinks: false })
         .expect(200)
-      await request(app).patch("/api/v1/instance/settings").set(adminAuth).send({}).expect(200)
-      const res = await request(app).get("/api/v1/instance/settings").set(adminAuth).expect(200)
+      await request(app).patch("/api/v1/settings").set(adminAuth).send({}).expect(200)
+      const res = await request(app).get("/api/v1/settings").set(adminAuth).expect(200)
       expect(res.body).toEqual({
         allowPublicLinks: false,
         allowAnonymousComments: true,

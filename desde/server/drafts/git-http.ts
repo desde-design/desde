@@ -4,16 +4,16 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 /** What one request may do. Worked out from the token, never from the request. */
 export interface GitGrant {
   repoDir: string
-  /** The only working version this caller can see. */
+  /** The only draft this caller can see. */
   ref: string
   canWrite: boolean
 }
 
 export interface GitHttpDeps {
   /** Null means "no such repo, or not yours". The answer is the same 404 for both. */
-  authorize(req: IncomingMessage, versionId: string): Promise<GitGrant | null>
+  authorize(req: IncomingMessage, draftId: string): Promise<GitGrant | null>
   /** Called after a push has finished, whether or not it changed the ref. */
-  onPushed(versionId: string): Promise<void>
+  onPushed(draftId: string): Promise<void>
   maxPushBytes?: number
 }
 
@@ -48,7 +48,7 @@ export function createGitHttp(deps: GitHttpDeps) {
       refuse(res, 404, "Not found")
       return true
     }
-    const [, versionId = "", action = ""] = match
+    const [, draftId = "", action = ""] = match
     const service =
       action === "/info/refs" ? url.searchParams.get("service") : action.slice(1)
     const method = action === "/info/refs" ? "GET" : "POST"
@@ -60,7 +60,7 @@ export function createGitHttp(deps: GitHttpDeps) {
       refuse(res, 401, "Sign in required")
       return true
     }
-    const grant = await deps.authorize(req, versionId)
+    const grant = await deps.authorize(req, draftId)
     if (!grant) {
       refuse(res, 404, "Not found")
       return true
@@ -70,7 +70,7 @@ export function createGitHttp(deps: GitHttpDeps) {
       return true
     }
     await runBackend(req, res, { grant, action, query: url.search.slice(1), maxPushBytes: deps.maxPushBytes })
-    if (action === "/git-receive-pack") await deps.onPushed(versionId)
+    if (action === "/git-receive-pack") await deps.onPushed(draftId)
     return true
   }
 }

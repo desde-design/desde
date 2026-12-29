@@ -105,7 +105,7 @@ describe("createViewerHttpCommentStore", () => {
       `DELETE ${comments}/c1`,
       `GET ${comments}?branch=feat%2Fa%26b`,
     ])
-    expect(streams).toEqual([`${comments}/stream?branch=feat%2Fa%26b`])
+    expect(streams).toEqual([comments.replace("/comments", "/live/comments") + "?branch=feat%2Fa%26b"])
   })
 
   it("subscribe emits the current snapshot immediately, re-emits on SSE change, and stops after unsubscribe", async () => {

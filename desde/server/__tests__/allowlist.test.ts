@@ -26,7 +26,7 @@ describe("parseAllowedEmailDomains", () => {
   /**
    * "not configured" must stay distinct from "configured with nothing" —
    * treating a blank value as an empty allowlist would deny-all and lock an
-   * operator out of their own deployment.
+   * operator out of their own server.
    */
   it("treats unset and blank as no allowlist, not an empty one", () => {
     expect(parseAllowedEmailDomains(undefined)).toBeNull()

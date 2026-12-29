@@ -74,7 +74,7 @@ function makeProject(overrides: Partial<Project> = {}): Project {
     name: "Acme",
     repoUrl: null,
     access: "all-members",
-    activeDeploymentId: null,
+    activeBuildId: null,
     repoConfig: null,
     embeddedId: null,
     createdAt: new Date().toISOString(),
@@ -648,7 +648,7 @@ describe("the sync scope", () => {
   it("syncs, and opens nothing else, even for an Admin", async () => {
     const { user, req, deps } = await tokenFor(["sync"])
     expect((await resolveSyncUser(deps, req))?.id).toBe(user.id)
-    expect(await resolveReadContext(deps, req)).toEqual({ error: "This token can only sync working versions" })
+    expect(await resolveReadContext(deps, req)).toEqual({ error: "This token can only sync drafts" })
   })
 
   it("is not part of a read and write token", async () => {
@@ -1255,7 +1255,7 @@ describe("resolveReadContextLenient (fix wave I3)", () => {
   // a signed-in member viewing a `members` project whose prototype stubs an
   // `Authorization` header loses their cookie identity and 404s on the
   // asset — re-breaking the exact case leniency exists to fix, on the
-  // deployment shape most likely to be real. The bad-bearer result must
+  // server shape most likely to be real. The bad-bearer result must
   // equal what the same request produces with the header omitted.
   it("keeps the session cookie when the bearer is unrecognized (degrades to no-bearer, not to nobody)", async () => {
     const config: ViewerConfig = {

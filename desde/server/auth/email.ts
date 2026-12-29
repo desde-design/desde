@@ -4,7 +4,7 @@
  *
  * Mirrors `mention-email.ts`'s conventions: a pure module (no I/O, no
  * Node-only imports) so it stays unit-testable in isolation and reusable
- * verbatim by whatever wires it to a sender (Task 14). `escapeHtml` is
+ * verbatim by whatever wires it to a sender. `escapeHtml` is
  * copied rather than imported from `mention-email.ts` — that module does not
  * export it, and duplicating four lines beats reaching across an unrelated
  * module's internals.
@@ -27,7 +27,7 @@
  *
  * The origin is derived from the link ALREADY in the email rather than
  * passed in. That keeps both call sites unchanged, and — more usefully —
- * makes it impossible for the logo to point at a different deployment than
+ * makes it impossible for the logo to point at a different server than
  * the button: there is one origin in the email because there is one input it
  * can come from. A URL that will not parse falls back to the old text node,
  * so the footer degrades rather than breaking.

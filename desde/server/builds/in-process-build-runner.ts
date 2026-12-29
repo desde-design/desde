@@ -9,7 +9,7 @@ import { mkdtemp, rm, mkdir } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { AssetStore } from "../shared/assets/types"
-import type { BuildStep, DeploymentWarning, ProjectRepoConfig } from "../shared/storage/types"
+import type { BuildStep, BuildWarning, ProjectRepoConfig } from "../shared/storage/types"
 import { INTERRUPTED_BUILD_LOG_LINE } from "../shared/storage/log-append"
 import type { GitHubAppClient } from "../shared/github/types"
 import { checkoutDirFor, keepCheckout } from "./checkouts"
@@ -60,21 +60,21 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
 
   return {
     async run(request: BuildRequest): Promise<BuildResult> {
-      const { repo, deployment, onLog, signal } = request
-      const branch = deployment.branch ?? repo.branch
+      const { repo, build, onLog, signal } = request
+      const branch = build.branch ?? repo.branch
       // Populated once the installation token is minted, below. `say`
       // redacts against whatever this array holds AT CALL TIME — every
       // `say()` call in this function happens after minting, so this is a
-      // forward reference, not a race. S7: `say` used to bypass `redact()`
-      // entirely, so runner-authored text (which is where the operator's
-      // free-text install/build command line shows up) went out unscrubbed
+      // forward reference, not a race. If `say` bypassed `redact()`,
+      // runner-authored text (which is where the operator's
+      // free-text install/build command line shows up) would go out unscrubbed
       // while bytes captured from the child's stdout/stderr, via the exact
-      // same `redact()`, did not.
+      // same `redact()`, would not.
       const secrets: string[] = []
       const say = (text: string) => onLog({ stream: "runner", text: redact(text, secrets) })
 
       /*
-        Phase tracking, for the deployment detail's step list.
+        Phase tracking, for the build detail's step list.
 
         `beginStep` closes the previous phase as succeeded and opens the next
         — a build only reaches phase N+1 by completing phase N, so there is no
@@ -204,7 +204,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         const rev = await step("git", ["-C", checkout, "rev-parse", "HEAD"])
         if (rev.code === 0) commitSha = rev.output.trim().split("\n").pop() ?? commitSha
         // The subject line only (`%s`), capped: it renders on a one-line
-        // deployment card, and a runaway first line in someone's commit
+        // build card, and a runaway first line in someone's commit
         // must not become a runaway row. Best-effort like the sha above — a
         // failure here is not a failed build.
         const subject = await step("git", ["-C", checkout, "log", "-1", "--format=%s"])
@@ -217,7 +217,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // shell by contract. Everything ABOVE used an argv array precisely so
         // nothing derived from `branch` could reach a shell.
         //
-        // S7: the command line itself is NOT echoed. `installCommand` /
+        // The command line itself is NOT echoed. `installCommand` /
         // `buildCommand` are operator-authored free text (repo/routes.ts
         // validates only length, not shape) — the connect-time UI already
         // shows the operator their own command, so nothing is lost by not
@@ -268,7 +268,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             // `frameworks/next.ts`) travels with the move instead of being
             // written to a temp directory that is about to be discarded.
             await shape.prepare?.(checkout)
-            const dest = checkoutDirFor(opts.checkoutsRoot, deployment.id)
+            const dest = checkoutDirFor(opts.checkoutsRoot, build.id)
             // The scratch HOME is not kept; only the repo.
             await keepCheckout(checkout, dest)
             say(`Kept the checkout for ${shape.start.join(" ")}\n`)
@@ -286,12 +286,12 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             }
           }
           case "unsupported":
-            // Codex round 15, Fix 3. An adapter that detected a server build
+            // An adapter that detected a server build
             // it cannot actually RUN (its launcher binary is not installed)
             // reports this instead of a `server` shape it already knows is
             // broken. Treated as an ordinary build failure: `fail` writes
             // the reason as the last line of the build log and ends the
-            // deployment `failed`, rather than spending the restart budget
+            // build `failed`, rather than spending the restart budget
             // on a cold start that would ENOENT every time.
             return await fail(shape.reason)
           case "static":
@@ -320,7 +320,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         }
         const published = await publishOutputDir(
           opts.assets,
-          deployment.id,
+          build.id,
           outputRoot,
           files,
           maxTotalOutputBytes,
@@ -331,7 +331,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // `root-absolute-scan.ts`'s header comment. Never allowed to fail
         // the build: a scan bug must not turn a successful publish into a
         // reported build failure.
-        let warnings: DeploymentWarning[] | null = null
+        let warnings: BuildWarning[] | null = null
         try {
           const scan = await scanOutputTreeForRootAbsoluteAssets(outputRoot, files)
           if (scan.findings.length > 0 && scan.summary !== null) {
@@ -339,7 +339,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
             say(`Warning: ${scan.summary}\n`)
           }
         } catch (scanError) {
-          console.error(`[viewer] root-absolute asset scan failed for deployment ${deployment.id}:`, scanError)
+          console.error(`[viewer] root-absolute asset scan failed for build ${build.id}:`, scanError)
         }
 
         // The last phase closes here rather than in `beginStep`, because
@@ -362,7 +362,7 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // other throw may carry host detail, so it is logged server-side and
         // reported generically — the same discipline the OAuth provider uses.
         if (error instanceof UnsafeOutputError) return await fail(error.message)
-        console.error(`[viewer] build ${deployment.id} threw:`, error)
+        console.error(`[viewer] build ${build.id} threw:`, error)
         return await fail("Build failed unexpectedly. See the server log.")
       } finally {
         await rm(workRoot, { recursive: true, force: true }).catch(() => {})
@@ -376,29 +376,29 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         // A step killed by a shutdown comes back as "timed out". Say what
         // happened, in the words a harder stop leaves in the same place.
         say(signal?.aborted ? INTERRUPTED_BUILD_LOG_LINE : `\n${reason}\n`)
-        // K01/S5: a failure BEFORE `publishOutputDir` never wrote anything
-        // under this deployment id, so this is a harmless no-op in the
+        // A failure BEFORE `publishOutputDir` never wrote anything
+        // under this build id, so this is a harmless no-op in the
         // common case (clone/install/build failed). A failure INSIDE or
         // just after publish (over the byte cap, a mid-loop I/O error) can
         // have already written some files to the asset store before
         // throwing — without this, every such failure permanently strands a
-        // directory of orphaned files whose deployment never activates,
+        // directory of orphaned files whose build never activates,
         // exactly the upload lane's `fail()` already guards against.
         try {
-          await opts.assets.deleteDeployment(deployment.id)
+          await opts.assets.deleteBuild(build.id)
         } catch (cleanupError) {
-          console.error(`[viewer] failed to clean up assets for failed build ${deployment.id}:`, cleanupError)
+          console.error(`[viewer] failed to clean up assets for failed build ${build.id}:`, cleanupError)
         }
         // Mirrors the assets cleanup above: a failure after `keepCheckout` has
         // already moved a checkout into place (a scan/publish step failing
         // for a `server`-shaped build, once one exists) must not strand it.
-        await rm(checkoutDirFor(opts.checkoutsRoot, deployment.id), { recursive: true, force: true }).catch(() => {})
+        await rm(checkoutDirFor(opts.checkoutsRoot, build.id), { recursive: true, force: true }).catch(() => {})
         return {
           ok: false,
           commitSha,
           commitMessage,
           fileCount: 0,
-          // Scrubbed like the log: this one is stored on the deployment and emailed.
+          // Scrubbed like the log: this one is stored on the build and emailed.
           failureReason: redact(reason, secrets),
           serve: "static",
           serverStart: null,

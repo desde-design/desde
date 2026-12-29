@@ -1,10 +1,10 @@
 /**
- * Phase 3c-1b — the one place that answers "which GitHub App installations
+ * The one place that answers "which GitHub App installations
  * may THIS caller see".
  *
- * Before 3c-1b there was no such answer. `GET /github/installations` and the
- * connect-repo route both verified the client-supplied installation id
- * against `listInstallations()` — the App's ENTIRE inventory — which
+ * Verifying a client-supplied installation id against `listInstallations()`
+ * — the App's ENTIRE inventory — is not enough for
+ * `GET /settings/github/installations` or the connect-repo route. It
  * confirms that *the App* has the installation, not that *the caller* does.
  * Any GitHub account that could sign in could therefore enumerate every
  * installation and every private repo name the App could reach, and attach
@@ -23,7 +23,7 @@
  *    "that exists but isn't yours" — see `github-routes.ts`, where both
  *    outcomes flow through one 404.
  *
- * **Security audit B4 added the second question this module answers:**
+ * **The second question this module answers:**
  * "which REPOS inside that installation may this caller see". Installation
  * visibility is coarser than repo access — GitHub grants an installation a
  * set of repos, and an ordinary org member is routinely denied most of them
@@ -102,10 +102,9 @@ export async function resolveCallerInstallations(
 
 /**
  * The repos in `installationId` that BOTH the installation grants AND this
- * caller can personally reach — security audit B4.
+ * caller can personally reach.
  *
- * Installation membership was the only check before this, and it is not an
- * access decision: GitHub grants an *installation* a set of repos, while an
+ * Installation membership alone is not an access decision: GitHub grants an *installation* a set of repos, while an
  * individual org member may be denied most of them. An ordinary member of an
  * org whose App is installed on "All repositories" could therefore attach a
  * private repo to a project they own, and the build runner would then clone

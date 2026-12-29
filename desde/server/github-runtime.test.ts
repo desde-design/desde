@@ -22,7 +22,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 /**
@@ -73,7 +73,7 @@ function recordingQueue(events: string[], label: string): BuildQueue {
       return `${label}-dep`
     },
     startFromPush: async () => "dropped",
-    activeDeploymentFor: () => undefined,
+    activeBuildFor: () => undefined,
     isWaiting: () => false,
     pendingCommits: () => new Map(),
     removeBranch: async () => true,
@@ -131,7 +131,7 @@ describe("createGithubRuntime", () => {
   /**
    * THE contract Task 10 depends on. `createBuildQueue` returns a fresh
    * object per call, so a reload that rebuilds unconditionally would abort
-   * every in-flight build and mark its deployment `failed` — every time the
+   * every in-flight build and mark its build `failed` — every time the
    * manifest callback fires, for a config change that has nothing to do with
    * builds.
    */
@@ -184,7 +184,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,
@@ -212,7 +212,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
-      activeDeploymentFor: () => undefined,
+      activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
       removeBranch: async () => true,

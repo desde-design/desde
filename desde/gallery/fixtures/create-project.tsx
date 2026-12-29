@@ -33,7 +33,7 @@ function Fixture({
   routes?: Record<string, FetchOverrideResult>
 }) {
   return (
-    <Scenario routes={{ "/api/v1/me": ok(ME_SIGNED_IN), ...routes }}>
+    <Scenario routes={{ "/api/v1/auth/me": ok(ME_SIGNED_IN), ...routes }}>
       <CreateProjectDialog
         open
         onOpenChange={(next) => ctx.log("onOpenChange", next)}

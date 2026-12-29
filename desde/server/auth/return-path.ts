@@ -10,7 +10,7 @@
  *
  * A `next` parameter on an auth route is the classic footgun: an attacker
  * sends `…/auth/github?next=https://evil.example`, the victim signs in
- * believing they are on this deployment, and the callback hands them to a
+ * believing they are on this server, and the callback hands them to a
  * page that can imitate it while holding a freshly-minted session. So this
  * accepts ONLY a same-origin, absolute PATH, and everything else falls back
  * to `/`. Nothing is thrown and nothing is reported: a bad `next` is treated

@@ -66,7 +66,7 @@ Outside the image, the default is `auto`, and `auto` never widens the bind: the 
 
 To run the Viewer for a team, with a real address, sign-in and backups,
 follow the [deploy guide](https://desde.design/docs/viewer/deploy) rather
-than growing this container into a deployment.
+than growing this container into one.
 
 ### From source
 
@@ -149,7 +149,7 @@ project and drag a `.tar.gz` of your build output onto it.
 
 Use this path instead of the one-click flow above for GitHub Enterprise
 Server, a locked-down org that blocks App creation from a manifest, or a
-deployment where GitHub sign-in is configured through environment variables
+server where GitHub sign-in is configured through environment variables
 rather than through the setup card (env-configured sign-in has no local operator
 to click the button as; see "Who can sign in, and who gets an account"
 below).
@@ -221,13 +221,13 @@ npm run dev
 | `VIEWER_PROFILE` | `selfhost` | Only `selfhost` (SQLite + disk) ships today. |
 | `PORT` | `3100` | HTTP port |
 | `VIEWER_DATA_DIR` | `.desde-viewer` | SQLite database + uploaded assets + the runtime config file (see below) |
-| `VIEWER_DEMO_PROJECT` | unset (seeds a demo) | Seeds a demo project at `/p/demo/` on a genuinely empty first boot. Set to the literal `off` to skip it. Rebuild the fixture itself with `npm run build:demo`. Always created with `access: public-link`, so it's readable by anyone regardless of sign-in. When you boot with no GitHub App configured, the local operator is added to its access list (so they can upload a new build over it); on a deployment that already has GitHub sign-in configured, the demo's access list stays empty: it doesn't need one, since it's public. |
+| `VIEWER_DEMO_PROJECT` | unset (seeds a demo) | Seeds a demo project at `/p/demo/` on a genuinely empty first boot. Set to the literal `off` to skip it. Rebuild the fixture itself with `npm run build:demo`. Always created with `access: public-link`, so it's readable by anyone regardless of sign-in. When you boot with no GitHub App configured, the local operator is added to its access list (so they can upload a new build over it); on a server that already has GitHub sign-in configured, the demo's access list stays empty: it doesn't need one, since it's public. |
 | `VIEWER_PUBLIC_URL` | `http://desde.localhost:$PORT` | Public origin; also the bridge's shell origin. Set it to `http://localhost:$PORT` to turn off the `desde.localhost` default and use loopback mode (see "How prototypes are isolated" below). |
 | `VIEWER_SESSION_SECRET` | unset (generated for you) | HMAC key for signing the session cookie. Usually left unset. The viewer generates one on first boot and stores it in the runtime config file (see below). Set your own to force a rotation: every existing session becomes invalid the moment you do. |
 | `VIEWER_ADMIN_TOKEN` | unset | Bearer token for write endpoints. **Unset does NOT disable writes.** A signed-in Editor or Admin can still mint a write-scoped personal access token at `/settings` and use it for every write endpoint they already have authority for. What's actually unavailable is the admin bearer itself: the unscoped, non-revocable escape hatch that reaches every project regardless of its access setting. |
 | `VIEWER_ALLOWED_EMAIL_DOMAINS` | unset | Comma-separated list of domains, seeded once into stored domain rules at boot. See "Who can sign in, and who gets an account" below. The viewer is invite-only regardless of this variable. |
 | `VIEWER_SERVE_DOMAIN` | unset | `{slug}.{domain}` host-based subdomain routing (shipped, optional). See "Subdomain serving" below. |
-| `VIEWER_PROTOTYPE_ORIGIN` | unset | A single alternate origin (e.g. `https://prototypes.example.net`) that serves ALL prototypes, cross-origin from the shell but path-namespaced at `/p/{slug}/`. For a deployment that can add one DNS name and cert SAN but not a wildcard. Weaker than `VIEWER_SERVE_DOMAIN` (every prototype shares this one origin, so they share storage and can script each other). Prefer subdomain mode when wildcard DNS is available. See "How prototypes are isolated" below. |
+| `VIEWER_PROTOTYPE_ORIGIN` | unset | A single alternate origin (e.g. `https://prototypes.example.net`) that serves ALL prototypes, cross-origin from the shell but path-namespaced at `/p/{slug}/`. For a server that can add one DNS name and cert SAN but not a wildcard. Weaker than `VIEWER_SERVE_DOMAIN` (every prototype shares this one origin, so they share storage and can script each other). Prefer subdomain mode when wildcard DNS is available. See "How prototypes are isolated" below. |
 | `VIEWER_LOOPBACK_LISTENERS` | `auto` | Whether loopback origin mode is allowed to open a listener. `auto` opens one. In a container (`/.dockerenv` or `/run/.containerenv` present) it uses the fixed `VIEWER_LOOPBACK_PORT_RANGE`, so the ports can be published; `off` never opens one; `on` always does. See "How prototypes are isolated" below. |
 | `VIEWER_DEV_BUNDLER` | `turbopack` | Dev-only Next.js bundler. Set to `webpack` if the dev server crashes with a Turbopack symlink error. The tell is your project's `node_modules` being a symlink that resolves outside the project root (e.g. a shared checkout). |
 | `VIEWER_TRUST_PROXY` | unset (trust nothing) | Reverse-proxy hops in front of this server (`1` for a single nginx/Caddy/load balancer), or a comma-separated list of proxy IPs/CIDRs. **Set this whenever you terminate TLS at a proxy**: rate limiting keys on the client address, and without it every request keys to the proxy's, collapsing the per-IP limits into one global bucket that a single abusive visitor can exhaust for everyone. `true` is refused and fails the boot, because it trusts a client-supplied `X-Forwarded-For` and so defeats rate limiting outright. |
@@ -268,7 +268,7 @@ moves on. Delete the file **and** delete every project, and the next boot
 seeds a fresh demo.
 
 Don't commit this file, and don't copy it between machines. The session
-secret in it is what makes a session cookie minted by one deployment
+secret in it is what makes a session cookie minted by one server
 worthless everywhere else. Copying the file defeats that.
 
 ## Upgrading
@@ -315,7 +315,7 @@ prototype there is still same-origin with the shell, and adding it back
 would let the prototype's JS reach into the shell's DOM.
 
 **The default: prototypes on their own address under desde.localhost.**
-On a laptop, with nothing configured, each prototype gets its own address:
+On a computer, with nothing configured, each prototype gets its own address:
 `<slug>.apps.desde.localhost:3100`.
 
 - This address is same-site with the viewer. A prototype's own sign-in
@@ -386,7 +386,7 @@ port range (`VIEWER_LOOPBACK_PORT_RANGE`, twenty ports above `PORT` by
 default) so you have something stable to publish. Publish that range to your
 own loopback, as the Safari run line in "Run it" does
 (`-p 127.0.0.1:3101-3120:3101-3120`), and the ports stay on your machine
-exactly as they do on a laptop. Each prototype is then served on a name of
+exactly as they do on a computer. Each prototype is then served on a name of
 its own under `.localhost` (`<id>-<random>.localhost:3101`), so a port that
 comes back around never brings another prototype's origin with it, and a
 name nobody can guess stands in for the sign-in a listener does not have.
@@ -394,7 +394,7 @@ Chrome and Firefox resolve every `*.localhost` name to your machine without
 DNS; Safari does not, so review a container-hosted viewer in one of those
 two. Leave the prefix off and they are reachable from your network, which a
 prototype listener is not built for: it has no sign-in of its own. A container on the same Docker network can still reach
-them, which is the same trust a laptop gives another local program.
+them, which is the same trust a computer gives another local program.
 
 `VIEWER_LOOPBACK_LISTENERS` (default `auto`) is the switch: `auto` checks for
 `/.dockerenv` or `/run/.containerenv` at boot and uses the range described
@@ -402,7 +402,7 @@ above when it finds one. Set `=off` to open no listeners at all, so every
 prototype that would have been loopback mode falls back to same-host path
 mode (sandboxed) instead. Set `=on` to force listeners open whatever the
 container check finds. None of this is a substitute for real isolation on a
-real deployment: set `VIEWER_SERVE_DOMAIN` (subdomain mode) for that.
+real server: set `VIEWER_SERVE_DOMAIN` (subdomain mode) for that.
 
 **The DNS you need for subdomain mode.** Subdomain mode needs one wildcard
 DNS record (`*.yourdomain.com`) and a matching wildcard TLS certificate.
@@ -411,7 +411,7 @@ you're already configuring. It's never something you're asked for while
 setting up an individual project.
 
 **When a wildcard is not available: `VIEWER_PROTOTYPE_ORIGIN`.** Some
-deployments can add one more DNS name and one more certificate SAN, but not
+servers can add one more DNS name and one more certificate SAN, but not
 a wildcard. `VIEWER_PROTOTYPE_ORIGIN` is for that case: set it to a single
 alternate origin (e.g. `https://prototypes.example.net`), and every
 prototype is served from that one origin, cross-origin from the shell but
@@ -458,7 +458,7 @@ reason.
 The rest of this section, and "Subdomain serving" further down, go into the
 mechanics of fallback and subdomain mode in more detail. The resolver
 deciding which mode applies lives in
-`server/serve/prototype-origin-resolve.ts`; the per-deployment loopback
+`server/serve/prototype-origin-resolve.ts`; the per-build loopback
 listeners live in `server/serve/loopback-listeners.ts`.
 
 **Server prototypes.** A Next.js, Nuxt or React Router build with
@@ -474,7 +474,7 @@ shows the log with a Rebuild button, with no page reload in either case.
 The proxy hands the child the browser's own `Host`, plus `X-Forwarded-Host`
 and `X-Forwarded-Proto`, so the app builds its URLs against the address the
 reviewer actually used; the scheme is the one part that cannot be restored
-that way, so on an https deployment a server that ignores
+that way, so over https a server that ignores
 `X-Forwarded-Proto` (stock `@react-router/serve`, which runs Express without
 `trust proxy`) reads `http` until the app turns that setting on.
 The lifecycle rules live in one table, `server/serve/process-state.ts`;
@@ -520,7 +520,7 @@ Two layers, but only one of them is the real control:
   still needs `VIEWER_PROTOTYPE_CSP` set to a custom policy that allow-lists
   it in `connect-src`; the default does not. **Running with
   `VIEWER_PROTOTYPE_CSP=off` means a hostile prototype is not contained.**
-  Don't disable it on an untrusted deployment.
+  Don't disable it on an untrusted server.
 - **The `Referer`-based guard** on the API router catches *accidental*,
   non-adversarial same-origin API calls (a prototype's own code calling a
   relative URL that happens to resolve under `/api/v1/**`, a stale bookmark,
@@ -538,7 +538,7 @@ Two layers, but only one of them is the real control:
   delivered with; it says nothing about `window.parent`. So the two layers
   above, on their own, did not stop prototype JS from running in the
   *reviewer's* realm (which has no policy at all) and calling
-  `parent.fetch('/api/v1/tokens', …)` to mint a durable write-scoped token as
+  `parent.fetch('/api/v1/auth/tokens', …)` to mint a durable write-scoped token as
   that reviewer (security audit 2026-08-09, finding B1). The review iframe
   therefore carries `sandbox="allow-scripts allow-forms"`. The absence of
   `allow-same-origin` IS the control: it puts the prototype in an opaque
@@ -605,7 +605,7 @@ needs no wildcard DNS/TLS setup.
 >
 > - Setting `VIEWER_SERVE_DOMAIN` used to make the isolated origin
 >   *reachable* while changing nothing the product itself loaded. Both
->   shell surfaces hardcoded `/p/{slug}/`, so a deployment with wildcard DNS
+>   shell surfaces hardcoded `/p/{slug}/`, so a server with wildcard DNS
 >   and TLS behaved identically to one without (finding S8). The shell now
 >   follows the flag.
 > - Origin isolation used to be **not** available to every project. The
@@ -622,7 +622,7 @@ needs no wildcard DNS/TLS setup.
 > ### ⚠️ `VIEWER_PROTOTYPE_CSP=off` lets a prototype mint credentials
 >
 > With the CSP disabled, JS inside a hosted prototype can call
-> `fetch('/api/v1/tokens', { method: 'POST', credentials: 'include',
+> `fetch('/api/v1/auth/tokens', { method: 'POST', credentials: 'include',
 > referrerPolicy: 'no-referrer' })` and **mint a personal access token as
 > whoever is currently signed in and viewing it**, a credential that keeps
 > working after that reviewer signs out and that appears nowhere the
@@ -642,9 +642,9 @@ needs no wildcard DNS/TLS setup.
 > entirely: set `VIEWER_SERVE_DOMAIN` (see "Subdomain serving" below), which
 > as of 2026-08-09 actually moves both surfaces to that origin.
 >
-> **Do not set `VIEWER_PROTOTYPE_CSP=off` on any deployment where the set of
+> **Do not set `VIEWER_PROTOTYPE_CSP=off` on any server where the set of
 > people who can publish a prototype is wider than the set of people you
-> would hand an API token to.** On a deployment where anyone can publish, it
+> would hand an API token to.** On a server where anyone can publish, it
 > is a privilege-escalation path, not a compatibility knob. If a specific
 > prototype needs wider network access, set a custom policy that allow-lists
 > exactly what it needs in `connect-src` instead of turning the header off.
@@ -713,7 +713,7 @@ operator session expire first, there is nothing to prove possession with and
 the handoff does not run. Then use one of the manual paths: while still
 signed in as the local operator, go to `/settings` → Members and change your
 GitHub account's role to Admin; or, if you have already cut over, do the
-same with the admin bearer: `PATCH /api/v1/instance/members/:userId`.
+same with the admin bearer: `PATCH /api/v1/users/:userId`.
 
 ### Upgrading from a separate OAuth App
 
@@ -787,9 +787,9 @@ Two further properties worth knowing:
 
 The session cookie is `HttpOnly` (not readable from page JS) and only carries a signed session id: the session row in storage is the source of truth, so **logout revokes server-side**, not just by clearing the cookie.
 
-**Every project has one of three access levels, and access control runs on it for every read path.** Project list/detail, deployment history, comments (including the SSE stream), participants, and every `/p/{slug}/**` prototype, plus the root-asset fallback, all check `access`. `all-members` (the default for a new project) is readable by every signed-in member of the instance, of any role. `invited` is readable only by admins and by the people on that project's access list. There is no zero-members trap any more: an `invited` project with an empty access list is readable by nobody but admins, never by the world. `public-link` is anonymous-usable as long as the instance-wide `allowPublicLinks` setting (an Admin toggle in Settings, default on) is on; turn it off and a `public-link` project behaves exactly like `all-members` (sign-in required, nothing about the project itself changes) until it's turned back on. A denied read 404s (never a 403), so a project's existence isn't leaked to someone who can't read it. Comment/participant WRITE endpoints are gated the same way.
+**Every project has one of three access levels, and access control runs on it for every read path.** Project list/detail, build history, comments (including the SSE stream), participants, and every `/p/{slug}/**` prototype, plus the root-asset fallback, all check `access`. `all-members` (the default for a new project) is readable by every signed-in member of the instance, of any role. `invited` is readable only by admins and by the people on that project's access list. There is no zero-members trap any more: an `invited` project with an empty access list is readable by nobody but admins, never by the world. `public-link` is anonymous-usable as long as the instance-wide `allowPublicLinks` setting (an Admin toggle in Settings, default on) is on; turn it off and a `public-link` project behaves exactly like `all-members` (sign-in required, nothing about the project itself changes) until it's turned back on. A denied read 404s (never a 403), so a project's existence isn't leaked to someone who can't read it. Comment/participant WRITE endpoints are gated the same way.
 
-**Creating and managing a project needs Editor or Admin authority. There is no per-project ownership.** `POST /projects` is gated by `requireWrite` (see "API" below), which now means instance-level authority: the admin bearer, a signed-in Editor or Admin's own session, or one of their `write`-scoped personal access tokens. A signed-in Viewer-role account, or a read-only token, gets `403`. Managing an existing project (rename, change access, connect a repo, trigger a build, edit its access list) needs the same authority, resolved per project: admin authority reaches every project regardless of access; an editor needs to already be able to read the project at `:id` first. Since a new project's default access is `all-members`, that's automatic for any editor: the one edge case is creating a project with `access: "invited"` as a non-admin editor, which would otherwise lock the creator out of the project they just made, so the server adds the creator to the access list automatically in that one case (`addCreatorIfLockedOut` in `projects/routes.ts`); an admin creator is never added, since admin authority doesn't depend on the list. `GET/POST/DELETE /projects/:id/members` manage the access list directly: invite is by EMAIL and resolves to an EXISTING, active `User`. There is no pending-member state (unlike the participant directory's invite-by-email, which creates a placeholder row for anyone). If nobody has an account with that email yet, the request 404s telling the operator to invite that address to the instance first, then retry. On an `access: "invited"` project, `DELETE` refuses (400) removing the last remaining access-list entry, unless the caller is an admin (who doesn't need the list to manage the project). See "Notes and current limits" below. `all-members` and `public-link` projects have no such guard, since their readability never depended on the list.
+**Creating and managing a project needs Editor or Admin authority. There is no per-project ownership.** `POST /projects` is gated by `requireWrite` (see "API" below), which now means instance-level authority: the admin bearer, a signed-in Editor or Admin's own session, or one of their `write`-scoped personal access tokens. A signed-in Viewer-role account, or a read-only token, gets `403`. Managing an existing project (rename, change access, connect a repo, trigger a build, edit its access list) needs the same authority, resolved per project: admin authority reaches every project regardless of access; an editor needs to already be able to read the project at `:id` first. Since a new project's default access is `all-members`, that's automatic for any editor: the one edge case is creating a project with `access: "invited"` as a non-admin editor, which would otherwise lock the creator out of the project they just made, so the server adds the creator to the access list automatically in that one case (`addCreatorIfLockedOut` in `projects/routes.ts`); an admin creator is never added, since admin authority doesn't depend on the list. `GET/POST/DELETE /projects/:id/access/users` manage the access list directly: invite is by EMAIL and resolves to an EXISTING, active `User`. There is no pending-member state (unlike the participant directory's invite-by-email, which creates a placeholder row for anyone). If nobody has an account with that email yet, the request 404s telling the operator to invite that address to the instance first, then retry. On an `access: "invited"` project, `DELETE` refuses (400) removing the last remaining access-list entry, unless the caller is an admin (who doesn't need the list to manage the project). See "Notes and current limits" below. `all-members` and `public-link` projects have no such guard, since their readability never depended on the list.
 
 Deploy on a trusted network regardless: the build runner still executes repository code untrusted, and there's no rate limiting yet (see "Notes and current limits" below).
 
@@ -803,27 +803,27 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | GET | `/api/v1/projects/:id` | — | One project |
 | PATCH | `/api/v1/projects/:id` | editor or admin, project readable | Update name / repoUrl / access |
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `projects/resolve.ts`. |
-| GET | `/api/v1/projects/:id/deployments` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
+| GET | `/api/v1/projects/:id/builds` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
 | GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one |
-| POST | `/api/v1/projects/:id/deployments` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
-| POST | `/api/v1/projects/:id/deployments/build` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
-| GET | `/api/v1/deployments/:id/log/stream` | — | SSE stream of a build's log, gated on the owning project's `access` |
+| POST | `/api/v1/projects/:id/upload` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
+| POST | `/api/v1/projects/:id/builds` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
+| GET | `/api/v1/projects/:id/builds/:buildId/log/live` | — | SSE stream of a build's log, gated on the owning project's `access` |
 | GET | `/api/v1/projects/:id/comments` | — | List the comments that show on a branch: `?branch=`, or none for the main branch. Each branch has its own comments, and so does the main branch. Only what the caller may read |
 | POST | `/api/v1/projects/:id/comments` | — | Create a comment on `?branch=`, or on the main branch: `{ position, body, author }`. Public-write for anyone who can READ the project: self-declared identity, no per-write credential required. |
-| GET | `/api/v1/projects/:id/comments/stream` | — | SSE stream of changes to that list, also with `?branch=` (+ heartbeat) |
+| GET | `/api/v1/projects/:id/live/comments` | — | SSE stream of changes to that list, also with `?branch=` (+ heartbeat) |
 | PATCH | `/api/v1/projects/:id/comments/:commentId` | — | Edit / resolve a comment (same public-write rule as create) |
 | POST | `/api/v1/projects/:id/comments/:commentId/replies` | — | Reply to a comment (same public-write rule) |
 | DELETE | `/api/v1/projects/:id/comments/:commentId` | — | Delete a comment (same public-write rule) |
-| GET | `/api/v1/projects/:id/participants` | — | List the participant directory |
-| POST | `/api/v1/projects/:id/participants` | — | Upsert a participant (self-declared, same public-write rule as comments) |
-| GET | `/api/v1/projects/:id/members` | — | List the project's access list (joined with user identity; `email` shown only to a manager or a listed caller) |
-| POST | `/api/v1/projects/:id/members` | editor or admin, project readable | Add to the access list: `{ email }` (no `role` field, membership carries none any more); 404s if no active `User` exists for that email yet |
-| DELETE | `/api/v1/projects/:id/members/:userId` | editor or admin, project readable | Remove from the access list; idempotent; 400s on `access: "invited"` if it would remove the last remaining entry, unless the caller is an admin. See "Notes and current limits" below |
-| GET | `/api/v1/github/installations` | signed in | GitHub App installations **this caller** can see; `{ configured: false }` when the App isn't set up |
-| GET | `/api/v1/github/installations/:id/repos` | signed in | Repositories in that installation; 404 if the caller can't see it (identical to a nonexistent one) |
+| GET | `/api/v1/projects/:id/access/participants` | — | List the participant directory |
+| POST | `/api/v1/projects/:id/access/participants` | — | Upsert a participant (self-declared, same public-write rule as comments) |
+| GET | `/api/v1/projects/:id/access/users` | — | List the project's access list (joined with user identity; `email` shown only to a manager or a listed caller) |
+| POST | `/api/v1/projects/:id/access/users` | editor or admin, project readable | Add to the access list: `{ email }` (no `role` field, membership carries none any more); 404s if no active `User` exists for that email yet |
+| DELETE | `/api/v1/projects/:id/access/users/:userId` | editor or admin, project readable | Remove from the access list; idempotent; 400s on `access: "invited"` if it would remove the last remaining entry, unless the caller is an admin. See "Notes and current limits" below |
+| GET | `/api/v1/settings/github/installations` | signed in | GitHub App installations **this caller** can see; `{ configured: false }` when the App isn't set up |
+| GET | `/api/v1/settings/github/installations/:id/repos` | signed in | Repositories in that installation; 404 if the caller can't see it (identical to a nonexistent one) |
 | PUT | `/api/v1/projects/:id/repo` | editor or admin, project readable | Connect a repo: `{ installationId, owner, name, branch, installCommand, buildCommand, outputDir }` |
-| DELETE | `/api/v1/projects/:id/repo` | editor or admin, project readable | Disconnect; leaves deployments untouched |
-| GET | `/api/v1/me` | — | Current signed-in user (carries their instance `role`), or `null`. Also carries `authEnabled` (whether GitHub sign-in is live on this deployment right now), `signInUrl`, `emailSignInEnabled` (whether `/signin` should offer the magic-link form), and `scopes` (the caller's PAT scopes, or `null` for a browser session). |
+| DELETE | `/api/v1/projects/:id/repo` | editor or admin, project readable | Disconnect; leaves builds untouched |
+| GET | `/api/v1/auth/me` | — | Current signed-in user (carries their instance `role`), or `null`. Also carries `authEnabled` (whether GitHub sign-in is live on this server right now), `signInUrl`, `emailSignInEnabled` (whether `/signin` should offer the magic-link form), and `scopes` (the caller's PAT scopes, or `null` for a browser session). |
 | GET | `/api/v1/auth/github` | — | Start the GitHub OAuth sign-in flow |
 | GET | `/api/v1/auth/github/callback` | — | OAuth callback; runs the admission gate, sets the session cookie |
 | GET | `/api/v1/auth/invite/:token` | — | The invite link's confirmation page. Verifies the token's format only: claims nothing, so a link preview or scanner cannot spend it |
@@ -832,31 +832,31 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | GET | `/api/v1/auth/signin/:token` | — | The sign-in link's confirmation page. Format check only, claims nothing |
 | POST | `/api/v1/auth/signin/:token` | — | Redeem a magic link or an admin-issued sign-in link. Requires `Sec-Fetch-Dest: document` and `Sec-Fetch-Site: same-origin` |
 | POST | `/api/v1/auth/logout` | — | Revoke the current session server-side |
-| GET | `/api/v1/setup/github/manifest` | operator | Start the one-click GitHub App flow (the setup card in Settings › GitHub, also embedded in the connect-repo dialog): mints a manifest and a CSRF `state` for the browser to post to github.com. 409 if this deployment already has a GitHub App configured. |
-| GET | `/api/v1/setup/github/callback` | operator | GitHub's redirect back after the App is created; exchanges the code for credentials, saves them to the runtime config file, and redirects to the App's install page. 409 if this deployment already has a GitHub App configured: checked both before and after the exchange, so two setup tabs opened at once can't both win. |
-| POST | `/api/v1/tokens` | signed in (session only: a PAT is refused here) | Mint a personal access token: `{ name, scopes, expiresInDays? }`; returns the plaintext once |
-| GET | `/api/v1/tokens` | signed in (session only) | List the caller's own tokens (never the hash or plaintext) |
-| DELETE | `/api/v1/tokens/:id` | signed in (session only) | Revoke a token; 404s (never 403) on another user's token |
-| GET | `/api/v1/instance/members` | admin | List every account on the instance, including `removed` ones (the client labels those, this route doesn't filter them) |
-| PATCH | `/api/v1/instance/members/:userId` | admin | Change a member's role; 409s if it would demote the last active admin |
-| DELETE | `/api/v1/instance/members/:userId` | admin | Remove a member; revokes their sessions and machine tokens immediately; 409s if it would remove the last active admin |
-| POST | `/api/v1/instance/members/:userId/restore` | admin | Reactivate a removed member |
-| POST | `/api/v1/instance/members/:userId/signin-link` | admin | Mint a 24-hour one-time sign-in link for an existing, active member |
-| POST | `/api/v1/instance/invites` | admin | Create an invite: `{ email, role }`; returns the plaintext URL, and emails it too if SMTP is configured |
-| GET | `/api/v1/instance/invites` | admin | List invites, with a derived `state`: pending / used / revoked / expired |
-| POST | `/api/v1/instance/invites/:id/regenerate` | admin | Mint a fresh link for the same invite row, killing the old one |
-| DELETE | `/api/v1/instance/invites/:id` | admin | Revoke an invite |
-| GET | `/api/v1/instance/domain-rules` | admin | List domain rules |
-| PUT | `/api/v1/instance/domain-rules/:domain` | admin | Create or update a domain rule: `{ role }` |
-| DELETE | `/api/v1/instance/domain-rules/:domain` | admin | Remove a domain rule |
-| GET | `/api/v1/instance/settings` | admin | `{ allowPublicLinks }` |
-| PATCH | `/api/v1/instance/settings` | admin | Update `{ allowPublicLinks }` |
+| GET | `/api/v1/settings/github/manifest` | operator | Start the one-click GitHub App flow (the setup card in Settings › GitHub, also embedded in the connect-repo dialog): mints a manifest and a CSRF `state` for the browser to post to github.com. 409 if this server already has a GitHub App configured. |
+| GET | `/api/v1/settings/github/callback` | operator | GitHub's redirect back after the App is created; exchanges the code for credentials, saves them to the runtime config file, and redirects to the App's install page. 409 if this server already has a GitHub App configured: checked both before and after the exchange, so two setup tabs opened at once can't both win. |
+| POST | `/api/v1/auth/tokens` | signed in (session only: a PAT is refused here) | Mint a personal access token: `{ name, scopes, expiresInDays? }`; returns the plaintext once |
+| GET | `/api/v1/auth/tokens` | signed in (session only) | List the caller's own tokens (never the hash or plaintext) |
+| DELETE | `/api/v1/auth/tokens/:id` | signed in (session only) | Revoke a token; 404s (never 403) on another user's token |
+| GET | `/api/v1/users` | admin | List every account on the instance, including `removed` ones (the client labels those, this route doesn't filter them) |
+| PATCH | `/api/v1/users/:userId` | admin | Change a member's role; 409s if it would demote the last active admin |
+| DELETE | `/api/v1/users/:userId` | admin | Remove a member; revokes their sessions and machine tokens immediately; 409s if it would remove the last active admin |
+| POST | `/api/v1/users/:userId/restore` | admin | Reactivate a removed member |
+| POST | `/api/v1/users/:userId/signin-link` | admin | Mint a 24-hour one-time sign-in link for an existing, active member |
+| POST | `/api/v1/users/invites` | admin | Create an invite: `{ email, role }`; returns the plaintext URL, and emails it too if SMTP is configured |
+| GET | `/api/v1/users/invites` | admin | List invites, with a derived `state`: pending / used / revoked / expired |
+| POST | `/api/v1/users/invites/:id/regenerate` | admin | Mint a fresh link for the same invite row, killing the old one |
+| DELETE | `/api/v1/users/invites/:id` | admin | Revoke an invite |
+| GET | `/api/v1/settings/domain-rules` | admin | List domain rules |
+| PUT | `/api/v1/settings/domain-rules/:domain` | admin | Create or update a domain rule: `{ role }` |
+| DELETE | `/api/v1/settings/domain-rules/:domain` | admin | Remove a domain rule |
+| GET | `/api/v1/settings` | admin | `{ allowPublicLinks }` |
+| PATCH | `/api/v1/settings` | admin | Update `{ allowPublicLinks }` |
 | GET | `/api/v1/unsubscribe` | None (signed token in the query string) | Mention-email unsubscribe link target; renders a confirmation page |
 | POST | `/api/v1/unsubscribe` | None (signed token) | RFC 8058 one-click unsubscribe (`List-Unsubscribe-Post`) |
 | POST | `/api/v1/webhooks/github` | None (GitHub webhook signature) | Builds every push; 503 if `VIEWER_GITHUB_APP_WEBHOOK_SECRET` is unset |
 
 "Auth" above is who may WRITE (a `—` GET row is still gated on the project's
-`access` where one applies: comments, participants, members, deployments,
+`access` where one applies: comments, participants, members, builds,
 and `/p/{slug}/**`; see "Notes and current limits" below for the exact
 rule). "Editor or admin" means `requireWrite` (`api.ts`), which now
 routes to instance-level authority: the admin bearer, an active `admin` or
@@ -868,13 +868,13 @@ any project; an `editor` additionally needs to already be able to READ the
 project at `:id`. See "Who can sign in, and who gets an account" above.
 This replaced the old `requireProjectOwnerOrAdmin`, which asked a question
 `ProjectMember` can no longer answer, since it dropped its `role` field.
-Every route under `/api/v1/instance/**` is checked independently by
+Every route under `/api/v1/users/**` and `/api/v1/settings/**` is checked independently by
 `requireInstanceAdmin`: the admin bearer, or an active `admin`-role account
 (a PAT again needs `write` for anything that mutates). "Operator" (the two
 setup routes) is stricter still: the admin bearer, or a session belonging
 specifically to the local-operator user, never any other signed-in person,
 even an Admin with a write-scoped PAT, because completing that flow creates
-a real GitHub identity the whole deployment then builds through
+a real GitHub identity the whole server then builds through
 (`requireOperator` in `settings/github-setup-routes.ts`).
 
 ## Publish a prototype
@@ -884,7 +884,7 @@ tar czf bundle.tar.gz -C dist .
 ```
 
 ```bash
-curl -X POST "http://localhost:3100/api/v1/projects/$PROJECT_ID/deployments?commitSha=$(git rev-parse HEAD)" -H "Authorization: Bearer $VIEWER_ADMIN_TOKEN" -H "Content-Type: application/gzip" --data-binary @bundle.tar.gz
+curl -X POST "http://localhost:3100/api/v1/projects/$PROJECT_ID/upload?commitSha=$(git rev-parse HEAD)" -H "Authorization: Bearer $VIEWER_ADMIN_TOKEN" -H "Content-Type: application/gzip" --data-binary @bundle.tar.gz
 ```
 
 The prototype is then served at `/p/{slug}/`.
@@ -914,8 +914,8 @@ The prototype is then served at `/p/{slug}/`.
   for: a HASHED filename resolves reliably through the fallback's scan
   lane, but a non-hashed one depends on the Referer header being present,
   which a lazily-loaded chunk or preloaded stylesheet does not always
-  send. The scan's result is recorded on the deployment (`warnings`,
-  `GET /projects/:id/deployments`) whether or not it currently matters, and
+  send. The scan's result is recorded on the build (`warnings`,
+  `GET /projects/:id/builds`) whether or not it currently matters, and
   the project page shows a warning above the side panel only
   when the project's CURRENT access and serve mode make the failure real:
   path mode, and not a genuinely public-link project. The one-line fix is
@@ -933,7 +933,7 @@ The prototype is then served at `/p/{slug}/`.
   connected repo, on any branch. Connect only repos you trust; this is not a
   multi-tenant SaaS.
 - **Access is enforced on every read path.** The project list (filters,
-  doesn't 404), project detail, deployment history, comments (including the
+  doesn't 404), project detail, build history, comments (including the
   SSE stream: checked at connection time only; an in-flight stream is never
   re-checked, so removing a reviewer from an access list takes effect on
   their next reconnect, not mid-stream), participants, and every
@@ -959,7 +959,7 @@ The prototype is then served at `/p/{slug}/`.
   no per-project ownership.** `POST /projects` needs that authority at the
   instance level (`requireWrite` → `requireInstanceEditor`): the admin
   bearer, an active `admin`/`editor`-role account, or their write-scoped PAT.
-  From there, `GET/POST/DELETE /projects/:id/members` manage the project's
+  From there, `GET/POST/DELETE /projects/:id/access/users` manage the project's
   access list: the LIST route is gated the same as every other read
   (readable-project); the WRITE routes (`POST`, `DELETE`) go through
   `requireProjectManage`: admin authority, or an `editor` who can already
@@ -967,7 +967,7 @@ The prototype is then served at `/p/{slug}/`.
   to an EXISTING, active `User` row via `getUserByEmail`, and 404s with an
   actionable message ("invite them from Settings first") when no such
   account exists yet. There is deliberately **no pending-access-list state.**
-  Unlike the participant directory (`POST /projects/:id/participants`),
+  Unlike the participant directory (`POST /projects/:id/access/participants`),
   which happily creates a placeholder row for any email, the access list
   requires the person to have an account already. `DELETE` is idempotent
   (removing a non-member is a no-op 204). One refusal guard applies, scoped
@@ -994,7 +994,7 @@ The prototype is then served at `/p/{slug}/`.
   validated and size-capped, and comment writes are rate-limited per IP (see
   below), but there is still no aggregate bound on comment or connection
   counts.
-- The participant-invite endpoint (`POST /api/v1/projects/:id/participants`)
+- The participant-invite endpoint (`POST /api/v1/projects/:id/access/participants`)
   follows the same rule: gated on project access, but not on a per-write
   auth requirement beyond that. It's self-declared identity, same as
   comments. Emails are shape-validated and rows are size-capped, and this
@@ -1010,7 +1010,7 @@ The prototype is then served at `/p/{slug}/`.
   excluded: a limiter in front of a long-lived connection would either count
   it once (useless) or refuse a normal reconnect after a proxy hiccup
   (harmful). Project creation, access-list management, repo connect, build
-  triggers, every route under `/api/v1/instance/**`, and every other read
+  triggers, every route under `/api/v1/users/**` and `/api/v1/settings/**`, and every other read
   still have no rate limit.
 
 ### Building every push
@@ -1047,20 +1047,21 @@ The main branch keeps its last 5 builds, or its last 2 if the prototype needs a
 server of its own. Every other branch keeps its last build, and loses it when
 the branch is deleted on GitHub. Files of older builds are removed.
 
-Each branch has one link, `/project/{slug}/{branch}`. `/project/{slug}` is the
+Each branch has one link, `/projects/{slug}/{branch}`. `/projects/{slug}` is the
 main branch. A public link opens the main branch, every pushed branch, and the
 comments on them, without signing in. It never opens unpushed work.
 
 ### Unpushed work from Claude Code
 
-An Editor or Admin can connect Claude Code on their laptop with the plugin in
+An Editor or Admin can connect Claude Code on their computer with the plugin in
 [`claude-plugin/`](../claude-plugin). Their work then goes to the server after
 each turn, and runs there. Only that person can open it. The branch menu on the
 project page shows the steps. See
-[Work with Claude Code](https://desde.design/docs/viewer/working-versions).
+[Work with Claude Code](https://desde.design/docs/viewer/drafts).
 
 It needs prototypes to have addresses of their own (see "Subdomain serving"
-below), and a proxy that passes WebSockets and uploads of up to 200 MB.
+below), and a proxy that passes WebSockets, uploads of up to 200 MB, and
+`%2F` in an address, which is the slash in a branch name like `feat/card`.
 
 Unset ⇒ the route answers **503**. It never processes an unverified payload:
 GitHub is not a user and carries no session, so the signature is the entire

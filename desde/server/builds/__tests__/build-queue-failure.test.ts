@@ -10,7 +10,7 @@ import { tmpViewerDataDir } from "../../__tests__/test-config"
 import type { AssetStore } from "../../shared/assets/types"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import { createBuildQueue } from "../build-queue"
-import { DEPLOYMENT_RETENTION_COUNT } from "../publish-output"
+import { BUILD_RETENTION_COUNT } from "../publish-output"
 import type { BuildResult, BuildRunner } from "../types"
 
 const nullAssets: AssetStore = {
@@ -18,7 +18,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function failure(over: Partial<BuildResult> = {}): BuildResult {
@@ -37,7 +37,7 @@ function failure(over: Partial<BuildResult> = {}): BuildResult {
 async function setup(
   runner: BuildRunner,
   emailConfigured = true,
-  beforeAssetsRemove?: (deploymentId: string) => Promise<void>,
+  beforeAssetsRemove?: (buildId: string) => Promise<void>,
 ) {
   const storage = new InMemoryStorage()
   const project = await storage.createProject({ slug: "q", name: "Q" })
@@ -66,9 +66,9 @@ async function setup(
   const start = () => queue.start(project.id, { commitSha: null, startedByUserId: "u1" })
   const settled = (id: string) =>
     vi.waitFor(async () => {
-      const d = await storage.getDeployment(id)
+      const d = await storage.getBuild(id)
       expect(d?.status).not.toBe("building")
-      expect(queue.activeDeploymentFor(project.id)).toBeUndefined()
+      expect(queue.activeBuildFor(project.id)).toBeUndefined()
       return d!
     })
   return { storage, project, queue, start, settled, toldAbout }
@@ -96,20 +96,20 @@ describe("open pages of a project", () => {
       },
     )
     // Enough finished versions that the next one has an old one to clean up.
-    for (let i = 0; i < DEPLOYMENT_RETENTION_COUNT; i++) await settled(await start())
+    for (let i = 0; i < BUILD_RETENTION_COUNT; i++) await settled(await start())
     toldAbout.length = 0
     await start()
     await vi.waitFor(() => expect(cleaning).toBe(true))
     const [started, live] = [project.id, project.id]
     expect(toldAbout).toEqual([started, live])
     cleaned()
-    await vi.waitFor(() => expect(queue.activeDeploymentFor(project.id)).toBeUndefined())
+    await vi.waitFor(() => expect(queue.activeBuildFor(project.id)).toBeUndefined())
     expect(toldAbout).toEqual([started, live])
   })
 })
 
 describe("a failed build", () => {
-  it("records who started the deployment and why it failed, and queues one email", async () => {
+  it("records who started the build and why it failed, and queues one email", async () => {
     const { storage, start, settled } = await setup({ run: async () => failure() })
     const id = await start()
     expect(await settled(id)).toMatchObject({
@@ -118,7 +118,7 @@ describe("a failed build", () => {
       startedByUserId: "u1",
     })
     expect(await storage.listPendingNotifications(10)).toMatchObject([
-      { kind: "deployment-failed", deploymentId: id },
+      { kind: "deployment-failed", buildId: id },
     ])
   })
 
@@ -168,9 +168,9 @@ describe("a failed build", () => {
     const id = await start()
     await queue.shutdown()
     errors.mockRestore()
-    expect(await storage.getDeployment(id)).toMatchObject({
+    expect(await storage.getBuild(id)).toMatchObject({
       status: "failed",
-      failureReason: "The Viewer restarted before this deployment finished.",
+      failureReason: "The Viewer restarted before this build finished.",
     })
     expect(await storage.listPendingNotifications(10)).toEqual([])
   })

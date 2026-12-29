@@ -253,7 +253,7 @@ export interface PrototypeAddress {
 
 /** What the server last heard about this checkout, and what it answered. */
 export interface Here {
-  /** The working version this checkout is on. */
+  /** The draft this checkout is on. */
   version: string
   others: AlsoWorking[]
   /** The versions in `others` that Claude Code has already named. */
@@ -272,7 +272,7 @@ export interface Here {
 export interface LastSync {
   branch: string
   outcome: SyncOutcome | { state: "not-connected" } | { state: "signed-out" } | { state: "crashed"; detail: string }
-  /** Package files the last sync wrote to the laptop. */
+  /** Package files the last sync wrote to the local computer. */
   packages: string[]
   at: string
   /** The list of left-out files that was already shown. */

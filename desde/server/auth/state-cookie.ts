@@ -21,8 +21,8 @@
  * 2. `SameSite=Lax` — the cookie must ride the top-level navigation GitHub
  *    performs back to us (Lax does; Strict would not), and must NOT ride a
  *    cross-site subresource request.
- * 3. `Secure` iff the deployment is https. Setting it unconditionally would
- *    make the cookie undeliverable on the `http://localhost` deployment that
+ * 3. `Secure` iff the server is https. Setting it unconditionally would
+ *    make the cookie undeliverable on the `http://localhost` server that
  *    is the default, which presents as "sign-in always says invalid state".
  */
 

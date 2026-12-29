@@ -15,8 +15,8 @@ function Command({ command }: { command: string }) {
 /**
  * How to connect Claude Code, for the person who is signed in.
  *
- * The steps look the same every time. The page can't tell which laptop it is
- * open on, so it never says that a laptop is already connected.
+ * The steps look the same every time. The page can't tell which computer it is
+ * open on, so it never says that a computer is already connected.
  */
 export function ConnectSteps() {
   const [answer, setAnswer] = useState<{ account: Account } | { failure: unknown } | null>(null)
@@ -24,7 +24,7 @@ export function ConnectSteps() {
 
   useEffect(() => {
     let active = true
-    fetchJson<Account>("/api/v1/connect/account").then(
+    fetchJson<Account>("/api/v1/plugin/connect/account").then(
       (account) => {
         if (active) setAnswer({ account })
       },
@@ -60,7 +60,7 @@ export function ConnectSteps() {
 
   return (
     <div className="flex flex-col gap-4 text-base">
-      <p>Your work shows here after each Claude turn. You do this once on each laptop.</p>
+      <p>Your work shows here after each Claude turn. You do this once on each computer.</p>
       <ol className="flex list-decimal flex-col gap-4 pl-5">
         <li>
           <p>Open Claude Code in your repo, and add the plugin. Run these one at a time.</p>

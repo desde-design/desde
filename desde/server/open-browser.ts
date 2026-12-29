@@ -9,7 +9,7 @@
  * tab."
  *
  * So the rule is the plain one: every run opens a tab. What we open depends
- * on what the deployment can offer, and the difference is invisible to the
+ * on what the server can offer, and the difference is invisible to the
  * reader either way:
  *
  * - No GitHub sign-in configured, so a local sign-in link was minted: open
@@ -122,8 +122,7 @@ export function openUrl(url: string, spawnFn: SpawnLike = spawn): boolean {
     // an SSH session) that is the viewer exiting moments after it began
     // listening, for a convenience feature.
     //
-    // Found by a codex review of this file, which is worth recording: the
-    // `try`/`catch` reads as if it handles this and does not.
+    // The `try`/`catch` reads as if it handles this and does not.
     child.on("error", () => {
       // A machine with no opener is not a boot failure. The URL is on screen.
     })

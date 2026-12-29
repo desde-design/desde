@@ -18,7 +18,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 /**
@@ -80,7 +80,7 @@ describe("auth routes", () => {
    * `stable` carries the `beforeEach` app and every test that uses exactly one
    * app. `stableAlt` exists for the three tests that genuinely hold two at
    * once: the "previously recorded set is left untouched" round trip
-   * (withIds / withoutIds) and the two `/me` tests that contrast a
+   * (withIds / withoutIds) and the two `/auth/me` tests that contrast a
    * fully-configured app with an auth-unconfigured one.
    *
    * Those three happen to build and use their apps in strict sequence today,
@@ -327,10 +327,10 @@ describe("auth routes", () => {
     expect(res.status).toBe(302)
     expect(res.headers.location).toContain("https://fake-provider.test/authorize")
 
-    // And `/me` advertises it, for the same reason: the account menu asks
+    // And `/auth/me` advertises it, for the same reason: the account menu asks
     // "can this visitor sign in right now", not "was GitHub configured at
     // boot", so it must not still be reporting the boot snapshot's answer.
-    const me = await request(stable.app).get("/api/v1/me")
+    const me = await request(stable.app).get("/api/v1/auth/me")
     expect(me.body.authEnabled).toBe(true)
     expect(me.body.signInUrl).toBe("/api/v1/auth/github")
   })
@@ -353,7 +353,7 @@ describe("auth routes", () => {
     // still issued on a host that has subdomain siblings; the
     // `desde.localhost` test below is the positive case.
     expect(setCookies(res)).not.toContainEqual(clearTossedSessionCookie("localhost"))
-    const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
     expect(me.body.user.email).toBe("mo@example.com")
     expect(me.body.user.provider).toBe("github")
     expect(me.body.authEnabled).toBe(true)
@@ -458,7 +458,7 @@ describe("auth routes", () => {
     expect(res.headers.location).toBe("/")
 
     const session = extractCookie(setCookies(res), "viewer_session")
-    const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
     expect(me.body.user.id).toBe(invited.id)
     expect(me.body.user.provider).toBe("github")
     // Refreshed from the provider, and the invited role is untouched.
@@ -782,14 +782,14 @@ describe("auth routes", () => {
   })
 
   /**
-   * The `__Host-` cookie hardening, end to end on an https deployment. Both
+   * The `__Host-` cookie hardening, end to end on an https server. Both
    * the CSRF state cookie and the minted session cookie gain the `__Host-`
    * prefix there, and the callback reads ONLY the prefixed state name. The
    * negative case is the point: a validly-shaped but plain-named
    * `viewer_oauth_state` is ignored on https, so a sibling host cannot toss one
    * to satisfy the CSRF check.
    */
-  describe("__Host- cookies on an https deployment", () => {
+  describe("__Host- cookies on an https server", () => {
     function httpsApp(): express.Express {
       const httpsDeps = baseDeps({
         VIEWER_GITHUB_CLIENT_ID: "client-id",
@@ -844,7 +844,7 @@ describe("auth routes", () => {
   })
 
   it("returns { user: null } with no cookie, and 404s the auth routes when auth is unconfigured", async () => {
-    expect((await request(app).get("/api/v1/me")).body.user).toBeNull()
+    expect((await request(app).get("/api/v1/auth/me")).body.user).toBeNull()
     // `stableAlt`: both these tests also request against `app`, which lives on
     // `stable` and must not be swapped out from under them.
     // A runtime with NO provider is what makes this app unconfigured now —
@@ -867,9 +867,9 @@ describe("auth routes", () => {
     expect(res.body).toEqual({ error: "Not found: GET /api/v1/auth/github" })
   })
 
-  it("/me distinguishes 'signed out' from 'auth not configured' via authEnabled — user is null either way", async () => {
+  it("/auth/me distinguishes 'signed out' from 'auth not configured' via authEnabled — user is null either way", async () => {
     // Auth IS configured on `app` (see beforeEach); no cookie sent → signed out.
-    const signedOut = await request(app).get("/api/v1/me")
+    const signedOut = await request(app).get("/api/v1/auth/me")
     // `scopes: null` = "not a machine token" — the same answer a browser
     // session gets, and deliberately not `[]` (which would read as "a token
     // with no permissions"). Kept in the exact-shape assertion rather than
@@ -901,7 +901,7 @@ describe("auth routes", () => {
       }),
     )
     const noAuthApp = stableAlt.app
-    const unconfigured = await request(noAuthApp).get("/api/v1/me")
+    const unconfigured = await request(noAuthApp).get("/api/v1/auth/me")
     expect(unconfigured.status).toBe(200)
     expect(unconfigured.body).toEqual({
       user: null,
@@ -914,14 +914,14 @@ describe("auth routes", () => {
 
   /**
    * `signInUrl` is the path a signed-out visitor should be sent to — GitHub
-   * when it's configured, `null` when this deployment has no provider they
+   * when it's configured, `null` when this server has no provider they
    * can use. The local-operator URL (`GET /auth/local`) is deliberately
    * never in this set: it carries a secret in its query string and reaches
    * its operator through stdout, never through a public endpoint.
    */
   it("advertises the GitHub sign-in URL when GitHub is configured", async () => {
     // Auth IS configured on `app` (see beforeEach).
-    const res = await request(app).get("/api/v1/me")
+    const res = await request(app).get("/api/v1/auth/me")
     expect(res.body.signInUrl).toBe("/api/v1/auth/github")
   })
 
@@ -939,7 +939,7 @@ describe("auth routes", () => {
       }),
     )
     const noAuthApp = stableAlt.app
-    const res = await request(noAuthApp).get("/api/v1/me")
+    const res = await request(noAuthApp).get("/api/v1/auth/me")
     expect(res.body.signInUrl).toBeNull()
   })
 
@@ -951,9 +951,9 @@ describe("auth routes", () => {
    * `getCurrentUser` returned null unconditionally — a viewer with no GitHub
    * App configured could hold no sessions and could not service a single
    * write from its own UI. A signed cookie for a real session must now
-   * resolve a real user through `/me` even with GitHub entirely unconfigured.
+   * resolve a real user through `/auth/me` even with GitHub entirely unconfigured.
    */
-  it("resolves a real session through /me when GitHub sign-in is not configured at all", async () => {
+  it("resolves a real session through /auth/me when GitHub sign-in is not configured at all", async () => {
     const noAuthConfig = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir() })
     expect(noAuthConfig.githubAuth).toBeNull()
     stableAlt.use(createApp({ ...deps, config: noAuthConfig, github: testGithubRuntime() }))
@@ -973,17 +973,17 @@ describe("auth routes", () => {
     })
     const signed = signSessionId(noAuthConfig.sessionSecret, session.id)
 
-    const res = await request(noAuthApp).get("/api/v1/me").set("Cookie", `viewer_session=${signed}`)
+    const res = await request(noAuthApp).get("/api/v1/auth/me").set("Cookie", `viewer_session=${signed}`)
     expect(res.status).toBe(200)
     expect(res.body.user?.id).toBe(user.id)
     // Distinct from `authEnabled` (which stays keyed on GitHub specifically,
-    // per the "/me distinguishes" test above): a session can be live while
+    // per the "/auth/me distinguishes" test above): a session can be live while
     // GitHub sign-in is unconfigured.
     expect(res.body.authEnabled).toBe(false)
   })
 
   /**
-   * Task 7: `/me`'s `user` field is the whole `User` row (`res.json({ user,
+   * Task 7: `/auth/me`'s `user` field is the whole `User` row (`res.json({ user,
    * ... })` in `auth/routes.ts` never projects it down), so `role` rides
    * along with no server change needed — this pins that rather than adding
    * a redundant projection. Uses `"viewer"`, a non-default role (the fixture
@@ -991,7 +991,7 @@ describe("auth routes", () => {
    * `"admin"` from the bootstrap rung), so the assertion can't pass by
    * coincidence with either default.
    */
-  it("/me carries the signed-in user's instance role; the anonymous shape is unchanged", async () => {
+  it("/auth/me carries the signed-in user's instance role; the anonymous shape is unchanged", async () => {
     const user = await upsertTestUser(storage, {
       provider: "github",
       providerUserId: "role-check",
@@ -1006,27 +1006,27 @@ describe("auth routes", () => {
     })
     const signed = signSessionId(deps.config.sessionSecret, session.id)
 
-    const res = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${signed}`)
+    const res = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${signed}`)
     expect(res.status).toBe(200)
     expect(res.body.user.role).toBe("viewer")
 
     // The other half of this task's contract: an anonymous caller still gets
     // `user: null`, not an object with `role` merely absent — already pinned
-    // exactly by the "/me distinguishes..." test above, restated here because
+    // exactly by the "/auth/me distinguishes..." test above, restated here because
     // it's the other half of what this task changes.
-    const anon = await request(app).get("/api/v1/me")
+    const anon = await request(app).get("/api/v1/auth/me")
     expect(anon.body.user).toBeNull()
   })
 
   /**
-   * Found by LIVE ACCEPTANCE, 658 unit tests green. `/me` resolved identity
+   * Found by LIVE ACCEPTANCE, 658 unit tests green. `/auth/me` resolved identity
    * from the cookie ONLY, which made it the single bearer-blind route under
    * `/api/v1/**` — and it is exactly the route a machine client points at to
    * ask "is my token alive?". A valid PAT returned `{user: null}`, so a live
    * token, a revoked token, and no credential at all were byte-identical:
    * the precise silent-failure mode the strict-401 rule exists to eliminate.
    */
-  describe("/me obeys the same bearer rules as every other API route", () => {
+  describe("/auth/me obeys the same bearer rules as every other API route", () => {
     async function seedPat(email: string) {
       const user = await upsertTestUser(storage, {
         provider: "github",
@@ -1048,7 +1048,7 @@ describe("auth routes", () => {
 
     it("resolves the owning user for a valid PAT", async () => {
       const { user, token } = await seedPat("pat@x.com")
-      const res = await request(app).get("/api/v1/me").set("Authorization", `Bearer ${token}`).expect(200)
+      const res = await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`).expect(200)
       expect(res.body.user?.id).toBe(user.id)
       expect(res.body.authEnabled).toBe(true)
     })
@@ -1067,9 +1067,9 @@ describe("auth routes", () => {
       })
       const cookie = `viewer_session=${signSessionId(deps.config.sessionSecret, session.id)}`
 
-      await request(app).get("/api/v1/me").set("Cookie", cookie).expect(200)
+      await request(app).get("/api/v1/auth/me").set("Cookie", cookie).expect(200)
       await request(app)
-        .get("/api/v1/me")
+        .get("/api/v1/auth/me")
         .set("Cookie", cookie)
         .set("Authorization", "Bearer garbage")
         .expect(401)
@@ -1077,10 +1077,10 @@ describe("auth routes", () => {
 
     it("401s a revoked PAT, so a machine client can tell a dead token from a live one", async () => {
       const { token } = await seedPat("revoked@x.com")
-      await request(app).get("/api/v1/me").set("Authorization", `Bearer ${token}`).expect(200)
+      await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`).expect(200)
       const id = token.slice("dsv_".length, token.indexOf("_", "dsv_".length))
       await storage.deleteMachineToken(id)
-      await request(app).get("/api/v1/me").set("Authorization", `Bearer ${token}`).expect(401)
+      await request(app).get("/api/v1/auth/me").set("Authorization", `Bearer ${token}`).expect(401)
     })
   })
 
@@ -1098,7 +1098,7 @@ describe("auth routes", () => {
 
     // Same cookie, reused deliberately — proves the storage row is gone
     // (not just that the client-side cookie got cleared).
-    const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
     expect(me.body.user).toBeNull()
     expect(me.body.authEnabled).toBe(true)
   })
@@ -1130,12 +1130,12 @@ describe("auth routes", () => {
 
     // The session row was never touched — a single, ordinary cookie still
     // resolves it, proving logout did not delete it.
-    const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${session}`)
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${session}`)
     expect(me.body.user?.email).toBe("mo@example.com")
   })
 
-  it("/me sets no-store + Vary on BOTH credential headers so a shared cache can't cross callers", async () => {
-    const res = await request(app).get("/api/v1/me")
+  it("/auth/me sets no-store + Vary on BOTH credential headers so a shared cache can't cross callers", async () => {
+    const res = await request(app).get("/api/v1/auth/me")
     expect(res.headers["cache-control"]).toBe("private, no-store")
     // `Authorization` belongs here as much as `Cookie`: this route resolves a
     // PAT too, and now reports that PAT's `scopes`. A cache that ignores
@@ -1159,7 +1159,7 @@ describe("auth routes", () => {
     })
     const signed = signSessionId(deps.config.sessionSecret, session.id)
 
-    const me = await request(app).get("/api/v1/me").set("Cookie", `viewer_session=${signed}`)
+    const me = await request(app).get("/api/v1/auth/me").set("Cookie", `viewer_session=${signed}`)
     expect(me.body.user).toBeNull()
     expect(me.body.authEnabled).toBe(true)
     expect(await storage.getSession(session.id)).toBeNull()
@@ -1242,7 +1242,7 @@ describe("auth routes", () => {
      * The gate's rung 4, from the outside. It exists because the operator's
      * own row makes `countUsers()` nonzero, so the first-user bootstrap can
      * never fire for them — without this rung the operator's first GitHub
-     * sign-in would be refused on the deployment they own, and the handoff
+     * sign-in would be refused on the server they own, and the handoff
      * below could never run.
      */
     it("admits the operator's GitHub identity as an admin, on an instance no other rung would let them into", async () => {
@@ -1383,7 +1383,7 @@ describe("auth routes", () => {
       const res = await signInWithGitHub(cookie)
       expect(res.status).toBe(302)
 
-      const me = await request(app).get("/api/v1/me").set("Cookie", cookie)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", cookie)
       expect(me.body.user).toBeNull()
     })
 
@@ -1395,7 +1395,7 @@ describe("auth routes", () => {
 
       await signInWithGitHub()
 
-      const me = await request(app).get("/api/v1/me").set("Cookie", operatorCookie)
+      const me = await request(app).get("/api/v1/auth/me").set("Cookie", operatorCookie)
       expect(me.body.user?.id).toBe(operator.id)
     })
   })
@@ -1420,11 +1420,11 @@ describe("auth routes", () => {
       expect(setCookies(res)).not.toContainEqual(clearTossedSessionCookie("localhost"))
 
       // The point of the route: an ORDINARY session for an ORDINARY user row,
-      // resolvable through the same `/me` every other caller uses. A 302 with
+      // resolvable through the same `/auth/me` every other caller uses. A 302 with
       // a cookie that resolves to nobody would satisfy the assertions above
       // and still leave every write 401ing.
       const me = await request(stable.app)
-        .get("/api/v1/me")
+        .get("/api/v1/auth/me")
         .set("Cookie", `viewer_session=${session}`)
       expect(me.status).toBe(200)
       expect(me.body.user?.email).toBe("operator@localhost")
@@ -1432,7 +1432,7 @@ describe("auth routes", () => {
     })
 
     it("DOES clear a tossed Domain copy when the http host has subdomain siblings", async () => {
-      // The defence this route still owes a `.localhost` deployment, where a
+      // The defence this route still owes a `.localhost` server, where a
       // prototype on `<slug>.apps.desde.localhost` really can plant
       // `viewer_session=...; Domain=desde.localhost`. Asserted at the route,
       // not only in `session-cookie.test.ts`, so the two halves of the
@@ -1505,7 +1505,7 @@ describe("auth routes", () => {
       // Guards the logout relocation: `POST /auth/logout` used to sit BEHIND
       // the `if (!auth || !provider) return router` early return, so a
       // local-operator session had no way to end — the account menu's
-      // sign-out would 404 on exactly the deployment that has no other way in.
+      // sign-out would 404 on exactly the server that has no other way in.
       //
       // The plan specified a `request.agent` for the cookie jar. This suite's
       // `supertest` import is ALIASED to `__tests__/supertest-reuse.ts`
@@ -1526,7 +1526,7 @@ describe("auth routes", () => {
       // Same cookie, reused deliberately — proves the storage row is gone,
       // not merely that this browser's copy was cleared.
       const me = await request(stable.app)
-        .get("/api/v1/me")
+        .get("/api/v1/auth/me")
         .set("Cookie", `viewer_session=${session}`)
       expect(me.body.user).toBeNull()
     })
@@ -1570,7 +1570,7 @@ describe("auth routes", () => {
      * route registered, and would have kept accepting the stdout-printed
      * token for the whole life of the process. A provider that appears
      * mid-process (the manifest flow) has to switch it off AT ONCE: a
-     * deployment with a real identity provider must never also carry a
+     * server with a real identity provider must never also carry a
      * master key that reaches its operator through a terminal scrollback.
      */
     it("404s the instant a provider appears in the runtime, token or no token", async () => {
@@ -1587,11 +1587,11 @@ describe("auth routes", () => {
       expect(disabled.status).toBe(404)
       expect(setCookies(disabled)).toEqual([])
 
-      // And it is INDISTINGUISHABLE from a deployment that never minted a
+      // And it is INDISTINGUISHABLE from a server that never minted a
       // token at all. Compared against a real response rather than a literal:
       // the claim is that the two cases share one code path, and only two
       // actual responses can show that. A bespoke `{"error":"Not found"}`
-      // would tell an anonymous caller that this deployment has a boot token
+      // would tell an anonymous caller that this server has a boot token
       // AND has since grown a real provider.
       stableAlt.use(createApp({ ...baseDeps(), github: testGithubRuntime() }))
       const neverMinted = await request(stableAlt.app).get("/api/v1/auth/local?token=correct-horse")
@@ -1600,7 +1600,7 @@ describe("auth routes", () => {
     })
 
     it("404s when a GitHub provider is live, even with a token supplied", async () => {
-      // Mutual exclusion by construction, not by precedence: a deployment
+      // Mutual exclusion by construction, not by precedence: a server
       // with a real identity provider must not ALSO carry a stdout-printed
       // master key, even if something upstream hands one down.
       //

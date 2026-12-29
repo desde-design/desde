@@ -34,7 +34,7 @@ export const MENTION_PATTERN = /@\[([^[\]]+)\]\(([^)]+)\)/g
  * One entry in the @-mention directory.
  *
  * `email` is OPTIONAL and may be absent rather than empty: the Viewer's
- * `GET /projects/:id/participants` omits the field entirely for callers who
+ * `GET /projects/:id/access/participants` omits the field entirely for callers who
  * are not project insiders, so an anonymous reviewer on a public-link
  * prototype cannot harvest verified addresses (security audit S3). Code that
  * reads it must guard — an unguarded `.toLowerCase()` here once took the

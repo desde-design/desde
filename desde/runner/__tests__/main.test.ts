@@ -11,7 +11,7 @@ import { createPrototypeProcesses, type PrototypeProcesses } from "../../server/
 import { RUNNER_SECRET_HEADER, type RunnerAddress } from "../../server/serve/ws-tunnel"
 import { createLocalRunnerLauncher, type RunnerLauncher } from "../../server/drafts/runner-launcher"
 import { unsupportedReason } from "../../server/drafts/unsupported"
-import { newVersionId } from "../../server/drafts/version-id"
+import { newDraftId } from "../../server/drafts/draft-id"
 
 for (const who of ["AUTHOR", "COMMITTER"]) {
   process.env[`GIT_${who}_NAME`] = "Test"
@@ -35,7 +35,7 @@ describe("a runner", () => {
 
   const setup = async (fill: (repo: string) => Promise<void>) => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "desde-runner-")))
-    const id = newVersionId()
+    const id = newDraftId()
     const repo = join(root, "git", `${id}.git`)
     await mkdir(repo, { recursive: true })
     await git(repo, ["init", "-q", "-b", "main"])
@@ -47,7 +47,7 @@ describe("a runner", () => {
     await save()
     processes = createPrototypeProcesses({ checkoutsRoot: join(root, "checkouts"), extraRoots: [join(root, "live")] })
     launcher = createLocalRunnerLauncher({ processes, root: join(root, "live"), serverUrl: root })
-    const spec = (installCommand: string) => ({ versionId: id, ref: "refs/heads/main", installCommand })
+    const spec = (installCommand: string) => ({ draftId: id, ref: "refs/heads/main", installCommand })
     return { id, repo, save, spec, folder: join(root, "live", id) }
   }
   const get = (at: RunnerAddress, path: string, secret = at.secret) =>

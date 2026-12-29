@@ -18,7 +18,7 @@ import {
 import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
- * The three admin-only settings panels (viewer-membership Task 8): Members
+ * The three admin-only settings panels: Members
  * (Members/Invites tabs, role change, remove), Domain rules, and
  * Instance settings. All three self-gate on `useCurrentUser().user.role ===
  * "admin"` — `ME_SIGNED_IN`'s `SAMPLE_USER` is already `role: "admin"` (see
@@ -49,8 +49,8 @@ const SAMPLE_EDITOR_MEMBER = {
 }
 
 /**
- * An active `viewer`-role account (viewer-membership Task 12 review fix):
- * without one, `members-panel/populated` showed every role EXCEPT the one
+ * An active `viewer`-role account:
+ * without one, `members-panel/populated` would show every role EXCEPT the one
  * that matters most for the access-dialog read-only branch — a signed-in,
  * active `viewer` who can read a project but never manage it.
  */
@@ -65,7 +65,7 @@ const SAMPLE_VIEWER_MEMBER = {
 }
 
 /**
- * The server still returns removed users on `GET /instance/members` (the
+ * The server still returns removed users on `GET /users` (the
  * audit trail), but the panel filters them out (Mo, 2026-08-31: a removed
  * member just disappears). Keeping one in the mock proves the filter: this
  * row must NOT render in the populated state.
@@ -146,9 +146,9 @@ const SAMPLE_DOMAIN_RULES = [
 ]
 
 const MEMBERS_ROUTES = {
-  "/api/v1/me": ok(ME_SIGNED_IN),
-  "GET /api/v1/instance/members": ok({ members: SAMPLE_MEMBERS_LIST }),
-  "GET /api/v1/instance/invites": ok({ invites: SAMPLE_INVITES }),
+  "/api/v1/auth/me": ok(ME_SIGNED_IN),
+  "GET /api/v1/users": ok({ members: SAMPLE_MEMBERS_LIST }),
+  "GET /api/v1/users/invites": ok({ invites: SAMPLE_INVITES }),
 }
 
 /**
@@ -223,10 +223,10 @@ function InviteCreatedFixture() {
     <PanelFrame width="wide">
       <Scenario
         routes={{
-          "/api/v1/me": ok(ME_SIGNED_IN),
-          "GET /api/v1/instance/members": ok({ members: SAMPLE_MEMBERS_LIST }),
-          "GET /api/v1/instance/invites": ok({ invites: [] }),
-          "POST /api/v1/instance/invites": ok({
+          "/api/v1/auth/me": ok(ME_SIGNED_IN),
+          "GET /api/v1/users": ok({ members: SAMPLE_MEMBERS_LIST }),
+          "GET /api/v1/users/invites": ok({ invites: [] }),
+          "POST /api/v1/users/invites": ok({
             invite: {
               id: "inv-new",
               email: "dana@example.com",
@@ -251,7 +251,7 @@ function InviteCreatedFixture() {
 /**
  * Same flow as `InviteCreatedFixture`, but the server actually sent the
  * email (SMTP configured, the send succeeded) — `emailed: true` on the
- * response. I4: the reveal box's headline sentence switches to naming the
+ * response. The reveal box's headline sentence switches to naming the
  * send instead of the "copy this now, it's your only chance" warning, since
  * that warning is no longer quite true — the recipient already has it too.
  */
@@ -279,10 +279,10 @@ function InviteEmailedFixture() {
     <PanelFrame width="wide">
       <Scenario
         routes={{
-          "/api/v1/me": ok(ME_SIGNED_IN),
-          "GET /api/v1/instance/members": ok({ members: SAMPLE_MEMBERS_LIST }),
-          "GET /api/v1/instance/invites": ok({ invites: [] }),
-          "POST /api/v1/instance/invites": ok({
+          "/api/v1/auth/me": ok(ME_SIGNED_IN),
+          "GET /api/v1/users": ok({ members: SAMPLE_MEMBERS_LIST }),
+          "GET /api/v1/users/invites": ok({ invites: [] }),
+          "POST /api/v1/users/invites": ok({
             invite: {
               id: "inv-new-emailed",
               email: "dana@example.com",
@@ -306,7 +306,7 @@ function InviteEmailedFixture() {
 }
 
 /**
- * Clicks "Sign-in link" on an active, non-self member row (X3) and lets the
+ * Clicks "Sign-in link" on an active, non-self member row and lets the
  * POST reveal a fresh one-time URL — same reveal PATTERN as
  * `InviteCreatedFixture`, different copy ("signs in as NAME" / 24 hours).
  * `SAMPLE_USER.id` (the signed-in caller) is `user-mo`, so this targets
@@ -333,8 +333,8 @@ function SignInLinkRevealedFixture() {
       <Scenario
         routes={{
           ...MEMBERS_ROUTES,
-          "GET /api/v1/instance/invites": ok({ invites: [] }),
-          "POST /api/v1/instance/members/user-rin/signin-link": ok({
+          "GET /api/v1/users/invites": ok({ invites: [] }),
+          "POST /api/v1/users/user-rin/signin-link": ok({
             url: "http://localhost:3100/api/v1/auth/signin/dss_abcdef0123456789",
             expiresAt: "2026-08-22T09:00:00.000Z",
           }),
@@ -367,8 +367,8 @@ function LastAdminErrorFixture() {
       <Scenario
         routes={{
           ...MEMBERS_ROUTES,
-          "GET /api/v1/instance/invites": ok({ invites: [] }),
-          "DELETE /api/v1/instance/members": fail(409, "There must be at least one admin."),
+          "GET /api/v1/users/invites": ok({ invites: [] }),
+          "DELETE /api/v1/users": fail(409, "There must be at least one admin."),
         }}
       >
         <MembersPanel />
@@ -443,8 +443,8 @@ export const DOMAIN_RULES_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "GET /api/v1/instance/domain-rules": ok({ domainRules: SAMPLE_DOMAIN_RULES }),
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "GET /api/v1/settings/domain-rules": ok({ domainRules: SAMPLE_DOMAIN_RULES }),
             }}
           >
             <DomainRulesPanel />
@@ -469,7 +469,7 @@ const SAMPLE_MANIFEST_RESPONSE = ok({
   manifest: {
     name: "Desde Viewer (viewer.example.dev)",
     url: "https://viewer.example.dev",
-    redirect_url: "https://viewer.example.dev/api/v1/setup/github/callback",
+    redirect_url: "https://viewer.example.dev/api/v1/settings/github/callback",
     setup_url: "https://viewer.example.dev",
     public: false,
   },
@@ -495,8 +495,8 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "/api/v1/github/installations": APP_CONFIGURED_RESPONSE,
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "/api/v1/settings/github/installations": APP_CONFIGURED_RESPONSE,
             }}
           >
             <GithubPanel />
@@ -511,9 +511,9 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "/api/v1/github/installations": ok({ configured: false, installations: [] }),
-              "/api/v1/setup/github/manifest": SAMPLE_MANIFEST_RESPONSE,
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "/api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
+              "/api/v1/settings/github/manifest": SAMPLE_MANIFEST_RESPONSE,
             }}
           >
             <GithubPanel />
@@ -535,9 +535,9 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
           <PanelFrame width="wide">
             <Scenario
               routes={{
-                "/api/v1/me": ok(ME_SIGNED_IN),
-                "/api/v1/github/installations": ok({ configured: false, installations: [] }),
-                "/api/v1/setup/github/manifest": SAMPLE_MANIFEST_RESPONSE,
+                "/api/v1/auth/me": ok(ME_SIGNED_IN),
+                "/api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
+                "/api/v1/settings/github/manifest": SAMPLE_MANIFEST_RESPONSE,
               }}
             >
               <GithubPanel />
@@ -553,9 +553,9 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "/api/v1/github/installations": ok({ configured: false, installations: [] }),
-              "/api/v1/setup/github/manifest": fail(403, OPERATOR_ONLY_MESSAGE),
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "/api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
+              "/api/v1/settings/github/manifest": fail(403, OPERATOR_ONLY_MESSAGE),
             }}
           >
             <GithubPanel />
@@ -570,9 +570,9 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "/api/v1/github/installations": ok({ configured: false, installations: [] }),
-              "/api/v1/setup/github/manifest": NETWORK_ERROR,
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "/api/v1/settings/github/installations": ok({ configured: false, installations: [] }),
+              "/api/v1/settings/github/manifest": NETWORK_ERROR,
             }}
           >
             <GithubPanel />
@@ -587,8 +587,8 @@ export const GITHUB_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "/api/v1/github/installations": NETWORK_ERROR,
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "/api/v1/settings/github/installations": NETWORK_ERROR,
             }}
           >
             <GithubPanel />
@@ -644,8 +644,8 @@ export const INSTANCE_SETTINGS_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "GET /api/v1/instance/settings": ok({
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "GET /api/v1/settings": ok({
                 allowPublicLinks: true,
                 emailFrom: null,
                 email: MAIL_OFF,
@@ -667,8 +667,8 @@ export const INSTANCE_SETTINGS_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "GET /api/v1/instance/settings": ok({
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "GET /api/v1/settings": ok({
                 allowPublicLinks: true,
                 emailFrom: "reviews@example.com",
                 email: MAIL_FROM_ENV,
@@ -687,8 +687,8 @@ export const INSTANCE_SETTINGS_PANEL_SURFACE: SurfaceEntry = {
         <PanelFrame width="wide">
           <Scenario
             routes={{
-              "/api/v1/me": ok(ME_SIGNED_IN),
-              "GET /api/v1/instance/settings": ok({
+              "/api/v1/auth/me": ok(ME_SIGNED_IN),
+              "GET /api/v1/settings": ok({
                 allowPublicLinks: false,
                 emailFrom: "reviews@example.com",
                 email: MAIL_STORED,

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { git } from "../../../../src/sync/git"
 import { takeSnapshot } from "../../../../src/sync/snapshot"
 import { createGitStore, type GitStore } from "../git-store"
-import { liveRef, newVersionId, versionIdFromLabel, versionLabel } from "../version-id"
-import { mintVersionKey, readVersionKey, VERSION_KEY_TTL_MS } from "../version-key"
+import { liveRef, newDraftId, draftIdFromLabel, draftLabel } from "../draft-id"
+import { mintDraftKey, readDraftKey, DRAFT_KEY_TTL_MS } from "../draft-key"
 
 for (const who of ["AUTHOR", "COMMITTER"]) {
   process.env[`GIT_${who}_NAME`] = "Test"
@@ -16,25 +16,25 @@ for (const who of ["AUTHOR", "COMMITTER"]) {
 describe("the git store", () => {
   let store: GitStore
   let github: string
-  let laptop: string
-  const id = newVersionId()
+  let local: string
+  const id = newDraftId()
   const ref = liveRef("u1", id)
   const refresh = () => store.refresh("p1", { url: github, authHeader: "Authorization: none" })
   const push = async () => {
-    const snapshot = await takeSnapshot(laptop, id, "claude")
-    await git(laptop, ["push", "-q", store.dirFor("p1"), `${snapshot.commit}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
+    const snapshot = await takeSnapshot(local, id, "claude")
+    await git(local, ["push", "-q", store.dirFor("p1"), `${snapshot.commit}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
   }
 
   beforeEach(async () => {
     const root = await mkdtemp(join(tmpdir(), "desde-store-"))
     github = join(root, "github.git")
-    laptop = join(root, "laptop")
+    local = join(root, "local")
     await git(root, ["init", "-q", "--bare", "-b", "main", github])
-    await git(root, ["init", "-q", "-b", "main", laptop])
-    await writeFile(join(laptop, "a.txt"), "a\n")
-    await git(laptop, ["add", "."])
-    await git(laptop, ["commit", "-qm", "first"])
-    await git(laptop, ["push", "-q", github, "main"])
+    await git(root, ["init", "-q", "-b", "main", local])
+    await writeFile(join(local, "a.txt"), "a\n")
+    await git(local, ["add", "."])
+    await git(local, ["commit", "-qm", "first"])
+    await git(local, ["push", "-q", github, "main"])
     store = createGitStore(join(root, "git"))
     await store.ensure("p1")
     await refresh()
@@ -45,19 +45,19 @@ describe("the git store", () => {
   })
 
   it("counts files that are not committed and commits that are not on GitHub", async () => {
-    await git(laptop, ["switch", "-qc", "feature-x"])
-    await writeFile(join(laptop, "b.txt"), "b\n")
-    await git(laptop, ["add", "."])
-    await git(laptop, ["commit", "-qm", "second"])
-    await writeFile(join(laptop, "c.txt"), "c\n")
-    await writeFile(join(laptop, "d.txt"), "d\n")
+    await git(local, ["switch", "-qc", "feature-x"])
+    await writeFile(join(local, "b.txt"), "b\n")
+    await git(local, ["add", "."])
+    await git(local, ["commit", "-qm", "second"])
+    await writeFile(join(local, "c.txt"), "c\n")
+    await writeFile(join(local, "d.txt"), "d\n")
     await push()
     expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 2, unpushedCommits: 1 })
   })
 
   it("works where git only opens a bare repo that is named", async () => {
-    await git(laptop, ["switch", "-qc", "feature-x"])
-    await writeFile(join(laptop, "a.txt"), "b\n")
+    await git(local, ["switch", "-qc", "feature-x"])
+    await writeFile(join(local, "a.txt"), "b\n")
     await push()
     // Some people and companies set this for safety, and so does the terminal in the Claude app.
     vi.stubEnv("GIT_CONFIG_PARAMETERS", "'safe.bareRepository=explicit'")
@@ -77,19 +77,19 @@ describe("the git store", () => {
   it("counts commits a teammate pushed", async () => {
     await push()
     expect(await store.behind("p1", ref, "main")).toBe(0)
-    await git(laptop, ["commit", "-q", "--allow-empty", "-m", "by a teammate"])
-    await git(laptop, ["push", "-q", github, "main"])
+    await git(local, ["commit", "-q", "--allow-empty", "-m", "by a teammate"])
+    await git(local, ["push", "-q", github, "main"])
     await refresh()
     expect(await store.behind("p1", ref, "main")).toBe(1)
     expect(await store.behind("p1", ref, "no-such-branch")).toBe(0)
   })
 
   it("lists GitHub's branches as of the last fetch, without the ones that are gone", async () => {
-    await git(laptop, ["push", "-q", github, "HEAD:refs/heads/feature/x"])
+    await git(local, ["push", "-q", github, "HEAD:refs/heads/feature/x"])
     await refresh()
     const main = await git(github, ["rev-parse", "main"])
     expect(await store.branches("p1")).toEqual([
-      { branch: "feature/x", sha: await git(laptop, ["rev-parse", "HEAD"]) },
+      { branch: "feature/x", sha: await git(local, ["rev-parse", "HEAD"]) },
       { branch: "main", sha: main },
     ])
     await git(github, ["update-ref", "-d", "refs/heads/feature/x"])
@@ -98,12 +98,12 @@ describe("the git store", () => {
   })
 
   it("does not call a squash-merged branch unpushed again", async () => {
-    await git(laptop, ["switch", "-qc", "feature-x"])
-    await writeFile(join(laptop, "b.txt"), "b\n")
-    await git(laptop, ["add", "."])
-    await git(laptop, ["commit", "-qm", "second"])
+    await git(local, ["switch", "-qc", "feature-x"])
+    await writeFile(join(local, "b.txt"), "b\n")
+    await git(local, ["add", "."])
+    await git(local, ["commit", "-qm", "second"])
     await push()
-    await git(laptop, ["push", "-q", github, "feature-x"])
+    await git(local, ["push", "-q", github, "feature-x"])
     await refresh()
     expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 0, unpushedCommits: 0 })
     await git(github, ["update-ref", "-d", "refs/heads/feature-x"])
@@ -112,28 +112,28 @@ describe("the git store", () => {
   })
 
   it("no longer counts a file once GitHub's branch has the same one, before the next sync", async () => {
-    await writeFile(join(laptop, "b.txt"), "b\n")
-    await writeFile(join(laptop, "c.txt"), "c\n")
+    await writeFile(join(local, "b.txt"), "b\n")
+    await writeFile(join(local, "c.txt"), "c\n")
     await push()
     expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 2 })
-    await git(laptop, ["add", "b.txt"])
-    await git(laptop, ["commit", "-qm", "second"])
-    await git(laptop, ["push", "-q", github, "main"])
+    await git(local, ["add", "b.txt"])
+    await git(local, ["commit", "-qm", "second"])
+    await git(local, ["push", "-q", github, "main"])
     await refresh()
     expect(await store.facts("p1", ref, "main")).toMatchObject({ uncommittedFiles: 1, unpushedCommits: 0 })
     expect(await store.facts("p1", ref, "feature-x")).toMatchObject({ uncommittedFiles: 2 })
   })
 
   it("lists new entries with their files, oldest first", async () => {
-    await writeFile(join(laptop, "b.txt"), "b\n")
+    await writeFile(join(local, "b.txt"), "b\n")
     await push()
     const first = await store.entries("p1", ref, null)
     expect(first).toMatchObject([{ kind: "claude", files: ["b.txt"] }])
-    await writeFile(join(laptop, "c.txt"), "c\n")
-    await takeSnapshot(laptop, id, "hand")
-    await writeFile(join(laptop, "d.txt"), "d\n")
-    await takeSnapshot(laptop, id, "hand-or-claude")
-    await writeFile(join(laptop, "e.txt"), "e\n")
+    await writeFile(join(local, "c.txt"), "c\n")
+    await takeSnapshot(local, id, "hand")
+    await writeFile(join(local, "d.txt"), "d\n")
+    await takeSnapshot(local, id, "hand-or-claude")
+    await writeFile(join(local, "e.txt"), "e\n")
     await push()
     expect(await store.entries("p1", ref, first[0]!.commit)).toMatchObject([
       { kind: "hand", files: ["c.txt"] },
@@ -147,11 +147,11 @@ describe("the git store", () => {
     const entry = async (write: () => Promise<unknown>, words = { said: null as string | null, stopped: false }) => {
       const since = (await store.facts("p1", ref, "main"))?.commit ?? null
       await write()
-      await takeSnapshot(laptop, id, "claude", words)
+      await takeSnapshot(local, id, "claude", words)
       await push()
       return (await store.entries("p1", ref, since)).at(-1)!
     }
-    const file = (name: string, text: string | Buffer) => writeFile(join(laptop, name), text)
+    const file = (name: string, text: string | Buffer) => writeFile(join(local, name), text)
 
     it("has Claude's sentence, and whether the turn was stopped", async () => {
       const said = 'Größer: the "b" button, 100% wide.'
@@ -163,10 +163,10 @@ describe("the git store", () => {
       const write = async (trailer: string) => {
         await push()
         const parent = (await store.facts("p1", ref, "main"))!.commit
-        const tree = await git(laptop, ["rev-parse", "HEAD^{tree}"])
-        const commit = await git(laptop, ["commit-tree", tree, "-p", parent, "-m", `x\n\nDesde-Entry: claude\nDesde-Said: ${trailer}`])
-        await git(laptop, ["push", "-q", store.dirFor("p1"), `${commit}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
-        await git(laptop, ["update-ref", `refs/desde/local/${id}`, commit])
+        const tree = await git(local, ["rev-parse", "HEAD^{tree}"])
+        const commit = await git(local, ["commit-tree", tree, "-p", parent, "-m", `x\n\nDesde-Entry: claude\nDesde-Said: ${trailer}`])
+        await git(local, ["push", "-q", store.dirFor("p1"), `${commit}:${ref}`], { env: { DESDE_WRITE_REF: ref } })
+        await git(local, ["update-ref", `refs/desde/local/${id}`, commit])
         return (await store.entries("p1", ref, parent))[0]!.said
       }
       await file("b.txt", "b\n")
@@ -180,7 +180,7 @@ describe("the git store", () => {
       const found = await entry(async () => {
         await file("b.txt", "1\n2\n3\n4\nfive\n6\n7\n8\n")
         await file("new [1].txt", "--- a\n+++ b\n@@ -1 +1 @@")
-        await rm(join(laptop, "a.txt"))
+        await rm(join(local, "a.txt"))
       })
       expect(await store.lines("p1", found)).toEqual({
         moreFiles: 0,
@@ -256,10 +256,10 @@ describe("the git store", () => {
     await push()
     expect(await store.facts("p1", ref, "main")).not.toBeNull()
     expect(await store.entries("p1", ref, null)).toEqual([])
-    await writeFile(join(laptop, "b.txt"), "b\n")
+    await writeFile(join(local, "b.txt"), "b\n")
     await push()
-    await git(laptop, ["add", "."])
-    await git(laptop, ["commit", "-qm", "second"])
+    await git(local, ["add", "."])
+    await git(local, ["commit", "-qm", "second"])
     await push()
     expect(await store.entries("p1", ref, null)).toMatchObject([{ files: ["b.txt"] }])
   })
@@ -271,24 +271,24 @@ describe("the git store", () => {
 
 describe("version ids and keys", () => {
   it("round-trips a host label and refuses a project address", () => {
-    expect(versionIdFromLabel(versionLabel(id()))).not.toBeNull()
+    expect(draftIdFromLabel(draftLabel(id()))).not.toBeNull()
     for (const label of ["wv-short", "acme", "wv-ABCDEFGHIJKLMNOP", "xwv-aaaaaaaaaaaaaaaa"]) {
-      expect(versionIdFromLabel(label)).toBeNull()
+      expect(draftIdFromLabel(label)).toBeNull()
     }
   })
 
   it("names the person, and only for that version, until it expires", () => {
     const now = 1_800_000_000_000
-    const versionId = id()
-    const key = mintVersionKey({ secret: "s", versionId, userId: "u1", now })
-    expect(readVersionKey({ secret: "s", versionId, key, now })).toEqual({ userId: "u1", expired: false })
-    expect(readVersionKey({ secret: "s", versionId: id(), key, now })).toBeNull()
-    expect(readVersionKey({ secret: "other", versionId, key, now })).toBeNull()
-    expect(readVersionKey({ secret: "s", versionId, key: key.replace(".u1.", ".u2."), now })).toBeNull()
-    expect(readVersionKey({ secret: "s", versionId, key, now: now + VERSION_KEY_TTL_MS + 1000 })).toEqual({ userId: "u1", expired: true })
+    const draftId = id()
+    const key = mintDraftKey({ secret: "s", draftId, userId: "u1", now })
+    expect(readDraftKey({ secret: "s", draftId, key, now })).toEqual({ userId: "u1", expired: false })
+    expect(readDraftKey({ secret: "s", draftId: id(), key, now })).toBeNull()
+    expect(readDraftKey({ secret: "other", draftId, key, now })).toBeNull()
+    expect(readDraftKey({ secret: "s", draftId, key: key.replace(".u1.", ".u2."), now })).toBeNull()
+    expect(readDraftKey({ secret: "s", draftId, key, now: now + DRAFT_KEY_TTL_MS + 1000 })).toEqual({ userId: "u1", expired: true })
   })
 
   function id(): string {
-    return newVersionId()
+    return newDraftId()
   }
 })

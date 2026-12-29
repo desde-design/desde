@@ -14,7 +14,7 @@ import { makeRepo } from "./helpers"
 
 /** Every sync of a turn carries the turn's id, so that History shows one entry for it. */
 
-const VERSION = { projectId: "p1", versionId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
+const VERSION = { projectId: "p1", draftId: "abcdefghijklmnop", ref: "refs/desde/live/u1/abcdefghijklmnop" }
 const NO_AGENTS = { background_tasks: [] }
 const AGENT = { background_tasks: [{ type: "subagent", status: "running" }] }
 
@@ -24,7 +24,7 @@ let dir: string
 const send = (event: string, more: Partial<HookInput> = {}) =>
   handleHook({ hook_event_name: event, session_id: "s1", cwd: repo, ...more }, { claudePid: process.pid, startSync: () => undefined })
 const write = (text: string): Promise<void> => writeFile(join(repo, "a.txt"), text)
-const target = { versionId: VERSION.versionId, gitUrl: "", ref: VERSION.ref, authHeader: null }
+const target = { draftId: VERSION.draftId, gitUrl: "", ref: VERSION.ref, authHeader: null }
 
 /** What a sync inside a turn saves, as for a check. The server is out of reach here. */
 async function syncInTurn(session = "s1"): Promise<void> {
@@ -38,10 +38,10 @@ async function syncAfter(): Promise<void> {
   await syncOnce({ repo, target, kind: "hand", ended, onSaved: () => clearEnded(dir, ended), turnActive: () => anyTurnActive(dir) })
 }
 interface Saved { kind: string; turn: string; said: string; stopped: boolean }
-/** The entries this laptop has made, newest first. */
+/** The entries this computer has made, newest first. */
 async function saved(): Promise<Saved[]> {
   const format = ["Entry", "Turn", "Said", "Stopped"].map((key) => `%(trailers:key=Desde-${key},valueonly,separator=)`).join("%x09")
-  const log = await git(repo, ["log", `--format=${format}`, localRef(VERSION.versionId), "--not", "main"])
+  const log = await git(repo, ["log", `--format=${format}`, localRef(VERSION.draftId), "--not", "main"])
   return log.split("\n").map((line) => {
     const [kind = "", turn = "", said = "", stopped] = line.split("\t")
     return { kind, turn, said: decodeURIComponent(said), stopped: stopped === "yes" }
@@ -54,7 +54,7 @@ beforeEach(async () => {
   dir = await stateDir(repo)
   await writeRepoLink(repo, { server: "https://v.test", projectId: "p1" })
   await writeBranchLink(repo, "main", VERSION)
-  await takeSnapshot(repo, VERSION.versionId, "claude")
+  await takeSnapshot(repo, VERSION.draftId, "claude")
 })
 
 it("gives two syncs in a turn the same id, and the next turn a new one", async () => {
@@ -131,7 +131,7 @@ describe("when the last sync of a turn has nothing new", () => {
     await syncAfter()
     const [last, check] = await saved()
     expect(last).toEqual({ kind: "claude", turn: check!.turn, ...words })
-    const tree = (at: string) => git(repo, ["rev-parse", `${localRef(VERSION.versionId)}${at}^{tree}`])
+    const tree = (at: string) => git(repo, ["rev-parse", `${localRef(VERSION.draftId)}${at}^{tree}`])
     expect(await tree("")).toBe(await tree("~1"))
     // Once is enough.
     await syncAfter()

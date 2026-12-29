@@ -4,10 +4,10 @@
  * `useCurrentUser()`'s `refresh()` — viewer-membership Fix wave 4 (codex
  * round-4).
  *
- * Added because every panel on the settings page reads `/api/v1/me` once,
+ * Added because every panel on the settings page reads `/api/v1/auth/me` once,
  * at mount, and never again — so after a member changes their OWN role, or
  * removes their OWN account, the client keeps acting on a role (or a
- * session) the server no longer has. `refresh()` re-fetches `/me` and
+ * session) the server no longer has. `refresh()` re-fetches `/auth/me` and
  * updates every field the hook returns; `members-panel.tsx` calls it after
  * a self-mutation (see `settings/__tests__/members-panel-self-refresh.test.ts`).
  *
@@ -43,7 +43,7 @@ afterEach(() => {
 })
 
 describe("useCurrentUser — refresh", () => {
-  it("re-fetches /api/v1/me and updates every returned field", async () => {
+  it("re-fetches /api/v1/auth/me and updates every returned field", async () => {
     let meCalls = 0
     const { result } = renderHook(() => useCurrentUser(), {
       wrapper: ({ children }: { children?: ReactNode }) =>
@@ -51,7 +51,7 @@ describe("useCurrentUser — refresh", () => {
           TestScenario,
           {
             routes: {
-              "/api/v1/me": () => {
+              "/api/v1/auth/me": () => {
                 meCalls += 1
                 // First load: signed out. Second (the refresh): signed in —
                 // proves `refresh()` actually re-fetches rather than

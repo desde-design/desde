@@ -4,7 +4,7 @@ import type { ErrorRequestHandler, NextFunction, Request, Response } from "expre
  * The last middleware on every Express app this server builds.
  *
  * Extracted from `create-app.ts` when the second app appeared: each
- * per-deployment loopback listener is its own Express app
+ * per-build loopback listener is its own Express app
  * (`serve/loopback-listener-app.ts`), and an app with no error handler falls
  * back to Express's default one, which in development writes the stack trace
  * into the response body. On a prototype origin that would put viewer

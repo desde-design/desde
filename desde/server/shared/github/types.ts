@@ -1,5 +1,5 @@
 /**
- * GitHub App seam (Phase 3c-1). Follows `AuthProvider` (`../auth/types.ts`)
+ * GitHub App seam. Follows `AuthProvider` (`../auth/types.ts`)
  * as the precedent: a named interface here, one real impl
  * (`github-app-client.ts`), one fake for tests (`fake-github-app-client.ts`).
  *
@@ -42,7 +42,7 @@ export interface GitHubAppClient {
   /**
    * Installations of this App the credentialed App can see — the App's
    * ENTIRE inventory, deliberately unfiltered. It is NOT an answer to "what
-   * may this caller see": Phase 3c-1b makes every route intersect this with
+   * may this caller see": every route intersects this with
    * the caller's own server-derived installation set
    * (`caller-installations.ts`) before anything reaches a response body.
    */
@@ -57,7 +57,7 @@ export interface GitHubAppClient {
    * so a per-repo fetch answers "does this repo exist" rather than "is this
    * repo in this installation," and a private repo outside the installation
    * answers 403 rather than 404. Membership in THIS list is the only
-   * question worth asking; `getRepo` was removed in 3c-1b for exactly that
+   * question worth asking; there is no `getRepo` for exactly that
    * reason.
    */
   listInstallationRepos(installationId: number): Promise<Repo[]>

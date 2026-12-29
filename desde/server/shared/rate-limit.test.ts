@@ -15,7 +15,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 /**
@@ -45,7 +45,7 @@ function makeApp(storage: InMemoryStorage): express.Express {
 describe("classifyRateLimitLane", () => {
   it("matches exactly the four unauthenticated-abuse lanes", () => {
     expect(classifyRateLimitLane("POST", "/projects/resolve")).toBe("resolve")
-    expect(classifyRateLimitLane("POST", "/projects/p1/participants")).toBe("participants")
+    expect(classifyRateLimitLane("POST", "/projects/p1/access/participants")).toBe("participants")
     expect(classifyRateLimitLane("POST", "/projects/p1/comments")).toBe("comment-write")
     expect(classifyRateLimitLane("PATCH", "/projects/p1/comments/c1")).toBe("comment-write")
     expect(classifyRateLimitLane("DELETE", "/projects/p1/comments/c1")).toBe("comment-write")
@@ -82,12 +82,12 @@ describe("classifyRateLimitLane", () => {
     // `auth` already covers, so a compromised or scripted admin session is
     // bounded the same way a credential-stuffing replay of the OAuth
     // callback is.
-    expect(classifyRateLimitLane("POST", "/instance/invites")).toBe("auth")
-    expect(classifyRateLimitLane("POST", "/instance/invites/inv-1/regenerate")).toBe("auth")
-    expect(classifyRateLimitLane("POST", "/instance/members/user-1/signin-link")).toBe("auth")
-    // The reads stay unlimited — GET /instance/invites (the list) is not the
+    expect(classifyRateLimitLane("POST", "/users/invites")).toBe("auth")
+    expect(classifyRateLimitLane("POST", "/users/invites/inv-1/regenerate")).toBe("auth")
+    expect(classifyRateLimitLane("POST", "/users/user-1/signin-link")).toBe("auth")
+    // The reads stay unlimited — GET /users/invites (the list) is not the
     // credential-minting action, only its POST sibling is.
-    expect(classifyRateLimitLane("GET", "/instance/invites")).toBeNull()
+    expect(classifyRateLimitLane("GET", "/users/invites")).toBeNull()
   })
 
   /**
@@ -98,22 +98,31 @@ describe("classifyRateLimitLane", () => {
    * future prefix edit cannot sweep a stream in by accident.
    */
   it("NEVER matches a stream, or any other GET outside /auth", () => {
-    expect(classifyRateLimitLane("GET", "/projects/p1/comments/stream")).toBeNull()
-    expect(classifyRateLimitLane("GET", "/deployments/d1/log/stream")).toBeNull()
+    expect(classifyRateLimitLane("GET", "/projects/p1/live/comments")).toBeNull()
+    expect(classifyRateLimitLane("GET", "/projects/p1/builds/d1/log/live")).toBeNull()
     expect(classifyRateLimitLane("GET", "/projects/p1/comments")).toBeNull()
-    expect(classifyRateLimitLane("GET", "/projects/p1/participants")).toBeNull()
+    expect(classifyRateLimitLane("GET", "/projects/p1/access/participants")).toBeNull()
     expect(classifyRateLimitLane("GET", "/projects")).toBeNull()
     expect(classifyRateLimitLane("HEAD", "/projects/p1/comments")).toBeNull()
   })
 
+  it("doesn't count who you are, or your tokens, as signing in", () => {
+    // Every page asks for /auth/me. 60 pages a minute must not lock anybody out.
+    expect(classifyRateLimitLane("GET", "/auth/me")).toBeNull()
+    expect(classifyRateLimitLane("GET", "/auth/tokens")).toBeNull()
+    expect(classifyRateLimitLane("POST", "/auth/tokens")).toBeNull()
+    expect(classifyRateLimitLane("DELETE", "/auth/tokens/t1")).toBeNull()
+    expect(classifyRateLimitLane("POST", "/auth/magic-link")).toBe("auth")
+  })
+
   it("leaves the authenticated write surface alone", () => {
-    // Deployments, tokens, members, repo connect and webhooks are all
+    // Builds, tokens, members, repo connect and webhooks are all
     // credential-gated; a limiter there would be a denial-of-service on the
     // operator, not on an attacker.
     expect(classifyRateLimitLane("POST", "/projects")).toBeNull()
-    expect(classifyRateLimitLane("POST", "/projects/p1/deployments")).toBeNull()
-    expect(classifyRateLimitLane("POST", "/tokens")).toBeNull()
-    expect(classifyRateLimitLane("POST", "/projects/p1/members")).toBeNull()
+    expect(classifyRateLimitLane("POST", "/projects/p1/builds")).toBeNull()
+    expect(classifyRateLimitLane("POST", "/auth/tokens")).toBeNull()
+    expect(classifyRateLimitLane("POST", "/projects/p1/access/users")).toBeNull()
     expect(classifyRateLimitLane("POST", "/webhooks/github")).toBeNull()
   })
 })

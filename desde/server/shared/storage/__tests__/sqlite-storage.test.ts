@@ -25,7 +25,7 @@ storageAdapterContract("sqlite", {
  * Fix wave M5. `toMachineToken` used to `JSON.parse(row.scopes)` bare. That
  * failed asymmetrically: `verifyMachineToken` wraps its storage calls in a
  * catch-all, so a corrupt row merely 401'd that one token — but
- * `GET /api/v1/tokens` maps every one of the caller's rows through the same
+ * `GET /api/v1/auth/tokens` maps every one of the caller's rows through the same
  * converter with no such wrapper, so a single corrupt row 500'd the whole
  * list and locked the user out of the very UI they'd use to revoke it. It
  * now degrades to `[]`, which is also the SAFE direction: `[]` authorizes
@@ -101,26 +101,26 @@ describe("SqliteStorage — corrupt machine_tokens.scopes degrades instead of th
 })
 
 /**
- * `parseServerStart` mirrors `parseDeploymentSteps`: a malformed
+ * `parseServerStart` mirrors `parseBuildSteps`: a malformed
  * `server_start` value degrades to `null` instead of throwing, so a corrupt
  * row (a hand-edited DB, a future writer that bypasses `serializeServerStart`)
- * still reads back and lists instead of failing `getDeployment` /
- * `listDeployments` outright.
+ * still reads back and lists instead of failing `getBuild` /
+ * `listBuilds` outright.
  */
 describe("SqliteStorage — corrupt deployments.server_start degrades instead of throwing", () => {
-  it("getDeployment reads serverStart back as null when the column holds invalid JSON", async () => {
+  it("getBuild reads serverStart back as null when the column holds invalid JSON", async () => {
     const dir = mkdtempSync(join(tmpdir(), "viewer-sqlite-"))
     const store = new SqliteStorage(join(dir, "viewer.db"))
     try {
       const project = await store.createProject({ slug: "corrupt-srv", name: "Corrupt Srv" })
-      const deployment = await store.createDeployment({ projectId: project.id })
+      const build = await store.createBuild({ projectId: project.id })
       // Reach past the adapter to corrupt the column the way a hand edit or
       // a future writer that skips `serializeServerStart` would.
       ;(store as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db
         .prepare(`UPDATE deployments SET server_start = ? WHERE id = ?`)
-        .run("{not json", deployment.id)
+        .run("{not json", build.id)
 
-      const readBack = await store.getDeployment(deployment.id)
+      const readBack = await store.getBuild(build.id)
       expect(readBack).not.toBeNull()
       expect(readBack?.serverStart).toBeNull()
     } finally {
@@ -221,7 +221,7 @@ describe("SqliteStorage persistence", () => {
  * COLUMN on an existing table would NOT be — `CREATE TABLE IF NOT EXISTS
  * projects (...)` is a no-op against an already-existing `projects` table,
  * so a newly added column would silently never appear on an upgraded
- * deployment while every test against a FRESH database passed regardless.
+ * server while every test against a FRESH database passed regardless.
  *
  * This test proves the safe case by actually exercising it: build a
  * database using a hand-rolled schema matching `projects` as it existed
@@ -298,7 +298,7 @@ describe("project_repo_configs — safe on a pre-existing (pre-3c-1) database", 
    * Phase 3c-1b adds `user_installations` / `user_installation_syncs` on the
    * same terms: new TABLES, never new columns on `users`. This proves the
    * upgrade path against a database that already has a `users` table with
-   * rows in it — the shape a deployment that ran 3a/3b actually has, and the
+   * rows in it — the shape a server that ran 3a/3b actually has, and the
    * shape a column-add would have silently failed against.
    */
   it("user installation tables are safe on a database that already has users, and the pre-existing user reads back as 'never recorded'", async () => {
@@ -397,7 +397,7 @@ describe("project_repo_configs — deleteProject cascade (whitebox)", () => {
     const store = new SqliteStorage(join(dir, "viewer.db"))
 
     const project = await store.createProject({ slug: "atomic", name: "Atomic" })
-    const deployment = await store.createDeployment({ projectId: project.id })
+    const build = await store.createBuild({ projectId: project.id })
     await store.setProjectEmbeddedId(project.id, "embedded-atomic")
 
     const raw = (
@@ -426,7 +426,7 @@ describe("project_repo_configs — deleteProject cascade (whitebox)", () => {
     // the ones deleted BEFORE the forced failure, proving the rollback
     // undid them too, not just the statement that threw.
     expect(await store.getProject(project.id)).not.toBeNull()
-    expect(await store.getDeployment(deployment.id)).not.toBeNull()
+    expect(await store.getBuild(build.id)).not.toBeNull()
 
     await store.close()
     rmSync(dir, { recursive: true, force: true })

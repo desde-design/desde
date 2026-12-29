@@ -28,11 +28,11 @@ The **real** components, imported from `desde/app/**`. Nothing here re-creates
 a screen's markup, so a fixture cannot drift into showing a viewer that does
 not exist. Where a screen is a Server Component, it is imported and rendered
 directly: `app/page.tsx`, `app/settings/page.tsx` and
-`app/project/[slug]/not-found.tsx` are all synchronous, so `react-dom` renders
+`app/projects/[slug]/not-found.tsx` are all synchronous, so `react-dom` renders
 them for real.
 
 The one screen that is NOT rendered as its own module is
-`app/project/[slug]/page.tsx`. It is an `async` Server Component whose entire
+`app/projects/[slug]/page.tsx`. It is an `async` Server Component whose entire
 job is resolving a project and handing it to `<ReviewShell project={…}>`; the
 gallery renders `ReviewShell` directly with a fixture project, which is the
 same thing the page does.
@@ -75,7 +75,7 @@ replaced. Each is narrow and each is here for a measured reason.
 
 Plus `window.fetch`, which `harness/mock-backend.ts` owns.
 
-`loadConfig` is not only a stand-in. It is a control. Deployment configuration
+`loadConfig` is not only a stand-in. It is a control. Server configuration
 changes what these screens say: a configured serve domain changes where every
 "Open" link points, and a configured GitHub App is the difference between the
 404 offering sign-in and not. A fixture calls `setGalleryConfig({…})` to pick.

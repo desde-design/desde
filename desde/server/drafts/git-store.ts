@@ -23,7 +23,7 @@ export interface StoredEntry {
   turn: string | null
 }
 
-export interface VersionFacts {
+export interface DraftFacts {
   commit: string
   head: string
   /** Changed files that are not in a commit, and not on GitHub's branch either. */
@@ -39,7 +39,7 @@ export interface GitStore {
   refresh(projectId: string, remote: { url: string; authHeader: string }): Promise<void>
   /** GitHub's branches as of the last fetch. */
   branches(projectId: string): Promise<{ branch: string; sha: string }[]>
-  facts(projectId: string, ref: string, branch: string): Promise<VersionFacts | null>
+  facts(projectId: string, ref: string, branch: string): Promise<DraftFacts | null>
   /** Whether everything a version has is in `commit` too. True for a commit the server doesn't have. */
   isIn(projectId: string, ref: string, commit: string): Promise<boolean>
   /** How many commits GitHub's branch has that this version does not. */
@@ -59,7 +59,7 @@ export interface GitStore {
 const MAX_ENTRIES_PER_PUSH = 200
 const changedBetween = async (dir: string, from: string, to: string): Promise<string[]> =>
   splitNul(await git(dir, ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to]))
-/** The sentence as the laptop wrote it into the entry. It is checked again, because any program can write one. */
+/** The sentence as the local computer wrote it into the entry. It is checked again, because any program can write one. */
 function readSaid(encoded: string): string | null {
   try {
     return tidySentence(decodeURIComponent(encoded))

@@ -22,7 +22,7 @@ async function setup() {
   const queue = createBuildQueue({
     storage,
     onBuilds: (projectId) => void toldAbout.push(projectId),
-    assets: { async put() {}, get: async () => null, async deleteDeployment() {} },
+    assets: { async put() {}, get: async () => null, async deleteBuild() {} },
     checkoutsRoot: join(tmpViewerDataDir(), "checkouts"),
     emailConfigured: () => false,
     runner: {
@@ -45,7 +45,7 @@ async function setup() {
   }
   const push = (projectId: string, commitSha: string | null, stillWanted: (p: Project) => boolean = always, startedByUserId: string | null = null) =>
     queue.startFromPush(projectId, { branch: "main", commitSha, startedByUserId, stillWanted })
-  const idle = (projectId: string) => vi.waitFor(() => expect(queue.activeDeploymentFor(projectId)).toBeUndefined())
+  const idle = (projectId: string) => vi.waitFor(() => expect(queue.activeBuildFor(projectId)).toBeUndefined())
   const running = (n: number) => vi.waitFor(() => expect(runs).toHaveLength(n))
   return { storage, queue, toldAbout, runs, project, push, idle, running }
 }
@@ -70,7 +70,7 @@ describe("a push that cannot start straight away", () => {
     runs[0].finish()
     await running(2)
     expect(runs[1].commitSha).toBe(sha("b"))
-    expect((await storage.listDeployments(p))[0]).toMatchObject({ status: "building", startedByUserId: "u2" })
+    expect((await storage.listBuilds(p))[0]).toMatchObject({ status: "building", startedByUserId: "u2" })
   })
 
   it("is built after a failed build too, which is when it matters most", async () => {
@@ -148,7 +148,7 @@ describe("a push that cannot start straight away", () => {
     await idle(p)
     await settle()
     expect(runs).toHaveLength(1)
-    expect(await storage.listDeployments(p)).toHaveLength(1)
+    expect(await storage.listBuilds(p)).toHaveLength(1)
   })
 
   it("does not hold up the others when its project is gone", async () => {
@@ -178,7 +178,7 @@ describe("a push that cannot start straight away", () => {
 })
 
 describe("a shutdown while a build is being set up", () => {
-  it.each(["getProject", "createDeployment"] as const)("leaves nothing running when it lands during %s", async (step) => {
+  it.each(["getProject", "createBuild"] as const)("leaves nothing running when it lands during %s", async (step) => {
     const { storage, queue, project, runs } = await setup()
     const p = await project()
     let release = () => {}
@@ -193,8 +193,8 @@ describe("a shutdown while a build is being set up", () => {
     const down = queue.shutdown()
     release()
     await Promise.all([start, down])
-    expect(queue.activeDeploymentFor(p)).toBeUndefined()
-    expect((await storage.listDeployments(p)).filter((d) => d.status === "building")).toEqual([])
+    expect(queue.activeBuildFor(p)).toBeUndefined()
+    expect((await storage.listBuilds(p)).filter((d) => d.status === "building")).toEqual([])
     const ran = runs.length
     await settle()
     expect(runs).toHaveLength(ran)
@@ -210,7 +210,7 @@ describe("two starts at the same moment", () => {
     expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"])
     expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(BuildInProgressError)
     expect(runs).toHaveLength(1)
-    expect(await storage.listDeployments(p)).toHaveLength(1)
+    expect(await storage.listBuilds(p)).toHaveLength(1)
   })
 
   it("never pass the limit on builds at once", async () => {

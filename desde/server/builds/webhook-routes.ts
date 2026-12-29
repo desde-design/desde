@@ -1,5 +1,5 @@
 /**
- * `POST /api/v1/webhooks/github` — GitHub App push webhook (Phase 3c-3).
+ * `POST /api/v1/webhooks/github` — GitHub App push webhook.
  *
  * This is the only route in the API that is authenticated by a SIGNATURE
  * rather than by an identity: GitHub is not a user, holds no session and no
@@ -37,7 +37,7 @@ export function branchFromRef(ref: unknown): string | null {
 }
 
 /**
- * How many recent `X-GitHub-Delivery` ids this process remembers for K05's
+ * How many recent `X-GitHub-Delivery` ids this process remembers for
  * replay dedup, per app instance (scoped inside `createWebhookRoutes` below,
  * not module-level — see that function's comment). A `Map` in insertion
  * order, capped by evicting the oldest entry once over size: no timer sweep,
@@ -77,7 +77,7 @@ async function pusherUserId(deps: AppDeps, payload: Record<string, unknown>): Pr
 }
 
 export function createWebhookHandlers(deps: AppDeps) {
-  // K05: scoped to this router instance (fresh per `createApp` call, same
+  // Scoped to this router instance (fresh per `createApp` call, same
   // lifetime as `build-queue.ts`'s `inFlight` map), not module-level — a
   // module-level Set would leak delivery ids across every test's `createApp`
   // in the same process and make dedup tests order-dependent on each other.
@@ -128,7 +128,7 @@ export function createWebhookHandlers(deps: AppDeps) {
         return
       }
 
-      // K05: dedup ONLY runs past this point, i.e. only for a request that
+      // Dedup ONLY runs past this point, i.e. only for a request that
       // has ALREADY proven itself genuine. Checking a delivery id before the
       // signature would let an unauthenticated caller pre-poison the
       // tracked-id set with a guessed/observed id, silently swallowing the
@@ -137,8 +137,8 @@ export function createWebhookHandlers(deps: AppDeps) {
       // A signed delivery can otherwise be replayed without limit — anyone
       // who has ever observed one valid signed payload (a proxy log, a
       // misconfigured delivery viewer, a compromised downstream consumer)
-      // could resend it forever, and every replay creates a fresh build +
-      // deployment (S5's disk/inode growth) for a project that never
+      // could resend it forever, and every replay creates a fresh build
+      // (and disk/inode growth) for a project that never
       // actually pushed again. `X-GitHub-Delivery` is a UUID GitHub mints
       // once per delivery ATTEMPT — a genuine retry of the SAME delivery
       // reuses it — so remembering ids already accepted turns a replay into
@@ -177,7 +177,7 @@ export function createWebhookHandlers(deps: AppDeps) {
         return
       }
 
-      // K05, complementary to the dedup above: `repository.pushed_at` is
+      // Complementary to the dedup above: `repository.pushed_at` is
       // GitHub's own timestamp (Unix seconds) for when the push happened.
       // Reject anything implausibly old rather than trust it at face value —
       // this is what still catches a replay of a payload whose delivery id
@@ -203,12 +203,12 @@ export function createWebhookHandlers(deps: AppDeps) {
       const pushedTo = { owner: fullName.slice(0, fullName.indexOf("/")), name: fullName.slice(fullName.indexOf("/") + 1) }
       const isConnected = (p: Project): boolean => sameRepo(p, pushedTo)
       const matches = (await deps.storage.listProjects()).filter(isConnected)
-      // Every connected project hears about every push: its working versions may
+      // Every connected project hears about every push: its drafts may
       // have been pushed. After the builds are in line, because fetching finds
       // the same push without knowing who made it.
       const fetchFromGitHub = () => {
         for (const project of matches) {
-          void deps.workingVersions
+          void deps.drafts
             .refresh(project, true)
             .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
         }

@@ -1,22 +1,21 @@
 /**
- * Per-IP request limiting for the viewer's UNAUTHENTICATED write surface
- * (security audit finding S6).
+ * Per-IP request limiting for the viewer's UNAUTHENTICATED write surface.
  *
  * Before this there was no counter anywhere in `desde/server` — measured in
  * the audit as 500 unauthenticated `POST /projects/resolve` probes answered
  * 200 in 220 ms, and 300 anonymous 10 KB comments accepted in a serial loop.
- * That is the multiplier that turns a single-request disclosure (S1) or a
- * single outbound email (B5) into an inventory scan or a mail relay, so the
+ * That is the multiplier that turns a single-request disclosure or a
+ * single outbound email into an inventory scan or a mail relay, so the
  * limiter is deliberately mounted in front of exactly those lanes rather than
  * globally:
  *
  *   - `POST /projects/resolve`            — the unauthenticated repo oracle
- *   - `POST /projects/:id/participants`   — the invite lane, i.e. outbound mail
+ *   - `POST /projects/:id/access/participants`   — the invite lane, i.e. outbound mail
  *   - comment WRITES (POST/PATCH/DELETE)  — anonymous storage growth + mail
  *   - `/auth/**`                          — sign-in / OAuth callback
  *
  * **The SSE streams are never limited, and that is load-bearing, not an
- * omission.** `GET /projects/:id/comments/stream` and the build-log stream are
+ * omission.** `GET /projects/:id/live/comments` and the build-log stream are
  * long-lived connections; a limiter in front of them would either count a
  * single stream once (useless) or refuse a reconnect storm that is the normal
  * consequence of a proxy hiccup (harmful). Every lane matched below is
@@ -119,7 +118,7 @@ export interface ApiRateLimitOptions {
 
 /**
  * Defaults are set well above anything a human reviewer produces and well
- * below what makes the abuse in S1/B5 worthwhile. They are per client IP per
+ * below what makes abuse of the unauthenticated or costly routes worthwhile. They are per client IP per
  * lane, so a shared office NAT sees them as a shared budget — sized with that
  * in mind (a reviewer posting a comment every 5 seconds for a whole minute
  * still fits).
@@ -129,7 +128,7 @@ const DEFAULT_LIMITS: Record<RateLimitLane, FixedWindowCounterOptions> = {
   // open; a wordlist walk needs thousands.
   resolve: { windowMs: 60_000, max: 60 },
   // Every accepted invite is a potential outbound email to an address the
-  // caller chose. B5 also requires an identified caller now, so this is the
+  // caller chose. The route also requires an identified caller, so this is the
   // second wall, not the only one.
   participants: { windowMs: 60 * 60_000, max: 60 },
   // Anonymous comment writes grow the SQLite database and can enqueue mail.
@@ -151,22 +150,25 @@ export function classifyRateLimitLane(method: string, path: string): RateLimitLa
   const upper = method.toUpperCase()
   // `/auth/github`, `/auth/github/callback`, `/auth/logout`, … — the only
   // lane that intentionally includes GET, because sign-in IS a navigation.
+  // Who you are, and your tokens, are under `/auth/` too. Every page asks for
+  // the first one, so they don't count as signing in.
+  if (path === "/auth/me" || /^\/auth\/tokens(\/|$)/.test(path)) return null
   if (path === "/auth" || path.startsWith("/auth/")) return "auth"
 
   // Everything below is a mutation. Requiring a non-GET method is what
-  // structurally guarantees no SSE stream (`GET …/comments/stream`, `GET
-  // …/build/stream`) can ever be matched here.
+  // structurally guarantees no SSE stream (`GET …/live/comments`, `GET
+  // …/log/live`) can ever be matched here.
   if (upper === "GET" || upper === "HEAD" || upper === "OPTIONS") return null
 
   if (upper === "POST" && path === "/projects/resolve") return "resolve"
 
-  // `/projects/<id>/participants` — POST only (the GET is a read).
-  if (upper === "POST" && /^\/projects\/[^/]+\/participants$/.test(path)) return "participants"
+  // `/projects/<id>/access/participants` — POST only (the GET is a read).
+  if (upper === "POST" && /^\/projects\/[^/]+\/access\/participants$/.test(path)) return "participants"
 
   // `/projects/<id>/comments`, `…/comments/<id>`, `…/comments/<id>/replies`.
   if (/^\/projects\/[^/]+\/comments(\/|$)/.test(path)) return "comment-write"
 
-  // Instance invites and admin-issued sign-in links (M1) — every one of
+  // Instance invites and admin-issued sign-in links — every one of
   // these mints a credential and, for the two invite routes, can trigger an
   // outbound email, exactly the shape `participants` above is limited for.
   // They are admin-only (`requireInstanceAdmin`), so this is defense in
@@ -175,9 +177,9 @@ export function classifyRateLimitLane(method: string, path: string): RateLimitLa
   // OAuth callback. Grouped into the `auth` lane rather than a new one: a
   // dedicated lane would need its own limits tuned for essentially the same
   // "credential-minting" risk class `auth` already covers.
-  if (upper === "POST" && path === "/instance/invites") return "auth"
-  if (upper === "POST" && /^\/instance\/invites\/[^/]+\/regenerate$/.test(path)) return "auth"
-  if (upper === "POST" && /^\/instance\/members\/[^/]+\/signin-link$/.test(path)) return "auth"
+  if (upper === "POST" && path === "/users/invites") return "auth"
+  if (upper === "POST" && /^\/users\/invites\/[^/]+\/regenerate$/.test(path)) return "auth"
+  if (upper === "POST" && /^\/users\/[^/]+\/signin-link$/.test(path)) return "auth"
 
   return null
 }

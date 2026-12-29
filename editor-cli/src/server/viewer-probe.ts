@@ -214,12 +214,12 @@ export async function collectViewerProjects(
   // proxy always attaches the bearer, so the anonymous-write path is gone.
   //
   // Refuse at connect time, where the message can name the fix.
-  const meRes = await fetch(`${normalizeOrigin(origin)}/api/v1/me`, {
+  const meRes = await fetch(`${normalizeOrigin(origin)}/api/v1/auth/me`, {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
   }).catch(() => null)
   const me = (await meRes?.json().catch(() => null)) as { scopes?: unknown } | null
   const scopes = Array.isArray(me?.scopes) ? (me.scopes as unknown[]).filter((x) => typeof x === "string") : null
-  // `null` = this viewer predates `/me` reporting scopes. Accept rather than
+  // `null` = this viewer predates `/auth/me` reporting scopes. Accept rather than
   // block: refusing on an older viewer would break connecting to it entirely,
   // which is a worse failure than the 403 this check is trying to pre-empt.
   if (scopes !== null && !scopes.includes("write")) {

@@ -16,7 +16,7 @@ describe("originModeBannerLines", () => {
         "[viewer] prototypes are served from the other loopback name on an ephemeral port " +
           "(shell=http://localhost:3100 prototypes=http://127.0.0.1:<ephemeral>)",
         "[viewer] Loopback prototype listeners are meant for a browser on this same machine. " +
-          "A containerized or remote deployment should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.",
+          "A containerized or remote server should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.",
       ],
     })
   })
@@ -44,7 +44,7 @@ describe("originModeBannerLines", () => {
         // `127.0.0.1:` prefix on the -p flag below.
         "[viewer] Loopback prototype listeners are meant for a browser on this same machine. " +
           "Inside a container the socket is on every interface, so publish the ports to this machine's " +
-          "loopback, as the next line shows. A remote deployment should set VIEWER_SERVE_DOMAIN, or a " +
+          "loopback, as the next line shows. A remote server should set VIEWER_SERVE_DOMAIN, or a " +
           "non-loopback VIEWER_PUBLIC_URL.",
         "[viewer] Loopback prototype ports: 3101-3120. In Docker, publish them to this machine's " +
           "loopback: -p 127.0.0.1:3101-3120:3101-3120",
@@ -73,7 +73,7 @@ describe("originModeBannerLines", () => {
 
   /**
    * Codex round 2, item 1. A range configured BY ITSELF (no
-   * `loopbackBindAllInterfaces`) is the laptop case: the listener still
+   * `loopbackBindAllInterfaces`) is the local computer case: the listener still
    * binds loopback, so `[::1]` is fine to keep naming.
    */
   it("loopback: a 127.0.0.1 shell with a range but no loopbackBindAllInterfaces still names [::1]", () => {
@@ -111,7 +111,7 @@ describe("originModeBannerLines", () => {
         "[viewer] prototypes are served from the other loopback name on an ephemeral port " +
           "(shell=http://127.0.0.1:3100 prototypes=http://[::1]:<ephemeral>)",
         "[viewer] Loopback prototype listeners are meant for a browser on this same machine. " +
-          "A containerized or remote deployment should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.",
+          "A containerized or remote server should set VIEWER_SERVE_DOMAIN, or a non-loopback VIEWER_PUBLIC_URL.",
       ],
     })
   })
@@ -136,7 +136,7 @@ describe("originModeBannerLines", () => {
    * `-p` and faces the ports at the LAN directly.
    */
   describe("loopback: the plain wide-bind line (VIEWER_LOOPBACK_BIND=all outside a container)", () => {
-    it("prints the line when the bind is widened by hand on a laptop", () => {
+    it("prints the line when the bind is widened by hand on a computer", () => {
       const { lines } = originModeBannerLines({
         publicUrl: "http://localhost:3100",
         serveDomain: null,
@@ -148,7 +148,7 @@ describe("originModeBannerLines", () => {
       expect(lines).toContain(WIDE_BIND_LINE)
     })
 
-    it("does NOT print the line when the bind is not widened (a laptop)", () => {
+    it("does NOT print the line when the bind is not widened (a computer)", () => {
       const { lines } = originModeBannerLines({
         publicUrl: "http://localhost:3100",
         serveDomain: null,
@@ -230,7 +230,7 @@ describe("originModeBannerLines", () => {
       expect(lines).not.toContain(NARROW_BIND_IN_CONTAINER_LINE)
     })
 
-    it("does NOT print the line on a plain laptop (loopbackInContainer unset)", () => {
+    it("does NOT print the line on a plain local computer (loopbackInContainer unset)", () => {
       const { lines } = originModeBannerLines({
         publicUrl: "http://localhost:3100",
         serveDomain: null,
@@ -503,7 +503,7 @@ describe("originModeBannerLines", () => {
     })
 
     it("does NOT print the downgrade line for a genuinely non-loopback fallback", () => {
-      // This deployment was never going to be loopback mode in the first
+      // This server was never going to be loopback mode in the first
       // place — publicUrl is public, so loopbackAvailable is irrelevant to
       // it. Only a shell that WOULD have been loopback gets the extra line.
       const { lines } = originModeBannerLines({

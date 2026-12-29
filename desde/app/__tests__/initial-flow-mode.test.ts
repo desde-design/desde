@@ -6,9 +6,9 @@
  * button was dead. Both halves came from the same place.
  *
  * The panel reads three values that arrive from three separate requests: the
- * caller's role (`/me`), the project (`/projects/:id`), and whether a GitHub
- * App is configured (`/github/installations`). Two effects decided the flow
- * from them, and neither waited for the project. When `/me` won the race,
+ * caller's role (`/auth/me`), the project (`/projects/:id`), and whether a GitHub
+ * App is configured (`/settings/github/installations`). Two effects decided the flow
+ * from them, and neither waited for the project. When `/auth/me` won the race,
  * `repoConfig` was still null — not because nothing was connected, but
  * because nobody had looked yet — and the "no connection, open the wizard"
  * effect fired. The other effect, the one that puts a connected project on
@@ -77,7 +77,7 @@ describe("decideInitialFlowMode", () => {
      * a wizard for a repository that was already connected.
      *
      * The role is settled and the project is not, which is the exact state
-     * `/me` winning the race produces. It is not a rare interleaving — it is
+     * `/auth/me` winning the race produces. It is not a rare interleaving — it is
      * whichever of two requests answers first.
      */
     expect(

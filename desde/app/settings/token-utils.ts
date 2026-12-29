@@ -116,7 +116,7 @@ export function formatTimestamp(iso: string | null, fallback = "Never"): string 
  *
  * ## Why this is not simply the address bar
  *
- * Since local subdomain mode became the default (2026-09-13) a laptop viewer
+ * Since local subdomain mode became the default (2026-09-13) a computer viewer
  * serves its shell at `http://desde.localhost:3100`, and every prototype at
  * `{slug}.apps.desde.localhost`. Resolving a name under `.localhost` without
  * DNS is a BROWSER behavior (RFC 6761 §6.3): Chrome and Firefox do it, and so

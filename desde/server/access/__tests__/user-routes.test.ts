@@ -17,7 +17,7 @@ const nullAssets: AssetStore = {
   async get() {
     return null
   },
-  async deleteDeployment() {},
+  async deleteBuild() {},
 }
 
 function authedConfig() {
@@ -72,14 +72,14 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     return { user, cookie }
   }
 
-  describe("GET /projects/:id/members — readable-project gated", () => {
+  describe("GET /projects/:id/access/users — readable-project gated", () => {
     it("lists members joined with user identity, including email, for a caller who is themselves a member", async () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
       const { user, cookie } = await signInAs("owner@x.com")
       await storage.addProjectMember({ projectId: project.id, userId: user.id })
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", cookie)
         .expect(200)
       expect(res.body.members).toHaveLength(1)
@@ -91,7 +91,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     })
 
     it("404s an unknown project", async () => {
-      await request(app).get(`/api/v1/projects/nope/members`).expect(404)
+      await request(app).get(`/api/v1/projects/nope/access/users`).expect(404)
     })
 
     it("404s a non-member on a locked ('invited', has members) project — byte-identical to unknown", async () => {
@@ -99,8 +99,8 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { user: owner } = await signInAs("owner@x.com")
       await storage.addProjectMember({ projectId: project.id, userId: owner.id })
 
-      const denied = await request(app).get(`/api/v1/projects/${project.id}/members`)
-      const missing = await request(app).get(`/api/v1/projects/nope/members`)
+      const denied = await request(app).get(`/api/v1/projects/${project.id}/access/users`)
+      const missing = await request(app).get(`/api/v1/projects/nope/access/users`)
       expect(denied.status).toBe(404)
       expect(denied.status).toBe(missing.status)
       expect(denied.body).toEqual(missing.body)
@@ -113,12 +113,12 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     // `public-link` fixture, where an anonymous reader legitimately belongs.
     it("a zero-member project's member list follows the project's read gate: 404 anonymously on all-members, empty list on public-link", async () => {
       const gated = await storage.createProject({ slug: "open", name: "Open" })
-      const denied = await request(app).get(`/api/v1/projects/${gated.id}/members`).expect(404)
-      const missing = await request(app).get(`/api/v1/projects/nope/members`).expect(404)
+      const denied = await request(app).get(`/api/v1/projects/${gated.id}/access/users`).expect(404)
+      const missing = await request(app).get(`/api/v1/projects/nope/access/users`).expect(404)
       expect(denied.body).toEqual(missing.body)
 
       const open = await storage.createProject({ slug: "open2", name: "Open2", access: "public-link" })
-      const res = await request(app).get(`/api/v1/projects/${open.id}/members`).expect(200)
+      const res = await request(app).get(`/api/v1/projects/${open.id}/access/users`).expect(200)
       expect(res.body.members).toEqual([])
     })
   })
@@ -135,7 +135,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
   // `hasProjectManageAuthority(ctx) || callerIsListed`: someone who can MANAGE
   // this project's access list (admin or editor — they add people by email),
   // or someone who is ON that list. Signing in is not membership of anything.
-  describe("GET /projects/:id/members — email is scoped to managers and listed members", () => {
+  describe("GET /projects/:id/access/users — email is scoped to managers and listed members", () => {
     async function seedPublicProjectWithMembers() {
       const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
       const { user: owner, cookie: ownerCookie } = await signInAs("owner@x.com")
@@ -158,7 +158,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     it("an anonymous reader of a public-link project sees members WITHOUT emails", async () => {
       const { project } = await seedPublicProjectWithMembers()
 
-      const res = await request(app).get(`/api/v1/projects/${project.id}/members`).expect(200)
+      const res = await request(app).get(`/api/v1/projects/${project.id}/access/users`).expect(200)
       expect(res.body.members).toHaveLength(2)
       expectEmails(res.body, false)
     })
@@ -168,7 +168,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { cookie: editorCookie } = await signInAs("editor@x.com", "editor")
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", editorCookie)
         .expect(200)
       expectEmails(res.body, true)
@@ -180,7 +180,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: reader.id })
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", readerCookie)
         .expect(200)
       expectEmails(res.body, true)
@@ -196,7 +196,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { cookie: outsiderCookie } = await signInAs("outsider@x.com", "viewer")
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", outsiderCookie)
         .expect(200)
       expectEmails(res.body, false)
@@ -206,7 +206,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { project } = await seedPublicProjectWithMembers()
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .expect(200)
       expectEmails(res.body, true)
@@ -220,14 +220,14 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { cookie: bossCookie } = await signInAs("boss@x.com", "admin")
 
       const res = await request(app)
-        .get(`/api/v1/projects/${project.id}/members`)
+        .get(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", bossCookie)
         .expect(200)
       expectEmails(res.body, true)
     })
   })
 
-  describe("POST /projects/:id/members — member-or-admin gated, invite by email", () => {
+  describe("POST /projects/:id/access/users — member-or-admin gated, invite by email", () => {
     it("admin token adds an existing user as a member", async () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       const invitee = await upsertTestUser(storage, {
@@ -239,7 +239,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       })
 
       const res = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "invitee@x.com" })
         .expect(201)
@@ -262,7 +262,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       })
 
       const res = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "invitee@x.com", role: "owner" })
         .expect(201)
@@ -281,7 +281,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       })
 
       const res = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "InViTee@X.com" })
         .expect(201)
@@ -306,13 +306,13 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       })
 
       await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", outsiderCookie)
         .send({ email: "invitee@x.com" })
         .expect(403)
 
       await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set("Cookie", memberCookie)
         .send({ email: "invitee@x.com" })
         .expect(201)
@@ -328,7 +328,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
         avatarUrl: "",
       })
       await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .send({ email: "invitee@x.com" })
         .expect(403)
     })
@@ -336,7 +336,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     it("404s with the plain miss message when no user exists for the invited email yet", async () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       const res = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "nobody@x.com" })
         .expect(404)
@@ -360,12 +360,12 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.setUserStatus(removedUser.id, "removed")
 
       const missing = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "nobody@x.com" })
         .expect(404)
       const removed = await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "gone@x.com" })
         .expect(404)
@@ -379,7 +379,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     it("400s an invalid email", async () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       await request(app)
-        .post(`/api/v1/projects/${project.id}/members`)
+        .post(`/api/v1/projects/${project.id}/access/users`)
         .set(adminAuth)
         .send({ email: "not-an-email" })
         .expect(400)
@@ -387,7 +387,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
 
     it("404s an unknown project, same shape whether or not the caller is admin", async () => {
       const res = await request(app)
-        .post(`/api/v1/projects/nope/members`)
+        .post(`/api/v1/projects/nope/access/users`)
         .set(adminAuth)
         .send({ email: "x@y.com" })
         .expect(404)
@@ -395,7 +395,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
     })
   })
 
-  describe("DELETE /projects/:id/members/:userId — member-or-admin gated", () => {
+  describe("DELETE /projects/:id/access/users/:userId — member-or-admin gated", () => {
     it("a member can remove another member", async () => {
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       const { user: owner, cookie: ownerCookie } = await signInAs("owner@x.com")
@@ -404,7 +404,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: plainMember.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${plainMember.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${plainMember.id}`)
         .set("Cookie", ownerCookie)
         .expect(204)
       expect(await storage.getProjectMember(project.id, plainMember.id)).toBeNull()
@@ -432,7 +432,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: owner.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${owner.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${owner.id}`)
         .set("Cookie", ownerCookie)
         .expect(204)
       expect(await storage.getProjectMember(project.id, owner.id)).toBeNull()
@@ -452,7 +452,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: member2.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${member2.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${member2.id}`)
         .set("Cookie", member1Cookie)
         .expect(204)
       expect(await storage.getProjectMember(project.id, member2.id)).toBeNull()
@@ -472,7 +472,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: listed.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${listed.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${listed.id}`)
         .set(adminAuth)
         .expect(204)
       expect(await storage.listProjectMembers(project.id)).toHaveLength(0)
@@ -499,7 +499,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       const { cookie: bossCookie } = await signInAs("boss@x.com", "admin")
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${listed.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${listed.id}`)
         .set("Cookie", bossCookie)
         .expect(204)
       expect(await storage.listProjectMembers(project.id)).toHaveLength(0)
@@ -516,7 +516,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: reader.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/${owner.id}`)
+        .delete(`/api/v1/projects/${project.id}/access/users/${owner.id}`)
         .set("Cookie", readerCookie)
         .expect(403)
     })
@@ -527,13 +527,13 @@ describe("members API (Phase 3b-1 Task 4)", () => {
       await storage.addProjectMember({ projectId: project.id, userId: owner.id })
 
       await request(app)
-        .delete(`/api/v1/projects/${project.id}/members/no-such-user`)
+        .delete(`/api/v1/projects/${project.id}/access/users/no-such-user`)
         .set("Cookie", ownerCookie)
         .expect(204)
     })
 
     it("404s an unknown project", async () => {
-      await request(app).delete(`/api/v1/projects/nope/members/whoever`).set(adminAuth).expect(404)
+      await request(app).delete(`/api/v1/projects/nope/access/users/whoever`).set(adminAuth).expect(404)
     })
 
     /*
@@ -561,18 +561,18 @@ describe("members API (Phase 3b-1 Task 4)", () => {
 
         // Seeded with the admin token: until u1 holds a row they cannot read
         // an `"invited"` project at all, so they cannot manage it either.
-        await request(app).post(`/api/v1/projects/${project.id}/members`).set(adminAuth).send({ email: "u1@x.com" }).expect(201)
-        await request(app).post(`/api/v1/projects/${project.id}/members`).set(adminAuth).send({ email: "u2@x.com" }).expect(201)
+        await request(app).post(`/api/v1/projects/${project.id}/access/users`).set(adminAuth).send({ email: "u1@x.com" }).expect(201)
+        await request(app).post(`/api/v1/projects/${project.id}/access/users`).set(adminAuth).send({ email: "u2@x.com" }).expect(201)
         await request(app).get(`/api/v1/projects/${project.id}`).set("Cookie", u1Cookie).expect(200)
 
         await request(app)
-          .delete(`/api/v1/projects/${project.id}/members/${u2.id}`)
+          .delete(`/api/v1/projects/${project.id}/access/users/${u2.id}`)
           .set("Cookie", u1Cookie)
           .expect(204)
 
         // Themselves, and last. This used to be a 400.
         await request(app)
-          .delete(`/api/v1/projects/${project.id}/members/${u1.id}`)
+          .delete(`/api/v1/projects/${project.id}/access/users/${u1.id}`)
           .set("Cookie", u1Cookie)
           .expect(204)
         expect(await storage.getProjectMember(project.id, u1.id)).toBeNull()
@@ -607,14 +607,14 @@ describe("members API (Phase 3b-1 Task 4)", () => {
         await storage.setUserStatus(removed.id, "removed")
 
         await request(app)
-          .delete(`/api/v1/projects/${project.id}/members/${removed.id}`)
+          .delete(`/api/v1/projects/${project.id}/access/users/${removed.id}`)
           .set("Cookie", editorCookie)
           .expect(204)
         expect(await storage.getProjectMember(project.id, removed.id)).toBeNull()
 
         // And the editor can still remove themselves afterwards.
         await request(app)
-          .delete(`/api/v1/projects/${project.id}/members/${editor.id}`)
+          .delete(`/api/v1/projects/${project.id}/access/users/${editor.id}`)
           .set("Cookie", editorCookie)
           .expect(204)
       })
@@ -626,7 +626,7 @@ describe("members API (Phase 3b-1 Task 4)", () => {
         await storage.addProjectMember({ projectId: project.id, userId: "ghost-user-id" })
 
         await request(app)
-          .delete(`/api/v1/projects/${project.id}/members/ghost-user-id`)
+          .delete(`/api/v1/projects/${project.id}/access/users/ghost-user-id`)
           .set("Cookie", editorCookie)
           .expect(204)
         expect(await storage.getProjectMember(project.id, "ghost-user-id")).toBeNull()
@@ -648,14 +648,14 @@ describe("members API (Phase 3b-1 Task 4)", () => {
           displayName: "U2",
           avatarUrl: "",
         })
-        await request(app).post(`/api/v1/projects/${project.id}/members`).set(adminAuth).send({ email: "u1@x.com" }).expect(201)
-        await request(app).post(`/api/v1/projects/${project.id}/members`).set(adminAuth).send({ email: "u2@x.com" }).expect(201)
+        await request(app).post(`/api/v1/projects/${project.id}/access/users`).set(adminAuth).send({ email: "u1@x.com" }).expect(201)
+        await request(app).post(`/api/v1/projects/${project.id}/access/users`).set(adminAuth).send({ email: "u2@x.com" }).expect(201)
 
         // Both removals succeed — a public-link project is unconditionally
         // public regardless of membership, so blocking these would be a
         // pure usability regression, not a safety measure.
-        await request(app).delete(`/api/v1/projects/${project.id}/members/${u1.id}`).set(adminAuth).expect(204)
-        await request(app).delete(`/api/v1/projects/${project.id}/members/${u2.id}`).set(adminAuth).expect(204)
+        await request(app).delete(`/api/v1/projects/${project.id}/access/users/${u1.id}`).set(adminAuth).expect(204)
+        await request(app).delete(`/api/v1/projects/${project.id}/access/users/${u2.id}`).set(adminAuth).expect(204)
         expect(await storage.listProjectMembers(project.id)).toHaveLength(0)
 
         // And it was always readable anyway, throughout.

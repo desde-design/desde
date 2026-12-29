@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createGitStore } from "../drafts/git-store"
 import { createLocalRunnerLauncher, type RunnerLauncher } from "../drafts/runner-launcher"
-import { createWorkingVersions, type WorkingVersions } from "../drafts/service"
+import { createDrafts, type Drafts } from "../drafts/service"
 import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototype-processes"
 
 /**
@@ -23,14 +23,14 @@ import { PrototypeProcessError, type PrototypeProcesses } from "../serve/prototy
  * nothing. So the factory below fills one in, and the ~20 suites that build
  * `AppDeps` need no edit.
  *
- * A test that DOES exercise the prototype-origin route should build its own
+ * A test that DOES open a build should build its own
  * with `createTestPrototypeListeners` and pass it here, so it can close the
  * listeners it opened.
  */
-export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "workingVersions" | "runnerLauncher" | "stopping"> & {
+export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcesses" | "drafts" | "runnerLauncher" | "stopping"> & {
   prototypeListeners?: LoopbackListenerRegistry
   prototypeProcesses?: PrototypeProcesses
-  workingVersions?: WorkingVersions
+  drafts?: Drafts
   runnerLauncher?: RunnerLauncher
   stopping?: AbortSignal
 }
@@ -41,11 +41,11 @@ export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcess
  * The real field is required on `AppDeps` (see its doc comment in
  * `create-app.ts`) so the one boot path cannot forget to pass the process's
  * single manager. A test app has no such hazard: a suite that never serves a
- * `serve: "server"` deployment never reaches the fork at all, and one that
+ * `serve: "server"` build never reaches the fork at all, and one that
  * does should pass a fake of its own so it can assert on it.
  *
  * `ensure` REJECTS rather than returning a port. A fake that quietly succeeded
- * would let a router bug — forking on a static deployment — pass as a 502
+ * would let a router bug — forking on a static build — pass as a 502
  * somewhere unrelated instead of failing where it happened.
  */
 export function nullPrototypeProcesses(): PrototypeProcesses {
@@ -77,8 +77,8 @@ export function nullPrototypeProcesses(): PrototypeProcesses {
 /**
  * A real listener registry over a test's own in-memory fixtures.
  *
- * Constructing one opens no socket — `ensure` is what binds, and only the
- * prototype-origin route calls it. **Every listener a test opens must be
+ * Constructing one opens no socket — `ensure` is what binds, and only
+ * `open` calls it. **Every listener a test opens must be
  * closed** (`registry.closeAll()` in `afterEach`): a listener is a real
  * `http.Server` holding a real port, and one left open keeps a handle alive
  * and hangs the run.
@@ -105,10 +105,10 @@ export function createTestPrototypeListeners(
   })
 }
 
-/** Working versions over a git store that is never written to, unless a test passes its own. */
-export function idleWorkingVersions(
+/** Drafts over a git store that is never written to, unless a test passes its own. */
+export function idleDrafts(
   deps: Pick<AppDeps, "storage" | "github">,
-): Pick<RealAppDeps, "workingVersions" | "runnerLauncher" | "stopping"> {
+): Pick<RealAppDeps, "drafts" | "runnerLauncher" | "stopping"> {
   const root = join(tmpdir(), "desde-test-unused")
   const runnerLauncher = createLocalRunnerLauncher({
     processes: nullPrototypeProcesses(),
@@ -119,7 +119,7 @@ export function idleWorkingVersions(
   return {
     stopping: new AbortController().signal,
     runnerLauncher,
-    workingVersions: createWorkingVersions({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
+    drafts: createDrafts({ storage: deps.storage, store, launcher: runnerLauncher, github: deps.github }),
   }
 }
 
@@ -155,11 +155,11 @@ export function idleWorkingVersions(
  */
 export function createApp(deps: AppDeps): Express {
   // Resolved ONCE and given to both the app and the listener registry it
-  // builds, mirroring the real boot: one manager per process, so a deployment
+  // builds, mirroring the real boot: one manager per process, so a build
   // opened on the shell and on its listener shares a single child.
   const prototypeProcesses = deps.prototypeProcesses ?? nullPrototypeProcesses()
   return createRealApp({
-    ...idleWorkingVersions(deps),
+    ...idleDrafts(deps),
     ...deps,
     prototypeProcesses,
     prototypeListeners:

@@ -3,12 +3,12 @@
  * containment.
  *
  * Both product surfaces that reach a prototype — the review page's iframe
- * (`project/[slug]/review-shell.tsx`) and the dashboard's "Open" link
+ * (`projects/[slug]/review-shell.tsx`) and the dashboard's "Open" link
  * (`projects-list.tsx`) — resolve their URL here, so there is exactly one
  * place that decides "same origin or isolated", and it is the same place
  * that decides the sandbox path mode needs.
  *
- * ## Why this module exists (security audit 2026-08-09, findings B1 + S8)
+ * ## Why this module exists
  *
  * `VIEWER_SERVE_DOMAIN` was implemented end to end on the SERVER — the
  * subdomain rewrite (`server/create-app.ts`), the stronger `connect-src
@@ -19,8 +19,8 @@
  * provisioned wildcard DNS and TLS got byte-identical behaviour to one who
  * had not: every reviewer still loaded the prototype on the viewer's own
  * origin, where prototype JS reaches `window.parent` — a realm with no CSP
- * of its own — and `parent.fetch('/api/v1/tokens', …)` mints a durable
- * write-scoped credential as that reviewer (B1). A prototype's own CSP
+ * of its own — and `parent.fetch('/api/v1/auth/tokens', …)` mints a durable
+ * write-scoped credential as that reviewer. A prototype's own CSP
  * cannot close that: a policy binds the document it is delivered with, and
  * says nothing about `window.parent`.
  *
@@ -52,16 +52,16 @@
  * the cookie. That used to mean `public-link` projects and the zero-member
  * `members` projects the migration rule keeps world-readable, with every
  * private prototype left same-origin and uncontained — a deliberate,
- * documented, still-open half of B1.
+ * documented gap in containment.
  *
  * ## Closing it: the capability supplies what the cookie no longer can
  *
  * The remaining work was never "sandbox harder", it was "authorize a
  * prototype asset read without the ambient cookie". `server/serve/
  * prototype-capability.ts` does that: a short-lived HMAC over the slug, the
- * deployment id and an expiry, keyed by `VIEWER_SESSION_SECRET`, carried as
+ * build id and an expiry, keyed by `VIEWER_SESSION_SECRET`, carried as
  * a path segment (`/p/{slug}/~c/{token}/`) that every relative subresource
- * inherits for free. `app/project/[slug]/page.tsx` mints one for a project
+ * inherits for free. `app/projects/[slug]/page.tsx` mints one for a project
  * the caller has ALREADY been admitted to, and passes it here.
  *
  * With a capability in hand, `anonymouslyReadable` stops gating the
@@ -79,13 +79,13 @@
  * vacuous in practice (no session secret means no sessions, hence no users,
  * hence no project members, hence no private project), and failing closed
  * instead would black-hole the review surface on an unauthenticated
- * deployment for no security gain.
+ * server for no security gain.
  *
  * ## The path-mode sandbox
  *
  * The absence of `allow-same-origin` IS the mechanism — it is what creates
  * the opaque origin. Two further omissions are equally deliberate: no
- * `allow-popups` (the `window.open('/api/v1/…')` lane, finding B2) and no
+ * `allow-popups` (the `window.open('/api/v1/…')` lane) and no
  * `allow-top-navigation` (drive-by navigation of the reviewer's tab).
  * `allow-scripts` and `allow-forms` are the minimum a prototype needs to be
  * a prototype. Cost, accepted: an opaque origin has no storage, so a
@@ -108,7 +108,7 @@
  * process, not just this one, and two prototypes served on the SAME
  * loopback host (`localhost` vs `127.0.0.1`, whichever one the shell is
  * NOT using) at different ports share that host's cookie jar with each
- * other. Acceptable on a single-user laptop, where the whole point is
+ * other. Acceptable on a single-user local computer, where the whole point is
  * running someone's own dev tools against their own prototypes — but it is
  * not the same guarantee a `{slug}.{serveDomain}` subdomain gives, where
  * every prototype gets a genuinely distinct registrable host.
@@ -123,7 +123,7 @@ import { prototypeOriginFor } from "../server/serve/subdomain"
  *
  * The rule it encodes — "public-link, and the instance kill switch is on" —
  * is now needed by a SERVER route as well
- * (`branches/prototype-origin-routes.ts`), and `server/**` must not import
+ * (`branches/open.ts`), and `server/**` must not import
  * `app/**`. So the one definition moved to
  * `server/serve/prototype-origin-resolve.ts`, which is import-free and was
  * already written to be reachable from a `"use client"` module. Every caller
@@ -133,7 +133,7 @@ export { prototypeAnonymouslyReadable } from "../server/serve/prototype-origin-r
 
 /**
  * Which of the three origin modes is in play for one request, as reported by
- * `GET /api/v1/projects/:id/prototype-origin`.
+ * `GET /api/v1/projects/:id/latest`.
  *
  * Re-exported from the same import-free server module for the same reason:
  * one definition, reachable from both a route and a `"use client"` component.
@@ -204,7 +204,7 @@ export interface PrototypeTarget {
    */
   anonymouslyReadable: boolean
   /**
-   * A minted read capability for this prototype's active deployment
+   * A minted read capability for this prototype's active build
    * (`server/serve/prototype-capability.ts`), or `null`/absent when none
    * applies — an anonymously-readable prototype needs no credential at
    * all, and the dashboard's top-level "Open" link is an ordinary
@@ -244,13 +244,13 @@ export interface PrototypeEmbedTarget {
    * The prototype's own origin, as reported by `GET /api/v1/projects/:id/
    * prototype-origin` (`server/serve/prototype-origin-resolve.ts`'s
    * `PrototypeOriginResponse.origin`). `null` when the server has none to
-   * offer right now — no deployment yet, or fallback mode.
+   * offer right now — no build yet, or fallback mode.
    */
   prototypeOrigin: string | null
   /** The mode that response reported. Decides which rule below applies. */
   mode: OriginMode
   /**
-   * A minted read capability for this prototype's active deployment, or
+   * A minted read capability for this prototype's active build, or
    * `null` when none applies. Unused in loopback mode — reaching the
    * listener's ephemeral port is itself the credential there.
    */
@@ -276,7 +276,7 @@ export interface PrototypeEmbedTarget {
  * ever go out toward a frame that shares the shell's origin. See
  * `docs/superpowers/research/2026-08-22-prototype-origin-adversarial-
  * review.md`, "The fail-open path", for what that would cost: a complete
- * sandbox escape, restoring finding B1 in its worst form.
+ * sandbox escape.
  *
  * The three modes, once the origin has passed that check:
  *
@@ -389,7 +389,7 @@ function resolveIsolatedOrigin(prototypeOrigin: string | null, shellOrigin: stri
  * into an opaque origin.
  *
  * The shell pins its outbound `postMessage` target to this value
- * (`review/use-viewer-bridge.ts`), which is what stops a prototype that
+ * (`projects/use-viewer-bridge.ts`), which is what stops a prototype that
  * navigates ITSELF to a hostile page from continuing to receive every comment
  * body and participant email the shell posts (`docs/superpowers/research/
  * 2026-08-22-prototype-origin-adversarial-review.md`, "Attack 6").

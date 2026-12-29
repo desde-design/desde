@@ -11,13 +11,13 @@ import { failureMessage } from "../api-client"
 import { useCurrentUser } from "../use-current-user"
 
 /**
- * Instance settings panel (viewer-membership Task 8). One setting today:
+ * Instance settings panel. One setting today:
  * whether a project may ever be reached without signing in. Admin-only —
  * see `MembersPanel`'s doc comment for why the `role !== "admin"` check
  * here is a UX courtesy and not the real gate.
  *
  * The switch is LIVE: it reads and writes the real
- * `/api/v1/instance/settings` row, and (as of Task 10) that value is what
+ * `/api/v1/settings` row, and that value is what
  * `authorize.ts`'s read policy actually checks (`project.access ===
  * "public-link" && policy.allowPublicLinks`) — turning it off makes every
  * `public-link` project require sign-in immediately, the same instant a
@@ -39,7 +39,7 @@ function SignedInInstanceSettingsPanel() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/v1/instance/settings")
+      const res = await fetch("/api/v1/settings")
       if (!res.ok) throw new Error(`GET instance settings ${res.status}`)
       const data = (await res.json()) as {
         allowPublicLinks?: unknown
@@ -81,7 +81,7 @@ function SignedInInstanceSettingsPanel() {
       setSaving(true)
       setSaveError(null)
       try {
-        const res = await fetch("/api/v1/instance/settings", {
+        const res = await fetch("/api/v1/settings", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ [field]: next }),
@@ -170,7 +170,7 @@ function SignedInInstanceSettingsPanel() {
         any settings config, this should be editable in the GUI"). It used to
         be a read-only status line pointing at four environment variables.
 
-        The env still wins, so when a deployment sets `VIEWER_SMTP_HOST` this
+        The env still wins, so when a server sets `VIEWER_SMTP_HOST` this
         shows the settings and says they are not editable here, rather than
         offering a form whose save the server would refuse. Accepting an edit
         that silently does not apply is the worse failure.
@@ -180,7 +180,7 @@ function SignedInInstanceSettingsPanel() {
   )
 }
 
-/** What `GET /api/v1/instance/settings` reports about mail. Never a password. */
+/** What `GET /api/v1/settings` reports about mail. Never a password. */
 export interface EmailSettingsView {
   configured: boolean
   source: "env" | "stored" | null
@@ -237,7 +237,7 @@ function MailSettings({
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/instance/email", {
+      const res = await fetch("/api/v1/settings/email", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ host, port: Number(port), user, pass, from }),
@@ -268,7 +268,7 @@ function MailSettings({
     setSaving(true)
     setError(null)
     try {
-      const res = await fetch("/api/v1/instance/email", { method: "DELETE" })
+      const res = await fetch("/api/v1/settings/email", { method: "DELETE" })
       const body = (await res.json().catch(() => null)) as
         | (EmailSettingsView & { error?: string })
         | null

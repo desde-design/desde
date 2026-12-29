@@ -1,6 +1,6 @@
 /**
- * `POST /projects/:id/deployments/build` — trigger a build of the connected
- * repository. Push-webhook triggering is Phase 3c-3; this is the manual lane.
+ * `POST /projects/:id/builds` — trigger a build of the connected
+ * repository. This is the manual lane; push-webhook triggering is separate.
  */
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
@@ -11,8 +11,8 @@ import { projectAtBranch } from "../branches"
 export function createBuildHandlers(deps: AppDeps) {
   const start: Handler<"id"> = async (req, res) => {
     // Manage authority AND write scope. Starting a build mutates state (it
-    // creates a deployment and can replace what is served at /p/{slug}/), so
-    // it takes the mutating gate — Phase 3b-2's rule that scope is checked
+    // creates a build and can replace what is served at /p/{slug}/), so
+    // it takes the mutating gate — the rule is that scope is checked
     // wherever a credential authorizes a mutation, not only where the gate
     // happened to change. `requireProjectManage` also gives the 404 (never
     // 403) for a project the caller cannot read.
@@ -23,7 +23,7 @@ export function createBuildHandlers(deps: AppDeps) {
     // field on the runtime (`github-runtime.ts`), so neither the narrowing nor
     // the value survives an await. Starting a build on a queue that has since
     // been replaced is the concrete failure: the old queue's shutdown would
-    // mark the deployment failed under a caller that was just told 202.
+    // mark the build failed under a caller that was just told 202.
     const buildQueue = deps.github.buildQueue
     if (!buildQueue) {
       res.status(503).json({ error: "Builds are not set up on this server" })
@@ -37,7 +37,7 @@ export function createBuildHandlers(deps: AppDeps) {
     const body = (req.body ?? {}) as Record<string, unknown>
     const raw = body.commitSha
     // Reject rather than coerce: a malformed sha reaching the runner becomes
-    // a `git fetch` argument. 3c-1 established the same posture for `branch`.
+    // a `git fetch` argument. `branch` is treated the same way.
     if (raw !== undefined && (typeof raw !== "string" || !/^[0-9a-f]{7,40}$/i.test(raw))) {
       res.status(400).json({ error: "commitSha must be a hex commit sha" })
       return
@@ -55,27 +55,27 @@ export function createBuildHandlers(deps: AppDeps) {
     }
 
     try {
-      const deploymentId = await buildQueue.start(project.id, {
+      const buildId = await buildQueue.start(project.id, {
         branch,
         commitSha,
         startedByUserId: getRequestContext(res)?.user?.id ?? null,
       })
-      res.status(202).json({ deploymentId, status: "building" })
+      res.status(202).json({ buildId, status: "building" })
     } catch (error) {
       if (error instanceof BuildInProgressError) {
         // 409 with the id of the build already running — the caller almost
         // always wants to watch that one rather than be told only "no".
         res.status(409).json({
           error: "A build is already running for this project",
-          deploymentId: error.deploymentId,
+          buildId: error.buildId,
         })
         return
       }
       if (error instanceof BuildQueueFullError) {
-        // K01: distinct from "builds not enabled" (503 above) and from a
+        // Distinct from "builds not enabled" (503 above) and from a
         // same-project conflict (409 above) — this is transient global
         // capacity, so 503 with a message that says to retry rather than a
-        // deploymentId that doesn't exist yet.
+        // buildId that doesn't exist yet.
         res.status(503).json({ error: error.message })
         return
       }
@@ -84,8 +84,14 @@ export function createBuildHandlers(deps: AppDeps) {
     }
   }
 
+  /** A build of another project isn't there, also for somebody who can manage both. */
+  const buildOf = async (projectId: string, buildId: string) => {
+    const build = await deps.storage.getBuild(buildId)
+    return build?.projectId === projectId ? build : null
+  }
+
   /**
-   * SSE stream of a deployment's build log.
+   * SSE stream of a build's build log.
    *
    * Follows `comments/routes.ts`'s stream handler exactly, including the
    * `closed` flag registered BEFORE the first await — a client can
@@ -94,7 +100,7 @@ export function createBuildHandlers(deps: AppDeps) {
    * clean them up (a leaked listener plus a repeating timer per request).
    * `cleanup()` is idempotent so more than one path may reach it.
    */
-  const liveLog: Handler<"id"> = async (req, res) => {
+  const liveLog: Handler<"id" | "buildId"> = async (req, res) => {
     let closed = false
     let unsubscribe: (() => void) | null = null
     let heartbeat: ReturnType<typeof setInterval> | null = null
@@ -114,10 +120,10 @@ export function createBuildHandlers(deps: AppDeps) {
     })
     res.on("error", () => {})
 
-    const deploymentId = String(req.params.id)
-    const deployment = await deps.storage.getDeployment(deploymentId)
+    const buildId = req.params.buildId
+    const build = await buildOf(req.params.id, buildId)
     if (closed) return
-    // S7: manage AUTHORITY, not merely project-read. A build log can carry
+    // Manage AUTHORITY, not merely project-read. A build log can carry
     // the operator's install/build command line and the full stdout/stderr of
     // a private repo's toolchain — a much higher-trust artifact than "this
     // project is readable", which on a public-link project is true for an
@@ -126,22 +132,22 @@ export function createBuildHandlers(deps: AppDeps) {
     //
     // `requireProjectManageRead`, NOT `requireProjectManage`, and the
     // difference is load-bearing rather than stylistic. This route is a GET;
-    // the identical bytes are also served as `Deployment.buildLog` by `GET
-    // /projects/:id/deployments`, which is scope-blind like every read path.
+    // the identical bytes are also served as `Build.buildLog` by `GET
+    // /projects/:id/builds`, which is scope-blind like every read path.
     // Gating this one on `write` scope therefore refused a read-scoped PAT
     // here while the list handed that same caller the same log — a gate that
     // gated nothing. The two must agree, so scope follows the VERB (this
     // mutates nothing, so it does not ask) and authority follows the ROLE
     // (both check `hasProjectManageAuthority`). The manual "trigger a build"
     // route ABOVE does mutate, and keeps the write-scoped guard.
-    const project = deployment
-      ? await requireProjectManageRead(deps, req, res, deployment.projectId, "view the build log")
+    const project = build
+      ? await requireProjectManageRead(deps, req, res, build.projectId, "view the build log")
       : null
     if (closed) return
-    if (!deployment) {
+    if (!build) {
       // The SAME body `requireProjectManageRead` sends for an unreadable
       // project (`readableProjectWithPolicy` in `auth/authorize.ts`), not a
-      // distinct "Deployment not found" — a caller who cannot read the
+      // distinct "Build not found" — a caller who cannot read the
       // project this id belongs to must not be able to tell "wrong id" from
       // "right id, no access" apart from the response body. See the paired
       // `denied`/`missing` test below.
@@ -157,7 +163,7 @@ export function createBuildHandlers(deps: AppDeps) {
 
     let sentBytes = 0
     const send = async (): Promise<void> => {
-      const current = await deps.storage.getDeployment(deploymentId)
+      const current = await deps.storage.getBuild(buildId)
       if (closed || !current) return
       // Send only what is NEW. Re-sending the whole log on every tick would
       // make a long build quadratic in bytes over the wire, and the client
@@ -181,7 +187,7 @@ export function createBuildHandlers(deps: AppDeps) {
       }
     }
 
-    unsubscribe = deps.buildChangeBus?.subscribe(deploymentId, () => void send()) ?? null
+    unsubscribe = deps.buildChangeBus?.subscribe(buildId, () => void send()) ?? null
     // Comment SSE proved this necessary: without a heartbeat an idle stream
     // is indistinguishable from a dead one to any proxy in between.
     heartbeat = setInterval(() => {
@@ -195,24 +201,24 @@ export function createBuildHandlers(deps: AppDeps) {
    * buffer. Gated exactly like the build log: it carries whatever the app
    * prints, which on a private repo is nobody else's business.
    */
-  const serverLog: Handler<"id"> = async (req, res) => {
-    const deploymentId = String(req.params.id)
-    const deployment = await deps.storage.getDeployment(deploymentId)
-    const project = deployment
-      ? await requireProjectManageRead(deps, req, res, deployment.projectId, "view the server log")
+  const serverLog: Handler<"id" | "buildId"> = async (req, res) => {
+    const buildId = req.params.buildId
+    const build = await buildOf(req.params.id, buildId)
+    const project = build
+      ? await requireProjectManageRead(deps, req, res, build.projectId, "view the server log")
       : null
-    if (!deployment) {
+    if (!build) {
       // Same body as the log-stream route above, and for the same reason:
       // it must match whatever `requireProjectManageRead` sends for an
-      // unreadable project, so an unknown deployment id and a real one on a
+      // unreadable project, so an unknown build id and a real one on a
       // project the caller cannot manage are indistinguishable.
       res.status(404).json({ error: "Project not found" })
       return
     }
     if (!project) return
     res.json({
-      log: deps.prototypeProcesses.serverLog(deployment.id),
-      status: deps.prototypeProcesses.status(deployment.id),
+      log: deps.prototypeProcesses.serverLog(build.id),
+      status: deps.prototypeProcesses.status(build.id),
     })
   }
 

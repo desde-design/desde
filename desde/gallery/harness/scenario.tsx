@@ -14,7 +14,7 @@ import { routeTable, useFetchOverride, type FetchOverrideResult } from "@/compon
  * Answer a set of endpoints for as long as this subtree is mounted.
  *
  * Each key is a path prefix, optionally with a method: `"/api/v1/projects"`,
- * `"POST /api/v1/tokens"`. Longest path wins, so a specific route is never
+ * `"POST /api/v1/auth/tokens"`. Longest path wins, so a specific route is never
  * shadowed by a prefix of itself. Anything not named here falls through to the
  * harness's baseline backend (`./mock-backend.ts`), which is what keeps a
  * fixture down to the two or three endpoints its own state depends on.

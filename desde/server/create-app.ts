@@ -1,7 +1,7 @@
 import { createGitHttp } from "./drafts/git-http"
 import type { RunnerLauncher } from "./drafts/runner-launcher"
-import { createWorkingVersionRoute, type WorkingVersionServeDeps } from "./drafts/serve"
-import type { WorkingVersions } from "./drafts/service"
+import { createDraftRoute, type DraftServeDeps } from "./drafts/serve"
+import type { Drafts } from "./drafts/service"
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from "express"
 import type { AssetStore } from "./shared/assets/types"
 import type { ViewerConfig } from "./config"
@@ -84,8 +84,8 @@ function createShellCspGuard(config: Pick<ViewerConfig, "loopbackAvailable">): R
   const directives = config.loopbackAvailable
     ? [
         "frame-ancestors 'none'",
-        // `*.localhost` too (codex round 52): with a fixed port range every
-        // deployment's listener is `<deploymentId>.localhost:<port>`, and a
+        // `*.localhost` too: with a fixed port range every
+        // build's listener is `<buildId>.localhost:<port>`, and a
         // CSP host source never matches subdomains on its own, so the
         // review page's reachability probe was blocked before it ever
         // reached the port.
@@ -149,13 +149,13 @@ export interface AppDeps {
    * missing runtime used to be indistinguishable from a configured-but-empty
    * one, and the routes answered both by not registering. Now every route
    * registers unconditionally and reads the runtime at request time, so
-   * there has to be a runtime to read — an unconfigured deployment passes one
+   * there has to be a runtime to read — an unconfigured server passes one
    * whose three fields are simply undefined. Tests build one with
    * `__tests__/test-github-runtime.ts`.
    */
   github: GithubRuntime
   /**
-   * The process's per-deployment loopback listener registry
+   * The process's per-build loopback listener registry
    * (`serve/loopback-listeners.ts`).
    *
    * REQUIRED, and deliberately so. There must be exactly ONE registry per
@@ -166,25 +166,25 @@ export interface AppDeps {
    * factory to each pass the one they hold, instead of a lazily-constructed
    * default quietly appearing wherever the field was omitted.
    *
-   * Nothing opens a listener at boot. `branches/prototype-origin-routes.ts` opens
+   * Nothing opens a listener at boot. `branches/open.ts` opens
    * one on first review, and the reaper closes it again once nobody is
    * looking.
    */
   prototypeListeners: LoopbackListenerRegistry
   /**
-   * The process's per-deployment server-prototype process manager
+   * The process's per-build server-prototype process manager
    * (`serve/prototype-processes.ts`).
    *
    * REQUIRED for the same reason `prototypeListeners` is: there must be
    * exactly ONE per process. It owns child processes, their ports and their
    * idle timers, so a second instance would start a second child for a
-   * deployment the first one already has running, and neither would ever reap
+   * server the first one already has running, and neither would ever reap
    * the other's. `server/index.ts` builds the one, hands it here AND to every
    * loopback listener's app, and shuts it down on exit. Tests default it to
    * `nullPrototypeProcesses()` through `__tests__/test-app.ts`.
    */
   prototypeProcesses: PrototypeProcesses
-  workingVersions: WorkingVersions
+  drafts: Drafts
   runnerLauncher: RunnerLauncher
   /** Aborted when the server begins to stop, before it stops the prototypes. */
   stopping: AbortSignal
@@ -199,13 +199,13 @@ export interface AppDeps {
    *
    * `server/index.ts` builds it from `config.email` and hands the SAME
    * instance to both this and `startOutboxDrain` — there is deliberately no
-   * second construction anywhere, so a deployment cannot end up with two
+   * second construction anywhere, so a server cannot end up with two
    * transports (two connection pools, two sets of credentials) for one SMTP
    * server.
    *
    * The routes that send mail gate on THIS field rather than on
    * `config.email`, because it is the field that can actually send. Gating on
-   * the config would let a deployment answer "accepted" for a message that had
+   * the config would let a server answer "accepted" for a message that had
    * nowhere to go, which is the one failure mode a magic-link route (whose
    * response is deliberately identical for every input — see
    * `auth/routes.ts`) can never surface to anybody.
@@ -241,7 +241,7 @@ export interface AppDeps {
   allowAnyLoopbackPort?: boolean
   /**
    * TESTS ONLY: overrides the prototype-origin SSE stream's heartbeat
-   * interval (`branches/prototype-origin-routes.ts`), 25 seconds in production.
+   * interval (`branches/open.ts`), 25 seconds in production.
    * Lets a test see a `: ping\n\n` without a 25-second wait.
    */
   prototypeOriginStreamPingMs?: number
@@ -252,14 +252,14 @@ export interface RawBodyRequest {
   rawBody?: Buffer
 }
 
-export function workingVersionServeDeps(
+export function draftServeDeps(
   deps: AppDeps,
   resolveShellOrigin: (req: Request) => string,
-): WorkingVersionServeDeps {
+): DraftServeDeps {
   return {
     config: deps.config,
     storage: deps.storage,
-    versions: deps.workingVersions,
+    versions: deps.drafts,
     launcher: deps.runnerLauncher,
     bridgeScript: deps.bridgeScript,
     bridgeVersion: deps.bridgeVersion ?? "dev",
@@ -334,7 +334,7 @@ export function createApp(deps: AppDeps): express.Express {
    * `host-allowlist.ts`'s `portSuffixesFor`), so more than four combinations
    * can be admitted. What stays true regardless of the count is the shape —
    * the request's `Host` only ever SELECTS among that closed set; it is
-   * never emitted verbatim. Contrast this with `app/project/[slug]/page.tsx`'s
+   * never emitted verbatim. Contrast this with `app/projects/[slug]/page.tsx`'s
    * `internalApiBaseUrl` comment, which explains a case where trusting the
    * request Host for a DIFFERENT purpose (an internal fetch target) would
    * have been a mistake — the two do not generalize to the same rule, and
@@ -344,7 +344,7 @@ export function createApp(deps: AppDeps): express.Express {
    * (mounted below) has already set by the time the serve router calls this —
    * both run on the same request object, and the router itself is mounted
    * after both. On a subdomain request that makes the answer `publicUrl`
-   * regardless of the slug host's spelling (Task 4b): the reviewer's own
+   * regardless of the slug host's spelling: the reviewer's own
    * shell spelling can never be read off a PROTOTYPE host's `Host` header, so
    * it is not trusted for one.
    */
@@ -392,7 +392,7 @@ export function createApp(deps: AppDeps): express.Express {
       // A server prototype takes writes; a folder of files does not. The rule
       // only decides whether a write is HEADED for the serve router — the
       // router itself refuses one for anything but a `serve: "server"`
-      // deployment on an origin of its own, and a refusal lands on the
+      // build on an origin of its own, and a refusal lands on the
       // terminal fence below. `serveDomain` is the same value the rewrite
       // mounted just after this one reads, which is what makes "the rewrite
       // will put this under /p/" true rather than merely likely.
@@ -412,7 +412,7 @@ export function createApp(deps: AppDeps): express.Express {
   // The API is therefore not merely CSP-blocked on a prototype origin — it
   // is not routed there at all, which is the property that makes subdomain
   // mode a real boundary rather than a policy we emit.
-  app.use(createWorkingVersionRoute(workingVersionServeDeps(deps, resolveShellOriginForRequest)))
+  app.use(createDraftRoute(draftServeDeps(deps, resolveShellOriginForRequest)))
   app.use(createSubdomainRewrite(serveDomain))
 
   // Beside the subdomain rewrite: mark a request on the single
@@ -440,8 +440,8 @@ export function createApp(deps: AppDeps): express.Express {
   app.use(createPrototypeHostApiFence())
 
   const gitHttp = createGitHttp({
-    authorize: (req, versionId) => deps.workingVersions.authorizeGit(req, versionId),
-    onPushed: (versionId) => deps.workingVersions.onPushed(versionId),
+    authorize: (req, draftId) => deps.drafts.authorizeGit(req, draftId),
+    onPushed: (draftId) => deps.drafts.onPushed(draftId),
   })
   app.use((req, res, next) => {
     gitHttp(req, res).then((handled) => {
@@ -459,7 +459,7 @@ export function createApp(deps: AppDeps): express.Express {
     // BEFORE the JSON parser: a refused request should cost the process a
     // map lookup, not a 1 MB body parse. The limiter selects its own lanes —
     // resolve / participant-invite / comment writes / auth (which now also
-    // covers the admin invite + sign-in-link routes, M1) — and every lane
+    // covers the admin invite + sign-in-link routes) — and every lane
     // OTHER than `auth` requires a non-GET method, so neither the comment
     // SSE stream nor the build-log stream can ever be swept into it. `auth`
     // itself DOES match a GET on purpose (the OAuth callback and every
@@ -513,7 +513,7 @@ export function createApp(deps: AppDeps): express.Express {
   // otherwise be answered by Next.
   app.use(createPrototypeHostTerminalFence())
 
-  // Shared with each per-deployment loopback listener's app, which needs the
+  // Shared with each per-build loopback listener's app, which needs the
   // same "never fall through to Express's stack-trace default" guarantee.
   // See `error-handler.ts`.
   app.use(createErrorHandler())

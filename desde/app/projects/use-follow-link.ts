@@ -1,0 +1,40 @@
+"use client"
+
+import { useEffect, useRef, useState } from "react"
+import { linkAddress } from "../../server/branches/link"
+import type { LocalState } from "../../server/drafts/service"
+import { useRouterRefresh } from "./use-router-refresh"
+
+/**
+ * Asks for the page again when its link shows something else than what the page
+ * was rendered with. Both are the one word from `branches/shown.ts`.
+ *
+ * It waits while a comment is open, because a half-written one is only in the page.
+ */
+export function useFollowLink(rendered: string | undefined, now: string | null, isCommentOpen: boolean): void {
+  const refresh = useRouterRefresh()
+  const asked = useRef<string | null>(null)
+  useEffect(() => {
+    if (now === null || rendered === undefined || now === rendered) {
+      asked.current = null
+      return
+    }
+    if (asked.current === now || isCommentOpen) return
+    asked.current = now
+    refresh()
+  }, [rendered, now, isCommentOpen, refresh])
+}
+
+/** What a link shows now, and where the reader's computer is, for a page without a prototype in it. */
+export function useShown(projectId: string, branch?: string): { shown: string | null; local: LocalState | null } {
+  const [shown, setShown] = useState<string | null>(null)
+  const [local, setLocal] = useState<LocalState | null>(null)
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return
+    const source = new EventSource(`/api/v1${linkAddress(projectId, branch)}/live`)
+    source.addEventListener("shown", (event) => setShown(JSON.parse((event as MessageEvent<string>).data) as string))
+    source.addEventListener("local", (event) => setLocal(JSON.parse((event as MessageEvent<string>).data) as LocalState | null))
+    return () => source.close()
+  }, [projectId, branch])
+  return { shown, local }
+}

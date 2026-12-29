@@ -1,6 +1,6 @@
 /**
- * Session-cookie → `User` reader. Used by route guards (Task 3's
- * `GET /api/v1/me` and any future auth-gated route) and by anything else
+ * Session-cookie → `User` reader. Used by route guards
+ * (`GET /api/v1/auth/me` and other auth-gated routes) and by anything else
  * that needs "who is this request, if anyone."
  *
  * Deliberately takes `{ storage, config }` rather than the full `AppDeps`
@@ -30,7 +30,7 @@ export async function getCurrentUser(
   req: Pick<Request, "headers">,
 ): Promise<User | null> {
   try {
-    // Hard cutover: on an https deployment ONLY the `__Host-viewer_session`
+    // Hard cutover: on an https server ONLY the `__Host-viewer_session`
     // name is read. There is deliberately no unprefixed fallback — accepting
     // the plain name on https would re-open the tossing vector `__Host-` exists
     // to close (see `sessionCookieName`).
@@ -61,7 +61,7 @@ export async function getCurrentUser(
     if (!user) return null
 
     // Re-evaluate the CONTINUING entitlement on every request, not just at
-    // sign-in (audit K08). The entitlement is now membership status: `removed`
+    // sign-in. The entitlement is now membership status: `removed`
     // is a soft delete, so the row survives — every old comment, membership and
     // mention still resolves to a name — but the account itself is finished,
     // and this is what stops its unexpired session cookie from outliving it.

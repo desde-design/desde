@@ -7,8 +7,8 @@
  * protected from hostile repository code" and "it isn't", so the properties
  * below are load-bearing rather than incidental.
  *
- * The scoping tests matter most. Slug and deployment id are INPUTS to the MAC
- * rather than fields inside the token, so cross-project and cross-deployment
+ * The scoping tests matter most. Slug and build id are INPUTS to the MAC
+ * rather than fields inside the token, so cross-project and cross-build
  * reuse fail structurally — there is no comparison step that could be
  * forgotten. These tests pin that that stays true.
  */
@@ -27,14 +27,14 @@ import {
 
 const SECRET = "test-session-secret-at-least-32-chars-long"
 const SLUG = "acme"
-const DEPLOYMENT = "dep_123"
+const BUILD = "dep_123"
 const NOW = 1_700_000_000_000
 
 function mint(over: Partial<Parameters<typeof mintPrototypeCapability>[0]> = {}): string {
   const token = mintPrototypeCapability({
     secret: SECRET,
     slug: SLUG,
-    deploymentId: DEPLOYMENT,
+    buildId: BUILD,
     now: NOW,
     ...over,
   })
@@ -47,21 +47,21 @@ function verify(token: string, over: Partial<Parameters<typeof verifyPrototypeCa
     token,
     secret: SECRET,
     slug: SLUG,
-    deploymentId: DEPLOYMENT,
+    buildId: BUILD,
     now: NOW,
     ...over,
   })
 }
 
 describe("mintPrototypeCapability", () => {
-  it("round-trips with the matching slug and deployment", () => {
+  it("round-trips with the matching slug and build", () => {
     expect(verify(mint())).toBe(true)
   })
 
-  it("returns null — not a throw — when there is no secret or no deployment", () => {
+  it("returns null — not a throw — when there is no secret or no build", () => {
     // `null` is the documented "fall back to the pre-capability path" signal.
-    expect(mintPrototypeCapability({ secret: null, slug: SLUG, deploymentId: DEPLOYMENT })).toBeNull()
-    expect(mintPrototypeCapability({ secret: SECRET, slug: SLUG, deploymentId: null })).toBeNull()
+    expect(mintPrototypeCapability({ secret: null, slug: SLUG, buildId: BUILD })).toBeNull()
+    expect(mintPrototypeCapability({ secret: SECRET, slug: SLUG, buildId: null })).toBeNull()
   })
 
   it("produces a token containing no ambiguous URL characters", () => {
@@ -79,19 +79,19 @@ describe("verifyPrototypeCapability — scoping", () => {
     expect(verify(tokenForOtherProject)).toBe(false)
   })
 
-  it("refuses a token minted for a DIFFERENT deployment of the same project", () => {
+  it("refuses a token minted for a DIFFERENT build of the same project", () => {
     // Bounds a leaked capability in time as well as scope: once a new build is
     // activated, yesterday's token stops reading anything.
-    const tokenForOldDeployment = mint({ deploymentId: "dep_OLD" })
-    expect(verify(tokenForOldDeployment)).toBe(false)
+    const tokenForOldBuild = mint({ buildId: "dep_OLD" })
+    expect(verify(tokenForOldBuild)).toBe(false)
   })
 
   it("refuses everything when the server has no secret", () => {
     expect(verify(mint(), { secret: null })).toBe(false)
   })
 
-  it("refuses when the project currently has no active deployment", () => {
-    expect(verify(mint(), { deploymentId: null })).toBe(false)
+  it("refuses when the project currently has no active build", () => {
+    expect(verify(mint(), { buildId: null })).toBe(false)
   })
 })
 

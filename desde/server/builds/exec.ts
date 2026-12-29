@@ -95,7 +95,7 @@ export function buildStepEnv(
 }
 
 /**
- * Exported (S7) so the runner-authored `say()` log lines in
+ * Exported so the runner-authored `say()` log lines in
  * `in-process-build-runner.ts` can be scrubbed too — this was previously
  * applied only to bytes captured from the CHILD's stdout/stderr, leaving the
  * runner's OWN log lines (which is where the operator's free-text

@@ -2,7 +2,7 @@ import type { ServerResponse } from "node:http"
 import {
   SCHEMA_VERSION,
   SCHEMA_VERSION_HEADER,
-  type AheadOfDeployment,
+  type AheadOfBuild,
   type StatusResponse,
 } from "../../../src/editor/mcp/status-schema.js"
 import { getGitStatus, GitError, type GetGitStatusOptions } from "./git-ops.js"
@@ -17,9 +17,8 @@ import { getGitStatus, GitError, type GetGitStatusOptions } from "./git-ops.js"
  * always reports `"unknown"` — there is no platform API this handler can
  * call to learn what's deployed. A prior attempt
  * (`desde-api-client.ts`, deleted 2026-08-08 as dead code) built a
- * client against `https://app.desde.dev/api/projects/{slug}/deployments/latest`,
- * a URL shape nothing has ever served; the real (self-hosted) viewer API
- * is `GET /api/v1/projects/{id}/deployments`, keyed by project id (not
+ * client against an address that nothing has ever served; the real (self-hosted) viewer API
+ * is `GET /api/v1/projects/{id}/builds`, keyed by project id (not
  * slug), not filterable by branch, and authenticated with a viewer
  * personal-access-token (`viewer-token-store.ts`) rather than a CLI
  * session token — a real integration would need to be built against
@@ -109,7 +108,7 @@ export async function handleStatusQuery(
   //   - `true` when local has changes deployed doesn't reflect:
   //     dirty OR head_commit !== deployed_head_commit.
   //   - `false` when both agree.
-  let ahead_of_deployment: AheadOfDeployment
+  let ahead_of_deployment: AheadOfBuild
   if (head_commit === null || deployment_id === null || branch === null) {
     ahead_of_deployment = "unknown"
   } else if (dirty || head_commit !== deployed_head_commit) {

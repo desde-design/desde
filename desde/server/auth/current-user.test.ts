@@ -276,7 +276,7 @@ describe("getCurrentUser", () => {
   })
 
   /**
-   * The `__Host-` cookie hardening. On an https deployment the session cookie
+   * The `__Host-` cookie hardening. On an https server the session cookie
    * is named `__Host-viewer_session`, and the read is a HARD CUTOVER: only that
    * name is honoured. This is the anti-tossing property. Hostile prototype JS
    * on a `{slug}.{serveDomain}` sibling can set `viewer_session=<its own signed

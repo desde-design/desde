@@ -5,11 +5,11 @@
  * npm dependency to add.
  *
  * All three GitHub base URLs are constructor options that default to the
- * real GitHub endpoints. This is deliberate: Task 5's live acceptance test
+ * real GitHub endpoints. This is deliberate: a live acceptance test
  * points them at a local stub server so the OAuth flow can be exercised
  * end-to-end without real GitHub credentials.
  *
- * **Phase 3c-1b: this is the GITHUB APP's user-OAuth flow, not a standalone
+ * **This is the GITHUB APP's user-OAuth flow, not a standalone
  * OAuth App's.** The endpoints are identical (`github.com/login/oauth/*`)
  * and so is the code exchange; the two differences are that no `scope` is
  * requested (a GitHub App user token carries whatever the App's declared
@@ -94,7 +94,7 @@ export function createGitHubAuthProvider(cfg: GitHubAuthProviderConfig): AuthPro
    * `GET /user/installations/{id}/repositories` with the USER's token is the
    * only endpoint that answers the per-user question. The App-level
    * `listInstallationRepos` answers a different one — what the INSTALLATION
-   * was granted — and conflating the two is audit finding B4: an ordinary org
+   * was granted — and conflating the two is a security hole: an ordinary org
    * member could connect, and therefore clone and read, a private repo GitHub
    * itself would refuse them.
    *
@@ -185,7 +185,7 @@ export function createGitHubAuthProvider(cfg: GitHubAuthProviderConfig): AuthPro
       const url = new URL(authorizeBaseUrl)
       url.searchParams.set("client_id", cfg.clientId)
       url.searchParams.set("redirect_uri", redirectUri)
-      // NO `scope` param, deliberately (Phase 3c-1b T1). This is a GitHub
+      // NO `scope` param, deliberately. This is a GitHub
       // App's user-authorization flow: a GitHub App user token carries
       // whatever the App's declared USER permissions grant plus whatever its
       // installations allow — OAuth scopes are an OAuth-App concept and are
@@ -222,9 +222,8 @@ export function createGitHubAuthProvider(cfg: GitHubAuthProviderConfig): AuthPro
       // The access token lives only in this function's scope, used to fetch
       // the profile and the installation ids below, then discarded when
       // `exchangeCode` returns — it is never included in `ProviderProfile`
-      // and never reaches storage. Phase 3c-1b considered persisting it
-      // (design (b): query installations live on every request) and chose
-      // not to: the derived ids are a bounded, non-credential fact, whereas
+      // and never reaches storage. Persisting it (to query installations live
+      // on every request) is rejected on purpose: the derived ids are a bounded, non-credential fact, whereas
       // a stored user token is a credential at rest in the same SQLite file
       // that today contains only token HASHES.
       const accessToken = tokenBody.access_token
@@ -251,10 +250,10 @@ export function createGitHubAuthProvider(cfg: GitHubAuthProviderConfig): AuthPro
         if (!emailsRes.ok) {
           // A 403/404 here is almost always ONE operator misconfiguration:
           // the GitHub App is missing the "Email addresses: Read-only"
-          // account permission. Phase 3c-1b stopped sending an OAuth `scope`
-          // param (a GitHub App's user token carries what the App was granted,
-          // not what the URL asks for), so the old `user:email` scope no
-          // longer covers this — the permission has to be set on the App.
+          // account permission. No OAuth `scope` param is sent (a GitHub App's
+          // user token carries what the App was granted, not what the URL
+          // asks for), so a `user:email` scope cannot cover this. The
+          // permission has to be set on the App.
           //
           // It presents as an INTERMITTENT failure, which is what makes it
           // worth a dedicated message: it only fires for users whose GitHub
@@ -284,8 +283,8 @@ export function createGitHubAuthProvider(cfg: GitHubAuthProviderConfig): AuthPro
 
       const installationIds = await fetchUserInstallationIds(accessToken)
       // Capture the per-installation repo entitlement in the SAME sign-in, so
-      // the id set and the repo sets can never come from different moments
-      // (audit B4). Sequential rather than concurrent: a user sees a handful
+      // the id set and the repo sets can never come from different moments.
+      // Sequential rather than concurrent: a user sees a handful
       // of installations, and a burst of parallel requests against GitHub's
       // per-user rate limit during sign-in is a worse trade than a few extra
       // hundred milliseconds.

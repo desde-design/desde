@@ -33,10 +33,10 @@ import { testGithubRuntime } from "./test-github-runtime"
 function assetsWith(files: Record<string, StoredAsset>): AssetStore {
   return {
     async put() {},
-    async get(_deploymentId, relPath) {
+    async get(_buildId, relPath) {
       return files[relPath] ?? null
     },
-    async deleteDeployment() {},
+    async deleteBuild() {},
   }
 }
 
@@ -89,8 +89,8 @@ describe("shell frame-ancestors 'none'", () => {
   // be unable to render inside its own review page.
   it("does NOT carry frame-ancestors 'none' on a /p/** prototype response", async () => {
     const project = await storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
-    const deployment = await storage.createDeployment({ projectId: project.id })
-    await storage.updateProject(project.id, { activeDeploymentId: deployment.id })
+    const build = await storage.createBuild({ projectId: project.id })
+    await storage.updateProject(project.id, { activeBuildId: build.id })
 
     const res = await request(stable.app).get("/p/acme/").expect(200)
     const csp = res.headers["content-security-policy"]

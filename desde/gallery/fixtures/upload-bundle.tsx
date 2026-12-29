@@ -13,7 +13,7 @@ import { fail, PENDING, type FetchOverrideResult } from "@/components/gallery/fe
 import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/types"
 
 /**
- * Upload a build without connecting a repository (the Deployments tab's
+ * Upload a build without connecting a repository (the Builds tab's
  * "Upload a build" button).
  *
  * The dialog has no prop for a preselected file — `file` is `useState`
@@ -35,7 +35,7 @@ import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/ty
  */
 
 const PROJECT_ID = SAMPLE_PROJECT.id
-const DEPLOYMENTS_PATH = `/api/v1/projects/${PROJECT_ID}/deployments`
+const BUILDS_PATH = `/api/v1/projects/${PROJECT_ID}/upload`
 
 function inDialog<T extends Element>(selector: string): T | null {
   return document.querySelector<T>(`[role="dialog"] ${selector}`)
@@ -70,7 +70,7 @@ function Fixture({
   post?: FetchOverrideResult
 }) {
   return (
-    <Scenario routes={post ? { [`POST ${DEPLOYMENTS_PATH}`]: post } : {}}>
+    <Scenario routes={post ? { [`POST ${BUILDS_PATH}`]: post } : {}}>
       <UploadBundleDialog
         open
         onOpenChange={(next) => ctx.log("onOpenChange", next)}
