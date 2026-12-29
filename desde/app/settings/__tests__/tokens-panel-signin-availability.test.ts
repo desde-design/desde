@@ -7,7 +7,7 @@
  * `authEnabled` (`/api/v1/auth/me`'s field, mirrored by `use-current-user.tsx`)
  * means ONLY "GitHub sign-in is configured" — it says nothing about whether
  * THIS caller is signed in, or about any OTHER sign-in method (email) this
- * deployment might have. `TokensPanel` used to check `!authEnabled` BEFORE
+ * server might have. `TokensPanel` used to check `!authEnabled` BEFORE
  * `user`, so a member signed in via an invite link or a magic link on an
  * SMTP-only instance (no GitHub App at all) saw "Sign-in isn't configured...
  * machine tokens aren't available" while sitting on a perfectly valid

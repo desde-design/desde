@@ -374,7 +374,7 @@ describe("resolveOrigins", () => {
   /**
    * Hard requirement 7, the mixed-content rule.
    *
-   * A per-deployment loopback listener is ALWAYS http: it binds a raw
+   * A per-build loopback listener is ALWAYS http: it binds a raw
    * ephemeral port, with no certificate and no name to put one on. A browser
    * blocks an http frame inside an https page as mixed content, and it does
    * so silently. `loopback-listeners.ts`'s `ensure` refuses a non-http shell
@@ -538,7 +538,7 @@ describe("resolveOrigins", () => {
   /**
    * The Docker/remote follow-up. A container reached through a published
    * port (`docker run -p 3100:3100`) with a default loopback `publicUrl`
-   * would otherwise resolve to "loopback" mode — but the per-deployment
+   * would otherwise resolve to "loopback" mode — but the per-build
    * listener binds inside the CONTAINER's own loopback interface, which the
    * host browser cannot reach through the one published port. So this
    * branch is gated on the caller's `loopbackAvailable`: when it is

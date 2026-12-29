@@ -12,11 +12,11 @@
  * `access/user-routes.ts` (`includeEmail`, the only route that got field scoping
  * right) and nowhere else — which is exactly why `GET …/access/participants` and the
  * comments read path shipped handing GitHub-verified member emails to
- * anonymous callers (security audit S3). One implementation, three call
+ * anonymous callers. One implementation, three call
  * sites, so they cannot drift again.
  *
- * NOTE — the ONE remaining divergence, and why it is exactly one clause wide
- * (M2 review fix). `access/user-routes.ts`'s `includeEmail` is
+ * NOTE — the ONE remaining divergence, and why it is exactly one clause wide.
+ * `access/user-routes.ts`'s `includeEmail` is
  * `hasProjectManageAuthority(ctx) || callerIsListed`. This function is
  * `hasAdminAuthority(ctx) || callerIsListed`. Same shape, same access-list
  * question — the members route additionally admits an `editor`.
@@ -28,11 +28,11 @@
  * and the comments read path have no roster to manage, so an editor there is
  * just another reader and gets no exemption.
  *
- * Task 11 had briefly widened the members route to `hasAdminAuthority(ctx) ||
- * ctx.user !== null` — any signed-in account on the instance, on the reading
+ * The members route must not widen to `hasAdminAuthority(ctx) ||
+ * ctx.user !== null` (any signed-in account on the instance), on the reading
  * that "does this account belong to a colleague" is an instance-level
- * question. It was reverted: on a `public-link` project that route is readable
- * by every signed-in stranger, so the rule handed a project's verified GitHub
+ * question. On a `public-link` project that route is readable by every
+ * signed-in stranger, so that rule would hand a project's verified GitHub
  * addresses to `viewer`-role accounts with no connection to it at all. Signing
  * in is not membership of anything.
  */

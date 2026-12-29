@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto"
 import { GitError, tryGit } from "./git"
 
 /**
- * Which project a repo belongs to, and which working version a branch belongs
+ * Which project a repo belongs to, and which draft a branch belongs
  * to. Both are in this copy's own git settings, which a clone never brings
  * along, so a downloaded repo can't connect itself.
  */
@@ -66,7 +66,7 @@ export async function readByItself(repo: string): Promise<"off" | "asked" | null
 
 export const writeAsked = (repo: string): Promise<void> => saveSetting(repo, "desde.by-itself", "asked")
 
-/** Each branch keeps its working version, so connecting again goes on where it stopped. */
+/** Each branch keeps its draft, so connecting again goes on where it stopped. */
 export async function removeRepoLink(repo: string): Promise<void> {
   await saveSetting(repo, "desde.by-itself", "off")
   await saveSetting(repo, "desde.server", null)

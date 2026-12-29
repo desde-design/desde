@@ -47,7 +47,7 @@ vi.mock("next/navigation", () => ({
 }))
 
 const PROJECT_ID = "proj-embedded-crash"
-/** The deployment the page below was server-rendered against. */
+/** The build the page below was server-rendered against. */
 const BUILD_ID = "dep-1"
 
 const RUNNING_GENERATION_1: ProcessStatus = {
@@ -104,7 +104,7 @@ const PROJECT: ReviewShellProject = {
 }
 
 /**
- * One `origin` body, the way the route sends it. `origin` and `deploymentId`
+ * One `origin` body, the way the route sends it. `origin` and `buildId`
  * both default to what the page was server-rendered with, so a test only
  * states the one it is about.
  */
@@ -141,7 +141,7 @@ const serverLogRequests: string[] = []
 /**
  * The same scenario, signed in as someone who may manage the project — the
  * gate on the crashed panel's own controls — and with the project record the
- * real route answers: flat, naming the deployment the PAGE was rendered
+ * real route answers: flat, naming the build the PAGE was rendered
  * against.
  *
  * Its own component rather than more rows in `ROUTES`, so the tests above go
@@ -408,19 +408,19 @@ describe("review shell — following the process-state stream", () => {
   })
 
   /**
-   * A NEW DEPLOYMENT is the one thing client state cannot absorb.
+   * A NEW BUILD is the one thing client state cannot absorb.
    *
    * Everything else the stream reports is a fact about the same build, and the
    * page re-decides from it with no server round trip — that is the whole
    * point of the stream, and the tests above assert `refresh` is never called
-   * for any of it. A new deployment is different: on a private prototype the
+   * for any of it. A new build is different: on a private prototype the
    * capability in the iframe's URL was minted server-side for the PREVIOUS
-   * deployment, and only the server can mint the next one. Two server builds
+   * build, and only the server can mint the next one. Two server builds
    * can also both be at generation 1, and a static rebuild has no process at
    * all, so neither the generation nor the origin can stand in for the
-   * deployment's identity.
+   * build's identity.
    */
-  it("asks the router to re-render once when the live body names a new deployment", () => {
+  it("asks the router to re-render once when the live body names a new build", () => {
     installFakeEventSource()
     render(
       <Scenario>
@@ -433,7 +433,7 @@ describe("review shell — following the process-state stream", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
-  it("does not re-render for a body naming the deployment the page was rendered with", () => {
+  it("does not re-render for a body naming the build the page was rendered with", () => {
     installFakeEventSource()
     render(
       <Scenario>
@@ -448,12 +448,12 @@ describe("review shell — following the process-state stream", () => {
   })
 
   /**
-   * The stream keeps sending bodies for the new deployment — a heartbeat
+   * The stream keeps sending bodies for the new build — a heartbeat
    * re-resolve, every later process transition — and the page goes on
    * rendering with the old `initial` until Next hands it a new one. Without a
    * guard, each of those bodies would ask for another refresh.
    */
-  it("does not re-render again for a repeat of the same new deployment", () => {
+  it("does not re-render again for a repeat of the same new build", () => {
     installFakeEventSource()
     render(
       <Scenario>
@@ -477,7 +477,7 @@ describe("review shell — following the process-state stream", () => {
    * this page was rendered with none: the frame's URL carries no capability,
    * and the prototype's own subresources start 404ing. Only the server can
    * mint one, so the page asks for a fresh render, exactly as it does for a
-   * new deployment.
+   * new build.
    */
   it("asks the router to re-render once when the live body starts requiring a capability", () => {
     installFakeEventSource()
@@ -545,14 +545,14 @@ describe("review shell — following the process-state stream", () => {
   })
 
   /**
-   * The refresh above is only half of what a new deployment needs. A rebuild
+   * The refresh above is only half of what a new build needs. A rebuild
    * can leave the iframe's URL byte-identical — a static prototype's path
-   * never names the deployment, a subdomain is one string for every build —
+   * never names the build, a subdomain is one string for every build —
    * and `router.refresh()` keeps this client component and its DOM, so React
    * reuses the same iframe node and the browser never requests the new build.
    * The key has to move as well.
    */
-  it("remounts the frame for a new deployment reporting the same generation", () => {
+  it("remounts the frame for a new build reporting the same generation", () => {
     installFakeEventSource()
     render(
       <Scenario>
@@ -567,11 +567,11 @@ describe("review shell — following the process-state stream", () => {
 
     const after = frame()
     expect(after, "no iframe rendered after the rebuild").not.toBeNull()
-    expect(after, "the frame kept the previous deployment's DOM node").not.toBe(before)
+    expect(after, "the frame kept the previous build's DOM node").not.toBe(before)
   })
 
-  /** A static prototype has no process at all, so only the deployment can say a rebuild happened. */
-  it("remounts the frame for a new static deployment", () => {
+  /** A static prototype has no process at all, so only the build can say a rebuild happened. */
+  it("remounts the frame for a new static build", () => {
     installFakeEventSource()
     render(
       <Scenario>
@@ -600,17 +600,17 @@ describe("review shell — following the process-state stream", () => {
   /**
    * Codex round 14, Fix 4. The crashed panel showed the WRONG process's log.
    *
-   * Its controls took the deployment id from `useProjectDetail`, which is
+   * Its controls took the build id from `useProjectDetail`, which is
    * fetched once on mount and never refetched when the stream moves the page
-   * to a new deployment. A rebuild that then crashed therefore offered the
-   * PREVIOUS deployment's log — the one that was running fine — while the
+   * to a new build. A rebuild that then crashed therefore offered the
+   * PREVIOUS build's log — the one that was running fine — while the
    * panel described the crash of the new one.
    *
    * `router.refresh()` is mocked here, which is exactly the state the real
    * page is in between asking for a fresh render and getting one: new
-   * deployment on the stream, old detail in hand.
+   * build on the stream, old detail in hand.
    */
-  it("asks for the server log of the deployment the stream moved to", async () => {
+  it("asks for the server log of the build the stream moved to", async () => {
     installFakeEventSource()
     render(
       <ManagerScenario>

@@ -4,7 +4,7 @@ import { formatRelativeTimeShort } from "@/lib/relative-time"
 export interface ProjectBuildState {
   /**
    * Absent on an older server that predates the field; `null` when there is
-   * genuinely no active deployment. Both render as "Not built yet", so the
+   * genuinely no active build. Both render as "Not built yet", so the
    * distinction does not reach the screen — but keep them distinct in the
    * type, because "the server didn't say" and "there isn't one" are not the
    * same claim and a future card may want to tell them apart.
@@ -30,7 +30,7 @@ export interface ProjectBuildState {
  * scanning a grid of projects is looking for.
  *
  * "Deployed" reports the build's START time, because that is the only
- * timestamp `Deployment` stores. For a finished build the difference is the
+ * timestamp `Build` stores. For a finished build the difference is the
  * build duration and nobody will notice; for a `building` row it would be
  * actively misleading, which is why that case says "Building now" and gives
  * no time at all.
@@ -39,7 +39,7 @@ export interface ProjectBuildState {
  * columns this strip is 215px, and `Build failed 40 minutes ago` rendered
  * 237px there.
  *
- * A failed latest deployment comes first (MOD-122). The version that is live
+ * A failed latest build comes first. The version that is live
  * did deploy, but its date reads as "all is well" to the one person who can
  * do something about the newer one. Only managers are sent `latestFailure`,
  * so everyone else still reads the live version's date.

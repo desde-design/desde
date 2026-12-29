@@ -4,7 +4,7 @@ const UNUSED_FOR_MS = 7 * 24 * 60 * 60_000
 const CHECK_EVERY_MS = 6 * 60 * 60_000
 
 /**
- * Deletes the files and packages of working versions nobody used for 7 days.
+ * Deletes the files and packages of drafts nobody used for 7 days.
  * Nothing is lost: the files are in the git store, and the next visit installs again.
  */
 export function startPackageCleanup(launcher: Pick<RunnerLauncher, "removeUnused">, now: () => number = Date.now): () => void {

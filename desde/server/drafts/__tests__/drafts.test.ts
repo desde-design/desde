@@ -48,7 +48,7 @@ const SECRET = "s".repeat(40)
 /** Real git commands run behind most of these, and a busy computer needs more than the usual second for them. */
 const waitFor = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, 10_000)
 
-describe("working versions", () => {
+describe("drafts", () => {
   const storage = new InMemoryStorage()
   let server: Server
   let shell: EventEmitter
@@ -364,7 +364,7 @@ describe("working versions", () => {
     expect(await ask("http://evil.test")).not.toMatchObject({ origin: expect.stringContaining("evil") })
   })
 
-  it("says why one shared address can't show working versions", async () => {
+  it("says why one shared address can't show drafts", async () => {
     await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
     const headers = { host: "desde.test", ...(await session(people.mo)) }
     const first = await new Promise<string>((resolve, reject) => {

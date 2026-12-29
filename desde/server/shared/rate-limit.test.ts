@@ -116,7 +116,7 @@ describe("classifyRateLimitLane", () => {
   })
 
   it("leaves the authenticated write surface alone", () => {
-    // Deployments, tokens, members, repo connect and webhooks are all
+    // Builds, tokens, members, repo connect and webhooks are all
     // credential-gated; a limiter there would be a denial-of-service on the
     // operator, not on an attacker.
     expect(classifyRateLimitLane("POST", "/projects")).toBeNull()

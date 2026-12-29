@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * MOD-122 S0: the review page says when the latest deployment failed.
+ * MOD-122 S0: the review page says when the latest build failed.
  *
  * Everyone who can open the project sees it. Only the link's words depend on
  * the role: "what went wrong" is the log, which Viewers are not shown.
@@ -69,7 +69,7 @@ function build(id: string, status: "deployed" | "failed" | "building") {
 
 /** What `GET …/builds` answers. A test replaces it to make the list move. */
 let rows: ReturnType<typeof build>[] = []
-/** And with `?deployment=d-branch`, on top of those. */
+/** And with `?build=d-branch`, on top of those. */
 let linkedRows: ReturnType<typeof build>[] = []
 let repoConfig: unknown = null
 let me: { user: typeof EDITOR.user | null; authEnabled: boolean } = EDITOR
@@ -133,7 +133,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe("the failed-deployment banner", () => {
+describe("the failed-build banner", () => {
   it.each([
     ["a Viewer", { ...EDITOR, user: { ...EDITOR.user, role: "viewer" } }],
     ["someone with a public link", { user: null, authEnabled: true }],
@@ -148,7 +148,7 @@ describe("the failed-deployment banner", () => {
     )
   })
 
-  it("is absent until the server says a deployment failed, then appears without a reload", async () => {
+  it("is absent until the server says a build failed, then appears without a reload", async () => {
     renderShell()
     expect(banner()).toBeNull()
     sendFailure(null)
@@ -168,7 +168,7 @@ describe("the failed-deployment banner", () => {
     expect(banner()?.textContent).toContain("This is still the version from a moment ago.")
   })
 
-  it("goes away when a deployment succeeds", () => {
+  it("goes away when a build succeeds", () => {
     renderShell()
     sendFailure(failed("d1"))
     expect(banner()).not.toBeNull()
@@ -224,7 +224,7 @@ describe("the failed-deployment banner", () => {
 })
 
 describe("See what went wrong", () => {
-  it("opens the Deployments tab with that deployment's details", async () => {
+  it("opens the Builds tab with that build's details", async () => {
     rows = [build("d1", "failed"), build("live", "deployed")]
     renderShell()
     sendFailure(failed("d1"))
@@ -250,7 +250,7 @@ describe("See what went wrong", () => {
   })
 })
 
-describe("a link from the email, ?deployment={id}", () => {
+describe("a link from the email, ?build={id}", () => {
   // The list has the main branch's builds. A branch's build is asked for by id.
   it.each(["a project", "a project with nothing built yet"])("opens a failed build of a branch, on %s", async (which) => {
     rows = [build("live", "deployed")]
@@ -268,7 +268,7 @@ describe("a link from the email, ?deployment={id}", () => {
     expect((await screen.findByTestId("build-detail")).textContent).toContain("log of d-branch")
   })
 
-  it("opens that deployment's details, and closing them drops the parameter", async () => {
+  it("opens that build's details, and closing them drops the parameter", async () => {
     rows = [build("d1", "failed"), build("live", "deployed")]
     window.history.replaceState(null, "", "/projects/checkout?build=d1")
     renderShell({ initialBuildId: "d1" })
@@ -279,7 +279,7 @@ describe("a link from the email, ?deployment={id}", () => {
     expect(window.location.search).toBe("")
   })
 
-  it("shows the Deployments tab and no dialog for an id that is not there", async () => {
+  it("shows the Builds tab and no dialog for an id that is not there", async () => {
     renderShell({ initialBuildId: "gone" })
     await screen.findByTestId("build-live")
     expect(screen.queryByTestId("build-detail")).toBeNull()
@@ -298,7 +298,7 @@ describe("a project whose first build failed", () => {
     expect(await screen.findByText("The build failed")).not.toBeNull()
   })
 
-  it("opens the deployment the email linked to, not the newest one, over that page", async () => {
+  it("opens the build the email linked to, not the newest one, over that page", async () => {
     rows = [build("d2", "failed"), build("d1", "failed")]
     repoConfig = { owner: "acme", name: "checkout", branch: "main" }
     window.history.replaceState(null, "", "/projects/checkout?build=d1")

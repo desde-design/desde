@@ -12,7 +12,7 @@
  * callback the caller supplies. `scanOutputTreeForRootAbsoluteAssets` below
  * is the one fs-backed adapter, shared by both deploy lanes (bundle upload
  * in `builds/routes.ts`, and the repo build in
- * `build/in-process-build-runner.ts`) so the patterns can never drift
+ * `builds/in-process-build-runner.ts`) so the patterns can never drift
  * between them.
  *
  * The goal is a WARNING with a one-line fix, not a blocker — which shapes

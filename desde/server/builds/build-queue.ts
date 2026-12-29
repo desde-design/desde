@@ -27,12 +27,12 @@ import { serverMemory } from "../serve"
 import type { BuildResult, BuildRunner } from "./types"
 
 // Re-exported for this module's own callers — see `log-append.ts` for why
-// the constant itself lives there now (fix wave 10, item 4).
+// the constant itself lives there now.
 export { MAX_BUILD_LOG_BYTES }
 
 /**
- * How many builds run at once, for the whole server and every project in it
- * (K01). An install and a build can take well over a gigabyte together, in the
+ * How many builds run at once, for the whole server and every project in it.
+ * An install and a build can take well over a gigabyte together, in the
  * same machine that answers every request, so a server with less than 8 GB
  * runs one at a time.
  *
@@ -45,7 +45,7 @@ export function maxBuildsAtOnce(): number {
 
 export const MAX_GLOBAL_CONCURRENT_BUILDS = 2
 
-/** `Deployment.failureReason` of a build that was stopped because its branch went away. */
+/** `Build.failureReason` of a build that was stopped because its branch went away. */
 const BRANCH_DELETED_REASON = "The branch was deleted on GitHub before this build finished."
 
 /** The same, for a project that got another repo, or none, while its build ran. */
@@ -84,23 +84,22 @@ export interface BuildQueueDeps {
   checkoutsRoot: string
   /**
    * Called before a superseded checkout is removed, so a process manager can
-   * stop whatever is running out of it first. Wired starting Task 8; safe to
-   * leave unset until then — `pruneSupersededCheckouts` treats it as a no-op.
+   * stop whatever is running out of it first. Safe to
+   * leave unset: `pruneSupersededCheckouts` treats it as a no-op.
    */
   beforeCheckoutRemove?: (buildId: string) => Promise<void>
   /**
    * Called after a superseded checkout is actually removed, so the process
    * manager can drop the permanent map entry `beforeCheckoutRemove`'s
-   * `retire()` left behind for that id. Without this, every deployment
-   * `pruneSupersededCheckouts` has ever pruned keeps a live entry forever
-   * (codex round 3, item 4).
+   * `retire()` left behind for that id. Without this, every build
+   * `pruneSupersededCheckouts` has ever pruned keeps a live entry forever.
    */
   afterCheckoutRemove?: (buildId: string) => Promise<void>
   /**
-   * Called before a superseded deployment's assets are deleted, whatever
+   * Called before a superseded build's assets are deleted, whatever
    * it was built as; `server/index.ts` passes the listener registry's
-   * `closeForDeployment`, so a loopback listener pinned to that deployment
-   * stops holding one of the fixed range's ports (codex round 32).
+   * `closeForBuild`, so a loopback listener pinned to that build
+   * stops holding one of the fixed range's ports.
    */
   beforeAssetsRemove?: (buildId: string) => Promise<void>
   onChange?: (buildId: string) => void
@@ -157,7 +156,7 @@ export interface BuildQueue {
    * was built. Answers false for the main branch, which always stays.
    */
   removeBranch(projectId: string, branch: string): Promise<boolean>
-  /** Aborts every in-flight build and marks its deployment failed. */
+  /** Aborts every in-flight build and marks its build failed. */
   shutdown(): Promise<void>
 }
 
@@ -245,7 +244,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     deps.onBuilds?.(projectId)
   }
 
-  /** The RESOLVED commit, not the requested one: a branch build creates its deployment before the clone knows what it is. */
+  /** The RESOLVED commit, not the requested one: a branch build creates its build before the clone knows what it is. */
   function resolvedCommit(result: BuildResult): { commitSha?: string; commitMessage?: string } {
     return {
       ...(result.commitSha ? { commitSha: result.commitSha } : {}),
@@ -255,10 +254,10 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
 
   /**
    * Removes whatever checkout a build left behind when it did not become the
-   * active deployment.
+   * active build.
    *
    * A server build's runner moves its checkout under `checkoutsRoot` BEFORE
-   * the deployment and project rows are written, so a failure at either write
+   * the build and project rows are written, so a failure at either write
    * leaves the directory on disk under a row marked failed. That directory is
    * a few hundred megabytes nothing will ever serve, and until `checkouts.ts`
    * learned to skip unfinished rows it could also be mistaken for the
@@ -308,7 +307,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     return setUp.finally(() => settingUp.delete(setUp))
   }
 
-  /** Resolves to the deployment id once it is running, or `null` when `stillWanted` says no. */
+  /** Resolves to the build id once it is running, or `null` when `stillWanted` says no. */
   async function setUpAndRun(
     projectId: string,
     branch: string,
@@ -318,13 +317,13 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     const key = branchKey(projectId, branch)
     const existing = inFlight.get(key)
     if (existing) throw new BuildInProgressError(existing.buildId)
-    // Checked BEFORE any storage write (K01): a rejected build must never
-    // create a deployment row — under a webhook fan-out to many projects,
+    // Checked BEFORE any storage write: a rejected build must never
+    // create a build row — under a webhook fan-out to many projects,
     // that would itself grow storage unboundedly for builds that never ran.
     if (!starting.has(key) && slotsTaken() >= maxBuilds) throw new BuildQueueFullError(maxBuilds)
 
-    // Fix wave 10, item 2: only this "does the project still exist, create
-    // a deployment row" start is serialized against a concurrent project
+    // Only this "does the project still exist, create
+    // a build row" start is serialized against a concurrent project
     // DELETE (`projects/locks.ts`) — the build kicked off below runs
     // OUTSIDE the lock, because it can take minutes and nothing else
     // (including a delete waiting behind it) should have to block for the
@@ -368,10 +367,10 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     let flushing: Promise<void> = Promise.resolve()
     /*
       Serialized like `flushing`, and for the same reason: two overlapping
-      `updateDeployment` calls are a read-modify-write race, and this one
+      `updateBuild` calls are a read-modify-write race, and this one
       would lose a phase rather than a log chunk. Awaited before the
       terminal update below so the final phase list is on disk before the
-      deployment flips to deployed/failed.
+      build flips to deployed/failed.
     */
     let stepWrites: Promise<void> = Promise.resolve()
     const flush = () => {
@@ -427,20 +426,20 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
             ...resolvedCommit(result),
             // Always written (even `null`/absent → `null`), same "always
             // record" rule the upload lane follows — see
-            // `Deployment.warnings`'s doc comment.
+            // `Build.warnings`'s doc comment.
             warnings: result.warnings ?? null,
             serve: result.serve,
             serverStart: result.serverStart,
             serverCwd: result.serverCwd ?? null,
           })
-          // The pointer and the durable "went live" stamp, as one change
-          // (codex rounds 48 and 49): boot's checkout reconcile keeps a
+          // The pointer and the durable "went live" stamp, as one change:
+          // boot's checkout reconcile keeps a
           // deployed checkout only for a stamped row or the current active
-          // deployment, and two writes could fail or be killed in between.
+          // build, and two writes could fail or be killed in between.
           await deps.storage.activateBuild(projectId, build.id)
           // Here, not after the cleanup below: that can wait on a running
           // prototype to stop, with open pages still showing the failure
-          // this deployment just fixed.
+          // this build just fixed.
           deps.onBuilds?.(projectId)
           await prune(projectId)
           deps.onChange?.(build.id)
@@ -455,7 +454,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       } catch (err) {
         // A throw here is a runner BUG (its contract is to return a failed
         // result, not reject), or one of the two activation writes above
-        // failing. Without this the deployment would sit at `building`
+        // failing. Without this the build would sit at `building`
         // forever and the project would be permanently unbuildable, since
         // `inFlight` is only cleared in the finally.
         builtCommit = null
@@ -464,8 +463,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
         // The discard runs whatever the failure write does: a storage
         // outage that failed the activation fails this write too, and
         // skipping the discard then left the kept checkout on disk to
-        // displace a real rollback checkout at the next prune (codex
-        // round 25).
+        // displace a real rollback checkout at the next prune.
         try {
           await recordFailure(projectId, build.id, {
             reason: UNEXPECTED_FAILURE_REASON,
@@ -550,7 +548,7 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     },
 
     async shutdown() {
-      // Without this a deployment interrupted by a restart stays `building`
+      // Without this a build interrupted by a restart stays `building`
       // forever — visible in the UI as a spinner that never resolves, and
       // blocking nothing (the in-memory lock died with the process) so the
       // state is purely misleading.

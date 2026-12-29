@@ -4,7 +4,7 @@ import { newestBuildState, projectAtBranch } from "./pushed"
 import type { resolveOrigins } from "../serve"
 import type { FirstBuildState, Shown } from "./shown-key"
 
-/** Working versions need an address of their own, because they answer from `/`. */
+/** Drafts need an address of their own, because they answer from `/`. */
 export const draftsCanRun = ({ mode }: Pick<ReturnType<typeof resolveOrigins>, "mode">): boolean =>
   mode === "subdomain" || mode === "loopback"
 

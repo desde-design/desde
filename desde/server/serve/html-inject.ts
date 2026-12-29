@@ -94,7 +94,7 @@ export function injectBridge(
  * resolves only *relative* URLs against the base; a URL beginning with `/`
  * always resolves against the origin root. A stock Vite build emits
  * root-relative asset URLs, so without this rewrite every asset 404s under
- * path-based serving (Phase 1 smoke finding F-1).
+ * path-based serving.
  *
  * Script, style, and comment bodies are masked and never rewritten (design
  * decision — rewriting content inside JS/CSS is unsafe). Script and style

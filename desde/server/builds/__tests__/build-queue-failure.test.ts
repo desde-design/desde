@@ -109,7 +109,7 @@ describe("open pages of a project", () => {
 })
 
 describe("a failed build", () => {
-  it("records who started the deployment and why it failed, and queues one email", async () => {
+  it("records who started the build and why it failed, and queues one email", async () => {
     const { storage, start, settled } = await setup({ run: async () => failure() })
     const id = await start()
     expect(await settled(id)).toMatchObject({

@@ -30,7 +30,7 @@ describe("decideBrowserOpen", () => {
 
   it("still opens a tab when GitHub is configured, falling back to the dashboard", () => {
     // Mo, 2026-09-01: the expectation is that `npm run dev` opens a tab, not
-    // that it opens one only on deployments that print a token.
+    // that it opens one only on servers that print a token.
     expect(decideBrowserOpen(freshRun({ signInUrl: null }))).toEqual({
       open: true,
       url: DASHBOARD,

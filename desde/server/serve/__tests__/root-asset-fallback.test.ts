@@ -97,7 +97,7 @@ describe("createRootAssetFallback", () => {
     expect(res.headers.location).toBe("/p/second/assets/shared.js")
   })
 
-  it("falls back to scanning active deployments when there is no referer", async () => {
+  it("falls back to scanning active builds when there is no referer", async () => {
     await seedProject("acme", "assets/index-HASH1234.js", "js-bytes")
     const res = await request(app).get("/assets/index-HASH1234.js")
     expect(res.status).toBe(302)
@@ -117,7 +117,7 @@ describe("createRootAssetFallback", () => {
     expect(res.headers.location).toBe("/p/acme/vite.svg")
   })
 
-  it("passes through when no deployment has the file", async () => {
+  it("passes through when no build has the file", async () => {
     await seedProject("acme", "assets/real.js", "x")
     const res = await request(app).get("/assets/missing.js")
     expect(res.status).toBe(404) // Express default — middleware called next()
@@ -425,13 +425,13 @@ describe("createRootAssetFallback", () => {
       expect(res.headers.location).toBeUndefined()
     })
 
-    it("Referer capability lane: a capability minted for another deployment does not authorize this one", async () => {
+    it("Referer capability lane: a capability minted for another build does not authorize this one", async () => {
       const lockedInner = express()
       lockedInner.use(createRootAssetFallback({ storage, assets, config: authedConfig }))
       stable.use(lockedInner)
       const lockedApp = stable.app
       await seedLockedProject(storage, assets, "assets/pic.png", "secret-bytes")
-      // A well-formed token, but bound to a DIFFERENT deployment id — the id
+      // A well-formed token, but bound to a DIFFERENT build id — the id
       // is a MAC input, so it cannot verify against the project's current one.
       const wrongToken = mintPrototypeCapability({
         secret: authedConfig.sessionSecret,

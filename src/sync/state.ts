@@ -253,7 +253,7 @@ export interface PrototypeAddress {
 
 /** What the server last heard about this checkout, and what it answered. */
 export interface Here {
-  /** The working version this checkout is on. */
+  /** The draft this checkout is on. */
   version: string
   others: AlsoWorking[]
   /** The versions in `others` that Claude Code has already named. */

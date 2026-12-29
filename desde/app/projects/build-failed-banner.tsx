@@ -12,8 +12,8 @@ function versionAge(iso: string): string {
 }
 
 /**
- * Says that the latest deployment failed and that an older version is what is
- * on screen (MOD-122). Everyone who can open the project sees it. Why it
+ * Says that the latest build failed and that an older version is what is
+ * on screen. Everyone who can open the project sees it. Why it
  * failed is for the people who can fix it, so the link only offers that to
  * them.
  */
@@ -27,7 +27,7 @@ export function BuildFailedBanner({
   failure: BuildFailure
   /** Whether the details it opens say why, and have the log. */
   canSeeReason: boolean
-  /** Opens the failed deployment's details. */
+  /** Opens the failed build's details. */
   onOpen: () => void
   onDismiss: () => void
   className?: string

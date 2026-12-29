@@ -74,7 +74,7 @@ export async function OpenLink({
 }: {
   slug: string
   branch?: string
-  /** `?deployment={id}`: the link in the email about a failed build. */
+  /** `?build={id}`: the link in the email about a failed build. */
   build: string | string[] | undefined
 }) {
   const link = await loadLink(slug, branch)
@@ -156,8 +156,8 @@ export async function OpenLink({
       // stream moves to a new one, and a refresh keeps every mounted client
       // state (the project detail, the open builds panel, the live access)
       // unless the element's key changes. With the key, a new build remounts
-      // the shell and all of it starts from the new server render (codex round
-      // 25). The screen inside the prototype outlives it: see `last-screen.tsx`.
+      // the shell and all of it starts from the new server render. The screen
+      // inside the prototype outlives it: see `last-screen.tsx`.
       key={buildId}
       initialBuildId={initialBuildId}
       project={{ ...base, ...embedded(origin), ...(isMain ? {} : { servedAs: shown.slug }), capability }}

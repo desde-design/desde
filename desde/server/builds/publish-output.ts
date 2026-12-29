@@ -1,17 +1,12 @@
 /**
- * The shared "a directory of built files becomes the live deployment" path.
+ * The shared "a directory of built files becomes the live build" path.
  *
- * Extracted from `builds/routes.ts`, whose own docstring said the
- * bundle-upload route was the escape hatch and that "Phase 3's build runner
- * will reuse this same extract-and-activate path." Two copies of this would
- * drift.
+ * Shared by the bundle-upload route and the build runner, which both do this.
+ * Two copies of it would drift.
  *
- * The root-absolute-asset-reference scan is the same idea, one module over:
- * it used to live ONLY in the upload lane (an ad hoc regex keyed off the
- * bundle's own top-level directory names), so the build lane quietly had no
- * scan at all — the risk this file's own extraction was meant to prevent,
- * for one specific check. `build/root-absolute-scan.ts` closes that: both
- * lanes now call `scanOutputTreeForRootAbsoluteAssets` against the final
+ * The root-absolute-asset-reference scan is the same idea, one module over.
+ * A scan kept in the upload lane only would leave the build lane quietly with
+ * none, so it lives in `builds/root-absolute-scan.ts` and both lanes call `scanOutputTreeForRootAbsoluteAssets` against the final
  * output tree, after this module's `publishOutputDir` has written it.
  *
  * The upload lane owns un-tarring (that is upload-specific); this owns
@@ -44,8 +39,8 @@ export const CHANGE_OUTPUT_FOLDER =
  * Resolves `outputDir` against the checkout root and proves the result is
  * still inside it, following symlinks.
  *
- * Phase 3c-1 validates the REQUEST-supplied half of `outputDir` (charset
- * allowlisted, no `..` segment, no absolute path, no bare `.`). It cannot
+ * Connect-time validation covers the REQUEST-supplied half of `outputDir`
+ * (charset allowlisted, no `..` segment, no absolute path, no bare `.`). It cannot
  * validate repo CONTENT, and repo content is attacker-controlled: a repo that
  * commits `dist` as a symlink to `/` reaches outside the checkout with a
  * completely legitimate `outputDir: "dist"`. Only a post-resolution
@@ -116,11 +111,11 @@ export interface PublishResult {
 
 /**
  * Writes an already-validated output directory into the `AssetStore` under a
- * deployment id.
+ * build id.
  *
  * `maxTotalBytes` is a real bound, not a formality: without it a repo whose
  * build emits a multi-gigabyte artifact fills the viewer's disk. Exceeding it
- * throws rather than truncating — a half-published deployment that serves an
+ * throws rather than truncating — a half-published build that serves an
  * `index.html` with missing chunks looks like a working deploy and is worse
  * than a failed one.
  */
@@ -134,7 +129,7 @@ export async function publishOutputDir(
   let totalBytes = 0
   for (const relPath of files) {
     const full = join(outputRoot, relPath)
-    // `stat` BEFORE `readFile` (K01): `readFile` buffers the whole file into
+    // `stat` BEFORE `readFile`: `readFile` buffers the whole file into
     // memory before this loop gets a chance to reject it, so a single
     // artifact bigger than `maxTotalBytes` (a stray video, an unminified
     // source map) would still spike RSS by that file's full size before the
@@ -156,28 +151,28 @@ export async function publishOutputDir(
 /**
  * How many builds of the main branch keep their files, counting the one the
  * project opens. Before this nothing reclaimed them, and every build left a
- * full copy on disk for good (S5).
+ * full copy on disk for good.
  */
 export const BUILD_RETENTION_COUNT = 5
 
 /**
  * Deletes the files of builds nobody can open any more. See
- * `supersededDeployments` for which those are. Runs after a deployment goes
+ * `supersededBuilds` for which those are. Runs after a build goes
  * live and after a branch is deleted.
  *
  * Best effort: both callers run it when the real change is already stored, so
- * a failure here is logged and must not turn that change into an error (codex
- * round 11). One failure does not stop the rest, and the next run tries it
- * again. The deployment's row stays, with its log.
+ * a failure here is logged and must not turn that change into an error.
+ * One failure does not stop the rest, and the next run tries it
+ * again. The build's row stays, with its log.
  */
 export async function pruneSupersededBuildAssets(
   storage: RetentionStorage,
   assets: Pick<AssetStore, "deleteBuild">,
   projectId: string,
   /**
-   * Awaited before each deletion. `server/index.ts` closes the deployment's
+   * Awaited before each deletion. `server/index.ts` closes the build's
    * loopback listener here, which would otherwise hold one of a container's
-   * fixed ports until the idle reap (codex round 32).
+   * fixed ports until the idle reap.
    */
   beforeRemove?: (buildId: string) => Promise<void>,
 ): Promise<void> {

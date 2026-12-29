@@ -6,10 +6,10 @@ import { canManageProjects } from "../instance-role"
 import { parseInstallationsResponse } from "../project-repo-utils"
 
 /**
- * The two facts the Deployments tab needs: may this person build, and can this
- * deployment build at all.
+ * The two facts the Builds tab needs: may this person build, and can this
+ * build build at all.
  *
- * It exists because the build controls now live on the Deployments tab rather
+ * It exists because the build controls now live on the Builds tab rather
  * than in the repo settings dialog, and deriving who may build in a second
  * place is the kind of thing that drifts apart. That objection is answered by
  * WHERE the rule lives, not by refusing the second surface: the rule is
@@ -22,13 +22,13 @@ import { parseInstallationsResponse } from "../project-repo-utils"
  * `hasProjectManageAuthority`). A Viewer, or a signed-out visitor, cannot.
  *
  * The installations fetch degrades to the CLOSED answer: a failed load leaves
- * `buildsEnabled` false, so Build stays out rather than appearing for a
- * deployment the server has no App configured on.
+ * `buildsEnabled` false, so Build stays out rather than appearing on a server
+ * with no App configured.
  */
 export interface BuildAccess {
   /** The caller's instance role permits managing this project. Gates Upload, and Build with it. */
   canManage: boolean
-  /** A GitHub App is configured on this deployment. Gates Build. */
+  /** A GitHub App is configured on this server. Gates Build. */
   buildsEnabled: boolean
   /** Still resolving. Callers render nothing rather than flashing a wrong state. */
   loading: boolean

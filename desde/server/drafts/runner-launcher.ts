@@ -21,7 +21,7 @@ export interface RunnerSpec {
   installCommand: string
 }
 
-/** Starts, stops and reaches the process that runs a working version. */
+/** Starts, stops and reaches the process that runs a draft. */
 export interface RunnerLauncher {
   /** Starts it when it isn't running. Resolves once it can show pages. */
   open(spec: RunnerSpec): Promise<RunnerAddress>

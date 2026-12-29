@@ -14,8 +14,8 @@ export interface CommentChangeBus {
 
 /**
  * In-process fan-out for comment SSE streams. Single-node by design —
- * C-lite runs one process; a multi-instance / Firestore-backed bus is a
- * Phase 4 concern and deliberately not modeled here.
+ * C-lite runs one process; a multi-instance / Firestore-backed bus is
+ * deliberately not modeled here.
  */
 export function createCommentChangeBus(): CommentChangeBus {
   const emitter = new EventEmitter()

@@ -107,7 +107,7 @@ describe("AccountMenu — signed-out 'Sign in' target", () => {
     // absence is a permanent fact here, not a timing accident.
     //
     // The corner is NOT empty though (Mo, 2026-08-28). Settings has no other
-    // entry point in the viewer, and this deployment shape is exactly the one
+    // entry point in the viewer, and this server shape is exactly the one
     // whose way out of "no sign-in configured" is the Settings page. Asserting
     // the link is present is what keeps a future "hide it when signed out"
     // from silently stranding the operator again.

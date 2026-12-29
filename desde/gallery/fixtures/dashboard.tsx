@@ -31,7 +31,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
 const PROJECTS = ok({ projects: SAMPLE_PROJECTS, publicLinksEnabled: true })
 
 /**
- * What a project manager is sent when a latest deployment failed: one over a
+ * What a project manager is sent when a latest build failed: one over a
  * version that is still live, one with nothing live. Both lines are longer
  * than the dates they replace, so this is the state that shows whether the
  * card has room for them.
@@ -48,7 +48,7 @@ const PROJECTS_WITH_FAILURES = ok({
 })
 
 /**
- * A signed-in VIEWER (X4) — read authority only. `canManageProjects`
+ * A signed-in VIEWER — read authority only. `canManageProjects`
  * (`app/instance-role.ts`) is `false` for this role, so `ProjectsList`
  * hides both "Add project" buttons and the create dialog's trigger; the
  * server independently refuses `POST /projects` regardless of what the

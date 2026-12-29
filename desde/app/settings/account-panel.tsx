@@ -37,8 +37,8 @@ import { useCurrentUser } from "../use-current-user"
  * Admin can see. That is the default path for a new instance, not an edge.
  *
  * This is the THIRD component to carry the defect. `TokensPanel` and
- * `ProjectRepoPanel` were both fixed for it in viewer-membership Fix wave 4
- * (codex round-4) and have regression tests; this one was missed, even though
+ * `ProjectRepoPanel` have regression tests for it; this one was missed at
+ * first, even though
  * the gallery already had the fixture that exposes it
  * (`ME_SIGNED_IN_EMAIL_ONLY`) pointed at the Tokens section. The order below
  * matches theirs, and `__tests__/account-panel-signin-availability.test.ts`
@@ -61,12 +61,12 @@ import { useCurrentUser } from "../use-current-user"
  * so it does not get "fixed" into one later. Creating the GitHub App is gated
  * server-side by `requireOperator` (`settings/github-setup-routes.ts`), which
  * refuses an anonymous caller with a 401 — provisioning a private key and a
- * client secret the whole deployment builds through is deliberately not
+ * client secret the whole server builds through is deliberately not
  * something a stranger may do. A "Set up GitHub sign-in" button here would
  * navigate an anonymous visitor to a refusal, which is a worse dead end than
  * the one it replaced, because it looks like a way forward.
  *
- * What genuinely unblocks them is a session, and on this deployment shape
+ * What genuinely unblocks them is a session, and on this server shape
  * there is exactly one way to get one: the link the process printed when it
  * started. So this says that, in the same words `/signin` uses.
  *

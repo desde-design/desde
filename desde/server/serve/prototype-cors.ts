@@ -18,7 +18,7 @@ import type { Response } from "express"
  * nothing else on the page errors visibly.
  *
  * That whole condition is the opaque origin. In an isolated mode — a
- * `{slug}.{serveDomain}` host, or a per-deployment loopback listener — the
+ * `{slug}.{serveDomain}` host, or a per-build loopback listener — the
  * document has its REAL origin, and that origin is the one its assets are
  * served from, so every subresource fetch is same-origin and CORS never runs.
  * `serve-router.ts` therefore calls this only when `!servesAtRoot`.

@@ -1255,7 +1255,7 @@ describe("resolveReadContextLenient (fix wave I3)", () => {
   // a signed-in member viewing a `members` project whose prototype stubs an
   // `Authorization` header loses their cookie identity and 404s on the
   // asset — re-breaking the exact case leniency exists to fix, on the
-  // deployment shape most likely to be real. The bad-bearer result must
+  // server shape most likely to be real. The bad-bearer result must
   // equal what the same request produces with the header omitted.
   it("keeps the session cookie when the bearer is unrecognized (degrades to no-bearer, not to nobody)", async () => {
     const config: ViewerConfig = {

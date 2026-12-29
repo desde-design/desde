@@ -39,8 +39,8 @@ export interface ProjectsListProps {
    * supplied by the Server Component in `page.tsx`. When a serve domain is
    * configured, "Open" below points at the prototype's OWN origin instead
    * of `/p/{slug}/` — that link is a TOP-LEVEL navigation, so an iframe
-   * sandbox cannot contain it and the origin is the only real boundary
-   * (security audit findings B2 + S8). See `prototype-origin.ts`.
+   * sandbox cannot contain it and the origin is the only real boundary.
+   * See `prototype-origin.ts`.
    */
   serveDomain: string | null
   publicUrl: string
@@ -119,7 +119,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
 
   /**
    * Closing drops `?connect=`, so a reload does not reopen a wizard the
-   * reader just dismissed (codex, 2026-08-29). The parameter's only job is to
+   * reader just dismissed. The parameter's only job is to
    * REOPEN, so it has to die with the dialog.
    */
   /**
@@ -279,7 +279,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
               data-testid="projects-search"
             />
           </div>
-          {/* X4: create authority, not read authority — a Viewer can search
+          {/* Create authority, not read authority — a Viewer can search
               the list above, but the server refuses their POST /projects, so
               the button that starts that flow has no reason to be here. */}
           {canManage ? (
@@ -338,7 +338,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
            this screen. There is a button now, so this says what the button
            does.
 
-           X4: a Viewer sees neither the button nor the instruction that
+           A Viewer sees neither the button nor the instruction that
            names it — "create a project" describes an action they don't
            have, on a screen with no admin/editor to hand it to. */
         <EmptyState
@@ -449,7 +449,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
                   onSetUpGithub={() => setAddingGithubAccess(true)}
                   onUploaded={() => {
                     closeConnecting()
-                    /* The new deployment should show on the card straight away. */
+                    /* The new build should show on the card straight away. */
                     setReloadToken((n) => n + 1)
                   }}
                   onConnected={(slug) => {
@@ -666,7 +666,7 @@ function ProjectCard({
         /* Nothing built, and the caller can fix that: the card itself
            resumes the Add wizard at its source step (Mo, 2026-08-30) — the
            project exists from step 1, so this is the flow they left, not
-           a new one. Review stays deployment-only (`resolveReviewProject`),
+           a new one. Review stays build-only (`resolveReviewProject`),
            which is why this can't be a `/projects/…` link. */
         <Button
           variant="outline"

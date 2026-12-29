@@ -194,7 +194,7 @@ describe("runOutboxDrainTick", () => {
 })
 
 /** MOD-122 S0: the second kind of email in the same queue. */
-describe("runOutboxDrainTick: failed deployments", () => {
+describe("runOutboxDrainTick: failed builds", () => {
   async function seedFailure() {
     const storage = new InMemoryStorage()
     const email = createRecordingEmailProvider()
@@ -232,7 +232,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     return { storage, email, config, editor, project, build, notification }
   }
 
-  it("sends one email, to the person who started the deployment, with the short reason and none of the build log", async () => {
+  it("sends one email, to the person who started the build, with the short reason and none of the build log", async () => {
     const { storage, email, config, build, notification } = await seedFailure()
     await runOutboxDrainTick({ storage, email, config })
     await runOutboxDrainTick({ storage, email, config })
@@ -269,7 +269,7 @@ describe("runOutboxDrainTick: failed deployments", () => {
     expect(html).toContain(expected)
   })
 
-  it("marks the row error when the deployment is gone", async () => {
+  it("marks the row error when the build is gone", async () => {
     const { storage, email, config, notification } = await seedFailure()
     vi.spyOn(storage, "getBuild").mockResolvedValue(null)
     await runOutboxDrainTick({ storage, email, config })

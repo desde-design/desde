@@ -32,7 +32,7 @@ export interface PrototypeUnavailableProps {
   projectId: string
   /** The branch whose page is open. Absent for the main one. */
   branch?: string
-  /** The active deployment's id, so a crash panel can fetch its server log. Null before it loads. */
+  /** The active build's id, so a crash panel can fetch its server log. Null before it loads. */
   buildId: string | null
   /** Whether this caller may manage the project — gates the server log and Rebuild. */
   canManage: boolean
@@ -84,7 +84,7 @@ export function PrototypeUnavailable({
         />
       )
     case "listener-failed":
-      // Codex round 6, Fix 2. The generic 503: `ensure()` failed for some
+      // The generic 503: `ensure()` failed for some
       // reason other than exhausted ports (an `EADDRNOTAVAIL` on an
       // IPv4-only host trying `::1`, say). `tone="error"` — the broken
       // vacuum — because this is an actual fault, not "nothing is here" or
@@ -177,23 +177,23 @@ function CrashedControls({
     buildsEnabled: access.buildsEnabled,
   })
 
-  // Rebuild lands a NEW deployment; this page's `embed` decision was resolved
+  // Rebuild lands a NEW build; this page's `embed` decision was resolved
   // server-side, in `page.tsx`, from the OLD one. Once the rebuild actually
   // finishes (not merely starts — `deployed`, not `building`), re-resolving
   // the server component is what lets `decidePrototypeEmbed` see the new
-  // deployment's process status and swap this panel for the iframe (or a
+  // build's process status and swap this panel for the iframe (or a
   // fresh failure) without the reader reloading the page themselves.
   //
-  // NOT just "the deployment is deployed" — see `shouldRefreshAfterRebuild`'s
+  // NOT just "the build is deployed" — see `shouldRefreshAfterRebuild`'s
   // own doc comment. This panel mounts on an already-crashed prototype, and
-  // its latest deployment (what `useBuildControls` reads on mount) is
+  // its latest build (what `useBuildControls` reads on mount) is
   // usually ALREADY `"deployed"`: the build succeeded, the process died
   // later. Refreshing on that alone would fire the moment this panel mounts,
   // before anyone has clicked anything, and never again for a REAL rebuild.
   // So refreshing requires a transition this panel itself caused:
   // `rebuildRequestedRef` is set in the Rebuild button's own click handler,
   // before `startBuild()`, and `sawBuildingRef` is set once this panel has
-  // actually observed `status === "building"` — proof the deployment
+  // actually observed `status === "building"` — proof the build
   // reaching `"deployed"` is the NEW attempt, not the stale one it mounted
   // with.
   const rebuildRequestedRef = useRef(false)

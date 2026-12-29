@@ -75,7 +75,7 @@ describe("buildFailedEmail", () => {
     expect(text(buildFailedEmail(input({ hasLiveVersion: false })).html)).toContain("Nothing is built yet.")
   })
 
-  it("links to that deployment's details", () => {
+  it("links to that build's details", () => {
     const { html } = buildFailedEmail(input({ projectSlug: "a b", buildId: "d&1" }))
     expect(html).toContain('href="https://viewer.example.com/projects/a%20b?build=d%261"')
     expect(text(html)).toContain("See the log")
@@ -102,7 +102,7 @@ describe("buildFailedEmail", () => {
   })
 })
 
-describe("who gets the failed deployment email", () => {
+describe("who gets the failed build email", () => {
   async function seed(access: ProjectAccess = "all-members") {
     const storage = new InMemoryStorage()
     const user = (email: string, role: InstanceRole, providerUserId = email) =>
@@ -120,26 +120,26 @@ describe("who gets the failed deployment email", () => {
     return { storage, user, admin, admin2, operator, project, recipientFor }
   }
 
-  it("the person who started the deployment, when they are an Admin or Editor who can open the project", async () => {
+  it("the person who started the build, when they are an Admin or Editor who can open the project", async () => {
     const { user, admin, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
     expect(await recipientFor(editor.id)).toBe("ed@x.com")
     expect(await recipientFor(admin.id)).toBe("admin@x.com")
   })
 
-  it("nobody, when a Viewer started the deployment, because a Viewer cannot fix it", async () => {
+  it("nobody, when a Viewer started the build, because a Viewer cannot fix it", async () => {
     const { user, recipientFor } = await seed()
     expect(await recipientFor((await user("v@x.com", "viewer")).id)).toBeNull()
   })
 
-  it("nobody, when the person who started the deployment has been removed", async () => {
+  it("nobody, when the person who started the build has been removed", async () => {
     const { storage, user, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.setUserStatus(editor.id, "removed")
     expect(await recipientFor(editor.id)).toBeNull()
   })
 
-  it("nobody, when the person who started the deployment cannot open the project, until they are invited to it", async () => {
+  it("nobody, when the person who started the build cannot open the project, until they are invited to it", async () => {
     const { storage, user, project, recipientFor } = await seed("invited")
     const editor = await user("ed@x.com", "editor")
     expect(await recipientFor(editor.id)).toBeNull()
@@ -147,18 +147,18 @@ describe("who gets the failed deployment email", () => {
     expect(await recipientFor(editor.id)).toBe("ed@x.com")
   })
 
-  it("nobody, when no account is recorded as starting the deployment, or that account no longer exists", async () => {
+  it("nobody, when no account is recorded as starting the build, or that account no longer exists", async () => {
     const { recipientFor } = await seed()
     expect(await recipientFor(null)).toBeNull()
     expect(await recipientFor("no-such-user")).toBeNull()
   })
 
-  it("nobody, when the built-in local account started the deployment, because its address cannot receive mail", async () => {
+  it("nobody, when the built-in local account started the build, because its address cannot receive mail", async () => {
     const { operator, recipientFor } = await seed()
     expect(await recipientFor(operator.id)).toBeNull()
   })
 
-  it("goes by the role the person has when the email is sent, not when the deployment started", async () => {
+  it("goes by the role the person has when the email is sent, not when the build started", async () => {
     const { storage, user, recipientFor } = await seed()
     const editor = await user("ed@x.com", "editor")
     await storage.updateUserRole(editor.id, "viewer")

@@ -14,17 +14,17 @@ import type { BuildWarning } from "../build-log-utils"
  * not an owner or admin. That is why both are optional, and why "absent"
  * must never be rendered as "this project has no repository": it routinely
  * means "not shown to you". `repoConfig` also carries the GitHub App
- * installation id and the raw install/build command line (security audit
- * S2), so only `owner`, `name` and `branch` are named here — a field this
+ * installation id and the raw install/build command line, so only `owner`,
+ * `name` and `branch` are named here — a field this
  * type does not mention is a field no panel can accidentally render.
  */
 export interface ProjectDetail {
-  /** Which deployment is actually being served — the "Live" marker keys on it. */
+  /** Which build is actually being served — the "Live" marker keys on it. */
   activeBuildId?: string | null
   activeBuild?: {
     status: "building" | "deployed" | "failed"
     createdAt: string
-    /** Deploy-time warnings — see the server's `ActiveDeploymentView.warnings`
+    /** Deploy-time warnings — see the server's `ActiveBuildView.warnings`
      * for why these, unlike `commitSha`/`buildLog`, go to every reader. The
      * shell renders the root-absolute one above the rail tabs. */
     warnings?: BuildWarning[] | null
@@ -45,9 +45,9 @@ export interface ProjectDetail {
    */
   canComment?: boolean
   /**
-   * Whether GitHub could deliver a push webhook to this deployment at all.
+   * Whether GitHub could deliver a push webhook to this server at all.
    * Computed by the server for the same reason `canComment` is: it depends on
-   * the deployment's public URL, which the browser never sees.
+   * the server's public URL, which the browser never sees.
    *
    * Absent (an older server, or the fetch still in flight) is treated as
    * `true`, which is what the product has always assumed.
@@ -95,8 +95,8 @@ export function useProjectDetail(projectId: string): UseProjectDetailResult {
  *
  * Links point at the BRANCH, not at the built commit. The built commit would
  * be more precise — it is what the reviewer is actually looking at — but the
- * deployment's `commitSha` is deliberately not on the wire (see
- * `ProjectView.activeDeployment`), and widening the public projection just
+ * build's `commitSha` is deliberately not on the wire (see
+ * `ProjectView.activeBuild`), and widening the public projection just
  * to build a link is the wrong trade. A branch link always resolves.
  */
 export function repoSourceBase(

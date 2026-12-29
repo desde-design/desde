@@ -19,13 +19,12 @@ export interface ProjectSummary {
 /**
  * Base URL for the internal `GET /api/v1/projects` fetch below: loopback,
  * on the SAME port `server/index.ts` already binds the shared Express+Next
- * process to (one `app.listen(config.port, ...)` serves both). Fix round 1
- * (Phase 3b-1 Task 3 review): this used to be built from the inbound
- * `Host`/`X-Forwarded-Proto` headers, which are attacker-controlled — that
- * was already a latent SSRF-shaped bug (an unauthenticated request could be
- * pointed at an attacker-named host), but forwarding the session cookie
- * (below) upgraded it to credential exfiltration: a poisoned `Host` header
- * would have sent the reviewer's `viewer_session` cookie to wherever the
+ * process to (one `app.listen(config.port, ...)` serves both). It must not be
+ * built from the inbound `Host`/`X-Forwarded-Proto` headers, which are
+ * attacker-controlled: an unauthenticated request could be pointed at an
+ * attacker-named host (SSRF), and because the session cookie is forwarded
+ * (below), a poisoned `Host` header would send the reviewer's
+ * `viewer_session` cookie to wherever the
  * attacker named. The target here is always this same process, so it is
  * derived from config instead. Pulled out as a pure function purely for
  * testability (`loadConfig` itself just reads `process.env`, so this needs no

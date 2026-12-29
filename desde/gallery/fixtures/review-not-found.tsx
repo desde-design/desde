@@ -14,7 +14,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * either way about whether the project exists (telling a missing slug apart
  * from a members-only project would leak that the project exists). All that
  * changes is whether signing in is offered at all — and offering it on a
- * deployment with no GitHub App would be a dead link.
+ * server with no GitHub App would be a dead link.
  */
 
 /** Enough of a githubAuth block to make `config.githubAuth` non-null; no value is read. */

@@ -1,6 +1,6 @@
 /**
  * `POST /projects/:id/builds` — trigger a build of the connected
- * repository. Push-webhook triggering is Phase 3c-3; this is the manual lane.
+ * repository. This is the manual lane; push-webhook triggering is separate.
  */
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
@@ -11,8 +11,8 @@ import { projectAtBranch } from "../branches"
 export function createBuildHandlers(deps: AppDeps) {
   const start: Handler<"id"> = async (req, res) => {
     // Manage authority AND write scope. Starting a build mutates state (it
-    // creates a deployment and can replace what is served at /p/{slug}/), so
-    // it takes the mutating gate — Phase 3b-2's rule that scope is checked
+    // creates a build and can replace what is served at /p/{slug}/), so
+    // it takes the mutating gate — the rule is that scope is checked
     // wherever a credential authorizes a mutation, not only where the gate
     // happened to change. `requireProjectManage` also gives the 404 (never
     // 403) for a project the caller cannot read.
@@ -23,7 +23,7 @@ export function createBuildHandlers(deps: AppDeps) {
     // field on the runtime (`github-runtime.ts`), so neither the narrowing nor
     // the value survives an await. Starting a build on a queue that has since
     // been replaced is the concrete failure: the old queue's shutdown would
-    // mark the deployment failed under a caller that was just told 202.
+    // mark the build failed under a caller that was just told 202.
     const buildQueue = deps.github.buildQueue
     if (!buildQueue) {
       res.status(503).json({ error: "Builds are not set up on this server" })
@@ -37,7 +37,7 @@ export function createBuildHandlers(deps: AppDeps) {
     const body = (req.body ?? {}) as Record<string, unknown>
     const raw = body.commitSha
     // Reject rather than coerce: a malformed sha reaching the runner becomes
-    // a `git fetch` argument. 3c-1 established the same posture for `branch`.
+    // a `git fetch` argument. `branch` is treated the same way.
     if (raw !== undefined && (typeof raw !== "string" || !/^[0-9a-f]{7,40}$/i.test(raw))) {
       res.status(400).json({ error: "commitSha must be a hex commit sha" })
       return
@@ -72,10 +72,10 @@ export function createBuildHandlers(deps: AppDeps) {
         return
       }
       if (error instanceof BuildQueueFullError) {
-        // K01: distinct from "builds not enabled" (503 above) and from a
+        // Distinct from "builds not enabled" (503 above) and from a
         // same-project conflict (409 above) — this is transient global
         // capacity, so 503 with a message that says to retry rather than a
-        // deploymentId that doesn't exist yet.
+        // buildId that doesn't exist yet.
         res.status(503).json({ error: error.message })
         return
       }
@@ -91,7 +91,7 @@ export function createBuildHandlers(deps: AppDeps) {
   }
 
   /**
-   * SSE stream of a deployment's build log.
+   * SSE stream of a build's build log.
    *
    * Follows `comments/routes.ts`'s stream handler exactly, including the
    * `closed` flag registered BEFORE the first await — a client can
@@ -123,7 +123,7 @@ export function createBuildHandlers(deps: AppDeps) {
     const buildId = req.params.buildId
     const build = await buildOf(req.params.id, buildId)
     if (closed) return
-    // S7: manage AUTHORITY, not merely project-read. A build log can carry
+    // Manage AUTHORITY, not merely project-read. A build log can carry
     // the operator's install/build command line and the full stdout/stderr of
     // a private repo's toolchain — a much higher-trust artifact than "this
     // project is readable", which on a public-link project is true for an
@@ -132,7 +132,7 @@ export function createBuildHandlers(deps: AppDeps) {
     //
     // `requireProjectManageRead`, NOT `requireProjectManage`, and the
     // difference is load-bearing rather than stylistic. This route is a GET;
-    // the identical bytes are also served as `Deployment.buildLog` by `GET
+    // the identical bytes are also served as `Build.buildLog` by `GET
     // /projects/:id/builds`, which is scope-blind like every read path.
     // Gating this one on `write` scope therefore refused a read-scoped PAT
     // here while the list handed that same caller the same log — a gate that
@@ -147,7 +147,7 @@ export function createBuildHandlers(deps: AppDeps) {
     if (!build) {
       // The SAME body `requireProjectManageRead` sends for an unreadable
       // project (`readableProjectWithPolicy` in `auth/authorize.ts`), not a
-      // distinct "Deployment not found" — a caller who cannot read the
+      // distinct "Build not found" — a caller who cannot read the
       // project this id belongs to must not be able to tell "wrong id" from
       // "right id, no access" apart from the response body. See the paired
       // `denied`/`missing` test below.
@@ -210,7 +210,7 @@ export function createBuildHandlers(deps: AppDeps) {
     if (!build) {
       // Same body as the log-stream route above, and for the same reason:
       // it must match whatever `requireProjectManageRead` sends for an
-      // unreadable project, so an unknown deployment id and a real one on a
+      // unreadable project, so an unknown build id and a real one on a
       // project the caller cannot manage are indistinguishable.
       res.status(404).json({ error: "Project not found" })
       return

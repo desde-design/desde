@@ -16,7 +16,7 @@ import {
 
 export interface SyncTarget {
   draftId: string
-  /** The server's git address for this working version. */
+  /** The server's git address for this draft. */
   gitUrl: string
   /** The one ref this person may write there. */
   ref: string

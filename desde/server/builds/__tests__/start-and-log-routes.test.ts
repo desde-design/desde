@@ -160,7 +160,7 @@ describe("POST /projects/:id/builds", () => {
     expect(res.body.error).toMatch(/no more than \d+ builds/i)
   })
 
-  it("409s with the in-flight deploymentId on a same-project conflict (unchanged by K01)", async () => {
+  it("409s with the in-flight buildId on a same-project conflict (unchanged by K01)", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p2", name: "P" })
     await storage.setProjectRepoConfig(project.id, {
@@ -294,13 +294,13 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
   })
 
   // The repo-wide rule: a private project's 404 must be byte-identical to a
-  // nonexistent one. `denied` (a real deployment on a project this anonymous
-  // caller cannot read) and `missing` (a deployment id that does not exist at
+  // nonexistent one. `denied` (a real build on a project this anonymous
+  // caller cannot read) and `missing` (a build id that does not exist at
   // all) must be indistinguishable — status, body, AND content-type. This is
   // the template `server-log`'s own paired test was copied from. ONE app
   // instance for both requests, per `createSwappableApp`'s "last `use()`
   // wins" rule.
-  it("answers a byte-identical 404 for an unreadable project and an unknown deployment id", async () => {
+  it("answers a byte-identical 404 for an unreadable project and an unknown build id", async () => {
     const { project } = await makeMembersProject(storage)
     const dep = await storage.createBuild({ projectId: project.id })
     const requestApp = app()
@@ -359,7 +359,7 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
    * `requireProjectManageRead` rather than `requireProjectManage`.
    *
    * `GET /projects/:id/builds` embeds the identical bytes as
-   * `Deployment.buildLog` and is scope-blind, like every read path. While
+   * `Build.buildLog` and is scope-blind, like every read path. While
    * this stream required `write` scope the two disagreed: a read-scoped PAT
    * was refused here and handed the same log there, so this gate gated
    * nothing. Both must admit exactly the same callers.
@@ -420,7 +420,7 @@ describe("GET /projects/:id/builds/:buildId/log/live (S7 — manage authority on
     expect(res.text).toContain("event: done")
   })
 
-  it("ends with the reason when the deployment failed", async () => {
+  it("ends with the reason when the build failed", async () => {
     const { project, owner } = await makeMembersProject(storage)
     const dep = await storage.createBuild({ projectId: project.id })
     await storage.failBuild(dep.id, { reason: "Install failed", notify: false })
@@ -496,7 +496,7 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
     return stable.app
   }
 
-  it("404s for an unknown deployment", async () => {
+  it("404s for an unknown build", async () => {
     const project = await storage.createProject({ slug: "known", name: "Known" })
     const res = await request(app()).get(`/api/v1/projects/${project.id}/builds/does-not-exist/server-log`).set(admin)
     expect(res.status).toBe(404)
@@ -504,16 +504,16 @@ describe("GET /projects/:id/builds/:buildId/server-log (same gate as the build l
   })
 
   // The repo-wide rule: a private project's 404 must be byte-identical to a
-  // nonexistent one, so a caller cannot learn a private deployment exists
-  // from the response body. `denied` (a real deployment on a project this
-  // anonymous caller cannot read) and `missing` (a deployment id that does
+  // nonexistent one, so a caller cannot learn a private build exists
+  // from the response body. `denied` (a real build on a project this
+  // anonymous caller cannot read) and `missing` (a build id that does
   // not exist at all) must be indistinguishable — status, body, AND
   // content-type. Same pattern as `open.test.ts`'s
   // "answers a byte-identical 404 for an unreadable project and a missing
   // id". ONE app instance for both requests — `createSwappableApp`'s "last
   // `use()` wins" rule means a second `app()` call mid-test would swap the
   // handler out from under the first request if issued afterward.
-  it("answers a byte-identical 404 for an unreadable project and an unknown deployment id", async () => {
+  it("answers a byte-identical 404 for an unreadable project and an unknown build id", async () => {
     const { project } = await makeMembersProject(storage)
     const dep = await storage.createBuild({ projectId: project.id })
     const requestApp = app()

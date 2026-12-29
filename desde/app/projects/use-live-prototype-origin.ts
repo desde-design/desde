@@ -13,17 +13,16 @@
  * could not change: a poll while the crashed panel was up, a second poll while
  * the frame was embedded, a `router.refresh()` from each, and a frame-epoch
  * counter to force the iframe to remount because a refresh alone left the same
- * DOM node in place. Four codex rounds (2, 4, 5, 7) found defects in that
- * arrangement, each in a different one of those pieces.
+ * DOM node in place. That arrangement was fragile in each of its pieces.
  *
  * The server now pushes the body instead. This hook holds the latest one, and
  * the page re-decides from it on every render — so a crash, a restart and a
  * recovery are ordinary state changes rather than a page reload.
  *
- * ## The failed deployment, on the same connection
+ * ## The failed build, on the same connection
  *
- * The same stream tells the page when the latest deployment failed
- * (MOD-122). It is read here rather than by a second hook because a second
+ * The same stream tells the page when the latest build failed.
+ * It is read here rather than by a second hook because a second
  * hook would be a second connection, and a browser allows about six per site
  * over plain HTTP.
  *
@@ -61,7 +60,7 @@ import type { LocalState } from "../../server/drafts/service"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
 import type { DraftSummary } from "./drafts"
 
-/** Mirrors the server's `DeploymentFailureView` (`builds/failure-view.ts`). */
+/** Mirrors the server's `BuildFailureView` (`builds/failure-view.ts`). */
 export interface BuildFailure {
   buildId: string
   /** When the version still being served was created, or `null` when nothing is live. */
@@ -81,7 +80,7 @@ export function useLivePrototypeOrigin(
   projectId: string,
   initial: ReviewEmbedOrigin,
   follow: {
-    /** Set when a working version is on screen: its own stream has the same shape, and carries the version too. */
+    /** Set when a draft is on screen: its own stream has the same shape, and carries the version too. */
     draftId?: string
     /** The branch whose link is open. Left out for the project's own link. */
     branch?: string
@@ -107,7 +106,7 @@ export function useLivePrototypeOrigin(
   const [live, setLive] = useState<ReviewEmbedOrigin | null>(null)
   /** The standing failure, or `null` for none. */
   const [failure, setFailure] = useState<BuildFailure | null>(null)
-  /** The working version as its stream last sent it, or `null` before that. */
+  /** The draft as its stream last sent it, or `null` before that. */
   const [buildNews, setBuildNews] = useState(0)
   const [historyMark, setHistoryMark] = useState<string | null>(null)
   const [shown, setShown] = useState<string | null>(null)
@@ -119,9 +118,9 @@ export function useLivePrototypeOrigin(
    *
    * A NEW `initial` means the page was re-rendered with something this hook
    * has not seen — a rebuild's `router.refresh()`, whose whole point is that
-   * the active deployment changed. Whatever the stream delivered up to now
-   * describes the OLD deployment, so it is dropped, and the effect below
-   * reconnects: a fresh connection resolves the new deployment server-side
+   * the active build changed. Whatever the stream delivered up to now
+   * describes the OLD build, so it is dropped, and the effect below
+   * reconnects: a fresh connection resolves the new build server-side
    * at connect, ahead of the stream's own heartbeat noticing.
    *
    * Adjusted during render rather than in an effect, which is React's own

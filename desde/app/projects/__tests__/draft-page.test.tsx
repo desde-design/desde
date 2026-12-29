@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-/** The project page with a working version in the frame: what it must do differently from a deployed prototype. */
+/** The project page with a draft in the frame: what it must do differently from a deployed prototype. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -98,7 +98,7 @@ const sendList = (versions: DraftSummary[]): void =>
     }
   })
 
-describe("a working version on the project page", () => {
+describe("a draft on the project page", () => {
   beforeEach(() => installFakeEventSource())
   afterEach(() => {
     cleanup()

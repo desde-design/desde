@@ -174,7 +174,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(started).toEqual([{ projectId: project.id, branch: "main", commitSha: "a".repeat(40), startedByUserId: null }])
   })
 
-  it("tells working versions about a push to any branch, once its build is in line", async () => {
+  it("tells drafts about a push to any branch, once its build is in line", async () => {
     const project = await seedProject()
     await seedProject({ name: "another-repo" })
     refresh.mockClear()
@@ -504,7 +504,7 @@ describe("build log stream (Phase 3c-3)", () => {
     expect(all.match(/first/g)?.length).toBe(1)
   }, 10_000)
 
-  it("404s a deployment on a project the caller cannot read", async () => {
+  it("404s a build on a project the caller cannot read", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "hidden", name: "H", access: "invited" })
     const user = await upsertTestUser(storage, {

@@ -48,11 +48,10 @@ function isCreatedToken(v: unknown): v is CreatedToken {
 }
 
 /**
- * Machine token (PAT) management panel — Phase 3b-2 Task 5. Handles all
+ * Machine token (PAT) management panel. Handles all
  * top-level states itself so `page.tsx` can stay a plain Server Component
- * shell. Decision order (viewer-membership Fix wave 4, codex round-4 — see
- * `use-current-user.tsx`'s doc comment on `authEnabled` for the underlying
- * contract):
+ * shell. Decision order (see `use-current-user.tsx`'s doc comment on
+ * `authEnabled` for the underlying contract):
  *
  * - loading `/api/v1/auth/me` → renders nothing (matches `AccountChip`'s own
  *   "don't flash a wrong state" convention)

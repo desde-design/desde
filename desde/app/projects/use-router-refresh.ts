@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation"
 /**
  * `useRouter().refresh`, guarded against a missing Next App Router context.
  *
- * Its own module since codex round 4, Fix 2, when two call sites needed the
- * same guarded refresh. One caller is left: the crashed panel's Rebuild
- * control, which lands a NEW deployment and needs the server component to
+ * Used by the crashed panel's Rebuild control, which lands a NEW build and needs the server
+ * component to
  * re-resolve. Process state is no longer refreshed this way at all — the
  * review page follows it live (`use-live-prototype-origin.ts`).
  *

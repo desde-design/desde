@@ -35,7 +35,7 @@ describe("createReloadableEmailProvider", () => {
     const provider = createReloadableEmailProvider(CONFIG)
 
     // Constructing the provider must not open a connection — `index.ts` does
-    // this at boot on every deployment, configured or not.
+    // this at boot on every server, configured or not.
     expect(created).toHaveLength(0)
 
     await provider.send("a@b.c", "s", "<p>h</p>")

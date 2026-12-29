@@ -93,7 +93,7 @@ export interface ReviewShellProject {
   slug: string
   /**
    * The name another branch's build is served under (`br-<id>`). Absent for the
-   * project's own build and for a working version.
+   * project's own build and for a draft.
    */
   servedAs?: string
   /** The branch whose link is open. Absent for the project's own link. */
@@ -103,7 +103,7 @@ export interface ReviewShellProject {
   name: string
   access: ProjectAccessValue
   /**
-   * The instance-wide public-link kill switch (`server/instance-settings.ts`).
+   * The instance-wide public-link kill switch (`server/settings/instance-settings.ts`).
    * Read alongside `access` everywhere "is this genuinely reachable with no
    * sign-in" is decided — the badge below, and `prototype-origin.ts`'s
    * `prototypeAnonymouslyReadable` — because a `"public-link"` project with
@@ -112,14 +112,14 @@ export interface ReviewShellProject {
   publicLinksEnabled: boolean
   /**
    * `VIEWER_SERVE_DOMAIN`, or `null` in the default path mode. Passed to the
-   * Deployments panel, which uses it to decide whether a deploy-time
+   * Builds panel, which uses it to decide whether a deploy-time
    * root-absolute-asset warning is worth showing for this project's access
    * setting. NOT used to build the review iframe's origin — that is resolved
    * server-side in `page.tsx` (see `shellOrigin`/`prototypeOrigin` below).
    */
   serveDomain: string | null
   /**
-   * A short-lived, deployment-scoped read capability minted by `page.tsx`
+   * A short-lived, build-scoped read capability minted by `page.tsx`
    * for a prototype whose assets would otherwise need the session cookie —
    * `null` when none applies. It is what lets the iframe below be sandboxed
    * even for a private prototype (`../../prototype-origin.ts`).
@@ -128,7 +128,7 @@ export interface ReviewShellProject {
   /**
    * Whether the server said this prototype's assets need that capability,
    * from the same render that minted (or did not mint) it; absent when the
-   * body did not say (codex round 31). Seeds the live origin below so the
+   * body did not say. Seeds the live origin below so the
    * capability check can act on the FIRST render: access can turn private
    * between the page's project fetch, which minted no capability, and its
    * prototype-origin fetch, which says one is needed. Before this the first
@@ -154,13 +154,13 @@ export interface ReviewShellProject {
   /** The mode that answer came back in. Decides which embed rule applies. */
   mode: OriginMode
   /**
-   * Whether the active deployment is a folder of files or a process the
+   * Whether the active build is a folder of files or a process the
    * viewer runs and proxies to (server-prototypes work, 2026-09-10). Feeds
    * `decidePrototypeEmbed`, below, alongside `process`, `mode` and
    * `originReason`.
    */
   serve: BuildServe
-  /** The server deployment's process state, when `serve === "server"`. */
+  /** The server build's process state, when `serve === "server"`. */
   process?: ProcessStatus
   /**
    * The configured loopback port range (`VIEWER_LOOPBACK_PORT_RANGE`), or
@@ -171,7 +171,7 @@ export interface ReviewShellProject {
   /**
    * The two 503 reasons `page.tsx` reads off `origin`:
    * every loopback port is already in use, or a listener could not be
-   * opened for some other reason (codex round 6, Fix 2). Named
+   * opened for some other reason. Named
    * `originReason`, not `reason`, so it cannot be confused with a crashed
    * process's OWN `reason` — a different failure, read off `process`
    * instead.
@@ -184,17 +184,17 @@ export interface ReviewShellProject {
    */
   bridgeAssetPath?: string | null
   /**
-   * The deployment every other field here was resolved for — the capability
-   * above most of all, which is minted against one deployment id. Absent when
+   * The build every other field here was resolved for — the capability
+   * above most of all, which is minted against one build id. Absent when
    * the project has nothing built.
    *
    * The shell watches the live stream for a DIFFERENT one and asks Next to
-   * re-render, because a new deployment is the one change client state cannot
+   * re-render, because a new build is the one change client state cannot
    * absorb: only the server can mint the next capability, and the document in
    * the frame belongs to the previous build.
    */
   buildId?: string
-  /** The working version on screen. Absent for a build. */
+  /** The draft on screen. Absent for a build. */
   version?: DraftSummary
 }
 
@@ -239,8 +239,8 @@ export function ReviewShell({
   project: ReviewShellProject
   watchdogMs?: number
   /**
-   * A deployment to open on arrival, from `?deployment={id}`: the link in the
-   * failed-deployment email. Read by the server page rather than from
+   * A build to open on arrival, from `?build={id}`: the link in the
+   * failed-build email. Read by the server page rather than from
    * `window` here, because it decides which tab is selected and that is part
    * of the server-rendered markup.
    */
@@ -281,13 +281,9 @@ export function ReviewShell({
   /**
    * The same answer, followed live over server-sent events.
    *
-   * This replaces four separate patches on a value that used to be resolved
-   * once and never change: a poll while the crashed panel was up, a second
-   * poll while the frame was embedded, a `router.refresh()` from each, and a
-   * frame-epoch counter to force the iframe to remount because a refresh
-   * alone left React holding the same DOM node. Codex rounds 2, 4, 5 and 7
-   * each found a defect in one of those pieces. The server pushes the body
-   * now, and the decision below is simply recomputed from it.
+   * The server pushes the body, and the decision below is simply recomputed
+   * from it. Polling and `router.refresh()` are not enough: a refresh alone
+   * leaves React holding the same iframe DOM node.
    */
   const {
     origin: liveOrigin,
@@ -298,7 +294,7 @@ export function ReviewShell({
     buildNews,
     historyMark,
   } = useLivePrototypeOrigin(project.id, initialOrigin, { draftId: project.version?.id, branch: project.branch })
-  /** The working version on screen, or null for a build. */
+  /** The draft on screen, or null for a build. */
   const openDraft = liveVersion ?? project.version ?? null
   // Everything recorded with the project itself is about the main branch's build only.
   const isMainBuild = openDraft === null && project.servedAs === undefined
@@ -324,30 +320,30 @@ export function ReviewShell({
   const embed = decidePrototypeEmbed({
     mode: liveOrigin.mode,
     serve: liveOrigin.serve,
-    // A working version always keeps its frame. The page inside it says why it
-    // stopped, and the panel's Rebuild would rebuild the deployment instead.
+    // A draft always keeps its frame. The page inside it says why it
+    // stopped, and the panel's Rebuild would rebuild the build instead.
     process: openDraft ? undefined : liveOrigin.process,
     reason: liveOrigin.reason,
     range: liveOrigin.range,
   })
 
   /**
-   * A new deployment is the one change this page cannot absorb on its own.
+   * A new build is the one change this page cannot absorb on its own.
    *
    * Everything else the stream reports — a crash, a restart, a recovery, a new
    * listener port — is a fact about the same build, and the decision above is
-   * simply recomputed from it. A new deployment is not: the capability in the
-   * frame's URL was minted server-side for the PREVIOUS deployment id, and
+   * simply recomputed from it. A new build is not: the capability in the
+   * frame's URL was minted server-side for the PREVIOUS build id, and
    * only the server can mint the next one. On a private prototype the frame
    * would otherwise keep loading assets under a capability for a build that is
    * no longer active.
    *
    * So this asks Next to re-render the page. The server re-mints, the props
-   * come back naming the new deployment, and `useLivePrototypeOrigin` reopens
+   * come back naming the new build, and `useLivePrototypeOrigin` reopens
    * on the fresh `initial` (see its `followedFrom`).
    *
-   * ONCE per deployment. The stream keeps sending bodies for the new
-   * deployment while Next is re-rendering, and every one of them still differs
+   * ONCE per build. The stream keeps sending bodies for the new
+   * build while Next is re-rendering, and every one of them still differs
    * from the `initial` this page was built with, so the ref is what stops each
    * of them asking again.
    */
@@ -374,7 +370,7 @@ export function ReviewShell({
    * prototype's own subresources start coming back 404. Only the server can
    * mint the capability the new policy needs.
    *
-   * Once per distinct answer, on the same guard the deployment refresh above
+   * Once per distinct answer, on the same guard the build refresh above
    * uses. The fingerprint is stored on EVERY change, refresh or not, so the
    * ref always describes the answer the page last acted on rather than only
    * the last one that happened to need a refresh.
@@ -424,7 +420,7 @@ export function ReviewShell({
   const [frameKey, setFrameKey] = useState(INITIAL_FRAME_KEY)
   const nextKey = nextFrameKey(frameKey, liveOrigin.serve, liveProcess, liveOrigin.buildId)
   if (nextKey !== frameKey) setFrameKey(nextKey)
-  // A working version has its own table: a sync starts it again, so its frame must follow.
+  // A draft has its own table: a sync starts it again, so its frame must follow.
   const [draftKey, setDraftKey] = useState(INITIAL_DRAFT_FRAME_KEY)
   const nextDraftKey = openDraft ? nextDraftFrameKey(draftKey, liveProcess, openDraft.waitingForMemory) : draftKey
   if (nextDraftKey !== draftKey) setDraftKey(nextDraftKey)
@@ -457,8 +453,8 @@ export function ReviewShell({
    * `project.access` rather than `liveAccess` below. The capability was minted
    * server-side once, at page load, against the access this page was rendered
    * under; a client-side change cannot re-mint it. That is why the access
-   * dialog reloads the page (`handleAccessChange`), and why a new deployment
-   * asks the router to re-render (`useEffect` on `liveOrigin.deploymentId`,
+   * dialog reloads the page (`handleAccessChange`), and why a new build
+   * asks the router to re-render (`useEffect` on `liveOrigin.buildId`,
    * further down).
    */
   const embedTarget: PrototypeEmbedTarget = useMemo(
@@ -585,7 +581,7 @@ export function ReviewShell({
       store.setAllowRemoteWrites(projectDetail.canComment)
     }
   }, [store, projectDetail?.canComment])
-  // A working version is not on GitHub, so a link there would show other code.
+  // A draft is not on GitHub, so a link there would show other code.
   const projectRepo = openDraft ? null : repoSourceBase(projectDetail, project.branch)
 
   const { user: currentUser, loading: currentUserLoading } = useCurrentUser()
@@ -603,8 +599,8 @@ export function ReviewShell({
   // 2's participants route, reloads the directory, and hands the created
   // participant back so the caller can immediately insert a mention for
   // them — the invite and the mention are one motion for the reviewer.
-  // `POST /projects/:id/access/participants` requires an identified caller (security
-  // audit B5), so for an anonymous public-link reviewer the invite row is an
+  // `POST /projects/:id/access/participants` requires an identified caller,
+  // so for an anonymous public-link reviewer the invite row is an
   // action that returns 401 every time, clears the address they typed, and
   // says nothing. Same dead end, and the same fix, as the admin affordances
   // above: gate on `currentUser`, not on whether auth is configured.
@@ -667,7 +663,7 @@ export function ReviewShell({
   const [rootAbsoluteWarningDismissed, setRootAbsoluteWarningDismissed] = useState(false)
   /**
    * The failure this reader closed the banner for. Unlike the two above, this
-   * one IS remembered across reloads: a failed deployment is an event, and
+   * one IS remembered across reloads: a failed build is an event, and
    * the next one has its own id, so it still shows.
    */
   const [dismissedFailureId, setDismissedFailureId] = useState(() => readDismissedFailure(project.id))
@@ -688,7 +684,7 @@ export function ReviewShell({
    * replacement frame that loaded fast fired `onLoad` first and the effect
    * then wrote `false` over it, leaving the overlay stuck when the bridge
    * could not say hello (a strict CSP, an old bundle); and for one commit
-   * the replacement was painted as loaded when it was not (codex round 28).
+   * the replacement was painted as loaded when it was not.
    * Comparing generations has neither problem and needs no effect.
    */
   const [loadedGeneration, setLoadedGeneration] = useState<BridgeGeneration | null>(null)
@@ -726,10 +722,10 @@ export function ReviewShell({
    * overlay on `onLoad`, and a frame whose load event was missed still clears
    * on the handshake.
    *
-   * `bridgeReadyGeneration === frameGeneration`, not a positive epoch (codex
-   * round 7, Fix 5). The epoch only ever goes up, so "is it positive" stayed
-   * true forever once ANY frame had said hello — including over the frame a
-   * restart had just replaced. The bridge hook stamps each handshake with the
+   * `bridgeReadyGeneration === frameGeneration`, not a positive epoch. The
+   * epoch only ever goes up, so "is it positive" would stay true forever once
+   * ANY frame had said hello — including over the frame a restart had just
+   * replaced. The bridge hook stamps each handshake with the
    * generation it arrived under, so this asks the only question that matters:
    * has the frame ON SCREEN said hello. It is false for a freshly remounted,
    * not yet booted frame, and true again the moment its own bridge speaks.
@@ -822,7 +818,7 @@ export function ReviewShell({
       controller.abort()
     }
   }, [probeOrigin, bridgeAssetPath, watchdogMs])
-  // Codex round 7, Fix 5's per-frame distinction does not apply here. This
+  // The per-frame (generation) distinction does not apply here. This
   // asks "has a loopback port EVER answered through a bridge handshake" — a
   // fact a later remount cannot make untrue, because the question is about a
   // PORT, not about any one frame. The probe beside it is per-origin now (a
@@ -832,7 +828,7 @@ export function ReviewShell({
   // The one thing that asymmetry costs: a handshake on the previous port
   // suppresses the banner for the next one. That is the safe direction — it
   // withholds a warning, it never invents one — and the banner is about a
-  // misconfigured Docker deployment, where no port would have answered in the
+  // misconfigured Docker server, where no port would have answered in the
   // first place.
   const portWarning = shouldWarnPortUnreachable({
     mode: liveOrigin.mode,
@@ -871,7 +867,7 @@ export function ReviewShell({
   /**
    * Closing drops `?repo=1`, so a reload does not reopen a dialog the reader
    * just dismissed and a copied link does not reopen it for whoever they sent
-   * it to (codex, 2026-08-29). The parameter's only job is to REOPEN, so it
+   * it to. The parameter's only job is to REOPEN, so it
    * has to die with the dialog.
    */
   const closeRepoDialog = useCallback(() => {
@@ -887,7 +883,7 @@ export function ReviewShell({
   // ORIGINAL access, and a client-side access change can't re-mint it.
   const [liveAccess, setLiveAccess] = useState(project.access)
   /**
-   * What happens after the access dialog saves — Fix wave 6 (codex round 6).
+   * What happens after the access dialog saves.
    *
    * Updating the badge is not enough, because the thing under review is an
    * `<iframe>` whose `src` and `sandbox` were resolved ONCE, server-side, from
@@ -915,7 +911,7 @@ export function ReviewShell({
   )
 
   // "Effectively public" — the dismissable banner between the path and the
-  // tabs fires here (redesign), on the viewer-membership data model: a
+  // tabs fires here: a
   // `public-link` project is only genuinely reachable with no sign-in while
   // the instance-wide kill switch is on. Derived from the LIVE access so it
   // tracks a mid-session access change, exactly like the badge above.
@@ -930,15 +926,14 @@ export function ReviewShell({
   // And it is admin rather than merely signed-in because of where the banner's
   // one action goes. "Set up authentication" links to `?section=github`, which
   // lives in `SettingsNav`'s ADMIN_SECTIONS and does not exist for an editor or
-  // a viewer. Gating on `currentUser !== null` fixed the anonymous dead end and
-  // left the identical one for every non-admin member. Found by a codex review
-  // of that first fix.
+  // a viewer. Gating on `currentUser !== null` would fix the anonymous dead end
+  // and leave the identical one for every non-admin member.
   //
   // It also stops the banner being a dead end. Its one action is "Set up
   // authentication", which goes to Settings, which an anonymous visitor
   // cannot open. Telling the wrong person about a misconfiguration and then
   // handing them a link they cannot follow is the same shape as the disabled
-  // project card fixed earlier today (F-28).
+  // project card.
   //
   // MEASURED on the public demo at demo.desde.design, which is deliberately
   // open with no sign-in configured at all: every visitor's first sight of
@@ -950,12 +945,12 @@ export function ReviewShell({
     !currentUserLoading &&
     canAdministerInstance(currentUser?.role)
   /**
-   * The active deployment's root-absolute-asset warning, when the project's
+   * The active build's root-absolute-asset warning, when the project's
    * CURRENT access + serve mode make it worth saying — the same gate the
-   * Deployments tab used while the banner lived there. It moved up here
+   * Builds tab used while the banner lived there. It moved up here
    * (Mo, 2026-08-30: its own section between the rail header and the tabs)
    * because "may not load fully" is about the prototype the reviewer is
-   * looking at, not about the deployment history one tab happens to list.
+   * looking at, not about the build history one tab happens to list.
    */
   const recordedRootAbsolute =
     projectDetail?.activeBuild?.warnings?.find((w) => w.kind === "root-absolute-assets") ?? null
@@ -1002,7 +997,7 @@ export function ReviewShell({
   const [pinRect, setPinRect] = useState<DOMRectJSON | null>(null)
 
   // Identity resolution: `resolveAuthor` prefers the signed-in user (Phase
-  // 3) over the self-declared, localStorage-backed identity (Phase 2) —
+  // 3) over the self-declared, localStorage-backed identity —
   // localStorage doesn't exist during SSR and `currentUser` only settles
   // after `useCurrentUser`'s mount-time fetch, so both sources hydrate in an
   // effect (server render and first client render agree: both start
@@ -1068,7 +1063,7 @@ export function ReviewShell({
   // (including re-handshakes after an iframe reload) or the visible set
   // changes (new comment, resolve toggle, show-resolved filter).
   //
-  // Codex round 7, Fix 5's per-frame distinction does not apply here
+  // The per-frame (generation) distinction does not apply here
   // either, for the opposite reason from `portWarning` above: this effect
   // needs "ready NOW", and it already has it. `bridgeReadyEpoch` — the raw
   // counter, not a derived boolean — is a dependency, so a fresh hello after
@@ -1180,9 +1175,9 @@ export function ReviewShell({
   )
 
   /**
-   * The deployment whose details are open on the Deployments tab. It lives
+   * The build whose details are open on the Builds tab. It lives
    * here rather than in the panel because the banner above the tabs, and the
-   * link in the failed-deployment email, both open one.
+   * link in the failed-build email, both open one.
    */
   const [openBuildId, setOpenBuildId] = useState<string | null>(initialBuildId)
   const closeBuild = useCallback(() => {
@@ -1228,8 +1223,8 @@ export function ReviewShell({
    * A replacement frame (a new generation) comes up with a bridge whose
    * inspector is off. Comments are replayed on its handshake by the bridge
    * hook; the inspector's on/off state was not, so with the Inspect tab
-   * open the tab stayed selected while clicks no longer inspected (codex
-   * round 28). Re-armed here the moment the current frame's bridge is
+   * open the tab stayed selected while clicks no longer inspected.
+   * Re-armed here the moment the current frame's bridge is
    * ready, unless the rail is collapsed, which is the one case that turns
    * it off on purpose.
    */
@@ -1468,7 +1463,7 @@ export function ReviewShell({
           written out here, so the two can never disagree. Fallback mode's
           sandbox omits `allow-same-origin` on purpose: that is what stops
           a hostile prototype reaching `window.parent` and calling the
-          viewer API as the reviewer (security audit finding B1), and it
+          viewer API as the reviewer, and it
           costs the session cookie on every subresource, so it applies only
           to prototypes whose assets load without one — either because
           nothing gates them, or because `project.capability` authorizes
@@ -1538,13 +1533,12 @@ export function ReviewShell({
             embed={embed}
             projectId={project.id}
             branch={openBranch}
-            // The LIVE deployment first, the fetched detail only as the
+            // The LIVE build first, the fetched detail only as the
             // fallback. `useProjectDetail` loads once on mount and never
             // refetches, so after the stream moved this page to a new
-            // deployment it still names the previous one — and the crashed
+            // build it still names the previous one — and the crashed
             // panel would offer the server log of the process that is running
-            // fine, next to a description of the one that died (codex round
-            // 14, Fix 4).
+            // fine, next to a description of the one that died.
             buildId={liveOrigin.buildId ?? projectDetail?.activeBuildId ?? null}
             canManage={canManageAccess}
             hasRepo={projectDetail?.repoConfig != null}
@@ -1873,7 +1867,7 @@ export function ReviewShell({
 
           Zero rather than a smaller number: with the rule right there, the
           panel should start at it. Every tab benefits — the inspector and the
-          deployments list both carry their own section padding, so the gap was
+          builds list both carry their own section padding, so the gap was
           only ever adding to it.
         */}
         {/*
@@ -1915,7 +1909,7 @@ export function ReviewShell({
               setting").
 
               It pointed at the access dialog first, on the reasoning that a
-              deployment can have GitHub sign-in fully configured and still
+              server can have GitHub sign-in fully configured and still
               have one project deliberately open, so the project's own
               access was the nearer cause. True, but it taught the wrong
               model: leaving someone inside a per-project dialog implies
@@ -1987,7 +1981,7 @@ export function ReviewShell({
             exhausted, crashed), that panel is the explanation, and a second
             banner about the same prototype not loading would be saying the
             same thing twice. Also needs a prototype origin to name a port
-            from — loopback mode always has one once a deployment exists,
+            from — loopback mode always has one once a build exists,
             but the guard is cheap insurance against a malformed one. */}
         {embed.kind === "embed" && portWarning && !portWarningDismissed && liveOrigin.origin ? (
           <Callout
@@ -2158,7 +2152,7 @@ export function ReviewShell({
                  be small enough to be an indicator.
 
                  Just "Loading" (Mo, 2026-08-29). It said "Loading comments"
-                 for a day, on the reasoning that the Deployments tab swaps
+                 for a day, on the reasoning that the Builds tab swaps
                  into this same space and shows the same cat. The selected tab
                  is already on screen saying which one it is, so the noun was
                  the surface repeating itself — see docs/design.md, "Don't

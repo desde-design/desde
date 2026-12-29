@@ -14,7 +14,7 @@ import type { ViewerConfig } from "../../../server/config"
  * real module at runtime — but the fixture below stays bound to the real
  * `ViewerConfig`, and `tsc` fails the moment the two diverge.
  *
- * Deployment configuration is a real state axis for these screens, not
+ * Server configuration is a real state axis for these screens, not
  * scenery: `serveDomain` decides whether the dashboard links prototypes at
  * `/p/{slug}/` or at an isolated subdomain, `githubAuth` decides whether the
  * not-found screen offers "Sign in with GitHub" or only "Back to projects",
@@ -54,7 +54,7 @@ const DEFAULT_CONFIG: ViewerConfig = {
 let current: ViewerConfig = DEFAULT_CONFIG
 
 /**
- * Point `loadConfig()` at a different deployment shape for the next render.
+ * Point `loadConfig()` at a different server shape for the next render.
  *
  * Call it from a fixture's `render`, not from an effect: the components that
  * read it are server components which call `loadConfig()` during their own

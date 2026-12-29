@@ -1,6 +1,5 @@
 /**
- * A tiny absolute-expiry cache used by `github-app-client.ts` (Phase 3c-1b
- * T4). Deliberately NOT a general-purpose LRU library — the two call sites
+ * A tiny absolute-expiry cache used by `github-app-client.ts`. Deliberately NOT a general-purpose LRU library — the two call sites
  * want different expiry sources (a GitHub-supplied `expires_at` for the
  * installation token, a fixed TTL for list reads), so `set` takes an
  * ABSOLUTE expiry timestamp rather than a duration and lets the caller

@@ -503,7 +503,7 @@ describe("originModeBannerLines", () => {
     })
 
     it("does NOT print the downgrade line for a genuinely non-loopback fallback", () => {
-      // This deployment was never going to be loopback mode in the first
+      // This server was never going to be loopback mode in the first
       // place — publicUrl is public, so loopbackAvailable is irrelevant to
       // it. Only a shell that WOULD have been loopback gets the extra line.
       const { lines } = originModeBannerLines({

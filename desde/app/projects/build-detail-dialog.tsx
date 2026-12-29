@@ -17,7 +17,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { asSentence, presentStatus, shortSha, stepDuration, type BuildView } from "../build-log-utils"
 
 /**
- * One deployment, opened from its row in the list.
+ * One build, opened from its row in the list.
  *
  * The shape comes from the original Desde viewer (Mo, 2026-08-21): the
  * list shows a status, and clicking it opens the detail. The panel itself
@@ -41,12 +41,12 @@ import { asSentence, presentStatus, shortSha, stepDuration, type BuildView } fro
  * output; a phase list carries four fixed names and two timestamps each. So a
  * reader who cannot see the log still learns the build died at Install.
  *
- * A deployment with `steps: null` renders none — an uploaded bundle ran no
+ * A build with `steps: null` renders none — an uploaded bundle ran no
  * phases, and neither did any build from before this existed.
  *
  * ## The log may be absent, and that is not an error
  *
- * The route omits `buildLog` for anyone who is not an owner or admin (S7),
+ * The route omits `buildLog` for anyone who is not an owner or admin,
  * because it can carry install/build command lines and the full stdout of a
  * private repo's toolchain. Absent means "not shown to you", so this says
  * that, rather than rendering an empty box.
@@ -77,8 +77,8 @@ export function BuildDetailDialog({
     the only place the reason exists, so making someone click for it hides the
     one thing they opened the dialog to read.
 
-    Both signals are checked, not just `deployment.status`. A step can be
-    recorded `failed` while the deployment row has not been moved off
+    Both signals are checked, not just `build.status`. A step can be
+    recorded `failed` while the build row has not been moved off
     `building` yet, and in that window the reason is already in the log.
   */
   const buildFailed =
@@ -89,7 +89,7 @@ export function BuildDetailDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="xl" data-testid="build-detail">
         <DialogHeader>
-          {/* The commit's own words name the deployment when they exist (Mo,
+          {/* The commit's own words name the build when they exist (Mo,
               2026-08-30); the sha stays as the fallback identity for uploads
               and pre-field builds. */}
           <DialogTitle className="truncate">
@@ -102,7 +102,7 @@ export function BuildDetailDialog({
             attached to the copy that carried less.
 
             Merged into the description slot rather than kept as a row below
-            it. The status IS what this dialog says about the deployment
+            it. The status IS what this dialog says about the build
             before the steps, and putting it here also means a screen reader
             gets it: `DialogDescription` is announced on open, and the old
             pill sat outside the header where nothing announced it.
@@ -125,7 +125,7 @@ export function BuildDetailDialog({
               ) : null}
               {/* "This is the build being served." went with the merge. It
                   explained LIVE in a sentence beside the marker itself, which
-                  is the same fact a third time, and the deployments list
+                  is the same fact a third time, and the builds list
                   already uses LIVE on its own. */}
               {isLive ? (
                 <span className="text-2xs font-medium tracking-wide text-primary uppercase">
@@ -143,7 +143,7 @@ export function BuildDetailDialog({
           ) : null}
         </DialogHeader>
 
-        {/* Only for a server deployment — a static one says nothing extra,
+        {/* Only for a server build — a static one says nothing extra,
             because "a folder of files" is the assumption everything else on
             this dialog already makes. */}
         {build.serve === "server" ? (

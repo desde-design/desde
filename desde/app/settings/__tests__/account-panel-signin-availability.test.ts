@@ -9,7 +9,7 @@
  * product: an invite link, a magic link, and the local-operator boot link.
  *
  * `AccountPanel` checked `!authEnabled` BEFORE `user` and rendered "Sign-in
- * isn't configured on this deployment, so there is no account to show". So
+ * isn't configured on this server, so there is no account to show". So
  * anyone signed in on an instance without a GitHub App was told they had no
  * account while holding a valid session.
  *

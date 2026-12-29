@@ -3,7 +3,7 @@
  *
  * The attack this exists to stop: `…/auth/github?next=https://evil.example`
  * sends someone through a sign-in they trust and hands them to a page that
- * can imitate this deployment while they hold a fresh session. Every reject
+ * can imitate this server while they hold a fresh session. Every reject
  * case below is a real shape that has been used against `next` parameters,
  * not a hypothetical.
  */

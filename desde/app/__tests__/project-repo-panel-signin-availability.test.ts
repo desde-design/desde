@@ -8,7 +8,7 @@
  * `settings/__tests__/tokens-panel-signin-availability.test.ts`): the
  * signed-out branch used to check `!authEnabled` — which means only "GitHub
  * sign-in is configured" — to decide between a "Sign in" CTA and "Sign-in
- * isn't configured". A deployment with email sign-in but no GitHub App
+ * isn't configured". A server with email sign-in but no GitHub App
  * (`authEnabled: false`, `emailSignInEnabled: true`) got the "not
  * configured" copy even though a visitor COULD sign in. The fix reads
  * `signInUrl` / `emailSignInEnabled` instead, matching `AccountMenu`'s

@@ -129,7 +129,7 @@ export function linkNotValidPageHtml(): string {
 }
 
 /**
- * Fix wave 7, item 4. What the confirmation page's own form submit lands on
+ * What the confirmation page's own form submit lands on
  * when `requireDocumentNavigation` (auth/routes.ts) refuses it — chiefly a
  * browser old enough to send no Fetch Metadata headers at all (Safari before
  * 16.4), where a bare JSON 403 would render as unreadable text with no

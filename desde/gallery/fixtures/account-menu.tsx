@@ -21,7 +21,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * of confirming which account this is. A fixture that showed the closed
  * button would be showing one icon, seven times. It takes no data props — every
  * state below comes from mocking `GET /api/v1/auth/me`, the one call
- * `useCurrentUser()` makes on mount (see `desde/app/use-current-user.ts`).
+ * `useCurrentUser()` makes on mount (see `desde/app/use-current-user.tsx`).
  *
  * Reusing `SAMPLE_USER`'s identity (id/email/provider/createdAt) and varying
  * only `displayName`/`avatarUrl` per state, rather than inventing new people,
@@ -143,7 +143,7 @@ export const ACCOUNT_MENU_SURFACE: SurfaceEntry = {
       render: () => (
         // `ME_AUTH_DISABLED`: `user: null` and `signInUrl: null` together —
         // the third of the component's three states. `AccountMenu` keys off
-        // `signInUrl`, not `authEnabled`; this deployment has no GitHub App
+        // `signInUrl`, not `authEnabled`; this server has no GitHub App
         // configured, so both are set (see the fixture's own doc comment),
         // but it's `signInUrl: null` that the component actually reads.
         <Scenario routes={{ "/api/v1/auth/me": ok(ME_AUTH_DISABLED) }}>

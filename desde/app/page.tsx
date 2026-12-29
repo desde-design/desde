@@ -8,10 +8,10 @@ import { ProjectsList } from "./projects-list"
  * Required, not incidental. This page reads `process.env` (below), and Next
  * does not treat that as a dynamic input — with no `headers()`/`cookies()`
  * call to force it, the page is a static prerender and `next build` would
- * BAKE the build machine's config into it. A deployment that sets
+ * BAKE the build machine's config into it. A server that sets
  * `VIEWER_SERVE_DOMAIN` in its runtime environment would then still render
  * `/p/{slug}/` links, silently reproducing the exact defect (an inert serve
- * domain, security audit finding S8) this page was changed to fix. The
+ * domain) that this marker prevents. The
  * sibling `projects/[slug]/page.tsx` needs no such marker — it calls
  * `headers()`, which makes it dynamic already.
  */
@@ -35,12 +35,12 @@ export const dynamic = "force-dynamic"
 export default function DashboardPage() {
   // Read here (Server Component) and passed down, rather than added to the
   // `/api/v1/projects` response `ProjectsList` already fetches: this is
-  // deployment configuration, not project data. See `prototype-origin.ts`.
+  // server configuration, not project data. See `prototype-origin.ts`.
   const config = loadConfig()
 
   return (
-    // `AccountMenu` and `ProjectsList` (its delete affordance is role-gated —
-    // viewer-membership Task 12) each call `useCurrentUser()`; one
+    // `AccountMenu` and `ProjectsList` (its delete affordance is role-gated)
+    // each call `useCurrentUser()`; one
     // `CurrentUserBoundary` here shares the one `GET /api/v1/auth/me` request
     // between them instead of firing it twice per page load.
     <CurrentUserBoundary>

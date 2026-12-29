@@ -81,9 +81,9 @@ const ORIGIN_UNAVAILABLE = { error: "Prototype origin unavailable" }
  * one the loopback success shape carries, so the page can count how many
  * ports there are.
  *
- * Both also name `deploymentId`, the way the 200 bodies do, and omit it when
- * there is none. The review page compares it against the deployment it was
- * rendered with and re-renders when they differ (a new deployment needs a
+ * Both also name `buildId`, the way the 200 bodies do, and omit it when
+ * there is none. The review page compares it against the build it was
+ * rendered with and re-renders when they differ (a new build needs a
  * capability only the server can mint, and a new frame). Without it on these
  * bodies, a rebuild that landed while the origin was unavailable was invisible
  * to an open page, which went on believing the previous build was the live one
@@ -96,7 +96,7 @@ export type PrototypeOriginErrorBody =
       serve: BuildServe
       range: { from: number; to: number } | null
       buildId?: string
-      /** Whether the shell's same-host fallback needs the capability; carried on a 503 too (codex round 35). */
+      /** Whether the shell's same-host fallback needs the capability; carried on a 503 too. */
       capabilityRequired: boolean
     }
   | {
@@ -109,20 +109,20 @@ export type PrototypeOriginErrorBody =
 
 /**
  * What `buildPrototypeOriginBody` hands back: the HTTP status the plain
- * route would answer with, the body itself, and the active deployment id
+ * route would answer with, the body itself, and the active build id
  * the body was computed against (or `null` when the project has none).
  *
- * `deploymentId` exists for the stream route: it is how a live connection
+ * `buildId` exists for the stream route: it is how a live connection
  * notices, on a later process-status callback, that the project's active
- * deployment has changed under it and a fresh resolution (not just a status
+ * build has changed under it and a fresh resolution (not just a status
  * patch) is needed. A discriminated union on `status` rather than one
  * looser shape, so a caller narrowing on `status === 200` gets `body`
  * typed as `PrototypeOriginResponse`, not the error shape.
  *
  * A 200 body states the same id to the client (`PrototypeOriginResponse`'s
- * `deploymentId`), which is how the review page notices a rebuild it was not
+ * `buildId`), which is how the review page notices a rebuild it was not
  * rendered for. It stays here as well because a 503 body carries no such
- * field and the stream still has to follow the deployment behind it.
+ * field and the stream still has to follow the build behind it.
  */
 export type PrototypeOriginResult =
   | { status: 200; body: PrototypeOriginResponse; buildId: string | null }
@@ -137,7 +137,7 @@ interface BuildPrototypeOriginBodyParams {
   address: ResolvedOrigins
   /**
    * Re-runs the caller's read gate AFTER a loopback listener has been
-   * opened (codex round 48). The gate ran before the open, and a rotation
+   * opened. The gate ran before the open, and a rotation
    * for an access change can land in between: the open then mints a fresh
    * credential for a reader who has just lost access. When this answers
    * false the origin just opened is retired again and the builder throws
@@ -159,7 +159,7 @@ export class AccessRevokedDuringOpen extends Error {
  * the body both routes answer with.
  *
  * Extracted (task 6) so the plain route and the SSE stream can never
- * disagree about the shape of a body for the same project and deployment —
+ * disagree about the shape of a body for the same project and build —
  * before this, the stream would have had to reimplement every branch below
  * by hand, one file away from silently drifting from it.
  *
@@ -167,7 +167,7 @@ export class AccessRevokedDuringOpen extends Error {
  * a side effect, exactly as the plain route always has. The stream route
  * calls this once at connect, for the same reason the plain route calls it
  * on every request: so the body it sends actually carries a live origin. It
- * must NOT call this again on every later event for the SAME deployment —
+ * must NOT call this again on every later event for the SAME build —
  * see the stream route's `handleProcessStatus` below, which patches the
  * `process` field into the body already in hand instead.
  */
@@ -176,16 +176,16 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
 
   // Loaded ONCE, before any mode branch, so EVERY mode's answer can state
   // `serve` correctly — subdomain, prototype-origin and fallback used to
-  // answer before ever looking at the deployment, which was fine while the
-  // field did not exist. A dangling `activeDeploymentId` reads as "nothing
+  // answer before ever looking at the build, which was fine while the
+  // field did not exist. A dangling `activeBuildId` reads as "nothing
   // built" here too, same as everywhere else in this route: the client
-  // cannot act on the difference, and a deployment row that is gone can
+  // cannot act on the difference, and a build row that is gone can
   // only ever 404.
   const build = project.activeBuildId
     ? await deps.storage.getBuild(project.activeBuildId)
     : null
   const serve: BuildServe = build?.serve ?? "static"
-  // Only when there IS a deployment and it is a server one — `deployment`
+  // Only when there IS a build and it is a server one — `build`
   // is re-checked rather than trusting `serve`, so a stale `serve` value
   // could never call `.status` with a null id.
   const processStatus =
@@ -251,8 +251,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
       body: {
         mode: "fallback",
         origin: null,
-        // From the project's access, like every other branch (codex round
-        // 37). A fixed `true` for an anonymously readable project had the
+        // From the project's access, like every other branch. A fixed `true` for an anonymously readable project had the
         // page act on it once, uselessly, and then hold a fingerprint that
         // an admin making the project private could no longer change, so
         // the re-render that mints the capability never came.
@@ -267,7 +266,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
   if (!build) {
     return {
       status: 200,
-      // No deployment at all: nothing for a later status callback to track.
+      // No build at all: nothing for a later status callback to track.
       buildId: null,
       body: {
         mode: "loopback",
@@ -283,7 +282,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
 
   try {
     const listener = await deps.prototypeListeners.ensure(
-      // `serve` travels with the deployment because this route already has
+      // `serve` travels with the build because this route already has
       // the row in hand. A listener's write-method fence reads it once, at
       // open time, rather than asking storage on every request — see
       // `serve/loopback-listeners.ts`'s `LoopbackListenerAppContext.serve`.
@@ -314,7 +313,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     }
   } catch (error) {
     // Not an open that failed: an open that succeeded for a reader who had
-    // just lost access (codex round 48). The caller answers as the gate would.
+    // just lost access. The caller answers as the gate would.
     if (error instanceof AccessRevokedDuringOpen) throw error
     if (error instanceof LoopbackPortsExhaustedError) {
       // `serve` and `range` ride along because the page decides what to do
@@ -334,7 +333,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
           // prefix while the origin is unavailable, and THAT needs the
           // capability a private project requires; without this the shell
           // could not tell an access change apart from the 503 it already
-          // had, and the fallback frame's assets 404ed (codex round 35).
+          // had, and the fallback frame's assets 404ed.
           capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
         },
       }
@@ -344,7 +343,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     // Logging the error object was wrong, and not by a little: every
     // failure `ensure` can produce interpolates something request-derived
     // into its message. The non-http and same-host refusals both name
-    // `target.shellOrigin`; the bind-host mismatch names the deployment id;
+    // `target.shellOrigin`; the bind-host mismatch names the build id;
     // and `assertIsolatedOrigins`, which runs AFTER the socket is bound,
     // names both origins — including the live ephemeral port, which is the
     // capability this whole mechanism rests on. A log file is exactly where
@@ -360,10 +359,10 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
     // `serve` rides along for the same reason it does on the
     // ports-exhausted body above: a STATIC prototype still loads from the
     // shell's own path prefix and must not be blanked. Before `reason` and
-    // `serve` were added here (codex round 6, Fix 2), this body was
+    // `serve` were added here, this body was
     // `ORIGIN_UNAVAILABLE` alone, `readPrototypeOrigin` defaulted `serve`
     // to `"static"` on the client no matter what it actually was, and
-    // `decidePrototypeEmbed` embedded `/p/:slug/` for a SERVER deployment
+    // `decidePrototypeEmbed` embedded `/p/:slug/` for a SERVER build
     // — which the serve router then answers 409 for, INSIDE the frame,
     // instead of showing a panel.
     return {
@@ -374,7 +373,7 @@ async function buildPrototypeOriginBody(params: BuildPrototypeOriginBodyParams):
         reason: "listener-failed",
         serve,
         ...(buildId ? { buildId } : {}),
-        // Same reason as the ports-exhausted body above (codex round 35).
+        // Same reason as the ports-exhausted body above.
         capabilityRequired: !prototypeAnonymouslyReadable(project.access, policy.allowPublicLinks),
       },
     }
@@ -403,7 +402,7 @@ export function createOpenHandlers(deps: AppDeps) {
 
   /**
    * Opening a project finds what was pushed to it, at most once a minute, for a
-   * server that GitHub can't reach (X36). The page hears about the new build
+   * server that GitHub can't reach. The page hears about the new build
    * from the stream below, so nothing waits for this.
    */
   const lookAtGitHub = (projectId: string): void => {
@@ -484,7 +483,7 @@ export function createOpenHandlers(deps: AppDeps) {
 
   /**
    * SSE stream of the same `origin` that `open` answers with: an
-   * `origin` event on connect, another whenever the active deployment's
+   * `origin` event on connect, another whenever the active build's
    * process status changes, and a `: ping\n\n` comment every `pingMs` so an
    * idle stream is not indistinguishable from a dead one to a proxy.
    *
@@ -497,8 +496,8 @@ export function createOpenHandlers(deps: AppDeps) {
    * `buildPrototypeOriginBody` runs once, at connect, and its `ensure` side
    * effect runs then and only then. Every later event either patches a
    * `process` status straight into the body already in hand (same
-   * deployment) or re-runs the full resolution because the project's active
-   * deployment changed under the stream (see `handleProcessStatus` below).
+   * build) or re-runs the full resolution because the project's active
+   * build changed under the stream (see `handleProcessStatus` below).
    *
    * Another event, `shown`, is one word for what the page's link shows now (see
    * `branches/shown.ts`). A page that was opened with another word asks for its new
@@ -508,9 +507,9 @@ export function createOpenHandlers(deps: AppDeps) {
    * page can follow it to another branch. Only somebody who has synced this
    * project gets it, and only where unpushed work can be shown.
    *
-   * Another event, `deployment-failure`, carries the project's standing
+   * Another event, `build-failure`, carries the project's standing
    * failure or `null`, on connect and whenever one of the project's
-   * deployments succeeds or fails (MOD-122). It rides this stream rather than
+   * builds succeeds or fails. It rides this stream rather than
    * one of its own because a browser allows about six connections per site
    * over plain HTTP, and a review tab already holds two.
    */
@@ -605,14 +604,14 @@ export function createOpenHandlers(deps: AppDeps) {
      * capability verdict those two produced.
      *
      * Compared against the same three read FRESH on each tick, which is how
-     * the connection notices an access change with no deployment change
-     * behind it (codex round 14, Fix 3). The verdict is in the key as well as
+     * the connection notices an access change with no build change
+     * behind it. The verdict is in the key as well as
      * its two inputs so the comparison states what it is actually about,
      * rather than leaving a reader to re-derive that `capabilityRequired`
      * comes from exactly those inputs.
      */
     const accessKey = (from: Project, against: ProjectReadPolicy, result: PrototypeOriginResult): string => {
-      // A 503 body carries the verdict too (codex round 35), so an access
+      // A 503 body carries the verdict too, so an access
       // change during an outage is noticed like any other.
       const capabilityRequired = "capabilityRequired" in result.body ? result.body.capabilityRequired : null
       return `${from.access}|${against.allowPublicLinks}|${capabilityRequired}`
@@ -626,10 +625,10 @@ export function createOpenHandlers(deps: AppDeps) {
     }
 
     // The one and only `ensure` call this connection makes for the
-    // deployment it connects against — see the doc comment above.
+    // build it connects against — see the doc comment above.
     /**
-     * The read gate again, for the builder to run once a listener is open
-     * (codex round 48). On the connect below the stream's own helpers are
+     * The read gate again, for the builder to run once a listener is open.
+     * On the connect below the stream's own helpers are
      * not defined yet, so this is the bare gate; the update paths further
      * down pass `readableProjectNow`, which also ends the stream.
      */
@@ -664,8 +663,8 @@ export function createOpenHandlers(deps: AppDeps) {
      * One promise chain for everything this connection does after it has
      * opened: every status callback, and every heartbeat re-check.
      *
-     * Two callbacks used to be free to interleave across a deployment
-     * change. Both read the project, both saw the new active deployment, and
+     * Two callbacks used to be free to interleave across a build
+     * change. Both read the project, both saw the new active build, and
      * each subscribed to it — the second overwriting the first's
      * unsubscribe, which then never ran. Ordering them means the second one
      * sees what the first one did, and there is exactly one subscription at
@@ -684,7 +683,7 @@ export function createOpenHandlers(deps: AppDeps) {
 
     // `current.body.serve` is on every shape `buildPrototypeOriginBody`
     // returns (success and 503 alike), so this is enough to decide whether
-    // there is a process to subscribe to — no second deployment read needed.
+    // there is a process to subscribe to — no second build read needed.
     //
     // The previous subscription is always released first. There is never a
     // moment with two of them, whichever path got here.
@@ -700,19 +699,19 @@ export function createOpenHandlers(deps: AppDeps) {
 
     /**
      * Re-resolves this stream against the project as it is now: a full
-     * re-resolution (a genuinely new deployment can need a new listener, so
+     * re-resolution (a genuinely new build can need a new listener, so
      * `ensure` runs again here — see the doc comment on
      * `buildPrototypeOriginBody` for why it must NOT run on the patch path),
      * a fresh `origin` event, and the process subscription pointed at
-     * whatever deployment the answer names.
+     * whatever build the answer names.
      *
-     * Two callers, both from the tick. The active deployment changed under
+     * Two callers, both from the tick. The active build changed under
      * the stream, which is what this was written for — and the project's
      * ACCESS changed, which produces a different body for the same
-     * deployment (its `capabilityRequired`) and needs exactly the same work.
+     * build (its `capabilityRequired`) and needs exactly the same work.
      *
      * The old subscription is released FIRST, before the await, so nothing
-     * more arrives for a deployment this stream has left.
+     * more arrives for a build this stream has left.
      */
     const refollowActiveBuild = async (freshProject: Project): Promise<void> => {
       if (unsubscribeProcess) {
@@ -763,7 +762,7 @@ export function createOpenHandlers(deps: AppDeps) {
      * stream used to check the read policy once, at connect, and reuse that
      * verdict: a member removed from a project, or an anonymous public-link
      * visitor after an admin turned public links off, kept the connection,
-     * and the next active deployment opened a fresh loopback listener for
+     * and the next active build opened a fresh loopback listener for
      * them and sent its origin. A listener is the credential in loopback
      * mode, so that is a live prototype handed to someone who had just lost
      * access to it.
@@ -777,12 +776,12 @@ export function createOpenHandlers(deps: AppDeps) {
     const readableProjectNow = async (): Promise<Project | null> => {
       const outcome = await resolveProjectReadAccess(deps, req, project.id, branch)
       if (!outcome.ok) {
-        // Ending the stream is not enough (codex round 44): the page keeps
+        // Ending the stream is not enough: the page keeps
         // the origin it last had, and a pinned loopback request skips this
         // gate, so the port itself has to go. Rotated, not closed for good:
         // every reader still allowed gets the fresh port from their own
         // stream on its next tick.
-        // Only the origin THIS stream handed out (codex round 47): a
+        // Only the origin THIS stream handed out: a
         // replacement another reader opened after an earlier rotation was
         // never sent here, and retiring it too interrupted them.
         // A branch that is gone from GitHub: the page then says "not found" too.
@@ -801,14 +800,14 @@ export function createOpenHandlers(deps: AppDeps) {
     }
 
     /**
-     * Runs on every process-status change for whichever deployment this
+     * Runs on every process-status change for whichever build this
      * stream is currently subscribed to.
      *
      * Re-checks the read gate and re-reads the project FIRST, because the
      * subscription this callback fired from may no longer be the active
-     * one — a build can have published a new deployment since connect. When
-     * it has, `refollowActiveDeployment` above takes over. When the active
-     * deployment is unchanged, this only patches `process` into the body
+     * one — a build can have published a new build since connect. When
+     * it has, `refollowActiveBuild` above takes over. When the active
+     * build is unchanged, this only patches `process` into the body
      * already in hand.
      */
     const handleProcessStatus = async (fromBuildId: string, status: ProcessStatus): Promise<void> => {
@@ -820,16 +819,16 @@ export function createOpenHandlers(deps: AppDeps) {
         await refollowActiveBuild(freshProject)
         return
       }
-      // A status for a deployment this stream has already moved off. It can
+      // A status for a build this stream has already moved off. It can
       // only be a callback that was queued before the change and ran after
-      // it, and patching an old deployment's process into the new
-      // deployment's body would be a lie the page acts on.
+      // it, and patching an old build's process into the new
+      // build's body would be a lie the page acts on.
       if (fromBuildId !== current.buildId) return
       // The access may have changed under this same callback (a project
       // going private as the child crashes). Patching the old body would
       // send a stale `capabilityRequired` AND record an access key built
-      // from it, leaving every later tick blind to the change (codex round
-      // 24). Re-resolve instead; the fresh body carries the status too.
+      // from it, leaving every later tick blind to the change.
+      // Re-resolve instead; the fresh body carries the status too.
       if (accessKey(freshProject, policy, current) !== sentAccessKey) {
         await refollowActiveBuild(freshProject)
         return
@@ -837,7 +836,7 @@ export function createOpenHandlers(deps: AppDeps) {
       if (current.status === 200) {
         // The cast is safe: this branch only runs when `subscribeToProcess`
         // was called, which only happens for a body whose `serve` is
-        // `"server"` — never the `no-deployment` variant, the one shape in
+        // `"server"` — never the `no-build` variant, the one shape in
         // the union with no `process` field to patch.
         current = { ...current, body: { ...current.body, process: status } as PrototypeOriginResponse }
       }
@@ -851,7 +850,7 @@ export function createOpenHandlers(deps: AppDeps) {
      * `ports-exhausted` and `listener-failed` both mean the resolution stopped
      * before any listener existed, so there is no process, nothing ever
      * transitions, and `resendIfProcessChanged` has no 200 body to read a
-     * deployment off. The connection would therefore sit on the unavailable
+     * build off. The connection would therefore sit on the unavailable
      * panel for the rest of its life — including long after the port that was
      * in the way was released. The tick is the only clock it has, so the retry
      * belongs here, exactly as the `retryable` re-read does.
@@ -859,7 +858,7 @@ export function createOpenHandlers(deps: AppDeps) {
      * `buildPrototypeOriginBody` is what opens a listener, and calling it
      * again is the point: a retry that did not try to bind would learn
      * nothing. A body that still fails the same way is NOT sent, so a
-     * deployment stuck at ports-exhausted costs one bind attempt per tick and
+     * build stuck at ports-exhausted costs one bind attempt per tick and
      * no traffic at all.
      */
     const retryUnavailableOrigin = async (freshProject: Project): Promise<void> => {
@@ -889,7 +888,7 @@ export function createOpenHandlers(deps: AppDeps) {
       }
       current = next
       send(next, freshProject)
-      // Same rule the connect path and `refollowActiveDeployment` follow. A
+      // Same rule the connect path and `refollowActiveBuild` follow. A
       // recovery that produced a server body has a child to follow now;
       // anything else must leave no subscription behind.
       if (next.buildId && next.body.serve === "server") {
@@ -912,7 +911,7 @@ export function createOpenHandlers(deps: AppDeps) {
       current.status === 200 && "process" in current.body ? current.body.process : undefined
 
     /**
-     * Re-reads the followed deployment's process status and sends a fresh
+     * Re-reads the followed build's process status and sends a fresh
      * body when it differs from the one the page has.
      *
      * Subscribers fire on TRANSITIONS, and `retryable` is not a transition:
@@ -937,17 +936,17 @@ export function createOpenHandlers(deps: AppDeps) {
      * The heartbeat tick's own work: has anything changed that no callback
      * would have told this connection about?
      *
-     * Two things can. The active deployment can change under the stream — a
+     * Two things can. The active build can change under the stream — a
      * rebuild publishes a new one, and the build change bus is keyed by
-     * DEPLOYMENT id, so there is no project-level subscription to receive.
-     * The old deployment need never transition again either (a rebuild keeps
+     * BUILD id, so there is no project-level subscription to receive.
+     * The old build need never transition again either (a rebuild keeps
      * one previous checkout, so it is not even retired), which is why
      * `handleProcessStatus` cannot be the only place that notices. And the
      * process status can change with the clock alone — see
      * `resendIfProcessChanged`.
      *
      * Runs through the same queue the status callbacks do, so a tick and a
-     * callback can never both be half way through a deployment change.
+     * callback can never both be half way through a build change.
      *
      * A third thing can change, and it is checked before either of those:
      * whether the caller may still read this project at all. See
@@ -959,11 +958,11 @@ export function createOpenHandlers(deps: AppDeps) {
      *
      * And a fifth: the project's ACCESS can change while the caller still
      * passes the read gate. `readableProjectNow` refreshes the policy, and
-     * the only thing this used to compare afterwards was the deployment id —
+     * the only thing this used to compare afterwards was the build id —
      * so a project made private under an authorised member kept a body
      * saying `capabilityRequired: false`, the page kept a frame with no
-     * capability in its URL, and the prototype's subresources started 404ing
-     * (codex round 14, Fix 3). The comparison is `accessKey`'s.
+     * capability in its URL, and the prototype's subresources started 404ing.
+     * The comparison is `accessKey`'s.
      */
     const pollForChanges = async (): Promise<void> => {
       if (closed) return
@@ -978,7 +977,7 @@ export function createOpenHandlers(deps: AppDeps) {
       // Before the access check, so a 503 keeps its own "do not repeat the
       // same failure" rule. The retry re-resolves with the fresh project, so
       // an access change during the outage reaches the page through the
-      // fresh 503 body's `capabilityRequired` (codex round 35), and the send
+      // fresh 503 body's `capabilityRequired`, and the send
       // that ends the 503 sets the key from the fresh project anyway.
       if (current.status === 503) {
         await retryUnavailableOrigin(freshProject)
@@ -988,7 +987,7 @@ export function createOpenHandlers(deps: AppDeps) {
         await refollowActiveBuild(freshProject)
         return
       }
-      // The listener this origin came from can be gone (codex round 46): a
+      // The listener this origin came from can be gone: a
       // rotation for a revoked reader, or for an access change, closed it,
       // and this reader's frame is on a dead socket until it hears the new
       // port. `touchOrigin` alone ignored a missing origin silently.
@@ -1044,15 +1043,15 @@ export function createOpenHandlers(deps: AppDeps) {
     /**
      * An open review is use. The listener registry reaps a loopback port
      * that saw no prototype request for 30 minutes, and this stream checked
-     * the deployment, the access and the process on every tick without ever
+     * the build, the access and the process on every tick without ever
      * touching the listener, so a reader who sat on the page that long kept
      * an origin nothing answered on: the next click failed at the socket and
-     * never reached `ensure` (codex round 16).
+     * never reached `ensure`.
      */
     const keepListenerAlive = (): void => {
       if (current.status !== 200 || current.body.mode !== "loopback" || !current.body.origin) return
       // By origin, not port number: two loopback spellings can share a port
-      // under a fixed range (codex round 27).
+      // under a fixed range.
       deps.prototypeListeners.touchOrigin(current.body.origin)
     }
 
@@ -1061,14 +1060,14 @@ export function createOpenHandlers(deps: AppDeps) {
       // The first body sampled the status before the listener was set up
       // and before this subscription existed; a transition in that gap
       // notified nobody. Read once more now that the subscription is in
-      // place, so the page never waits a heartbeat for it (codex round 19).
+      // place, so the page never waits a heartbeat for it.
       resendIfProcessChanged(project)
     }
 
     /**
      * Sends the project's standing failure, or `null`, to everyone who can
      * read the project (Mo, 2026-12-14): a reviewer looking at an older
-     * version needs to know that they are. It says nothing the deployments
+     * version needs to know that they are. It says nothing the builds
      * list does not already tell the same readers, and leaves out the reason,
      * which that list keeps for managers.
      *
@@ -1111,7 +1110,7 @@ export function createOpenHandlers(deps: AppDeps) {
     heartbeat = setInterval(() => {
       if (closed) return
       res.write(": ping\n\n")
-      // GitHub can't tell this server about a push, so an open page keeps looking (X36).
+      // GitHub can't tell this server about a push, so an open page keeps looking.
       if (!webhooksReachable(deps.config.publicUrl)) lookAtGitHub(project.id)
       enqueue(pollForChanges)
       enqueue(sendShown)

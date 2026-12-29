@@ -106,10 +106,10 @@ const REFUSED_NOT_INVITED: GateResult = { admitted: false, reason: "not-invited"
  * because `seedDomainRulesFromEnv` writes a `viewer` rule per configured
  * domain at boot, a brand-new instance configured with GitHub AND
  * `VIEWER_ALLOWED_EMAIL_DOMAINS` would create its first user — the person who
- * set the deployment up — at `viewer`, leaving nobody able to administer it
+ * set the server up — at `viewer`, leaving nobody able to administer it
  * short of the `VIEWER_ADMIN_TOKEN` escape hatch. A domain rule is a standing
  * blanket policy; bootstrap and the handoff are one-shot facts about who owns
- * this deployment, and a blanket policy must not outrank them.
+ * this server, and a blanket policy must not outrank them.
  *
  * **Why the invite still outranks both.** An invite is an explicit act naming
  * one address and one role, so it is the most specific intent in the ladder —
@@ -117,11 +117,11 @@ const REFUSED_NOT_INVITED: GateResult = { admitted: false, reason: "not-invited"
  * `viewer` must produce a `viewer`, not an accidental admin. It is also the
  * only rung whose role someone deliberately chose.
  *
- * `ConflictError` from storage — the audit-S18 shapes: an ambiguous email, an
+ * `ConflictError` from storage — whose shapes are: an ambiguous email, an
  * identity that belongs to another account, an email another account holds —
  * is a refusal, never a 500 and never a silent admission. Any OTHER storage
  * failure propagates: converting it to "not invited" would turn a broken
- * database into a deployment that quietly refuses everyone, which is
+ * database into a server that quietly refuses everyone, which is
  * indistinguishable from a working invite-only instance.
  */
 export async function admitSignIn(
@@ -180,7 +180,7 @@ export async function admitSignIn(
       let user = existing
       // Linking is attempted whenever the row was NOT the one the identity
       // lookup found — including when it already carries a DIFFERENT identity,
-      // which `linkProviderIdentity` refuses. That refusal is audit S18 at the
+      // which `linkProviderIdentity` refuses. That refusal matters at the
       // sign-in door: a corporate address reassigned to a second GitHub
       // account must not inherit the first one's row, and with it every
       // membership and comment stamped on that id. Skipping the call when
@@ -221,7 +221,7 @@ export async function admitSignIn(
       // operator's GitHub identity — or an email a domain rule already
       // auto-created — can easily have a row here at a role below admin.
       // Without this, that sign-in would silently stay at its old role
-      // forever, on the very deployment the operator owns. The caller
+      // forever, on the very server the operator owns. The caller
       // already vouches for possession of the boot-printed token, which is
       // exactly the evidence rung 3 accepts to create an admin from nothing,
       // so it is enough to PROMOTE an existing row too.
@@ -291,7 +291,7 @@ export async function admitSignIn(
     //
     // Above the domain rule deliberately — see this function's doc comment.
     // An empty instance must always end up with an admin, and a seeded
-    // `viewer` domain rule must not be what decides who set the deployment up.
+    // `viewer` domain rule must not be what decides who set the server up.
     //
     // `createUserIfInstanceEmpty` does the "is this instance empty" check and
     // the insert as ONE atomic storage operation — not `countUsers()` then

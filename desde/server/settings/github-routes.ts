@@ -1,5 +1,5 @@
 /**
- * GitHub App discovery routes (Phase 3c-1 Task 4): `GET
+ * GitHub App discovery routes: `GET
  * /settings/github/installations` and `GET /settings/github/installations/:id/repos`. Both are
  * account-scoped, not project-scoped — they answer "what can THIS CALLER
  * see", not "what can this project see" — so neither uses
@@ -7,24 +7,24 @@
  * mutations that DO touch a specific project live in
  * `repo/routes.ts`.
  *
- * **Phase 3c-1b changed the subject of that question.** These routes
- * originally answered "what can the APP see", which meant any signed-in
- * account could enumerate every installation and private-repo name the App
- * could reach. Both now filter through `github/caller-installations.ts`
+ * **The subject of that question is the caller, not the App.** Answering
+ * "what can the APP see" would let any signed-in account enumerate every
+ * installation and private-repo name the App can reach. Both routes filter
+ * through `github/caller-installations.ts`
  * against the caller's own server-derived installation set.
  *
  * **Unconfigured-App shape.** Follows `auth/routes.ts`'s `/auth/me` precedent
  * (`{ user, authEnabled }` — always 200, a flag distinguishes "signed out"
  * from "not configured on this server") rather than either 404ing or
  * simply not registering the routes: "there is no App client" is a
- * deployment-level fact the UI needs to render "install the GitHub App"
+ * server-level fact the UI needs to render "install the GitHub App"
  * messaging, and that fact must be checkable WITHOUT signing in first (a
  * signed-out visitor should see "not configured", not "sign in required" —
- * see T5's distinct-states list in the phase plan). So both routes are
+ * the two are distinct states). So both routes are
  * ALWAYS registered and answer `{ configured: false, installations: [] }` /
  * `{ configured: false, repos: [] }` before the signed-in check runs, never
  * a 500 and never a route the router fails to register. A status-code-based
- * feature test (404 vs 200) is exactly what 3a's `/auth/me` doc comment calls
+ * feature test (404 vs 200) is exactly what the `/auth/me` doc comment calls
  * brittle — the same reasoning applies here.
  *
  * The fact is read off `deps.github.appClient`, the LIVE client, not
@@ -90,7 +90,7 @@ export function createGithubHandlers(deps: AppDeps) {
     }
     const user = await requireSignedInUser(deps, req, res)
     if (!user) return
-    // Phase 3c-1b: THIS CALLER'S installations, not the App's. The previous
+    // THIS CALLER'S installations, not the App's. The previous
     // `listInstallations()` passthrough handed every signed-in account the
     // App's entire inventory — including the names of private repos'
     // owning orgs — which is the finding this phase closes. See
@@ -144,12 +144,11 @@ export function createGithubHandlers(deps: AppDeps) {
     // a client-supplied id is verified server-side before it's used for
     // anything, rather than handed straight to `listInstallationRepos`.
     //
-    // Phase 3c-1b changed WHAT it is verified against: the CALLER's
-    // installation set, not the App's. `callerCanSeeInstallation` returns a
+    // It is verified against the CALLER's installation set, not the App's. `callerCanSeeInstallation` returns a
     // bare boolean precisely so this handler cannot tell "no such
     // installation" from "exists, but not yours" even if it wanted to —
     // both land on the single 404 below, byte-identical in status and body,
-    // per Phase 3b-1's no-existence-oracle rule. That identity is
+    // per the no-existence-oracle rule. That identity is
     // structural (one response statement, one code path), not a matter of
     // keeping two literals in sync.
     if (!(await callerCanSeeInstallation({ storage: deps.storage, githubApp: appClient }, user, installationId))) {

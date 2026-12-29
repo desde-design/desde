@@ -37,7 +37,7 @@ const GITHUB_SIGN_IN_URL = "/api/v1/auth/github"
 /**
  * Signed in, auth configured — the default the harness boots with.
  * `emailSignInEnabled: false` throughout this file's `ME_*` constants unless
- * a state is specifically about the `/signin` page (Task 15): every OTHER
+ * a state is specifically about the `/signin` page: every OTHER
  * fixture in the catalog is exercising something else, and defaulting email
  * sign-in off keeps `AccountMenu`'s button pointed at GitHub's `signInUrl`
  * directly rather than hopping through a page those fixtures don't render.
@@ -56,9 +56,9 @@ export const ME_SIGNED_OUT = {
   emailSignInEnabled: false,
 }
 /**
- * A deployment with no GitHub App and no SMTP at all — nothing for
+ * A server with no GitHub App and no SMTP at all — nothing for
  * `AccountMenu` to send a visitor to, so it hides itself entirely rather
- * than showing a dead button. (Local-mode deployments have a way in — the
+ * than showing a dead button. (Local-mode servers have a way in — the
  * boot console URL — but `/auth/me` never advertises it; see `signInUrl`'s doc
  * comment on `UseCurrentUserResult`.) `/signin`'s own "neither" state
  * reuses this exact shape — see `gallery/fixtures/signin.tsx`.
@@ -95,11 +95,11 @@ export const ME_BOTH_SIGN_IN_METHODS = {
  * A member signed into an SMTP-only (or local-operator-only) instance — no
  * GitHub App configured at all (`authEnabled: false`, `signInUrl: null`),
  * but genuinely signed in via an invite link or a magic link
- * (`emailSignInEnabled: true`). Exists for viewer-membership Fix wave 4
- * (codex round-4): `authEnabled` means ONLY "GitHub sign-in is configured",
- * and a legacy consumer that checked it BEFORE `user` (`TokensPanel`,
- * `ProjectRepoPanel`) showed this person "Sign-in isn't configured" instead
- * of their own signed-in UI. This is the fixture that proves the fix — see
+ * (`emailSignInEnabled: true`). Exists because
+ * `authEnabled` means ONLY "GitHub sign-in is configured",
+ * and a consumer that checks it BEFORE `user` (`TokensPanel`,
+ * `ProjectRepoPanel`) would show this person "Sign-in isn't configured" instead
+ * of their own signed-in UI. This fixture proves they do not; see
  * `settings.tsx`'s `settings/signed-in-email-only-instance` state and
  * `project-repo-panel.tsx`'s email-only signed-in state.
  */
@@ -120,7 +120,7 @@ export const ME_SIGNED_IN_EMAIL_ONLY = {
 }
 
 /**
- * The zero-config deployment, viewed by the person who booted it: signed in
+ * The zero-config server, viewed by the person who booted it: signed in
  * as Admin through the local-operator boot link, with no GitHub App and no
  * SMTP behind it.
  *
@@ -167,7 +167,7 @@ export interface SampleProject {
  * Deliberately relative rather than the fixed dates the other fixtures use.
  * The card renders these through `formatRelativeTime`, which switches to a
  * plain date past ~30 days — so a hard-coded 2026-06-01 would show every
- * deployment as "6/1/2026" and the gallery would never exercise the wording
+ * build as "6/1/2026" and the gallery would never exercise the wording
  * the product actually ships. The cost is that these screens are not
  * byte-reproducible across days; that is the right trade for an instrument
  * whose job is to show how the copy reads.
@@ -180,7 +180,7 @@ function minutesAgo(minutes: number): string {
  * Five rows chosen so one screenshot shows every row variant the list can
  * produce: deployed + members, deployed + public link, the effectively-public
  * warning, a project with nothing deployed yet, and a name long enough to
- * truncate. The deployment states cover all four strip variants too —
+ * truncate. The build states cover all four strip variants too —
  * deployed, building, failed, never.
  */
 export const SAMPLE_PROJECTS: SampleProject[] = [
@@ -330,7 +330,7 @@ export const SAMPLE_BUILD_LOG = [
   "dist/assets/index-Bq7dP1nX.js  318.44 kB │ gzip: 98.11 kB",
   "✓ built in 6.42s",
   "Publishing 34 files to the asset store…",
-  "Deployment dep-401 is live.",
+  "Build dep-401 is live.",
 ].join("\n")
 
 export const SAMPLE_FAILED_BUILD_LOG = [
@@ -512,7 +512,7 @@ export const SAMPLE_COMMENTS: Comment[] = [
   },
 ]
 
-/** Matches `DeploymentWarning` (`server/storage/types.ts` / `desde/app/build-log-utils.ts`). */
+/** Matches `BuildWarning` (`server/shared/storage/types.ts` / `desde/app/build-log-utils.ts`). */
 export interface SampleBuildWarning {
   kind: "root-absolute-assets"
   summary: string
@@ -530,7 +530,7 @@ export const SAMPLE_ROOT_ABSOLUTE_WARNING: SampleBuildWarning = {
   ],
 }
 
-/** One deployment row, shaped as `DeploymentView` (`desde/app/build-log-utils.ts`). */
+/** One build row, shaped as `BuildView` (`desde/app/build-log-utils.ts`). */
 /** A step list, as a completed build records it. */
 export type SampleBuildStep = {
   name: string

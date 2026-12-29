@@ -50,7 +50,7 @@ export const CAPABILITY_SEGMENT = "~c"
  * The name lives HERE, beside the capability grammar and import-free, so the
  * serve router and its tests share one definition. It is deliberately NOT the
  * session cookie name: this cookie is host-only on `{slug}.{serveDomain}` and
- * grants only "read this deployment's static files", never a session.
+ * grants only "read this build's static files", never a session.
  */
 export const CAPABILITY_COOKIE_NAME = "dsv_cap"
 
@@ -82,7 +82,8 @@ export function capabilityCookieName(secure: boolean): string {
  * `<base href="…">` and into rewritten `src="…"`/`href="…"` attribute
  * values (`html-inject.ts`). A token containing a `"` would therefore break
  * out of the attribute and inject markup into the served page — a reflected
- * XSS into precisely the same-origin realm finding B1 is about. Refusing
+ * XSS into precisely the same-origin realm the capability exists to keep
+ * prototypes out of. Refusing
  * the split for anything outside this set makes the prefix injection-proof
  * by construction, whatever the HTML rewriters do downstream.
  *
@@ -126,7 +127,7 @@ export function prototypePathPrefix(slug: string, capability: string | null | un
 export interface CapabilitySplit {
   /** The raw token, still unverified. `null` when the URL carried none. */
   token: string | null
-  /** The remaining path segments — the asset path within the deployment. */
+  /** The remaining path segments — the asset path within the build. */
   segments: string[]
 }
 

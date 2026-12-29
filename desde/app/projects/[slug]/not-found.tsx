@@ -11,17 +11,17 @@ import { Button } from "@/components/ui/button"
  * telling a genuinely-missing slug apart from a project the visitor can't
  * read would itself leak that the project exists.
  *
- * "No active deployment" USED to be a third case here and no longer is
- * (2026-09-01). It never belonged: that project is one the caller has already
- * been proven entitled to see, so hiding it behind the 404 protected nothing
- * and cost an honest answer. It now renders `first-build.tsx` instead.
+ * "No active build" is deliberately NOT a third case. That project is one the
+ * caller has already been proven entitled to see, so hiding it behind the 404
+ * would protect nothing and cost an honest answer. It renders
+ * `first-build.tsx` instead.
  * See `resolveReviewProject` for why splitting the two leaks nothing.
  *
- * Phase 3b-1 Task 4: since a `members`-visibility project is exactly the
+ * Since a `members`-visibility project is exactly the
  * kind of thing that lands here for a signed-out visitor, the copy adds a
  * plain pointer at sign-in — without claiming the project actually exists,
  * which would defeat the indistinguishable-404 property above. The sign-in
- * link itself is only offered when this deployment has GitHub OAuth
+ * link itself is only offered when this server has GitHub OAuth
  * configured at all (`config.githubAuth`); otherwise it would be a dead
  * link, and "sign in" isn't even a coherent action.
  */

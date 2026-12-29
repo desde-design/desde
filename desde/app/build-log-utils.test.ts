@@ -26,7 +26,7 @@ const WARNING = {
 }
 
 describe("isBuildView", () => {
-  it("accepts a well-formed deployment", () => {
+  it("accepts a well-formed build", () => {
     expect(isBuildView(DEP)).toBe(true)
     expect(isBuildView({ ...DEP, commitSha: "abc", status: "deployed" })).toBe(true)
   })
@@ -45,7 +45,7 @@ describe("isBuildView", () => {
   it("ACCEPTS a row with no buildLog, which is what a non-owner is sent", () => {
     // This assertion used to say `false`, and that is what shipped the bug:
     // the route omits `buildLog` for anyone who is not an owner or admin
-    // (S7), deliberately keeping the deployment HISTORY visible to every
+    // (S7), deliberately keeping the build HISTORY visible to every
     // project reader. Rejecting those rows here filtered the whole list away
     // client-side, so a member with read access saw "Never deployed" on a
     // project with a full history.

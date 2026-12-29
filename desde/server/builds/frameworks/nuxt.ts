@@ -7,7 +7,7 @@ import type { FrameworkAdapter } from "./types"
  * `.output/public/index.html` for a static generation.
  *
  * The server is checked FIRST on purpose, and a build that wrote both is a
- * server (codex round 11 review). `ssr: false` writes both, so the server
+ * server. `ssr: false` writes both, so the server
  * file alone does not prove a server; but an SSR app that pre-renders its
  * root (`routeRules: { "/": { prerender: true } }`) writes both too, and
  * that one needs its server for every other route. Nuxt leaves no marker
@@ -18,7 +18,7 @@ import type { FrameworkAdapter } from "./types"
  *
  * `.output` is where Nitro writes by default, but `output.dir` moves it, so
  * the default location is checked by name first and a scan
- * (`findNitroOutputDir`, codex round 20, item 3) answers for everything else.
+ * (`findNitroOutputDir`) answers for everything else.
  * The default is checked first and separately because the scan needs a
  * `public/` directory beside the server bundle to be sure a directory is a
  * Nitro output at all, and a server build does not strictly have to have
@@ -35,19 +35,18 @@ const DEFAULT_OUTPUT_DIR = ".output"
 export const NUXT_ADAPTER: FrameworkAdapter = {
   id: "nuxt",
   async inspectBuild(checkoutRoot, target) {
-    // The app the configured output dir belongs to is looked at first
-    // (codex round 34): its own default `.output`, then the scan from there.
+    // The app the configured output dir belongs to is looked at first:
+    // its own default `.output`, then the scan from there.
     const within = target?.within
     const defaultDir = within === null || within === undefined ? DEFAULT_OUTPUT_DIR : join(within, DEFAULT_OUTPUT_DIR)
     const outputDir = (await isFile(join(checkoutRoot, defaultDir, "server", "index.mjs")))
       ? defaultDir
       : await findNitroOutputDir(checkoutRoot, within)
 
-    // Codex round 29, item 1. `dependsOn` used to read only the workspace
-    // root's `package.json`. In an npm or pnpm workspace `nuxt` is declared
+    // Reading only the workspace root's `package.json` is not enough. In an npm or pnpm workspace `nuxt` is declared
     // in the app package's own `package.json`, not the root's; the app
-    // directory is the package that owns the found output dir (round 31),
-    // or the target app itself when nothing was found (codex round 53: a
+    // directory is the package that owns the found output dir,
+    // or the target app itself when nothing was found (a
     // `nuxt generate` output has no server, and the app's own package is
     // still where `nuxt` is declared).
     const appDir = outputDir !== null ? await owningPackageDir(checkoutRoot, outputDir) : (within ?? null)
@@ -58,7 +57,7 @@ export const NUXT_ADAPTER: FrameworkAdapter = {
 
     if (outputDir !== null) {
       // A workspace app runs from its own directory, with the launcher's
-      // path relative to it (codex round 40): Nitro and the app's own
+      // path relative to it: Nitro and the app's own
       // server code may read `process.cwd()` or relative runtime paths and
       // expect the package, not the monorepo root.
       const launcher = join(outputDir, "server", "index.mjs")

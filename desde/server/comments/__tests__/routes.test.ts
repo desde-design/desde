@@ -1247,7 +1247,7 @@ describe("author is optional for an AUTHENTICATED caller", () => {
  * The anonymous-write kill switch.
  *
  * Default ON, because anonymous review links are the product. An operator turns
- * it off for a deployment whose projects are reachable by strangers, where
+ * it off for a server whose projects are reachable by strangers, where
  * "anyone can read" would otherwise also mean "anyone can post, edit and
  * delete". These assert that the switch gates exactly writes-by-nobody, and
  * nothing else.

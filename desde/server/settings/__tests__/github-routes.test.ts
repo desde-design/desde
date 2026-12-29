@@ -948,7 +948,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         .expect(200)
     })
 
-    it("400s with 'GitHub App is not configured on this deployment' when unconfigured, even for a legitimate owner", async () => {
+    it("400s with 'GitHub App is not configured on this server' when unconfigured, even for a legitimate owner", async () => {
       const { project, ownerCookie } = await seedOwnedProject()
       const res = await request(app) // `app`, not `appWithGithub()` — no githubApp injected
         .put(`/api/v1/projects/${project.id}/repo`)
@@ -1408,7 +1408,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       expect(denied.body).toEqual(missing.body)
     })
 
-    it("clears the repo config for the owner (204), leaving deployments and activeDeploymentId untouched", async () => {
+    it("clears the repo config for the owner (204), leaving builds and activeBuildId untouched", async () => {
       const { project, ownerCookie } = await seedConnectedProject()
       const build = await storage.createBuild({ projectId: project.id, status: "deployed" })
       await storage.updateProject(project.id, { activeBuildId: build.id })
@@ -1421,7 +1421,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       expect(await storage.listBuilds(project.id)).toHaveLength(1)
     })
 
-    it("works even when the App is unconfigured on this deployment — clearing is a pure storage op", async () => {
+    it("works even when the App is unconfigured on this server — clearing is a pure storage op", async () => {
       const { project, ownerCookie } = await seedConnectedProject()
       // `app` (not `appWithGithub()`) — no githubApp injected, config.githubApp is null too.
       await request(app).delete(`/api/v1/projects/${project.id}/repo`).set("Cookie", ownerCookie).expect(204)

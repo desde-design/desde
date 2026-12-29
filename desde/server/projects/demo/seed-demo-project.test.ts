@@ -78,7 +78,7 @@ function storageFailingDeleteProject(inner: StorageAdapter): StorageAdapter {
   }) as StorageAdapter
 }
 
-it("creates a public-link project with an active deployment", async () => {
+it("creates a public-link project with an active build", async () => {
   const d = deps()
   await expect(seedDemoProject(d)).resolves.toBe("seeded")
   const project = await d.storage.getProjectBySlug("demo")
@@ -118,7 +118,7 @@ it("copies every fixture file into the asset store, including nested ones", asyn
   expect(await d.assets.get(id, "assets/app.js")).not.toBeNull()
 })
 
-it("marks the deployment deployed, not building", async () => {
+it("marks the build deployed, not building", async () => {
   const d = deps()
   await seedDemoProject(d)
   const project = await d.storage.getProjectBySlug("demo")

@@ -29,7 +29,7 @@ export interface BuildsPanelProps {
   detail: ProjectDetail | null
   /** The project fetch's failure, if it failed. */
   error: string | null
-  /** The deployment whose details are open. The shell owns it: see there. */
+  /** The build whose details are open. The shell owns it: see there. */
   openBuildId: string | null
   onOpenBuild: (id: string) => void
   onCloseBuild: () => void
@@ -38,9 +38,9 @@ export interface BuildsPanelProps {
 }
 
 /**
- * The route answers `{ deployments: [...] }`. Filtered through the shared type
- * guard rather than cast, because `buildLog` is omitted for a non-owner
- * (security audit S7), so the shape genuinely varies by caller and an
+ * The route answers `{ builds: [...] }`. Filtered through the shared type
+ * guard rather than cast, because `buildLog` is omitted for a non-owner,
+ * so the shape genuinely varies by caller and an
  * unchecked cast would be a lie about it.
  *
  * The list has the main branch's builds. `including` adds one more, which a
@@ -63,7 +63,7 @@ export async function loadBuilds(projectId: string, including?: string, branch?:
 }
 
 /**
- * "Deployments" — every build of this prototype, newest first, and the
+ * "Builds" — every build of this prototype, newest first, and the
  * repository they came from.
  *
  * This tab was called "Info" and also carried the current page's route and
@@ -74,7 +74,7 @@ export async function loadBuilds(projectId: string, including?: string, branch?:
  * It also carries the controls that START a build: Deploy, and Upload a
  * build. They moved here on 2026-08-21 when Mo asked for settings to hold no
  * build info and no way to build, which left them with nowhere to be. This is
- * the right home anyway — the tab is already about deployments, so the button
+ * the right home anyway — the tab is already about builds, so the button
  * that makes one belongs beside the list of them, and the original Desde
  * viewer put its Deploy button in the same relationship to its repo row.
  *
@@ -138,7 +138,7 @@ export function BuildsPanel({
    * "Building" until you switched tabs and back — the one moment the panel
    * is being watched is the one moment it went stale.
    *
-   * Keyed on the STATUS rather than the deployment object: the hook replaces
+   * Keyed on the STATUS rather than the build object: the hook replaces
    * that object on every poll, so an identity-keyed effect would refetch in a
    * loop.
    */
@@ -162,11 +162,11 @@ export function BuildsPanel({
     }
   }, [liveStatus, projectId, branch])
 
-  // A build that failed is the one thing to do here: pushes make the rest (X35).
+  // A build that failed is the one thing to do here: pushes make the rest.
   const canTryAgain = buildAccess.canManage && builds?.[0]?.status === "failed" && !build.isBuilding
 
   /**
-   * Re-read the list when the deployment being opened is newer than it is.
+   * Re-read the list when the build being opened is newer than it is.
    *
    * The banner can name one the list does not have yet, or still shows as
    * building.
@@ -216,7 +216,7 @@ export function BuildsPanel({
         "Panel anatomy".
       */}
       {repo && base ? (
-        /* No rule under this block (Mo, 2026-08-28). The deployment list
+        /* No rule under this block (Mo, 2026-08-28). The build list
            below it is a bordered group of its own now, so the rule and that
            group's top edge were two lines saying the same thing, the same
            pair already removed under the comments filter. */
@@ -267,13 +267,13 @@ export function BuildsPanel({
           {!buildAccess.loading && !buildAccess.buildsEnabled ? (
             /* Only reachable with a repo attached — this whole section is
                repo-gated — which is exactly the state the banner describes:
-               a connection that was made through an App this deployment no
+               a connection that was made through an App this server no
                longer reaches. */
             <div className="mt-2">
               <GithubAppUnreachableBanner />
             </div>
           ) : detail?.webhooksReachable === false ? (
-            /* Only here (X36): this is where somebody looks for a push that
+            /* Only here: this is where somebody looks for a push that
                is not built yet. Only editors and admins are sent the answer. */
             <p className="pt-1 text-xs text-muted-foreground">
               GitHub can&apos;t tell this server about a push. It looks for new pushes when someone opens the project.
@@ -293,14 +293,14 @@ export function BuildsPanel({
         replace it — an outcome nobody could see coming from the button.
 
         So this is the escape hatch for the no-repo case, which is the case it
-        exists for: on a deployment with no GitHub App there is no other way
+        exists for: on a server with no GitHub App there is no other way
         in at all.
 
-        Only once deployments EXIST (Mo, 2026-08-30): for an upload-based
+        Only once builds EXIST (Mo, 2026-08-30): for an upload-based
         project this row is the ongoing deploy control. Before the first
-        deployment it duplicated the empty state below — two
+        build it duplicated the empty state below — two
         blocks both saying "connect a repository", one of them ignoring
-        upload — so there the empty state carries the one Set-up-a-deployment action instead.
+        upload — so there the empty state carries the one Set-up-a-build action instead.
       */}
       {!buildAccess.loading &&
       repo === null &&
@@ -325,7 +325,7 @@ export function BuildsPanel({
       {/* The root-absolute-asset warning moved OUT of this tab (Mo,
           2026-08-30): the shell renders it above the rail tabs, since "may
           not load fully" is about the prototype being reviewed, not about
-          the deployment history. */}
+          the build history. */}
       {build.error ? (
         <div className="px-2 py-2">
           <Callout tone="destructive">{build.error}</Callout>
@@ -373,7 +373,7 @@ export function BuildsPanel({
         </div>
       ) : (
         /* The same bordered, rounded, 8px-inset group the comment list uses
-           (Mo, 2026-08-28: "deployment cards should match the comment cards").
+           (Mo, 2026-08-28: "build cards should match the comment cards").
            These two lists have been built to one recipe since 2026-08-20 and
            the comment side moved first, so this is the other half of that
            change, not a new idea. `overflow-hidden` rounds the first row's top

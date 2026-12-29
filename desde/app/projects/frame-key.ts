@@ -7,13 +7,13 @@ import type { BridgeGeneration } from "./use-viewer-bridge"
  * request is what starts a server prototype's child. So the key must change
  * exactly when a restart is wanted, and never otherwise:
  *
- * - a NEW DEPLOYMENT: the build in the frame is not the live one any more.
+ * - a NEW BUILD: the build in the frame is not the live one any more.
  *   The page also asks Next to re-render for this (the capability in the
- *   frame's URL was minted for the previous deployment), but a refresh keeps
+ *   frame's URL was minted for the previous build), but a refresh keeps
  *   the client component and its DOM, so React reuses the iframe node. The
- *   URL alone cannot stand in for the deployment: a static prototype's path
+ *   URL alone cannot stand in for the build: a static prototype's path
  *   never names it, a subdomain is one string for every build, and two server
- *   builds both start at generation 1. Without the deployment in the key, all
+ *   builds both start at generation 1. Without the build in the key, all
  *   three cases leave the OLD build on screen for ever.
  * - a RETRYABLE crash: the frame is showing the child's last answer or the
  *   proxy's 502, and the manager would restart on the next request. The key
@@ -27,11 +27,11 @@ import type { BridgeGeneration } from "./use-viewer-bridge"
  *   an open tab would rotate cold starts for ever (final review, N1). The
  *   frame keeps its document; the next click in it starts the child again.
  *
- * The generation rules are scoped to the deployment being followed, which is
+ * The generation rules are scoped to the build being followed, which is
  * why the state records that too. A generation only means anything beside the
  * build it was counted for.
  *
- * The first body a page sees only RECORDS the deployment and generation it is
+ * The first body a page sees only RECORDS the build and generation it is
  * following; it never changes the key, since that frame is the one whose
  * request started (or will start) the child.
  */
@@ -39,7 +39,7 @@ export interface FrameKeyState {
   key: BridgeGeneration
   /** The generation this frame follows, or null before any server body was seen. */
   generation: number | null
-  /** The deployment this frame follows, or null before any body named one. */
+  /** The build this frame follows, or null before any body named one. */
   build: string | null
 }
 
@@ -55,9 +55,9 @@ export function nextFrameKey(
   const server = serve === "server" && !!status && "generation" in status
 
   if (build !== null && previous.build !== null && build !== previous.build) {
-    // A build the frame has never loaded. The key carries the deployment id so
+    // A build the frame has never loaded. The key carries the build id so
     // it cannot collide with anything the generation rules below produce, and
-    // the generation it is paired with is the NEW deployment's, not the one
+    // the generation it is paired with is the NEW build's, not the one
     // this frame had been counting from.
     const generation = server ? status.generation : null
     return {
@@ -67,7 +67,7 @@ export function nextFrameKey(
     }
   }
 
-  // Same deployment (or a body that named none): record the deployment on the
+  // Same build (or a body that named none): record the build on the
   // first body that does name one, and leave the key to the rules below.
   const followed = previous.build ?? build
   const kept = followed === previous.build ? previous : { ...previous, build: followed }
@@ -76,8 +76,8 @@ export function nextFrameKey(
     // A `stopped` body (the idle reaper, an eviction) keeps the key AND
     // forgets the generation it was following: the child that comes back
     // will be a NEW generation, started by this frame's own next click or
-    // form post, and remounting on it would throw away that very request
-    // (codex round 23). The next `starting`/`running` only records again.
+    // form post, and remounting on it would throw away that very request.
+    // The next `starting`/`running` only records again.
     if (status?.state === "stopped" && kept.generation !== null) return { ...kept, generation: null }
     return kept
   }
@@ -95,7 +95,7 @@ export function nextFrameKey(
   return kept
 }
 
-/** The same answer for a working version, which `nextDraftFrameKey` keeps. */
+/** The same answer for a draft, which `nextDraftFrameKey` keeps. */
 export interface DraftFrameKeyState {
   key: BridgeGeneration
   /** When the server behind this frame started, `DOWN` when there was none, or null before any was seen. */
@@ -109,7 +109,7 @@ export const INITIAL_DRAFT_FRAME_KEY: DraftFrameKeyState = { key: "static", sinc
 const DOWN = "down"
 
 /**
- * When a working version's frame loads again: each time its server is a new
+ * When a draft's frame loads again: each time its server is a new
  * one. A sync starts a paused version again, not a click in the frame, so
  * waiting for that click would leave old work on screen with nothing to say so.
  *

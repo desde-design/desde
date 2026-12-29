@@ -13,7 +13,7 @@ export function isDraftId(value: string): boolean {
   return ID.test(value)
 }
 
-/** The host name label a working version is served on: `wv-<id>.<serve domain>`. */
+/** The host name label a draft is served on: `wv-<id>.<serve domain>`. */
 export function draftLabel(id: string): string {
   return `wv-${id}`
 }
@@ -24,7 +24,7 @@ export function draftIdFromLabel(label: string): string | null {
 
 /**
  * Named by id and not by branch. In one git repo a ref called `feature` makes
- * `feature/x` impossible, and working versions of finished branches stay.
+ * `feature/x` impossible, and drafts of finished branches stay.
  */
 export function liveRef(userId: string, draftId: string): string {
   return `refs/desde/live/${userId}/${draftId}`

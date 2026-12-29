@@ -12,7 +12,7 @@ import { sendPrototypePage, type PrototypePage } from "./prototype-page"
  * only. See the server-prototypes spec, "Proxy".
  */
 export interface ProxyOptions {
-  /** Set for a working version: the request goes to its runner, which needs a secret. */
+  /** Set for a draft: the request goes to its runner, which needs a secret. */
   runner?: RunnerAddress
   port: number
   /** The path the child sees: the browser's own `originalUrl`, with only the `~c` capability query parameter removed. See `childPathFor` in `serve-router.ts`. */
@@ -47,7 +47,7 @@ export interface ProxyOptions {
   setCookie?: string
   /**
    * Where a loopback listener keeps the cookies its child sets, replayed to
-   * the child on every request (codex round 60). A loopback prototype is a
+   * the child on every request. A loopback prototype is a
    * cross-site frame, so the browser will not keep them; with a jar the
    * browser is never asked to: the child's `Set-Cookie` headers are absorbed
    * here and not forwarded, and the child receives the jar's cookies rather
@@ -80,7 +80,7 @@ export const MAX_REWRITTEN_HTML_BYTES = 5 * 1024 * 1024
  * timeout that, left alone, covers the whole request/response lifetime, so an
  * SSE stream (or any response merely quiet for a while after its headers)
  * would be destroyed by this same timer even though the child answered
- * promptly (codex round 7, Fix 2).
+ * promptly.
  */
 const UPSTREAM_TIMEOUT_MS = 60_000
 
@@ -119,8 +119,7 @@ const DROP_REQUEST = new Set([
   "x-real-ip",
 ])
 const DROP_RESPONSE = new Set([
-  // The fixed hop-by-hop set, the same as on the request side (codex round
-  // 26): a trailer this proxy never relays, an upgrade it never performs,
+  // The fixed hop-by-hop set, the same as on the request side: a trailer this proxy never relays, an upgrade it never performs,
   // a proxy challenge that is not its own.
   "connection",
   "keep-alive",
@@ -141,8 +140,8 @@ const DROP_RESPONSE = new Set([
   "x-frame-options",
   // In subdomain mode the prototypes share a registrable domain with the
   // shell, and `Clear-Site-Data: "cookies"` clears that whole domain: the
-  // viewer's session and every sibling prototype's cookies with it (codex
-  // round 22). The Set-Cookie rules keep a child from PLANTING cookies on
+  // viewer's session and every sibling prototype's cookies with it. The
+  // Set-Cookie rules keep a child from PLANTING cookies on
   // the shell; this keeps it from erasing them.
   "clear-site-data",
 ])
@@ -212,13 +211,12 @@ export function mergeSetCookies(
   // Host-only, always: a `Domain` attribute is stripped from every child
   // cookie. In subdomain mode the shell and the prototypes are deliberately
   // same-site, so a child that set `Domain=example.com` would have its
-  // cookie sent to the shell and to every sibling prototype (codex round
-  // 17). Without the attribute the browser scopes the cookie to the
+  // cookie sent to the shell and to every sibling prototype. Without the attribute the browser scopes the cookie to the
   // prototype's own host, which is the boundary the origin design rests on.
   const withoutOurNames = child
     .filter((entry) => !VIEWER_COOKIE_NAMES.has(cookieNameOf(entry)))
     // Whitespace around the `=` is legal in the attribute grammar and a
-    // browser trims it, so the strip must too (codex round 18).
+    // browser trims it, so the strip must too.
     .map((entry) => entry.replace(/;\s*domain\s*=[^;]*/gi, ""))
   return ours === undefined ? withoutOurNames : [...withoutOurNames, ours]
 }
@@ -249,7 +247,7 @@ const UTF8_LABELS = new Set(["utf-8", "utf8", "unicode-1-1-utf-8"])
 
 /**
  * The HTML body as text, plus whether the response has to be re-labelled
- * UTF-8 because the bytes were something else (codex round 38). The
+ * UTF-8 because the bytes were something else. The
  * injected body is always written back as UTF-8, and a child that declared
  * `iso-8859-1` or `utf-16` used to have its bytes read as UTF-8 anyway and
  * sent on under the original label: every non-ASCII character came out
@@ -302,15 +300,15 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
     const headers: IncomingHttpHeaders = {}
     // Hop-by-hop headers are the static list plus whatever `Connection`
     // names for this one hop (`Connection: foo` means `foo` too), in both
-    // directions (codex round 24).
+    // directions.
     const requestHopByHop = hopByHopNamedBy(req.headers.connection)
     for (const [k, v] of Object.entries(req.headers)) {
       const name = k.toLowerCase()
       if (!DROP_REQUEST.has(name) && !requestHopByHop.has(name) && v !== undefined) headers[k] = v
     }
     headers["accept-encoding"] = "identity"
-    // With a jar the child sees the jar and nothing the browser sent (codex
-    // round 60): a loopback prototype's frame is cross-site, so what the
+    // With a jar the child sees the jar and nothing the browser sent: a
+    // loopback prototype's frame is cross-site, so what the
     // browser sends is at most a sibling's stray cookie on a shared host.
     const cookie = opts.cookieJar !== undefined ? opts.cookieJar.cookieHeaderFor(opts.path) : forwardedCookieHeader(req.headers.cookie)
     if (cookie !== undefined) headers.cookie = cookie
@@ -319,13 +317,12 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
     // claimed (all three names are in `DROP_REQUEST`).
     //
     // The child is told the browser's OWN host, both as `Host` and as
-    // `X-Forwarded-Host` (codex round 20, item 1). `Host` used to be rewritten
-    // to the child's `127.0.0.1:<port>`, which left the forwarding header as
-    // the only statement of where the browser went — and a server that does
-    // not read forwarding headers then builds every request URL from a private
-    // loopback address. The stock `@react-router/serve` is exactly that: plain
-    // Express with no `trust proxy`, so its loaders and actions saw
-    // `http://127.0.0.1:<port>/…` and decided origin-based redirects, absolute
+    // `X-Forwarded-Host`. Rewriting `Host` to the child's `127.0.0.1:<port>`
+    // would leave the forwarding header as the only statement of where the
+    // browser went — and a server that does not read forwarding headers then
+    // builds every request URL from a private loopback address. The stock `@react-router/serve` is exactly that: plain
+    // Express with no `trust proxy`, so its loaders and actions would see
+    // `http://127.0.0.1:<port>/…` and decide origin-based redirects, absolute
     // URLs and secure-cookie behaviour against the wrong origin. Sending the
     // real host is safe here because the child listens on loopback only and
     // none of the three supported servers validates `Host`.
@@ -336,7 +333,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
     //
     // The SCHEME cannot be restored the same way: there is no equivalent of
     // `Host` for it, so a server that ignores `X-Forwarded-Proto` sees `http`
-    // however the browser arrived. On an https deployment a React Router app
+    // however the browser arrived. On an https server a React Router app
     // reads `http://…` in its loaders until the app itself enables
     // `trust proxy`.
     //
@@ -352,7 +349,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
     headers["x-forwarded-proto"] = opts.forwardedProto
     // The one address the viewer actually knows. Express resolves `req.ip`
     // through `VIEWER_TRUST_PROXY`, so it is the real client as far as this
-    // deployment is configured to be able to tell. When there is none to
+    // server is configured to be able to tell. When there is none to
     // state, none is sent: an app is better off seeing no forwarding header
     // at all than a value neither it nor the viewer can stand behind.
     if (typeof req.ip === "string" && req.ip !== "") headers["x-forwarded-for"] = req.ip
@@ -388,15 +385,14 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         // request lease (`withLease` in `prototype-processes.ts`) is already
         // what keeps the process itself alive for as long as this response is
         // open. Deliberately no SEPARATE body-phase timeout is added in its
-        // place (codex round 7, Fix 2).
+        // place.
         upstream.setTimeout(0)
         // Attached FIRST, before the rewrite/stream branch below, so both
         // paths have it. `pipe()` (the non-rewrite path, right below) does not
-        // forward errors — before this was hoisted here, a child that started
-        // a non-HTML response and then reset the connection mid-stream emitted
+        // forward errors — without the listener here, a child that starts a
+        // non-HTML response and then resets the connection mid-stream emits
         // "error" on `up` with no listener at all, which Node turns into an
-        // uncaught exception that ends the whole Viewer process (codex round
-        // 7, Fix 1).
+        // uncaught exception that ends the whole server process.
         up.on("error", () => res.destroy())
         // A child that ignores `accept-encoding: identity` and answers encoded
         // anyway cannot be safely rewritten — decoding it is out of scope, and
@@ -410,8 +406,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         const bodiless = req.method === "HEAD" || up.statusCode === 204 || up.statusCode === 304
         // A 206 is a slice of a document, not a document: injecting into it
         // would put a script tag inside an arbitrary byte range and leave
-        // `Content-Range` describing bytes the body no longer holds (codex
-        // round 22). It streams through untouched.
+        // `Content-Range` describing bytes the body no longer holds. It streams through untouched.
         const partial = up.statusCode === 206
         const rewrite = isHtml(up.headers["content-type"]) && !childEncoded && !bodiless && !partial
 
@@ -422,7 +417,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
           // for why the viewer's own value has to go last, and why a child value
           // sharing its name is dropped.
           if (DROP_RESPONSE.has(k.toLowerCase()) || responseHopByHop.has(k.toLowerCase()) || v === undefined) continue
-          // No CORS grant from the child survives (codex round 27). On a
+          // No CORS grant from the child survives. On a
           // pinned loopback origin a GET needs no capability, and the
           // container's port range is enumerable, so a child that reflects
           // `Access-Control-Allow-Origin` (a common middleware default) would
@@ -435,7 +430,7 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
         // Before the rewrite/stream split below, so both answer shapes carry the
         // same cookies. (The 502 path never gets here and sets none.)
         // With a jar the child's cookies stay here; only the viewer's own
-        // capability cookie, if any, reaches the browser (codex round 60).
+        // capability cookie, if any, reaches the browser.
         if (opts.cookieJar !== undefined) opts.cookieJar.absorb(up.headers["set-cookie"], opts.path)
         const cookies = mergeSetCookies(opts.cookieJar !== undefined ? undefined : up.headers["set-cookie"], opts.setCookie)
         if (cookies.length > 0) res.setHeader("Set-Cookie", cookies)
@@ -445,8 +440,8 @@ export function proxyToProcess(req: Request, res: Response, opts: ProxyOptions):
           // The general header filter above dropped `Content-Length`
           // (`DROP_RESPONSE`) so it can be recomputed for a rewritten body —
           // this branch has no rewritten body to recompute one FROM, so it is
-          // restored from upstream instead where that is still meaningful
-          // (codex round 11, Fix 4). A HEAD answer legitimately carries the
+          // restored from upstream instead where that is still meaningful.
+          // A HEAD answer legitimately carries the
           // length of the GET representation, and clients use it; a 304 may
           // carry one for the same reason. A 204 must never carry one at all,
           // so it is left dropped even when upstream sent it.

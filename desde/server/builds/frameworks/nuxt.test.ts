@@ -113,7 +113,7 @@ describe("Nuxt adapter", () => {
   /**
    * Codex round 20, item 3. `.output` was hard-coded, so a project whose
    * Nitro config sets `output.dir` was not recognised as a server build and
-   * the deployment fell through to the generic static default.
+   * the build fell through to the generic static default.
    */
   it("follows a configured output.dir", async () => {
     expect(

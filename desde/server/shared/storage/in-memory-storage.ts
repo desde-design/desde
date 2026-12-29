@@ -351,7 +351,7 @@ export class InMemoryStorage implements StorageAdapter {
       commitMessage: null,
       buildLog: "",
       warnings: null,
-      // `null`, not `[]`: a deployment has no phases until a build records
+      // `null`, not `[]`: a build has no phases until a build records
       // one, and an upload never will.
       steps: null,
       serve: "static",
@@ -398,7 +398,7 @@ export class InMemoryStorage implements StorageAdapter {
       if (d.status !== "building") continue
       d.status = "failed"
       d.failureReason = INTERRUPTED_BUILD_REASON
-      // Fix wave 10, item 4: through the same bounded-append path every
+      // Through the same bounded-append path every
       // OTHER write to `buildLog` goes through — a raw `+=` here bypassed
       // `MAX_BUILD_LOG_BYTES` entirely, so a log already at (or near) the cap
       // when the server restarted could grow past it. `appendBounded`
@@ -781,10 +781,10 @@ export class InMemoryStorage implements StorageAdapter {
 
   async getUserByEmail(email: string): Promise<User | null> {
     const lowerEmail = email.toLowerCase()
-    // Audit S18: refuse on ambiguity rather than taking the first insertion —
-    // see `StorageAdapter.getUserByEmail`. The `.find()` this replaced agreed
-    // with SQLite's lowest-rowid behaviour, so both impls were confidently
-    // wrong together and the shared contract never caught it.
+    // Refuse on ambiguity rather than taking the first insertion — see
+    // `StorageAdapter.getUserByEmail`. A `.find()` would agree with SQLite's
+    // lowest-rowid behaviour, so both impls would be confidently wrong
+    // together and the shared contract would not catch it.
     const matches = this.users.filter((u) => u.email === lowerEmail)
     if (matches.length > 1) {
       throw new ConflictError(

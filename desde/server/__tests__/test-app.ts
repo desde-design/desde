@@ -41,11 +41,11 @@ export type AppDeps = Omit<RealAppDeps, "prototypeListeners" | "prototypeProcess
  * The real field is required on `AppDeps` (see its doc comment in
  * `create-app.ts`) so the one boot path cannot forget to pass the process's
  * single manager. A test app has no such hazard: a suite that never serves a
- * `serve: "server"` deployment never reaches the fork at all, and one that
+ * `serve: "server"` build never reaches the fork at all, and one that
  * does should pass a fake of its own so it can assert on it.
  *
  * `ensure` REJECTS rather than returning a port. A fake that quietly succeeded
- * would let a router bug — forking on a static deployment — pass as a 502
+ * would let a router bug — forking on a static build — pass as a 502
  * somewhere unrelated instead of failing where it happened.
  */
 export function nullPrototypeProcesses(): PrototypeProcesses {
@@ -105,7 +105,7 @@ export function createTestPrototypeListeners(
   })
 }
 
-/** Working versions over a git store that is never written to, unless a test passes its own. */
+/** Drafts over a git store that is never written to, unless a test passes its own. */
 export function idleDrafts(
   deps: Pick<AppDeps, "storage" | "github">,
 ): Pick<RealAppDeps, "drafts" | "runnerLauncher" | "stopping"> {
@@ -155,7 +155,7 @@ export function idleDrafts(
  */
 export function createApp(deps: AppDeps): Express {
   // Resolved ONCE and given to both the app and the listener registry it
-  // builds, mirroring the real boot: one manager per process, so a deployment
+  // builds, mirroring the real boot: one manager per process, so a build
   // opened on the shell and on its listener shares a single child.
   const prototypeProcesses = deps.prototypeProcesses ?? nullPrototypeProcesses()
   return createRealApp({

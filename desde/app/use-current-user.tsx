@@ -5,7 +5,7 @@ import { isInstanceRole, type InstanceRole } from "./instance-role"
 
 /**
  * Minimal local shape of the server's `User` (`desde/server/shared/storage/types.ts`)
- * — declared here rather than imported, mirroring `review/use-participants.ts`'s
+ * — declared here rather than imported, mirroring `projects/use-participants.ts`'s
  * `ReviewParticipant`: server-only code isn't reachable from app code via the
  * `@/*` alias (that alias points at the repo-root `src/`), and this hook only
  * ever needs the wire shape returned by `GET /api/v1/auth/me`.
@@ -43,14 +43,14 @@ export interface UseCurrentUserResult {
   authEnabled: boolean
   /**
    * The path a signed-out visitor should be sent to, or `null` when this
-   * deployment has no provider they can use. `AccountMenu` uses this (not
+   * server has no provider they can use. `AccountMenu` uses this (not
    * `authEnabled`) to decide whether to show a "Sign in" button — see its
    * doc comment for why the two aren't the same question.
    */
   signInUrl: string | null
   /**
-   * Whether this deployment can email a sign-in link (`viewer-membership`
-   * Task 15) — mirrors `/api/v1/auth/me`'s `emailSignInEnabled`, itself
+   * Whether this server can email a sign-in link. Mirrors
+   * `/api/v1/auth/me`'s `emailSignInEnabled`, itself
    * `deps.config.email !== null` (boot-time SMTP config). `AccountMenu` uses
    * this together with `signInUrl` to decide whether "Sign in" goes straight
    * to GitHub or hops through `/signin` first: a page hop is only earned when
@@ -64,9 +64,9 @@ export interface UseCurrentUserResult {
    * act AFTER the refresh — e.g. `members-panel.tsx` navigating away once
    * the caller's own session is confirmed dead — can `await` it.
    *
-   * Added for viewer-membership Fix wave 4 (codex round-4): after a member
-   * changes their OWN role, or removes their OWN account, the server's
-   * session state has moved out from under whatever `/auth/me` returned at page
+   * Needed because after a member changes their OWN role, or removes their
+   * OWN account, the server's session state has moved out from under whatever
+   * `/auth/me` returned at page
    * load. Without this, every panel reading `useCurrentUser()` keeps
    * showing the stale role (or a stale signed-in user) until the next full
    * page load.
@@ -77,7 +77,7 @@ export interface UseCurrentUserResult {
 /**
  * Fetches `GET /api/v1/auth/me`, when `enabled`. The endpoint always 200s with
  * `{ user, authEnabled, signInUrl }` — `authEnabled` is what distinguishes
- * "signed out" from "auth isn't configured on this deployment at all", and
+ * "signed out" from "auth isn't configured on this server at all", and
  * `signInUrl` is where a signed-out visitor should be sent (or `null` when
  * there's nowhere to send them). A fetch failure (network error, non-200,
  * malformed body) degrades to signed-out-and-disabled rather than throwing,
@@ -115,8 +115,8 @@ function useCurrentUserFetch(enabled: boolean): UseCurrentUserResult {
       // A hung request (not merely a failed one) must not block this
       // forever: `review-shell.tsx` renders the signed-out identity form
       // only once `loading` flips false, so a request that never settles
-      // would permanently hide a flow that needed no server call before
-      // Phase 3a. The timeout degrades to the same signed-out-and-disabled
+      // would permanently hide a flow that needs no server call of its own.
+      // The timeout degrades to the same signed-out-and-disabled
       // state as any other fetch failure below.
       const res = await fetch("/api/v1/auth/me", { signal: AbortSignal.timeout(5000) })
       if (!res.ok) throw new Error(`GET /api/v1/auth/me ${res.status}`)
@@ -163,7 +163,7 @@ const CurrentUserContext = createContext<UseCurrentUserResult | null>(null)
  * Performs the ONE `GET /api/v1/auth/me` fetch for every `useCurrentUser()` call
  * beneath it in the tree, instead of each caller fetching independently.
  *
- * Added for the settings page (Fix wave M1 review): its four panels — Tokens,
+ * Added for the settings page: its four panels — Tokens,
  * Members, Domain rules, Instance settings — each call `useCurrentUser()` on
  * mount, which meant four separate `/auth/me` requests for one page load. Optional
  * by design: a component tree with no provider ancestor still works exactly

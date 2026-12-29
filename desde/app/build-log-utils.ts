@@ -16,7 +16,7 @@ export interface RootAbsoluteAssetFinding {
   sample: string
 }
 
-/** Matches the server's `DeploymentWarning` (server/storage/types.ts). */
+/** Matches the server's `BuildWarning` (server/storage/types.ts). */
 export interface BuildWarning {
   kind: "root-absolute-assets"
   summary: string
@@ -48,7 +48,7 @@ function isBuildStepView(v: unknown): v is BuildStepView {
  * Seconds up to a minute, then `m s`, then `h m` past an hour.
  *
  * The hours tier is not hypothetical. A RUNNING step is measured against now,
- * so a build that hangs — or a deployment row whose start is older than the
+ * so a build that hangs — or a build row whose start is older than the
  * page thinks — renders whatever the gap is. Without it the gallery's running
  * fixture read "4833m 35s", which is technically true and tells nobody
  * anything. Seconds are dropped at that scale for the same reason.
@@ -89,7 +89,7 @@ export interface BuildView {
   steps?: BuildStepView[] | null
   /**
    * OPTIONAL, because the server omits it for a caller who is not an owner or
-   * admin (S7). Absent means "not shown to you", never "this build logged
+   * admin. Absent means "not shown to you", never "this build logged
    * nothing" — which is why the route omits the key rather than sending "".
    */
   buildLog?: string
@@ -98,9 +98,9 @@ export interface BuildView {
   warnings: BuildWarning[] | null
   createdAt: string
   /**
-   * Whether this deployment is a folder of files or a process the viewer
+   * Whether this build is a folder of files or a process the viewer
    * runs and proxies to (server-prototypes work, 2026-09-10). Matches the
-   * server's `DeploymentServe` (`server/storage/types.ts`) — restated here
+   * server's `BuildServe` (`server/shared/storage/types.ts`) — restated here
    * rather than imported, same as every other server-shaped type in this
    * file. Optional, like `steps`: absent from an older viewer's rows.
    * Absent is read the same way `serve` reads everywhere else on the wire —
@@ -121,7 +121,7 @@ export function isBuildView(v: unknown): v is BuildView {
     (d.commitMessage === undefined || d.commitMessage === null || typeof d.commitMessage === "string") &&
     // Optional, NOT required. Requiring it made this guard reject every row
     // the server sends to a non-owner, so a member with read access saw
-    // "Never deployed" on a project with a full deployment history. The
+    // "Never deployed" on a project with a full build history. The
     // route's own comment says the opposite is intended: the history "stays
     // visible to every project reader ... only the LOG CONTENT is raised to
     // owner/admin". The client was throwing away rows the server meant them
@@ -204,7 +204,7 @@ export function buildBlockedReason(opts: {
   // person's next step is the connect flow — which handles the App on its
   // own — so leading with the App would explain a problem they don't have
   // yet. The App reason only stands where a repo WAS attached, i.e. the
-  // App-config-lost state; the Deployments tab renders that cause as the
+  // App-config-lost state; the Builds tab renders that cause as the
   // shared `GithubAppUnreachableBanner`, keeping this string for the
   // disabled Deploy button's own title.
   if (!opts.hasRepo) return "Connect a GitHub repository first"
@@ -221,10 +221,10 @@ export function buildBlockedReason(opts: {
 /**
  * Whether a root-absolute-asset warning is worth SHOWING right now.
  *
- * `Deployment.warnings` is always recorded, whether or not it will ever be
+ * `Build.warnings` is always recorded, whether or not it will ever be
  * shown — a project's access can change after the scan ran, so this is
  * computed fresh from the project's CURRENT state, not baked in at scan
- * time. See `Deployment.warnings`'s doc comment on the server.
+ * time. See `Build.warnings`'s doc comment on the server.
  *
  * Two things make the failure this warns about not apply:
  *

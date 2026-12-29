@@ -1,7 +1,7 @@
 /**
  * Outbox drain loop — periodically claims pending `NotificationOutbox` rows
  * and delivers them: a mention via `processIntent` (`mention-email.ts`), a
- * failed deployment via `builds/failed-email.ts`.
+ * failed build via `builds/failed-email.ts`.
  *
  * Claim-before-process is what makes delivery exactly-once even with
  * multiple ticks (or, later, multiple processes) racing the same row:
@@ -122,7 +122,7 @@ function buildProcessIntentDeps(
 }
 
 /**
- * Sends the one failed-deployment email, then marks the row. Same rules as a
+ * Sends the one failed-build email, then marks the row. Same rules as a
  * mention: `error` when the thing it is about is gone or the send failed, and
  * `sent` when there was simply nobody to tell.
  */

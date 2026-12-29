@@ -4,9 +4,9 @@ import type { ViewerUser } from "../use-current-user"
 export const REVIEWER_IDENTITY_STORAGE_KEY = "desde-viewer:identity"
 
 /**
- * Self-declared reviewer identity (Phase 2): a name typed once, kept in
- * localStorage. UNVERIFIED and spoofable by design — real accounts arrive
- * with Phase 3 auth, which links verified users to these snapshots by email.
+ * Self-declared reviewer identity: a name typed once, kept in
+ * localStorage. UNVERIFIED and spoofable by design — it is not a signed-in
+ * account.
  * Mirrors oss-comments' createNamePromptIdentity, widened to the repo's
  * CommentAuthor shape.
  */
@@ -34,8 +34,8 @@ export function saveReviewerIdentity(input: { displayName: string; email?: strin
 }
 
 /**
- * Phase 3: prefers the verified, signed-in account over the self-declared
- * (Phase 2) identity. `uid` is minted as `user:<id>` — distinct from the
+ * Prefers the verified, signed-in account over the self-declared
+ * identity. `uid` is minted as `user:<id>` — distinct from the
  * `viewer:<uuid>` prefix `saveReviewerIdentity` uses — so comments authored
  * by a real account are distinguishable from the unverified, spoofable ones.
  * Falls back to `getReviewerIdentity()` when nobody is signed in, and to

@@ -18,7 +18,7 @@
  * Kept under `auth/` rather than in `auth/urls.ts` so the pure template
  * module can import it without reaching into the route layer.
  *
- * **A THIRD copy exists** (viewer-membership Task 15 review): the "sent"
+ * **A THIRD copy exists**: the "sent"
  * state on `desde/app/signin/page.tsx`'s `SIGN_IN_LINK_SENT` also spells
  * out "15 minutes", literally rather than by import — `desde/app` ships to
  * the browser and `desde/server` pulls in Node-only modules, so app code
@@ -27,8 +27,7 @@
  * sentence still contains it, which is what stands in for the import this
  * layering rule forbids.
  *
- * **A separate prose copy, same shape, different number** (viewer-membership
- * post-review follow-up): `desde/app/settings/members-panel.tsx`'s
+ * **A separate prose copy, same shape, different number**: `desde/app/settings/members-panel.tsx`'s
  * `SIGN_IN_LINK_EXPIRES_COPY` spells out "24 hours" for an ADMIN-ISSUED sign-in
  * link — a different link kind with a different TTL,
  * `ADMIN_SIGN_IN_LINK_TTL_HOURS` below. Same app/server layering rule, same

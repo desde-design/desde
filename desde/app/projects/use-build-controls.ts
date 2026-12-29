@@ -13,7 +13,7 @@ import {
  *
  * Lifted out of the old `app/build-panel.tsx` (deleted 2026-08-21) because the button and the
  * build status stopped being neighbours. Mo: "Deploy button should be in the
- * same section as the Repo and Branch, not in the deployment itself." Two
+ * same section as the Repo and Branch, not in the build itself." Two
  * places in one panel now read this state, and a component cannot hand its
  * own state to a sibling.
  *
@@ -33,10 +33,10 @@ export interface BuildControlsInput {
 }
 
 export interface BuildControls {
-  /** The newest deployment, or null before one loads. */
+  /** The newest build, or null before one loads. */
   build: BuildView | null
   /**
-   * The first read of the list has answered. Needed because `deployment` is
+   * The first read of the list has answered. Needed because `build` is
    * null BOTH before that read and when there are no builds, and only the
    * second is an answer (see `WatchedBuild` in `[slug]/first-build.tsx`).
    */
@@ -52,7 +52,7 @@ export interface BuildControls {
   /** Why Deploy cannot run, or null when it can. */
   blocked: string | null
   startBuild: () => Promise<void>
-  /** Re-read the newest deployment, after an upload. */
+  /** Re-read the newest build, after an upload. */
   reload: () => Promise<void>
 }
 
@@ -104,13 +104,13 @@ export function useBuildControls({
     if (!build || build.status !== "building") return
     const es = new EventSource(`/api/v1/projects/${projectId}/builds/${build.id}/log/live`)
     // The server's `sentBytes` counter (builds/start-and-log-routes.ts) is per-CONNECTION,
-    // not per-deployment: a fresh EventSource always starts at 0 and its
+    // not per-build: a fresh EventSource always starts at 0 and its
     // first `log` event carries the ENTIRE log accumulated so far, not a
     // true delta. That's correct for a first mount (state starts empty,
     // "append the whole thing" is right), but `es.onerror` reconnects by
     // calling `loadLatest()` — which already synced `log` to the current
     // full log via `setLog(latest.buildLog)` — and re-opening the stream
-    // (this effect keys on `deployment`, and `loadLatest`'s `setDeployment`
+    // (this effect keys on `build`, and `loadLatest`'s `setBuild`
     // is a new object each time, so identity-driven re-runs happen). Without
     // this flag, the reconnected stream's first event would append that same
     // full log a second time. Only the first event of THIS connection is a

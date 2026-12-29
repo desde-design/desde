@@ -13,7 +13,7 @@ import { GithubAppSetupCard } from "../github-app-setup-card"
 
 /**
  * Settings › GitHub (admin section) — the proactive home of the GitHub App,
- * replacing the deleted `/setup` page. Configured: which App this deployment
+ * replacing the deleted `/setup` page. Configured: which App this server
  * builds through, with links at THAT App on GitHub. Not configured: the
  * `GithubAppSetupCard`, the same flow the connect-repo wizard embeds.
  *
@@ -104,7 +104,7 @@ function ConfiguredApp({ appSlug }: { appSlug: string | null }) {
           `emails: read`, and nothing else (`settings/github-setup-routes.ts`).
         - Account-wide does not widen what anyone SEES. Every repo list is
           intersected with the caller's own GitHub access
-          (`github/caller-installations.ts`, security audit B4), so granting
+          (`github/caller-installations.ts`), so granting
           the App an org does not let a member browse repos they could not
           already reach.
       */}

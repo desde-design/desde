@@ -113,7 +113,7 @@ interface RevealedInvite {
 }
 
 /**
- * Members panel (viewer-membership Task 8). Two tabs (Mo, 2026-08-31):
+ * Members panel. Two tabs (Mo, 2026-08-31):
  * Members — the ACTIVE accounts on this instance — and Invites. Removed
  * accounts are filtered out client-side and simply disappear on removal;
  * the server keeps its rows (`GET /api/v1/users` still returns
@@ -162,7 +162,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
   const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null)
   const [inviteActionError, setInviteActionError] = useState<string | null>(null)
 
-  // The one-time SIGN-IN LINK reveal (viewer-membership X3) — its own state,
+  // The one-time SIGN-IN LINK reveal — its own state,
   // separate from `revealed` above: an invite creates a NEW account and its
   // copy talks about "becomes EMAIL's account"; this mints a credential for
   // an EXISTING member and its copy has to say so ("signs in as NAME"), plus
@@ -236,7 +236,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
         if (!res.ok) {
           const body = (await res.json().catch(() => null)) as { error?: string } | null
           setActionError(body?.error ?? "Couldn't remove that member. Try again.")
-          // Fix wave 11, item 4: reload even on failure. The partial-
+          // Reload even on failure. The partial-
           // revocation 500 still reports the member WAS removed (status
           // flipped, only some credentials could not be swept), so the row
           // must reflect that — without this reload it kept showing the
@@ -434,7 +434,7 @@ function SignedInMembersPanel({ currentUserId }: { currentUserId: string }) {
                           <SelectItem value="viewer">Viewer</SelectItem>
                         </SelectContent>
                       </Select>
-                      {/* X3: a caller can't mint a sign-in link for their OWN
+                      {/* A caller can't mint a sign-in link for their OWN
                           row — they're already signed in, and the copy below
                           names a DIFFERENT person to send it to. The column
                           stays (a spacer span) so the row's remaining

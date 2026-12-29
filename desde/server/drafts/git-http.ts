@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 /** What one request may do. Worked out from the token, never from the request. */
 export interface GitGrant {
   repoDir: string
-  /** The only working version this caller can see. */
+  /** The only draft this caller can see. */
   ref: string
   canWrite: boolean
 }

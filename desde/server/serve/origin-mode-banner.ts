@@ -1,6 +1,6 @@
 /**
  * The boot-time line(s) that tell an operator which origin mode this
- * deployment is running in — loopback, subdomain, or fallback — computed
+ * server is running in — loopback, subdomain, or fallback — computed
  * from config alone, before any request has been served.
  *
  * Kept as a pure function, separate from `server/index.ts`, so the exact
@@ -44,7 +44,7 @@ const LOOPBACK_DISABLED_LINE =
   "shares this host (host-network mode) set VIEWER_LOOPBACK_LISTENERS=on."
 
 /**
- * Codex round 10, Fix 2, kept after round 18 made `auto` never widen: a
+ * `auto` never widens: a
  * container under the default bind keeps its own loopback, and this line
  * says how to publish the ports instead. Printed in loopback mode alongside
  * (never instead of) the listener lines. Plain language, no em dashes.
@@ -54,19 +54,19 @@ const NARROW_BIND_IN_CONTAINER_LINE =
   "With -p published ports set VIEWER_LOOPBACK_BIND=all. On --network host this is right."
 
 /**
- * Server-prototypes rework, Task 5, widened in codex round 31. The Docker
+ * The Docker
  * image states its bind (`ENV VIEWER_LOOPBACK_BIND=all`), so a container on
  * `--network host` that did not override it back to `loopback` has the
  * prototype range facing the LAN with no `-p` boundary. Nothing readable
  * inside the container tells that layout from a bridged one (`lo` + `eth0`
- * is what both look like on a host whose NIC is `eth0`), so this line no
- * longer waits for a heuristic to fail to recognise the layout: EVERY
+ * is what both look like on a host whose NIC is `eth0`), so this line
+ * does not wait for a heuristic to fail to recognise the layout: EVERY
  * container under `all` hears what host networking needs. Printed instead
  * of (never alongside) the plain wide-bind line below.
  *
  * It names the condition, not the runtime: published ports need the wide
  * bind (a rootless Podman `-p` run lands here too, correctly); only host
- * networking does not (round 12, I5).
+ * networking does not.
  */
 const WIDE_BIND_IN_CONTAINER_LINE =
   "[viewer] Prototype ports bind every interface (VIEWER_LOOPBACK_BIND=all) inside a container. " +
@@ -95,7 +95,7 @@ function pickBindLine(bindAllInterfaces: boolean, bind: ViewerLoopbackBindMode, 
   }
   // Only the DEFAULT's own choice is worth second-guessing: an operator who
   // wrote `loopback` meant it, and telling them to set `all` would be noise
-  // on top of a deliberate decision (Task 5 review).
+  // on top of a deliberate decision.
   if (inContainer && bind === "auto") {
     return [NARROW_BIND_IN_CONTAINER_LINE]
   }
@@ -246,9 +246,9 @@ export function originModeBannerLines(
                 `-p 127.0.0.1:${range.from}-${range.to}:${range.from}-${range.to}`,
             ]
           : []),
-        // Codex round 6, Fix 1 (the plain wide-bind line), round 10, Fix 2
-        // (the narrow-bind container line) and round 31 (the wide-bind
-        // container caution). `pickBindLine` returns at most one line.
+        // The plain wide-bind line, the narrow-bind container line or the
+        // wide-bind container caution. `pickBindLine` returns at most one
+        // line.
         ...pickBindLine(
           Boolean(config.loopbackBindAllInterfaces),
           config.loopbackBind ?? "auto",

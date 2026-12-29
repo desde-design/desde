@@ -2,14 +2,13 @@ import { EmptyState } from "@/components/blocks"
 
 /**
  * Where a visitor lands when this instance is invite-only and they aren't a
- * member (viewer-membership Task 8, Milestone 1). Three copy variants, chosen
- * by the `reason` query param:
+ * member. Three copy variants, chosen by the `reason` query param:
  *
  * - default: a signed-in (or signed-out) visitor who isn't invited.
  * - `reason=invite-invalid`: they followed an invite link that no longer
  *   works (already used, revoked, or expired).
  * - `reason=link-invalid`: they followed a SIGN-IN link (a magic link, or one
- *   an admin issued) that no longer works. Task 14.
+ *   an admin issued) that no longer works.
  *
  * Each `reason` is one bucket covering several server-side causes on purpose.
  * `link-invalid` is sent for a malformed token, an expired one, an already-used

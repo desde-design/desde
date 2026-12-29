@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { shouldRefreshAfterRebuild } from "../projects/rebuild-refresh"
 
 describe("shouldRefreshAfterRebuild", () => {
-  it("does not refresh on mount, even though the crashed prototype's latest deployment is already 'deployed'", () => {
+  it("does not refresh on mount, even though the crashed prototype's latest build is already 'deployed'", () => {
     expect(
       shouldRefreshAfterRebuild({ requested: false, sawBuilding: false, status: "deployed" }),
     ).toBe(false)

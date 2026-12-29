@@ -142,7 +142,7 @@ describe("createPrototypeRouteWriteRule", () => {
    * and got Express's automatic `200 Allow: GET, HEAD` out of the bare-slug
    * redirect route, from inside the router where the terminal fence could not
    * reach it. Nothing is lost: that host is path-namespaced, so the serve
-   * router refuses a server deployment on it anyway.
+   * router refuses a server build on it anyway.
    */
   it("refuses every path on a host with no rewrite, the prototype route included", () => {
     for (const url of ["/p/acme/orders", "/p/acme", "/api/v1/auth/logout", "/signin", "/"]) {
@@ -268,10 +268,10 @@ describe("createPrototypeHostScope + the two fences", () => {
    * which is the gap the terminal fence closes.
    *
    * GET and HEAD only, which is also what the real router ANSWERS for a
-   * static deployment: since task 8b it takes every method, but it hands a
-   * write back to the stack (`next()`) unless the deployment is a
+   * static build: since task 8b it takes every method, but it hands a
+   * write back to the stack (`next()`) unless the build is a
    * `serve: "server"` one on an origin of its own. Nothing in this chain
-   * reads storage, so a static deployment is the only case it can model —
+   * reads storage, so a static build is the only case it can model —
    * and it is the one that decides whether a write can still reach a shell
    * router, which is what this suite is about.
    */
@@ -386,7 +386,7 @@ describe("createPrototypeHostScope + the two fences", () => {
       expect(res.headers["set-cookie"]).toBeUndefined()
     })
 
-    it("refuses a mutating method on a genuine prototype path for a deployment that is not a server", async () => {
+    it("refuses a mutating method on a genuine prototype path for a build that is not a server", async () => {
       const res = await request(app).put("/p/acme/x").set("Host", SUBDOMAIN_HOST).expect(404)
       expect(res.text).toBe(PROTOTYPE_NOT_FOUND_BODY)
       expect(res.headers[SENTINEL]).toBeUndefined()
@@ -439,7 +439,7 @@ describe("createPrototypeHostScope + the two fences", () => {
 
   /**
    * A loopback listener port with no rewrite mounted — exactly the state
-   * Task 5's per-deployment apps start in. The fence is what holds the
+   * Task 5's per-build apps start in. The fence is what holds the
    * invariant there: without it, `/api/v1/ping` on that host would reach the
    * shell API with a full session cookie.
    */
@@ -655,7 +655,7 @@ describe("prototype-host scoping in the real app", () => {
    * prototype origin — a CSRF-shaped attack, and the reason the write-method
    * fence exists at all. Task 8b relaxed that fence so a server prototype can
    * take writes; this is the assertion that it relaxed nothing else. The
-   * project here is a `serve: "static"` deployment, which is what every
+   * project here is a `serve: "static"` build, which is what every
    * prototype on this instance is unless a build says otherwise.
    */
   it("still refuses a write aimed at the API on a prototype host", async () => {
@@ -797,7 +797,7 @@ describe("prototype-host scoping in the real app", () => {
         // WHICH layer refuses is not the claim, and on this host it is no
         // longer the scope: since task 8b the subdomain rewrite runs and
         // `createPrototypeHostTerminalFence` is what ends the request, after
-        // the serve router hands a write back for a static deployment. The
+        // the serve router hands a write back for a static build. The
         // body and the absent cookie are the contract.
         expect(res.status, `${route.method} ${path}`).toBe(404)
         expect(res.text, `${route.method} ${path}`).toBe(PROTOTYPE_NOT_FOUND_BODY)
@@ -827,7 +827,7 @@ describe("prototype-host scoping in the real app", () => {
  *
  * This is the only place the two halves of the change are shown working
  * together — the write-method fence letting a write past on a slug host, and
- * the serve router proxying it because the deployment is a server. Everything
+ * the serve router proxying it because the build is a server. Everything
  * else in this file proves the half that must NOT change.
  */
 describe("a server prototype on a subdomain takes writes (task 8b)", () => {

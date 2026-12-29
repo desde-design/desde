@@ -1,10 +1,10 @@
 /**
  * ONE source for what each project-access value MEANS, in words.
  *
- * Created by the Fix wave M2 review, because the same three ideas were written
- * out five times across three files — the access dialog's read-only sentence,
- * its three `OptionCard` hints, the dashboard card's badge tooltips, and the
- * review rail's badge tooltip — and they had already drifted. "Invited only"
+ * It exists because the same three ideas are needed in several places — the
+ * access dialog's read-only sentence, its three `OptionCard` hints, the
+ * dashboard card's badge tooltips, and the review rail's badge tooltip — and
+ * written out separately they drift. "Invited only"
  * was "Only people you add below. Admins can always open it." in the picker,
  * "Only invited people can open this project." on the dashboard badge, and
  * "Only people who were added can open this project." in the summary sentence.

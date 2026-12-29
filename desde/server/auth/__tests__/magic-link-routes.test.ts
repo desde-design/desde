@@ -71,7 +71,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
 
   // ONE stable app object for the file; `stableAlt` for the two tests that
   // genuinely need a SECOND live app (the byte-identity comparison across an
-  // SMTP-configured and an SMTP-less deployment).
+  // SMTP-configured and an SMTP-less server).
   const stable = createSwappableApp()
   const stableAlt = createSwappableApp()
 
@@ -1364,7 +1364,7 @@ describe("magic links, domain join, admin sign-in links (Task 14)", () => {
 
     /**
      * The zero-SMTP re-auth path, and the reason this route exists at all: an
-     * admin can hand someone a way back in on a deployment that can send no
+     * admin can hand someone a way back in on a server that can send no
      * mail whatsoever.
      */
     it("works with SMTP unconfigured, and the link signs the member in", async () => {

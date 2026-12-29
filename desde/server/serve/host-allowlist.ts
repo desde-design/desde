@@ -47,14 +47,14 @@ import { slugFromHost } from "./subdomain"
  * All three are accepted together whenever `publicUrl` names any one of
  * them, because the listener genuinely answers on all three and a reviewer
  * types whichever they please. They are only accepted on the port the
- * deployment is actually reachable at — see `portSuffixesFor`.
+ * server is actually reachable at — see `portSuffixesFor`.
  */
 const LOOPBACK_NAMES = ["127.0.0.1", "localhost", "[::1]"] as const
 
 export interface HostAllowlist {
   /**
    * Exact acceptable `Host` values — lowercased, IPv6 bracketed, port
-   * included (or deliberately absent for a scheme-default deployment).
+   * included (or deliberately absent for a scheme-default server).
    *
    * FIXED at construction, and `ReadonlySet` so nothing can reach in and add
    * to it later. An earlier draft had the opposite design — the main
@@ -122,7 +122,7 @@ function splitHostPort(host: string): { name: string; port: string } {
  * name.
  *
  * An explicit port in `publicUrl` is the only acceptable one. With no
- * explicit port the deployment is on the scheme default, and a browser omits
+ * explicit port the server is on the scheme default, and a browser omits
  * it — but a client that spells `:443` out is equally legitimate, so both
  * forms are accepted.
  *
@@ -131,7 +131,7 @@ function splitHostPort(host: string): { name: string; port: string } {
  * `config.port`; a browser that reached this socket at all used that port.
  * Accepting it costs nothing (it is the port of the very connection being
  * served) and stops a `VIEWER_PUBLIC_URL=http://localhost` typo from making
- * the deployment unreachable. It is deliberately NOT added for a public
+ * the server unreachable. It is deliberately NOT added for a public
  * host, where `desde.acme.test:3100` must stay a rejection.
  */
 function portSuffixesFor(url: URL, configPort: number, loopback: boolean): string[] {
@@ -186,7 +186,7 @@ export function buildHostAllowlist(
   // `desde/app/projects/[slug]/page.tsx` makes an internal fetch to
   // `http://127.0.0.1:<config.port>` to read the project list, forwarding
   // the reviewer's session cookie. That request must succeed on EVERY
-  // deployment shape, including a deployed instance whose `publicUrl` is a
+  // server shape, including a deployed instance whose `publicUrl` is a
   // public hostname — otherwise every review page 404s there.
   //
   // This is safe to accept unconditionally because a loopback `Host` is not
@@ -210,11 +210,11 @@ export function buildHostAllowlist(
 }
 
 /**
- * An allowlist of exactly one `Host` value, for a per-deployment loopback
+ * An allowlist of exactly one `Host` value, for a per-server loopback
  * listener (`loopback-listener-app.ts`).
  *
  * A listener is bound to ONE loopback address on ONE ephemeral port and
- * serves ONE deployment. Every other spelling that reaches the same socket —
+ * serves ONE server. Every other spelling that reaches the same socket —
  * `localhost:<port>` for a listener bound to `127.0.0.1`, say — is a
  * different origin, and serving it would mean the isolation the host flip
  * buys depended on which name the browser happened to use.
@@ -280,7 +280,7 @@ export function normalizeHostPort(hostPort: string): string {
  * A first version of this let a port-less prototype Host through
  * unconditionally, because `prototypeOriginFor` (subdomain.ts) builds a
  * prototype origin as `{scheme}://{slug}.{serveDomain}` with no port at all
- * — so on a dev deployment whose `publicUrl` names a port, the product emits
+ * — so on a dev server whose `publicUrl` names a port, the product emits
  * an origin this allowlist would refuse. That mismatch is a defect in
  * `prototypeOriginFor`, and it is carried forward as such. Widening the
  * allowlist to absorb it would have put a second, laxer port rule in the one

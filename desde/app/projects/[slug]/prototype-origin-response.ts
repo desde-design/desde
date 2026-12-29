@@ -1,7 +1,7 @@
 /**
  * Parsing `origin` in the answer of a link (`server/branches/open.ts`).
  *
- * Its own module, split out of `page.tsx` (codex round 2, item 2): `page.tsx`
+ * Its own module, apart from `page.tsx`: `page.tsx`
  * is a Server Component that imports `next/headers` and `server/config.ts` at
  * its top level, both VALUE imports, so any client module that imported so
  * much as a pure function from it would drag the whole file — and those two
@@ -10,7 +10,7 @@
  * Client Component module." `use-live-prototype-origin.ts` needs this exact
  * parser client-side (it reads the same body off the route's event stream),
  * so the parser lives here instead, with only TYPE imports —
- * `OriginMode`, `ProcessStatus`, `DeploymentServe` — which TypeScript erases
+ * `OriginMode`, `ProcessStatus`, `BuildServe` — which TypeScript erases
  * entirely at compile time and cost the client bundle nothing.
  *
  * `page.tsx` re-exports both names from here, so every existing import of
@@ -25,17 +25,17 @@ import type { BuildServe } from "../../../server/shared/storage/types"
 /**
  * The fields of the prototype-origin answer this page acts on.
  *
- * `serve` and `process` (server-prototypes work, 2026-09-10) say whether the
- * project's active deployment is a folder of files or a process, and what
+ * `serve` and `process` say whether the
+ * project's active build is a folder of files or a process, and what
  * that process is doing. `range` is the configured loopback port range, sent
  * with loopback mode's bodies and with the ports-exhausted 503 — it is what
  * the port banner names the `-p` flag from, and what the exhausted panel
  * counts. `reason` carries the two 503 reasons this page cares about: the
  * loopback port range is full (`"ports-exhausted"`), or a listener could not
- * be opened for some other reason (`"listener-failed"`, codex round 6, Fix
- * 2 — an `EADDRNOTAVAIL` on an IPv4-only host trying `::1`, say). Neither
+ * be opened for some other reason (`"listener-failed"` — an `EADDRNOTAVAIL`
+ * on an IPv4-only host trying `::1`, say). Neither
  * 503 carries a `mode`, so both fall back to `"fallback"` here — but a
- * STATIC deployment still loads fine from the shell's own path prefix in
+ * STATIC build still loads fine from the shell's own path prefix in
  * fallback mode, which is why `serve` travels alongside `reason` rather than
  * this page just blanking the frame outright.
  */
@@ -68,16 +68,16 @@ export interface ReviewEmbedOrigin {
    */
   capabilityRequired?: boolean
   /**
-   * Which deployment this answer was computed against. ABSENT when the body
+   * Which build this answer was computed against. ABSENT when the body
    * named none — the project has nothing built, or the answer came from a
    * server old enough not to say.
    *
-   * The shell compares it against the deployment the page was rendered with,
-   * and asks Next to re-render when they differ: a new deployment needs a
+   * The shell compares it against the build the page was rendered with,
+   * and asks Next to re-render when they differ: a new build needs a
    * capability only the server can mint, and the document in the frame is the
    * previous build's. Nothing else in the body can stand in for it — a static
    * rebuild has no process, two server builds can both be at generation 1,
-   * and a subdomain origin is the same string for every deployment.
+   * and a subdomain origin is the same string for every build.
    */
   buildId?: string
 }
@@ -146,7 +146,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
         ? ("listener-failed" as const)
         : undefined
   // `serve` defaults to "static" so an older server's body (no field at all)
-  // parses exactly like it used to: a static deployment, no process to show.
+  // parses exactly like it used to: a static build, no process to show.
   const serve: BuildServe = rawServe === "server" ? "server" : "static"
   const range =
     typeof rawRange === "object" &&
@@ -157,7 +157,7 @@ export function readPrototypeOrigin(value: unknown): ReviewEmbedOrigin {
       : null
   // Omitted rather than nulled when the body named none, so an older
   // server's answer parses to exactly the object it used to — see
-  // `ReviewEmbedOrigin.deploymentId`. Read here, alongside `serve` and
+  // `ReviewEmbedOrigin.buildId`. Read here, alongside `serve` and
   // `reason`, so it survives a body that fails the shape checks below too.
   const buildId = typeof rawBuildId === "string" ? rawBuildId : null
   // Omitted rather than defaulted when the body did not say: "this server

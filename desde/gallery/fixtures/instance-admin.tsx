@@ -18,7 +18,7 @@ import {
 import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
- * The three admin-only settings panels (viewer-membership Task 8): Members
+ * The three admin-only settings panels: Members
  * (Members/Invites tabs, role change, remove), Domain rules, and
  * Instance settings. All three self-gate on `useCurrentUser().user.role ===
  * "admin"` — `ME_SIGNED_IN`'s `SAMPLE_USER` is already `role: "admin"` (see
@@ -49,8 +49,8 @@ const SAMPLE_EDITOR_MEMBER = {
 }
 
 /**
- * An active `viewer`-role account (viewer-membership Task 12 review fix):
- * without one, `members-panel/populated` showed every role EXCEPT the one
+ * An active `viewer`-role account:
+ * without one, `members-panel/populated` would show every role EXCEPT the one
  * that matters most for the access-dialog read-only branch — a signed-in,
  * active `viewer` who can read a project but never manage it.
  */
@@ -251,7 +251,7 @@ function InviteCreatedFixture() {
 /**
  * Same flow as `InviteCreatedFixture`, but the server actually sent the
  * email (SMTP configured, the send succeeded) — `emailed: true` on the
- * response. I4: the reveal box's headline sentence switches to naming the
+ * response. The reveal box's headline sentence switches to naming the
  * send instead of the "copy this now, it's your only chance" warning, since
  * that warning is no longer quite true — the recipient already has it too.
  */
@@ -306,7 +306,7 @@ function InviteEmailedFixture() {
 }
 
 /**
- * Clicks "Sign-in link" on an active, non-self member row (X3) and lets the
+ * Clicks "Sign-in link" on an active, non-self member row and lets the
  * POST reveal a fresh one-time URL — same reveal PATTERN as
  * `InviteCreatedFixture`, different copy ("signs in as NAME" / 24 hours).
  * `SAMPLE_USER.id` (the signed-in caller) is `user-mo`, so this targets

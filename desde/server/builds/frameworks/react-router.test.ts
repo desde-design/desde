@@ -181,7 +181,7 @@ describe("React Router adapter", () => {
    * Codex round 20, item 2. `build/server/index.js` and `build/client/` were
    * hard-coded, so a project that set `buildDirectory` or `serverBuildFile` in
    * `react-router.config` was not recognised at all: no server build was
-   * found, and the deployment fell through to the generic static default.
+   * found, and the build fell through to the generic static default.
    */
   it("follows a configured buildDirectory and serverBuildFile", async () => {
     expect(

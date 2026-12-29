@@ -3,7 +3,7 @@
  * implementation shared by every place that has to guarantee an account is
  * fully locked out, not just refused its NEXT sign-in.
  *
- * Fix wave 10, item 3. The four kinds:
+ * The four kinds:
  *
  * 1. Live sessions (`deleteSessionsForUser`)
  * 2. `dsv_` machine tokens (`deleteMachineTokensForUser`)
@@ -14,11 +14,9 @@
  *
  * All four run independently via `Promise.allSettled`, not sequentially. A
  * sequential run that throws partway leaves everything AFTER the throw
- * un-revoked — measured as a real gap: `deleteMachineTokensForUser` failing
- * used to mean the two sign-in-token deletions after it in
- * `users/routes.ts`'s member-removal route never even ran, leaving an
- * outstanding sign-in link fully redeemable on an account that was supposed
- * to be locked out.
+ * un-revoked: a failing `deleteMachineTokensForUser` would mean the two
+ * sign-in-token deletions after it never run, leaving an outstanding sign-in
+ * link fully redeemable on an account that is supposed to be locked out.
  *
  * Returns which of the four failed rather than throwing, because the two
  * callers do DIFFERENT things with a partial failure:

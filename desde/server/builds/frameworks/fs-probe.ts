@@ -13,8 +13,7 @@ async function isDir(p: string): Promise<boolean> {
  * A directory that is not a symbolic link. The scans below walk with this,
  * never {@link isDir}, so a link a repository committed (`dist ->
  * /somewhere`) cannot lead them out of the checkout: they would otherwise
- * read another checkout's, or the host's, build output as this one's
- * (codex round 31, found by the build runner's own escape test).
+ * read another checkout's, or the host's, build output as this one's.
  */
 async function isRealDir(p: string): Promise<boolean> {
   try {
@@ -56,8 +55,7 @@ async function dependsOn(checkoutRoot: string, name: string): Promise<boolean> {
 }
 
 /**
- * The package that owns a found build output (codex round 29, item 1;
- * widened in round 31): the nearest ancestor of `rel` (a path relative to
+ * The package that owns a found build output: the nearest ancestor of `rel` (a path relative to
  * the checkout root, such as a dist dir, a build dir, or a Nitro output
  * dir) that holds a `package.json`, relative to the root, or `null` when no
  * ancestor below the root does and the root's own package is the owner.
@@ -65,15 +63,15 @@ async function dependsOn(checkoutRoot: string, name: string): Promise<boolean> {
  * In an npm or pnpm workspace this is the app package's own directory
  * (`apps/web`), the one whose `package.json`, not the workspace root's,
  * declares the framework. It stays `apps/web` for a custom nested output
- * dir too (`apps/web/build/next`): round 29 took the output's parent, which
- * named `apps/web/build`, a directory that owns nothing.
+ * dir too (`apps/web/build/next`): taking the output's parent would
+ * name `apps/web/build`, a directory that owns nothing.
  */
 async function owningPackageDir(
   checkoutRoot: string,
   rel: string,
   options: {
     /**
-     * Also consider `rel` itself (codex round 41). A build OUTPUT is never
+     * Also consider `rel` itself. A build OUTPUT is never
      * its own package, so the scans start at its parent; the prototype's
      * configured output dir can be the app directory itself (`apps/web`),
      * and starting at its parent read that as the root's.
@@ -82,8 +80,8 @@ async function owningPackageDir(
   } = {},
 ): Promise<string | null> {
   // The directory itself counts only when its `package.json` is one someone
-  // wrote: a Next dist dir carries a generated `{"type":"commonjs"}` (codex
-  // round 42), and reading `.next` as the app sent the scan under it.
+  // wrote: a Next dist dir carries a generated `{"type":"commonjs"}`, and
+  // reading `.next` as the app would send the scan under it.
   if (options.self && (await isAuthoredPackage(join(checkoutRoot, rel)))) return rel === "." ? null : rel
   for (let dir = dirname(rel); dir !== "." && dir !== "/" && dir !== ""; dir = dirname(dir)) {
     if (await isFile(join(checkoutRoot, dir, "package.json"))) return dir
@@ -93,8 +91,8 @@ async function owningPackageDir(
 
 /**
  * `<dir>/package.json` exists and says more than `type`: a package someone
- * wrote, not a build's generated manifest. `name` alone would not do (codex
- * round 45): a private workspace package may omit it, while a generated
+ * wrote, not a build's generated manifest. `name` alone would not do: a
+ * private workspace package may omit it, while a generated
  * `{"type":"commonjs"}` is the whole of what a build writes.
  */
 async function isAuthoredPackage(dir: string): Promise<boolean> {
@@ -110,8 +108,8 @@ async function isAuthoredPackage(dir: string): Promise<boolean> {
 const EXCLUDED_DIST_DIR_NAMES = new Set(["node_modules", ".git", "public"])
 
 /**
- * Directory names a Next dist-dir scan may TEST but never enters (codex
- * round 59): `distDir: "out"` is a valid setting for a server build, whose
+ * Directory names a Next dist-dir scan may TEST but never enters:
+ * `distDir: "out"` is a valid setting for a server build, whose
  * `out/BUILD_ID` and `out/required-server-files.json` have to be seen, while
  * an export's `out/` is a tree of pages worth no descent at all.
  */
@@ -146,8 +144,7 @@ async function listDirs(p: string, excluded: Set<string>): Promise<string[]> {
  * How deep the output scans look: a workspace app two segments down
  * (`apps/web`) with a custom nested output dir two segments below that
  * (`build/next`, `dist/rr`). Depth 3 covered either alone and missed the
- * two together, so such a build fell through to static publishing (codex
- * round 31).
+ * two together, so such a build would fall through to static publishing.
  */
 const MAX_SCAN_DEPTH = 4
 
@@ -166,7 +163,7 @@ async function walkDirs(
   const found: string[] = []
   let level = (await listDirs(join(checkoutRoot, base), excluded)).map((name) => join(base, name))
   for (let depth = 1; depth <= MAX_SCAN_DEPTH && level.length > 0; depth++) {
-    // A nested authored package is another app (codex round 63): when the
+    // A nested authored package is another app: when the
     // root package is the target, its output is neither a candidate nor a
     // place to look.
     if (stopAtPackages) {
@@ -192,7 +189,7 @@ async function walkDirs(
  * handed to `qualifies`, which answers what that framework wants to know
  * about it.
  *
- * `within` is the target (codex rounds 34, 36 and 63): a directory to look
+ * `within` is the target: a directory to look
  * inside and nowhere else; `null` for the root package, whose scan stops at
  * every nested authored package (another app, whatever it built); or
  * `undefined` for no target at all, the whole checkout (an adapter asked
@@ -209,12 +206,12 @@ async function scanForOutputDir<T>(
   within: string | null | undefined = undefined,
   noDescent: Set<string> = new Set(),
 ): Promise<T | null> {
-  // Inside the target app and nowhere else, when the caller named one
-  // (codex round 34, narrowed in round 36): its own preferred name, then
-  // everything under it. Falling back to the whole checkout found a
+  // Inside the target app and nowhere else, when the caller named one:
+  // its own preferred name, then
+  // everything under it. Falling back to the whole checkout would find a
   // SIBLING app's output once the target had none of this framework's, and
   // since the adapters run Next, then Nuxt, then React Router, a Nuxt or
-  // React Router target beside a Next app was deployed as that Next app.
+  // React Router target beside a Next app would be deployed as that Next app.
   // With no target (the root's own package owns the configured output dir)
   // the whole checkout is scanned in the usual order.
   const candidates =
@@ -238,7 +235,7 @@ async function isNextDistDir(checkoutRoot: string, rel: string): Promise<boolean
 }
 
 /**
- * Finds a Next.js build's dist directory (codex round 4, Fix 4).
+ * Finds a Next.js build's dist directory.
  *
  * `next.ts` used to check only the hard-coded `.next/BUILD_ID`, so a
  * checkout with a custom `distDir` in `next.config` (`distDir: "build"`)
@@ -250,8 +247,8 @@ async function isNextDistDir(checkoutRoot: string, rel: string): Promise<boolean
  * together is specific to a server-capable build.
  *
  * Scans depth 1 to 4 under `checkoutRoot`, skipping `node_modules`,
- * `.git` and `public`, and testing `out` without entering it (codex round
- * 59: `distDir: "out"` is a valid server build) — none of those is worth
+ * `.git` and `public`, and testing `out` without entering it
+ * (`distDir: "out"` is a valid server build) — none of those is worth
  * descending into, and
  * `node_modules` alone can hold thousands of directories worth walking into
  * for nothing. `.next` is checked FIRST and preferred when it qualifies,
@@ -299,8 +296,7 @@ async function soleServerBundle(serverDir: string): Promise<string | null> {
   }
   const bundles: string[] = []
   for (const name of names) {
-    // `.cjs` too: `serverModuleFormat: "cjs"` names its bundle that way
-    // (codex round 23).
+    // `.cjs` too: `serverModuleFormat: "cjs"` names its bundle that way.
     if (!/\.(?:js|mjs|cjs)$/.test(name)) continue
     if (await isFile(join(serverDir, name))) bundles.push(name)
   }
@@ -308,12 +304,12 @@ async function soleServerBundle(serverDir: string): Promise<string | null> {
 }
 
 /**
- * Finds a React Router framework-mode build (codex round 20, item 2).
+ * Finds a React Router framework-mode build.
  *
- * `react-router.ts` used to hard-code `build/server/index.js` and
- * `build/client/`, so a project whose `react-router.config` sets
- * `buildDirectory` or `serverBuildFile` was not recognised at all — no server
- * build was found and the deployment fell through to static publishing.
+ * Hard-coding `build/server/index.js` and `build/client/` would miss a project
+ * whose `react-router.config` sets `buildDirectory` or `serverBuildFile`: no
+ * server build would be found and the build would fall through to static
+ * publishing.
  *
  * The markers are the pair a framework-mode build always writes together: a
  * `client/` directory and a `server/` directory holding exactly one bundle.
@@ -344,11 +340,11 @@ export async function findReactRouterBuildDir(
 }
 
 /**
- * Finds a Nitro server build's output directory (codex round 20, item 3).
+ * Finds a Nitro server build's output directory.
  *
- * `nuxt.ts` used to hard-code `.output`, so a project whose Nitro config sets
- * `output.dir` was not recognised as a server build and fell through to
- * static publishing.
+ * Hard-coding `.output` would miss a project whose Nitro config sets
+ * `output.dir`: it would not be recognised as a server build and would fall
+ * through to static publishing.
  *
  * The markers are the pair Nitro writes together: `server/index.mjs` and a
  * `public/` directory. Both, not either — `server/index.mjs` on its own is a
@@ -378,16 +374,15 @@ export async function findNitroOutputDir(checkoutRoot: string, within?: string |
  * Where a Next `output: "export"` landed: a directory named `out` holding
  * both export markers (`_next/` and `index.html`), the root's first, then
  * the same walk as the other scans, so a workspace app's `apps/web/out` is
- * found (codex round 30: only the root `out` was checked, so an exported
- * workspace app whose `.next` was found was recorded as a server and
- * `next start` refused it). Relative to `checkoutRoot`, or `null`.
+ * found. Checking only the root `out` would record an exported workspace app
+ * whose `.next` is found as a server, and `next start` refuses it. Relative to `checkoutRoot`, or `null`.
  */
 export async function findNextExportDir(checkoutRoot: string, within?: string | null): Promise<string | null> {
   return scanForOutputDir(
     checkoutRoot,
     "out",
     async (rel) => {
-      // The platform's own separator (codex round 50): `join` writes
+      // The platform's own separator: `join` writes
       // backslashes on Windows, and a split on `/` rejected every workspace
       // export there.
       if (basename(rel) !== "out") return null

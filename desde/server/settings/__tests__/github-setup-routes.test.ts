@@ -150,7 +150,7 @@ describe("buildAppName", () => {
     expect(name).toHaveLength(34)
   })
 
-  it("keeps the LEADING host labels, which are what distinguish deployments", () => {
+  it("keeps the LEADING host labels, which are what distinguish servers", () => {
     const name = buildAppName("https://viewer.prototypes.a-very-long-company-name.example.com")
     expect(name).toBe("Desde Viewer (viewer.prototypes.a)")
     expect(name).toHaveLength(34)
@@ -158,7 +158,7 @@ describe("buildAppName", () => {
 
   it("drops the port when the host alone exhausts the budget", () => {
     // A deliberate trade, recorded so it is not mistaken for a bug: the
-    // subdomain identifies the deployment more often than the port does, and
+    // subdomain identifies the server more often than the port does, and
     // the operator can retype the name on GitHub's confirmation page either
     // way.
     expect(buildAppName("http://staging.example.com:3100")).toBe("Desde Viewer (staging.example.com)")
@@ -235,7 +235,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     })
     // The cookie name tracks the transport: __Host-viewer_session on an https
-    // deployment (the operator middleware reads only that name there), plain
+    // server (the operator middleware reads only that name there), plain
     // viewer_session on http. Without this, an https `rebuildWith` test would
     // hand the server a name it no longer reads and every route would 403.
     const name = sessionCookieName(isSecurePublicUrl(config.publicUrl))
@@ -243,7 +243,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
   }
 
   /**
-   * The DEPLOYMENT OPERATOR — the identity the stdout boot token signs you in
+   * The SERVER OPERATOR — the identity the stdout boot token signs you in
    * as. Built through `ensureLocalOperatorUser`, the same function the real
    * `/auth/local` route uses, so the sentinel these routes authorize on can
    * never drift from the one that mints it.
@@ -256,8 +256,8 @@ describe("setup routes — GitHub App Manifest flow", () => {
   /**
    * An ordinary signed-in person — a reviewer who logged in with GitHub. The
    * P1 this suite guards: `requireWrite` passed exactly this caller, so any
-   * reviewer on a sign-in-configured deployment could provision the whole
-   * deployment's GitHub credentials under an App on their own account.
+   * reviewer on a sign-in-configured server could provision the whole
+   * server's GitHub credentials under an App on their own account.
    */
   async function signInAsReviewer(): Promise<string> {
     const user = await upsertTestUser(storage, {
@@ -337,7 +337,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     return `Bearer ${gen.token}`
   }
 
-  /** Persists a `githubApp` and rebuilds, so the deployment looks already-configured. */
+  /** Persists a `githubApp` and rebuilds, so the server looks already-configured. */
   function configureApp(): void {
     updateRuntimeConfig(dataDir, {
       githubApp: {
@@ -362,7 +362,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
   // --- GET /settings/github/manifest -----------------------------------------
 
   describe("GET /settings/github/manifest", () => {
-    it("returns a manifest pointing every URL back at this deployment", async () => {
+    it("returns a manifest pointing every URL back at this build", async () => {
       const cookie = await signIn()
       const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
 
@@ -403,7 +403,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     // MEASURED live against github.com, 2026-08-20: a loopback `publicUrl`
     // makes GitHub reject the WHOLE manifest with "Hook url is not supported
     // because it isn't reachable over the public Internet (localhost)". So a
-    // loopback deployment must omit `hook_attributes` and `default_events`
+    // loopback server must omit `hook_attributes` and `default_events`
     // entirely, not merely mark the hook inactive.
 
     it("omits hook_attributes and default_events for a localhost publicUrl", async () => {
@@ -432,7 +432,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expect(res.body.manifest.setup_url).toBeUndefined()
     })
 
-    it("sets setup_url to the public URL on a non-loopback deployment, so installing the App returns the person here", async () => {
+    it("sets setup_url to the public URL on a non-loopback server, so installing the App returns the person here", async () => {
       rebuildWith({ VIEWER_PUBLIC_URL: "https://viewer.example.com" })
       const cookie = await signIn()
       const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
@@ -471,7 +471,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expect(res.headers["cache-control"]).toBe("private, no-store")
     })
 
-    it("names the App after the deployment host", async () => {
+    it("names the App after the server host", async () => {
       const cookie = await signIn()
       const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
       expect(res.body.manifest.name).toBe("Desde Viewer (localhost:3100)")
@@ -490,7 +490,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expect(name.length).toBeLessThanOrEqual(34)
       expect(name.startsWith("Desde Viewer (")).toBe(true)
       expect(name.endsWith(")")).toBe(true)
-      // https deployment => the state cookie carries Secure AND the __Host-
+      // https server => the state cookie carries Secure AND the __Host-
       // prefix (host-only, Path=/, Secure) that closes the tossing vector.
       expect(findCookie(setCookies(res), "__Host-viewer_setup_state")).toContain("Secure")
       // And the unprefixed name is NOT set on https.
@@ -506,7 +506,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expect(setCookies(res)).toHaveLength(0)
     })
 
-    it("401s an anonymous caller, and tells it nothing about the deployment", async () => {
+    it("401s an anonymous caller, and tells it nothing about the build", async () => {
       const res = await request(app).get("/api/v1/settings/github/manifest")
       expect(res.status).toBe(401)
       expect(res.body.manifest).toBeUndefined()
@@ -514,9 +514,9 @@ describe("setup routes — GitHub App Manifest flow", () => {
 
     it("403s an ordinary signed-in reviewer — this is operator authority, not write authority", async () => {
       // THE P1. `requireWrite` passed this caller: with no `:id` in the path
-      // it accepts anyone signed in. On a deployment with GitHub sign-in
+      // it accepts anyone signed in. On a server with GitHub sign-in
       // configured and no App yet, that is every reviewer, and completing the
-      // flow would install THEIR GitHub App as the whole deployment's
+      // flow would install THEIR GitHub App as the whole server's
       // identity.
       const cookie = await signInAsReviewer()
       const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
@@ -845,7 +845,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
     it("409s rather than overwriting an App that got configured mid-conversion", async () => {
       const cookie = await signIn()
       const { state, cookieHeader } = await startFlow(cookie)
-      // The window the second check exists for: the deployment becomes
+      // The window the second check exists for: the server becomes
       // configured while this conversion is in flight, which is what two
       // setup tabs opened at the same time produce.
       exchange = async () => {
@@ -893,7 +893,7 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // implied: this request is reachable by curl, which can send both a
       // bearer and a cookie. GitHub's own redirect cannot — no browser
       // attaches `Authorization` to a top-level navigation. So on a
-      // deployment whose only operator credential is the admin token, the
+      // server whose only operator credential is the admin token, the
       // flow can be STARTED but not FINISHED, and the App gets registered by
       // hand instead. See this route's doc comment.
       rebuildWith({ VIEWER_ADMIN_TOKEN: "operator-token" })

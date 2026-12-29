@@ -27,7 +27,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  * mount, a resolved-empty list, and a silently-failed GET all render the
  * identical "No builds" empty state (the hook's catch block is a
  * no-op). Since option 2 (Mo, 2026-08-30) the review page is only reachable
- * WITH a deployment, so no state here mocks an empty list any more.
+ * WITH a build, so no state here mocks an empty list any more.
  *
  * ## Rendered in the real review chrome, not on a card
  *
@@ -199,7 +199,7 @@ function StartingFromPopulatedFixture() {
         // Waits on the status PILL, not on log text. A finished build no
         // longer renders a log box on the tab (its log is in the row's
         // detail dialog), so `logText()` stays empty here forever.
-        // Waits for a deployment ROW, which is the "old content" these two
+        // Waits for a build ROW, which is the "old content" these two
         // states exist to sit the busy/error state over. The status pill is
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
@@ -208,7 +208,7 @@ function StartingFromPopulatedFixture() {
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
-        // status pill now appears on the deployment ROWS as well as on the
+        // status pill now appears on the build ROWS as well as on the
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
@@ -238,7 +238,7 @@ function ErrorOverPopulatedFixture() {
       run={async (cancelled) => {
         await openBuildsTab(cancelled)
         if (cancelled()) return
-        // Waits for a deployment ROW, which is the "old content" these two
+        // Waits for a build ROW, which is the "old content" these two
         // states exist to sit the busy/error state over. The status pill is
         // no longer a reliable proxy: it appears on rows AND on the live
         // build block, so a pill can exist before the list has rendered.
@@ -247,7 +247,7 @@ function ErrorOverPopulatedFixture() {
         )
         if (cancelled() || !loaded) return
         // `waitForElement`, not a bare lookup. Inside the review chrome the
-        // status pill now appears on the deployment ROWS as well as on the
+        // status pill now appears on the build ROWS as well as on the
         // panel, so the pill wait can resolve a beat before the panel's own
         // controls have rendered, and a bare lookup returning null makes the
         // driver give up silently.
@@ -267,7 +267,7 @@ function ErrorOverPopulatedFixture() {
  * output receives `event: done` and flips live from "Building" (pulsing,
  * blocked-reason paragraph showing) to "Built" (steady, blocked-reason
  * gone, commit sha filled in). No `log` events are needed here — `done` only
- * touches `status`/`commitSha` — so the deployment loads with a partial log
+ * touches `status`/`commitSha` — so the build loads with a partial log
  * already in place, as if the build had been running a while.
  */
 function LiveTransitionFixture() {
@@ -279,7 +279,7 @@ function LiveTransitionFixture() {
     Keyed on the EVENT, not on a call count. Two consumers read this endpoint
     now — the panel for its rows and `useBuildControls` for the newest build —
     so a counter that flipped on the second request handed the hook a finished
-    deployment, which meant it never opened a log stream and the driver waited
+    build, which meant it never opened a log stream and the driver waited
     for one forever.
   */
   const settled = useRef(false)
@@ -337,7 +337,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
     {
       // The upload ROW survives only here: an upload-based project with
       // history, where re-uploading is the ongoing deploy path. Before the
-      // first deployment the empty state above carries the one action
+      // first build the empty state above carries the one action
       // instead (Mo, 2026-08-30).
       id: "build-panel/no-repo-upload-history",
       label: "No repo, uploads exist: Upload a build",
@@ -435,10 +435,10 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      // A caller who can't manage: the server omits `buildLog` (S7), so there
+      // A caller who can't manage: the server omits `buildLog`, so there
       // is nothing to show and the box must not appear. This state exists
       // because the old condition rendered it anyway, reading "Waiting for
-      // output" forever for a build that finished days ago. The deployment
+      // output" forever for a build that finished days ago. The build
       // HISTORY still stays visible to every project reader — only the LOG
       // content is raised to a manager.
       id: "build-panel/cannot-manage-no-log",
@@ -456,10 +456,10 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      // viewer-membership row 7: a deployed build whose bundle references
+      // A deployed build whose bundle references
       // root-absolute asset URLs. The banner lives on the SHELL now, above
       // the rail tabs (Mo, 2026-08-30), read from the project GET's
-      // `activeDeployment.warnings` — hence the project-route override
+      // `activeBuild.warnings` — hence the project-route override
       // below. It shows because the default fixture project is
       // `access: "invited"` in PATH mode (`serveDomain: null`), exactly the
       // condition `shouldShowRootAbsoluteWarning` surfaces it for.
@@ -498,7 +498,7 @@ export const BUILD_PANEL_SURFACE: SurfaceEntry = {
       label: "Error banner stacked above an untouched prior build",
       render: () => <ErrorOverPopulatedFixture />,
       // `startBuild` sets `error` and returns without ever touching
-      // `deployment` (build-panel.tsx:140-143), so the destructive Callout
+      // `build` (build-panel.tsx:140-143), so the destructive Callout
       // renders above the OLD commit line, pill and log — unchanged. This one
       // composite also stands in for the plainer "error over an empty body"
       // and the two other copy variants ("Could not start the build" when

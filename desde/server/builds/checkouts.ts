@@ -5,7 +5,7 @@ import type { Build, StorageAdapter } from "../shared/storage/types"
 import { supersededBuilds, type RetentionStorage } from "./retention"
 
 /**
- * Where a server deployment's checkout lives: `<dataDir>/checkouts/<id>/`.
+ * Where a server build's checkout lives: `<dataDir>/checkouts/<id>/`.
  * The id is storage's UUID, but the path is still refused when it is not a
  * single plain segment, so this can never be asked to write outside the root.
  */
@@ -34,9 +34,9 @@ export async function keepCheckout(from: string, to: string): Promise<void> {
 }
 
 /**
- * Removes every checkout under `checkoutsRoot` whose deployment never went
- * live, and answers how many (codex round 33). The runner moves a server
- * build's checkout into place BEFORE the deployment and project rows are
+ * Removes every checkout under `checkoutsRoot` whose build never went
+ * live, and answers how many. The runner moves a server
+ * build's checkout into place BEFORE the build and project rows are
  * written; a Viewer killed between the two leaves a directory, `node_modules`
  * and all, under a row that boot marks `failed` (or under no row at all),
  * and nothing revisited it: `pruneSupersededCheckouts` runs only when that
@@ -64,7 +64,7 @@ export async function reconcileCheckouts(
       await rm(dir, { recursive: true, force: true })
       removed++
       if (row !== null && row.status === "deployed") {
-        // Marked `deployed` but never activated (codex round 43): the Viewer
+        // Marked `deployed` but never activated: the Viewer
         // stopped between the two writes. Left as `deployed`, it read as the
         // retained previous checkout at the next prune and displaced the
         // real one.
@@ -83,7 +83,7 @@ export async function reconcileCheckouts(
 
 /**
  * Marks failed every `deployed` row that never went live and is not its
- * project's active deployment, and answers how many (codex round 56). A
+ * project's active build, and answers how many. A
  * kill between the build queue marking a row deployed and activating it
  * leaves such a row; the sweeps read a `deployed` row without a stamp as
  * an activation still in flight and leave its assets alone, so without
@@ -120,10 +120,10 @@ export async function reconcileActivations(
 }
 
 /**
- * Whether a `deployed` row ever became its project's active deployment: it
+ * Whether a `deployed` row ever became its project's active build: it
  * is the current one, or it carries the `activatedAt` stamp activation
- * writes right after the project's `activeDeploymentId` (codex round 48).
- * Creation order cannot say (round 43's rule): an upload can go live while
+ * writes right after the project's `activeBuildId`.
+ * Creation order cannot say: an upload can go live while
  * an older build is still running, and a Viewer killed as that build was
  * marked `deployed` left a row older than the active one that never went
  * live. A row that is active but not yet stamped is a kill between the two
@@ -137,24 +137,24 @@ async function wentLive(storage: Pick<StorageAdapter, "getProject">, row: Build)
 
 /**
  * Checkouts carry `node_modules`, so the main branch keeps fewer of them than
- * of built files (`DEPLOYMENT_RETENTION_COUNT` is 5): the one the project
+ * of built files (`BUILD_RETENTION_COUNT` is 5): the one the project
  * opens, and the newest other one that finished.
  */
 export const CHECKOUT_RETENTION_COUNT = 2
 
 /**
- * Same shape as `pruneSupersededDeploymentAssets`, and best effort for the
+ * Same shape as `pruneSupersededBuildAssets`, and best effort for the
  * same reason. `beforeRemove` lets the process manager stop a process whose
  * directory is about to go; `afterRemove` lets it forget that id entirely once
  * the directory is actually gone.
  *
- * Only a deployment that HAS a checkout is looked at. A failed or a static
- * build has none, and counting it cost the real previous checkout its place
- * (codex rounds 9 and 18). It also keeps `beforeRemove` from running again for
- * every deployment removed before, which left the process manager an entry for
- * each, for good (codex round 3, item 4).
+ * Only a build that HAS a checkout is looked at. A failed or a static
+ * build has none, and counting it cost the real previous checkout its place.
+ * It also keeps `beforeRemove` from running again for
+ * every build removed before, which would leave the process manager an entry
+ * for each, for good.
  *
- * And only one that FINISHED can be kept (codex round 13). The runner moves a
+ * And only one that FINISHED can be kept. The runner moves a
  * checkout into place before the rows are written, so a failure there leaves a
  * directory behind that nobody can open.
  */

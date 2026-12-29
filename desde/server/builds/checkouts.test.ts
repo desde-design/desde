@@ -40,14 +40,14 @@ describe("keepCheckout", () => {
     expect(await exists(join(dest, "other.txt"))).toBe(true)
     expect(await exists(join(dest, "package.json"))).toBe(false)
   })
-  it("rejects a deployment id that would escape the root", () => {
+  it("rejects a build id that would escape the root", () => {
     expect(() => checkoutDirFor("/data/checkouts", "../etc")).toThrow()
   })
 })
 
 /**
  * Codex round 33. A Viewer killed after the runner moved a checkout into
- * place but before the deployment row went live left that directory,
+ * place but before the build row went live left that directory,
  * `node_modules` and all, for ever: boot marks the row failed, and the
  * prune only runs when the project next activates.
  */
@@ -70,11 +70,11 @@ describe("reconcileCheckouts", () => {
 
   /**
    * Codex round 43. Activation writes the row `deployed` first and the
-   * project's `activeDeploymentId` second. A Viewer killed between the two
+   * project's `activeBuildId` second. A Viewer killed between the two
    * left a `deployed` row that never went live, and the next prune took its
    * checkout for the retained previous one and displaced the real one.
    */
-  it("removes a deployed checkout newer than the active deployment and marks its row failed; keeps an older one", async () => {
+  it("removes a deployed checkout newer than the active build and marks its row failed; keeps an older one", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
@@ -104,7 +104,7 @@ describe("reconcileCheckouts", () => {
    * upload can become active while an older build is still running, and a
    * Viewer killed as that build was marked deployed leaves a row OLDER
    * than the active one that never went live. Only the activation stamp,
-   * or being the current active deployment, says so.
+   * or being the current active build, says so.
    */
   it("removes an older deployed checkout that was never stamped as activated", async () => {
     const storage = new InMemoryStorage()
@@ -197,7 +197,7 @@ describe("pruneSupersededCheckouts", () => {
     expect(await exists(checkoutDirFor(root, ids[1]!))).toBe(false)
     expect(removed.sort()).toEqual([ids[1]!, ids[2]!].sort())
   })
-  it("keeps two server checkouts when the active deployment is a static upload with none (codex round 18)", async () => {
+  it("keeps two server checkouts when the active build is a static upload with none (codex round 18)", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
@@ -255,7 +255,7 @@ describe("pruneSupersededCheckouts", () => {
     expect(await exists(checkoutDirFor(root, inFlight.id))).toBe(true)
     expect(await exists(checkoutDirFor(root, older.id))).toBe(true)
   })
-  it("counts only deployments that have a checkout when choosing what to keep", async () => {
+  it("counts only builds that have a checkout when choosing what to keep", async () => {
     // Codex round 9. A failed build, or a static one, has no checkout. When
     // one of those is NEWER than the previous server build, it used to take
     // the one retained slot, and the real previous checkout was pruned: a
@@ -278,16 +278,16 @@ describe("pruneSupersededCheckouts", () => {
   })
   /**
    * Codex round 13. A build that never activated can still have left a
-   * checkout on disk: the runner moves it into place BEFORE the deployment
+   * checkout on disk: the runner moves it into place BEFORE the build
    * and project rows are written, so a failure at either write leaves the
    * directory behind under a row marked failed. That directory used to count
    * as the retained previous checkout — and, being newer, it took the slot
    * from the last build anyone can actually review, which was then deleted.
    *
-   * Only a deployment that finished is a candidate for the retained slot. The
+   * Only a build that finished is a candidate for the retained slot. The
    * rest are swept.
    */
-  it("never retains a checkout whose deployment did not finish", async () => {
+  it("never retains a checkout whose build did not finish", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
@@ -309,7 +309,7 @@ describe("pruneSupersededCheckouts", () => {
     expect(removed).toEqual([failed.id])
   })
 
-  it("tolerates a deployment with no checkout directory", async () => {
+  it("tolerates a build with no checkout directory", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
@@ -321,12 +321,12 @@ describe("pruneSupersededCheckouts", () => {
 
   /**
    * `beforeRemove` is awaited BEFORE the directory is removed, for every
-   * stale deployment (the loop is sequential, not concurrent) — this is
+   * stale build (the loop is sequential, not concurrent) — this is
    * what makes it safe for `server/index.ts` to wire `beforeRemove` to the
    * process manager's `retire()` instead of `stop()`. `retire` stops the
    * process AND leaves a permanent, non-retryable crash behind
    * synchronously before this function ever reaches `rm`, so a request
-   * that calls `ensure` on that deployment id — even one landing in the
+   * that calls `ensure` on that build id — even one landing in the
    * gap between this `beforeRemove` and the `rm` below — finds the entry
    * already refusing, rather than racing to spawn a fresh child into a
    * directory that is about to disappear. See
@@ -347,27 +347,27 @@ describe("pruneSupersededCheckouts", () => {
     await pruneSupersededCheckouts(storage, root, project.id, async (id) => {
       sawDirDuring.push(await exists(checkoutDirFor(root, id)))
     })
-    // Two deployments get pruned (same fixture shape as the test above);
+    // Two builds get pruned (same fixture shape as the test above);
     // `beforeRemove` observed the directory present for both, every time.
     expect(sawDirDuring).toEqual([true, true])
   })
 
   /**
-   * Codex round 3, item 4. `listDeployments` returns the WHOLE history, so
-   * every deployment outside the retention window reaches this loop again on
+   * Codex round 3, item 4. `listBuilds` returns the WHOLE history, so
+   * every build outside the retention window reaches this loop again on
    * every later activation — including ones whose checkout directory was
    * already removed by a previous prune. Without a stat-before check,
    * `beforeRemove` (wired to the process manager's `retire`) ran for every
    * one of those every time, creating a permanent map entry per id
    * (unbounded growth) for quadratic, pointless work. Neither hook should
-   * fire for a deployment with no directory to begin with.
+   * fire for a build with no directory to begin with.
    */
-  it("skips both hooks for a deployment with no checkout directory", async () => {
+  it("skips both hooks for a build with no checkout directory", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
     const active = await storage.createBuild({ projectId: project.id })
-    // A server deployment: it has a checkout, so it takes one of the two
+    // A server build: it has a checkout, so it takes one of the two
     // retained slots (since codex round 18 an active upload without one
     // takes none, and both others would be kept).
     await mkdir(checkoutDirFor(root, active.id), { recursive: true })
@@ -393,16 +393,16 @@ describe("pruneSupersededCheckouts", () => {
 
   /**
    * Codex round 11, Fix 3. `pruneSupersededCheckouts` is documented and
-   * called as best-effort cleanup, but its `listDeployments` call used to sit
+   * called as best-effort cleanup, but its `listBuilds` call used to sit
    * OUTSIDE any try: a transient storage error rejected the whole function.
    * Both callers (`build-queue.ts`, and the upload route in
-   * `desde/server/api/`) await this AFTER marking the deployment deployed
+   * `desde/server/api/`) await this AFTER marking the build deployed
    * and active — so a rejection here used to unwind a successful activation:
-   * the upload route marked the deployment failed and deleted the assets it
+   * the upload route marked the build failed and deleted the assets it
    * had just published, and the build queue rewrote a successful build as
    * failed. A storage fault must not be able to do that.
    */
-  it("resolves and removes nothing when listDeployments rejects", async () => {
+  it("resolves and removes nothing when listBuilds rejects", async () => {
     const storage = new InMemoryStorage()
     storage.listBuilds = () => Promise.reject(new Error("storage is down"))
     const root = await tmp()
@@ -416,7 +416,7 @@ describe("pruneSupersededCheckouts", () => {
   })
 
   /** The companion case: a real directory triggers beforeRemove, then the removal, then afterRemove, in that order. */
-  it("triggers beforeRemove then afterRemove, in that order, for a deployment with a real checkout directory", async () => {
+  it("triggers beforeRemove then afterRemove, in that order, for a build with a real checkout directory", async () => {
     const storage = new InMemoryStorage()
     const project = await storage.createProject({ slug: "p", name: "P" })
     const root = await tmp()
@@ -424,7 +424,7 @@ describe("pruneSupersededCheckouts", () => {
     await storage.activateBuild(project.id, active.id)
     const stale = await deployedAndLive(storage, project.id)
     const newest = await deployedAndLive(storage, project.id)
-    // The active deployment is a server one with a checkout, so it takes one
+    // The active build is a server one with a checkout, so it takes one
     // of the two retained slots; an active upload without one takes none
     // (codex round 18), and nothing here would be stale.
     await mkdir(checkoutDirFor(root, active.id), { recursive: true })

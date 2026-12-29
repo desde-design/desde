@@ -31,7 +31,7 @@ interface Line {
 /**
  * Everything of a project this person can open, in one list: what was last
  * pushed to the main branch, their own unpushed work on it, and one line for
- * every other branch, the newest change first (X38). A branch with unpushed
+ * every other branch, the newest change first. A branch with unpushed
  * work shows that work, because its link does too.
  */
 function linesOf(slug: string, { main, versions, branches }: DraftList, current: string | null): Line[] {
@@ -76,7 +76,7 @@ function linesOf(slug: string, { main, versions, branches }: DraftList, current:
 
 const UPLOAD = "Latest upload"
 
-/** Menu items are `Link`s: a plain link loads the whole page, which forgets the screen the reader is on (X32). */
+/** Menu items are `Link`s: a plain link loads the whole page, which forgets the screen the reader is on. */
 export function VersionMenu({ slug, list, current, onOpenChange }: VersionMenuProps) {
   return (
     <DropdownMenu onOpenChange={onOpenChange}>

@@ -1,12 +1,11 @@
 /**
- * Per-IP request limiting for the viewer's UNAUTHENTICATED write surface
- * (security audit finding S6).
+ * Per-IP request limiting for the viewer's UNAUTHENTICATED write surface.
  *
  * Before this there was no counter anywhere in `desde/server` — measured in
  * the audit as 500 unauthenticated `POST /projects/resolve` probes answered
  * 200 in 220 ms, and 300 anonymous 10 KB comments accepted in a serial loop.
- * That is the multiplier that turns a single-request disclosure (S1) or a
- * single outbound email (B5) into an inventory scan or a mail relay, so the
+ * That is the multiplier that turns a single-request disclosure or a
+ * single outbound email into an inventory scan or a mail relay, so the
  * limiter is deliberately mounted in front of exactly those lanes rather than
  * globally:
  *
@@ -119,7 +118,7 @@ export interface ApiRateLimitOptions {
 
 /**
  * Defaults are set well above anything a human reviewer produces and well
- * below what makes the abuse in S1/B5 worthwhile. They are per client IP per
+ * below what makes abuse of the unauthenticated or costly routes worthwhile. They are per client IP per
  * lane, so a shared office NAT sees them as a shared budget — sized with that
  * in mind (a reviewer posting a comment every 5 seconds for a whole minute
  * still fits).
@@ -129,7 +128,7 @@ const DEFAULT_LIMITS: Record<RateLimitLane, FixedWindowCounterOptions> = {
   // open; a wordlist walk needs thousands.
   resolve: { windowMs: 60_000, max: 60 },
   // Every accepted invite is a potential outbound email to an address the
-  // caller chose. B5 also requires an identified caller now, so this is the
+  // caller chose. The route also requires an identified caller, so this is the
   // second wall, not the only one.
   participants: { windowMs: 60 * 60_000, max: 60 },
   // Anonymous comment writes grow the SQLite database and can enqueue mail.
@@ -169,7 +168,7 @@ export function classifyRateLimitLane(method: string, path: string): RateLimitLa
   // `/projects/<id>/comments`, `…/comments/<id>`, `…/comments/<id>/replies`.
   if (/^\/projects\/[^/]+\/comments(\/|$)/.test(path)) return "comment-write"
 
-  // Instance invites and admin-issued sign-in links (M1) — every one of
+  // Instance invites and admin-issued sign-in links — every one of
   // these mints a credential and, for the two invite routes, can trigger an
   // outbound email, exactly the shape `participants` above is limited for.
   // They are admin-only (`requireInstanceAdmin`), so this is defense in

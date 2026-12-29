@@ -50,7 +50,7 @@ describe("when git can't reach this version", () => {
 
   it.each([
     [403, "Only editors and admins can sync"],
-    [404, "Working version not found"],
+    [404, "Draft not found"],
   ])("says what the server said when it answers %i", async (status, error) => {
     api = { status, error }
     const last = await runSync({ repo, kind: "claude" })
@@ -99,7 +99,7 @@ describe("when the project got another repo", () => {
         opened++
         return void res.end(JSON.stringify({ id: NEW, ref: `refs/desde/live/u1/${NEW}` }))
       }
-      if (!asked.includes(NEW)) return void res.writeHead(404).end(JSON.stringify({ error: "Working version not found" }))
+      if (!asked.includes(NEW)) return void res.writeHead(404).end(JSON.stringify({ error: "Draft not found" }))
       res.end(JSON.stringify({ others: [] }))
     })
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))

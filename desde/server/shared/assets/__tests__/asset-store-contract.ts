@@ -40,7 +40,7 @@ export function assetStoreContract(
       await opts.cleanup?.()
     })
 
-    it("isolates deployments from each other", async () => {
+    it("isolates builds from each other", async () => {
       const store = await opts.makeStore()
       await store.put("dep-1", "index.html", Buffer.from("one"))
       await store.put("dep-2", "index.html", Buffer.from("two"))
@@ -51,7 +51,7 @@ export function assetStoreContract(
       await opts.cleanup?.()
     })
 
-    it("deletes a whole deployment", async () => {
+    it("deletes a whole build", async () => {
       const store = await opts.makeStore()
       await store.put("dep-1", "index.html", Buffer.from("one"))
       await store.put("dep-2", "index.html", Buffer.from("two"))
@@ -64,7 +64,7 @@ export function assetStoreContract(
       await opts.cleanup?.()
     })
 
-    it("refuses paths that escape the deployment", async () => {
+    it("refuses paths that escape the build", async () => {
       const store = await opts.makeStore()
       await expect(
         store.put("dep-1", "../escape.html", Buffer.from("nope")),
@@ -78,9 +78,9 @@ export function assetStoreContract(
       await opts.cleanup?.()
     })
 
-    it("refuses malicious deploymentIds", async () => {
+    it("refuses malicious buildIds", async () => {
       const store = await opts.makeStore()
-      // "." would target the root instead of a deployment subdirectory
+      // "." would target the root instead of a build subdirectory
       await expect(store.put(".", "index.html", Buffer.from("nope"))).rejects.toThrow(
         /invalid asset path/i,
       )
@@ -98,7 +98,7 @@ export function assetStoreContract(
       )
       await expect(store.get("..", "index.html")).rejects.toThrow(/invalid asset path/i)
 
-      // Path separators in deploymentId try to create nested directories
+      // Path separators in buildId try to create nested directories
       await expect(store.put("a/b", "index.html", Buffer.from("nope"))).rejects.toThrow(
         /invalid asset path/i,
       )
@@ -106,25 +106,25 @@ export function assetStoreContract(
       await opts.cleanup?.()
     })
 
-    it("deleteDeployment rejects malicious ids and does not touch other deployments", async () => {
+    it("deleteBuild rejects malicious ids and does not touch other builds", async () => {
       const store = await opts.makeStore()
-      // Set up two deployments
+      // Set up two builds
       await store.put("dep-1", "file.txt", Buffer.from("dep1"))
       await store.put("dep-2", "file.txt", Buffer.from("dep2"))
 
       // Attempting to delete "." should reject, not wipe the whole root
       await expect(store.deleteBuild(".")).rejects.toThrow(/invalid asset path/i)
 
-      // Both deployments should still be readable
+      // Both builds should still be readable
       expect((await store.get("dep-1", "file.txt"))?.body.toString()).toBe("dep1")
       expect((await store.get("dep-2", "file.txt"))?.body.toString()).toBe("dep2")
 
       await opts.cleanup?.()
     })
 
-    it("refuses relPaths that target the deployment directory itself", async () => {
+    it("refuses relPaths that target the build directory itself", async () => {
       const store = await opts.makeStore()
-      // "." would target the deployment directory
+      // "." would target the build directory
       await expect(store.put("dep-1", ".", Buffer.from("nope"))).rejects.toThrow(
         /invalid asset path/i,
       )

@@ -9,7 +9,7 @@ function sign(secret: string, draftId: string, userId: string, exp: string): str
 }
 
 /**
- * Says which signed-in person opened a working version. It carries the person,
+ * Says which signed-in person opened a draft. It carries the person,
  * so each request can check that person's access as it is now.
  */
 export function mintDraftKey(args: { secret: string; draftId: string; userId: string; now?: number }): string {

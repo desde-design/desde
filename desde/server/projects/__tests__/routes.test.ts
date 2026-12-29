@@ -193,14 +193,14 @@ describe("projects API", () => {
     expect(res.body.id).toBeTruthy()
   })
 
-  // viewer-membership row 7: `activeDeployment` carries the deploy-time
+  // viewer-membership row 7: `activeBuild` carries the deploy-time
   // root-absolute asset scan's result, so a reader learns about it from the
   // same project fetch that already tells them what's live — no separate
   // request. Unlike `commitSha`/`buildLog`, `warnings` is safe to include
-  // for any reader (see `ActiveDeploymentView.warnings`'s doc comment): it
-  // describes asset references already present in what this deployment
+  // for any reader (see `ActiveBuildView.warnings`'s doc comment): it
+  // describes asset references already present in what this build
   // serves, not anything from a private repo's build log.
-  it("GET /projects/:id surfaces the active deployment's warnings", async () => {
+  it("GET /projects/:id surfaces the active build's warnings", async () => {
     const created = await request(ctx.app)
       .post("/api/v1/projects")
       .set(auth)
@@ -229,7 +229,7 @@ describe("projects API", () => {
     const entry = async (pending: request.Test) => (await pending.expect(200)).body.projects[0]
     const manager = () => entry(request(ctx.app).get("/api/v1/projects").set(auth))
 
-    it("names the failed deployment and when the live version was made, for a manager", async () => {
+    it("names the failed build and when the live version was made, for a manager", async () => {
       const { storage } = ctx.deps
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       expect(await manager()).toHaveProperty("latestFailure", null)
@@ -252,7 +252,7 @@ describe("projects API", () => {
       expect((await manager()).latestFailure).toBeNull()
     })
 
-    it("says nothing is live when the first deployment failed", async () => {
+    it("says nothing is live when the first build failed", async () => {
       const { storage } = ctx.deps
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       const failed = await storage.createBuild({ projectId: project.id, status: "building" })
@@ -489,7 +489,7 @@ describe("projects API", () => {
 
     /** The EXACT keys an outsider may see on a project entity. Adding a field must fail here. */
     const PUBLIC_KEYS = [
-      // Status + a start time for the deployment currently served. Public on
+      // Status + a start time for the build currently served. Public on
       // purpose: both are already implied by what any reader can observe at
       // `/p/{slug}/`. `commitSha` and `buildLog` are deliberately NOT here —
       // the log can carry install/build output, the same class of secret
@@ -1182,8 +1182,8 @@ describe("projects API", () => {
   })
 
   describe("DELETE /projects/:id (Task 11)", () => {
-    it("closes each deployment's loopback listener on delete, whatever the asset delete does (codex round 23)", async () => {
-      // A pinned listener serves by deployment id with no project lookup, so
+    it("closes each build's loopback listener on delete, whatever the asset delete does (codex round 23)", async () => {
+      // A pinned listener serves by build id with no project lookup, so
       // one left open kept a deleted prototype reachable to anyone who knew
       // the port.
       const closed: string[] = []
@@ -1274,16 +1274,16 @@ describe("projects API", () => {
 
     // Review fix (Important): `storage.deleteProject` only ever cleans DB
     // rows — it has no reach into `deps.assets`, which stores each
-    // deployment's built files in a directory keyed by DEPLOYMENT id.
+    // build's built files in a directory keyed by BUILD id.
     // Nothing else reclaims those directories on a project delete (the only
-    // other caller of `deleteDeployment` is `pruneSupersededDeploymentAssets`,
-    // which fires on a NEW deployment activating, never on a delete), so
-    // without the route doing it itself every deployment directory a
+    // other caller of `deleteBuild` is `pruneSupersededBuildAssets`,
+    // which fires on a NEW build activating, never on a delete), so
+    // without the route doing it itself every build directory a
     // deleted project ever had is orphaned on disk forever. Uses a REAL
     // `DiskAssetStore` against a tmp dir — the same fixture pattern
     // `disk-asset-store.test.ts` uses — because the `NullAssetStore` used by
     // every other test in this file is a no-op and could not catch this.
-    it("cascades: deployment asset directories on disk are reclaimed, not just the DB rows", async () => {
+    it("cascades: build asset directories on disk are reclaimed, not just the DB rows", async () => {
       const storage = new InMemoryStorage()
       const assetsDir = mkdtempSync(join(tmpdir(), "viewer-assets-delete-"))
       const assets = new DiskAssetStore(assetsDir)
@@ -1314,13 +1314,13 @@ describe("projects API", () => {
 
     /**
      * The same leak one layer down, found in the final review of the
-     * server-prototypes branch. A server deployment keeps its CHECKOUT (with
-     * `node_modules`, hundreds of MB) at `<dataDir>/checkouts/<deployment>`,
+     * server-prototypes branch. A server build keeps its CHECKOUT (with
+     * `node_modules`, hundreds of MB) at `<dataDir>/checkouts/<build>`,
      * and may have a child process still serving it. Neither was touched by
      * a project delete: `pruneSupersededCheckouts` is keyed on a project
      * that no longer exists, so nothing would ever reclaim them.
      */
-    it("cascades: each deployment's checkout is removed and its process forgotten", async () => {
+    it("cascades: each build's checkout is removed and its process forgotten", async () => {
       const storage = new InMemoryStorage()
       const dataDir = mkdtempSync(join(tmpdir(), "viewer-checkouts-delete-"))
       try {
@@ -1541,7 +1541,7 @@ describe("projects API", () => {
       }
     })
 
-    // Wave 2, codex round 2: the route used to reclaim the deployment ASSET
+    // Wave 2, codex round 2: the route used to reclaim the build ASSET
     // directories on disk BEFORE calling `storage.deleteProject`. If that DB
     // call then threw (a lock, an IO error), the project row survived with
     // its built files already gone — a project the operator could still see
@@ -1555,7 +1555,7 @@ describe("projects API", () => {
       try {
         const project = await inner.createProject({ slug: "acme", name: "Acme" })
         // `status: "deployed"` — same reason as the cascade test above: a
-        // `"building"` deployment would trip the fix-wave-7 guard before this
+        // `"building"` build would trip the fix-wave-7 guard before this
         // test ever reaches the DB-failure path it exists to check.
         const dep1 = await inner.createBuild({ projectId: project.id, status: "deployed" })
         await assets.put(dep1.id, "index.html", Buffer.from("<html>1</html>"))
@@ -1582,8 +1582,8 @@ describe("projects API", () => {
     // unconditionally, so a build finishing its own asset write AFTER the
     // delete had already reclaimed the directory would leave orphaned files
     // pointing at a project that no longer exists. Refusing while any
-    // deployment is still `"building"` closes that.
-    it("refuses to delete while a deployment is still building — 409, nothing deleted", async () => {
+    // build is still `"building"` closes that.
+    it("refuses to delete while a build is still building — 409, nothing deleted", async () => {
       const created = await request(ctx.app)
         .post("/api/v1/projects")
         .set(auth)
@@ -1607,8 +1607,8 @@ describe("projects API", () => {
      * Fix wave 10, item 2 — `projects/locks.ts`. Before this, a delete and a
      * build start racing on the SAME project could both observe the project
      * as still existing and both proceed: the delete cascades the project's
-     * DB rows away while the build queue is mid-`createDeployment`,
-     * stranding a deployment (and the asset directory its build eventually
+     * DB rows away while the build queue is mid-`createBuild`,
+     * stranding a build (and the asset directory its build eventually
      * writes) under a project id nothing can look up any more.
      * `withProjectLock` makes the two brief "does the project exist, then
      * commit one write" starts serialize.
@@ -1713,7 +1713,7 @@ describe("projects API", () => {
         let releaseGate: () => void = () => {}
         const gate = new Promise<void>((r) => (releaseGate = r))
         let buildReachedLock = false
-        // `createDeployment` runs ONLY inside the build queue's lock section
+        // `createBuild` runs ONLY inside the build queue's lock section
         // (`build-queue.ts`), never from the delete route — an exclusive
         // hook into "build is now holding the lock".
         const storage = makeStorageThatPausesOn(inner, "createBuild", gate, () => {
@@ -1775,7 +1775,7 @@ describe("projects API", () => {
         let releaseGate: () => void = () => {}
         const gate = new Promise<void>((r) => (releaseGate = r))
         let deleteReachedLock = false
-        // `listDeployments` is the FIRST storage call inside the delete
+        // `listBuilds` is the FIRST storage call inside the delete
         // route's lock section, and the delete route is its only caller in
         // this whole race — an exclusive hook into "delete is now holding
         // the lock".
@@ -1821,7 +1821,7 @@ describe("projects API", () => {
         expect(deleteRes.status).toBe(204)
         expect(await inner.getProject(project.id)).toBeNull()
         // The build's own lock section only ran once the project was
-        // already gone, so it never created a deployment row for it.
+        // already gone, so it never created a build row for it.
         expect(await inner.listBuilds(project.id)).toEqual([])
         // Refused rather than started — `requireProjectManage` already found
         // the project before the delete committed, so the refusal comes from

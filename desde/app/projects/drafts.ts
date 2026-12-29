@@ -10,7 +10,7 @@ import type { PausedFor } from "../../server/serve/process-state"
 /** The id stays the same while a computer goes on reporting the same problem. */
 export type DraftProblem = SyncProblem & { id: string }
 
-/** One working version, as `GET /api/v1/projects/:id/live/branches` sends it. */
+/** One draft, as `GET /api/v1/projects/:id/live/branches` sends it. */
 export interface DraftSummary {
   id: string
   branch: string

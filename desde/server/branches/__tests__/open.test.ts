@@ -35,7 +35,7 @@ import type { Project } from "../../shared/storage/types"
 
 const SHELL_ORIGIN_HEADER = "X-Viewer-Shell-Origin"
 
-/** deploymentId → relPath → bytes. Enough for one `index.html`. */
+/** buildId → relPath → bytes. Enough for one `index.html`. */
 function assetsFor(files: Record<string, Record<string, string>>): AssetStore {
   return {
     async put() {},
@@ -79,7 +79,7 @@ const baseConfig: ViewerConfig = {
 const loopbackConfig = baseConfig
 
 /**
- * A deployment with `VIEWER_LOOPBACK_LISTENERS=off`: same publicUrl as
+ * A server with `VIEWER_LOOPBACK_LISTENERS=off`: same publicUrl as
  * `loopbackConfig`, but `loopbackAvailable: false` — the Docker/remote
  * follow-up this task adds.
  *
@@ -140,7 +140,7 @@ const auth = { Authorization: "Bearer test-token" }
  *
  * Deliberately carries BOTH a shell origin and a live-looking ephemeral port,
  * because the real failures do: `loopback-listeners.ts` interpolates
- * `target.shellOrigin` into its non-http and same-host refusals, the deployment
+ * `target.shellOrigin` into its non-http and same-host refusals, the build
  * id into its bind-host mismatch, and `assertIsolatedOrigins` — which runs
  * after the socket is bound — interpolates both origins, port included. The log
  * assertion below is only worth anything if the fixture contains the things the
@@ -182,7 +182,7 @@ function refusingListeners(): LoopbackListenerRegistry {
 
 /**
  * A `PrototypeProcesses` whose `subscribe` is real enough to drive from a
- * test: it keeps every live listener in a `Map<deploymentId, Set<listener>>`
+ * test: it keeps every live listener in a `Map<buildId, Set<listener>>`
  * and exposes `emit` to fire one by hand. `subscribers` is asserted on
  * directly (task 6, test (e)) rather than inferred from a callback count, so
  * "unsubscribed" means the set is actually empty, not just "stopped being
@@ -244,7 +244,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
   }
 }
 
-/** A server deployment, which is what gives the stream a process to follow. */
+/** A server build, which is what gives the stream a process to follow. */
 async function makeServerBuild(ctx: Ctx, project: Project): Promise<string> {
   const buildId = project.activeBuildId as string
   await ctx.storage.updateBuild(buildId, {
@@ -286,7 +286,7 @@ function setup(
   return { storage: deps.storage as InMemoryStorage, listeners, app: stable.app }
 }
 
-/** A project with a live active deployment. */
+/** A project with a live active build. */
 async function seedProject(
   storage: InMemoryStorage,
   opts: { slug?: string; access?: Project["access"]; withBuild?: boolean } = {},
@@ -395,7 +395,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body).toEqual({ kind: "first-build", state: "none" })
     })
 
-    it("carries serve: \"static\" and no process field for a static deployment", async () => {
+    it("carries serve: \"static\" and no process field for a static build", async () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
@@ -408,7 +408,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin.process).toBeUndefined()
     })
 
-    it("carries serve: \"server\" and the process status for a server deployment", async () => {
+    it("carries serve: \"server\" and the process status for a server build", async () => {
       const project = await seedProject(ctx.storage)
       await ctx.storage.updateBuild(project.activeBuildId as string, {
         serve: "server",
@@ -429,7 +429,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin.process).toEqual({ state: "stopped" })
     })
 
-    it("names the active deployment the answer was computed against", async () => {
+    it("names the active build the answer was computed against", async () => {
       const project = await seedProject(ctx.storage)
 
       const res = await request(ctx.app)
@@ -458,7 +458,7 @@ describe("GET /projects/:id/latest", () => {
       expect(res.body.origin.range).toEqual({ from: 4100, to: 4110 })
     })
 
-    it("opens no listener for a project with no active deployment", async () => {
+    it("opens no listener for a project with no active build", async () => {
       // A registry that refuses to open anything: if the route reached
       // `ensure` this would be a 503, so the 200 IS the assertion. See
       // `refusingListeners`.
@@ -484,7 +484,7 @@ describe("GET /projects/:id/latest", () => {
   })
 
   describe("the listener the route opens actually serves the prototype", () => {
-    it("serves the pinned deployment at the returned origin", async () => {
+    it("serves the pinned build at the returned origin", async () => {
       const storage = new InMemoryStorage()
       const project = await storage.createProject({ slug: "acme", name: "Acme" })
       const build = await storage.createBuild({
@@ -817,7 +817,7 @@ describe("GET /projects/:id/latest", () => {
     })
 
     // The router 409s a request for the shared origin's own prototype path
-    // when the pinned deployment is `serve: "server"` — this mode cannot
+    // when the pinned build is `serve: "server"` — this mode cannot
     // proxy one. The review page still needs to KNOW that, to show a
     // "this prototype needs an origin of its own" panel instead of a blank
     // frame, which is why this field is not skipped here the way the rest
@@ -875,12 +875,12 @@ describe("GET /projects/:id/latest", () => {
       })
     })
 
-    // The whole reason this task loads the deployment for a mode that used
+    // The whole reason this task loads the build for a mode that used
     // to answer without one: fallback mode has no isolated origin to proxy a
-    // server deployment from, but the review page still needs to know
+    // server build from, but the review page still needs to know
     // `serve: "server"` to show its needs-origin panel instead of a blank
     // frame.
-    it("reports serve: \"server\" for a server deployment even with no isolated origin to offer", async () => {
+    it("reports serve: \"server\" for a server build even with no isolated origin to offer", async () => {
       const ctx = setup({ config: fallbackConfig })
       const project = await seedProject(ctx.storage)
       await ctx.storage.updateBuild(project.activeBuildId as string, {
@@ -1083,12 +1083,12 @@ describe("GET /projects/:id/latest", () => {
      * Codex round 6, Fix 2. This used to be `{ error: "Prototype origin
      * unavailable" }` alone — no `reason`, no `serve`. `readPrototypeOrigin`
      * then defaulted `serve` to `"static"` on the client, the review page
-     * embedded `/p/:slug/` for a SERVER deployment, and the serve router
+     * embedded `/p/:slug/` for a SERVER build, and the serve router
      * answered 409 inside the frame. Naming `reason: "listener-failed"` is
      * what lets `decidePrototypeEmbed` show a panel instead, the same way it
      * already does for `reason: "ports-exhausted"`.
      */
-    it("answers 503 with reason listener-failed and the serve mode, for a static deployment", async () => {
+    it("answers 503 with reason listener-failed and the serve mode, for a static build", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const ctx = setup({ prototypeListeners: refusingListeners() })
       const project = await seedProject(ctx.storage)
@@ -1109,7 +1109,7 @@ describe("GET /projects/:id/latest", () => {
       })
     })
 
-    it("answers 503 with serve: \"server\" for a server deployment", async () => {
+    it("answers 503 with serve: \"server\" for a server build", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const ctx = setup({ prototypeListeners: refusingListeners() })
       const project = await seedProject(ctx.storage)
@@ -1210,17 +1210,17 @@ describe("GET /projects/:id/latest", () => {
     })
 
     /**
-     * A 503 names the deployment the same way a 200 does.
+     * A 503 names the build the same way a 200 does.
      *
-     * The review page compares that id against the deployment it was rendered
-     * with, and asks Next to re-render when they differ — a new deployment
+     * The review page compares that id against the build it was rendered
+     * with, and asks Next to re-render when they differ — a new build
      * needs a capability only the server can mint, and it has to remount the
      * frame. A rebuild that lands while the origin is unavailable used to say
      * nothing at all, so the page went on believing the previous build was
      * live and never re-rendered for the new one, even once the origin came
      * back.
      */
-    it("names the deployment on both 503 bodies", async () => {
+    it("names the build on both 503 bodies", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const range = { from: 3101, to: 3120 }
       const exhausted: LoopbackListenerRegistry = {
@@ -1255,7 +1255,7 @@ describe("GET /projects/:id/latest", () => {
 /**
  * `GET /projects/:id/latest/live` — the SSE follow to the plain
  * route above. It answers with the same body, in an `event: origin` frame,
- * once on connect and again whenever the active deployment's process status
+ * once on connect and again whenever the active build's process status
  * changes (task 6, `docs/superpowers/specs/2026-09-11-server-prototypes-rework-design.md` § 3).
  *
  * A helper below (`readUntil`) reads raw SSE bytes off a real socket the
@@ -1407,7 +1407,7 @@ describe("GET /projects/:id/latest/live", () => {
     await storage.setInstanceSetting(ALLOW_PUBLIC_LINKS_KEY, String(allowed))
     // The settings cache is keyed by storage instance and only invalidated by
     // the route that writes it, so a test that writes directly must do this
-    // itself — see `server/instance-settings.ts`.
+    // itself — see `server/settings/instance-settings.ts`.
     invalidateInstanceSettingsCache(storage)
   }
 
@@ -1584,9 +1584,9 @@ describe("GET /projects/:id/latest/live", () => {
   })
 
   /**
-   * Two status callbacks in flight across a deployment change used to leave
+   * Two status callbacks in flight across a build change used to leave
    * a listener behind for ever. Both re-read the project, both saw the new
-   * deployment, and each subscribed to it — the second overwriting the
+   * build, and each subscribed to it — the second overwriting the
    * first's unsubscribe, so `cleanup` could only ever release one of them.
    * The leaked listener held the response, the project and the body in its
    * closure and woke on every later transition.
@@ -1594,7 +1594,7 @@ describe("GET /projects/:id/latest/live", () => {
    * The callbacks run through one promise chain per connection now, so the
    * second sees what the first did.
    */
-  it("keeps exactly one process subscription when two callbacks land across a deployment change", async () => {
+  it("keeps exactly one process subscription when two callbacks land across a build change", async () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake })
     const project = await seedProject(ctx.storage)
@@ -1628,7 +1628,7 @@ describe("GET /projects/:id/latest/live", () => {
           })
           await ctx.storage.updateProject(project.id, { activeBuildId: build.id })
           secondBuild = build.id
-          // Back to back, both for the OLD deployment, both after the active
+          // Back to back, both for the OLD build, both after the active
           // one changed: the shape the leak needed.
           fake.emit(firstBuild, running)
           fake.emit(firstBuild, crashed)
@@ -1651,14 +1651,14 @@ describe("GET /projects/:id/latest/live", () => {
 
   /**
    * A rebuild has to reach an open page. The build change bus is keyed by
-   * DEPLOYMENT id, so a stream following the old deployment has nothing
-   * subscribed that a new one would fire — and the old deployment's process
+   * BUILD id, so a stream following the old build has nothing
+   * subscribed that a new one would fire — and the old build's process
    * need never transition again (a rebuild keeps one previous checkout, so
    * it is not even retired). Before this, only a full reload or a second
    * rebuild got the page off the old body. The heartbeat tick re-reads the
    * project, so the change is picked up with no event at all.
    */
-  it("follows a rebuild: a new active deployment is picked up with no process event", async () => {
+  it("follows a rebuild: a new active build is picked up with no process event", async () => {
     const fake = fakePrototypeProcesses()
     const ctx = setup({ prototypeProcesses: fake, prototypeOriginStreamPingMs: 20 })
     const project = await seedProject(ctx.storage)
@@ -1698,7 +1698,7 @@ describe("GET /projects/:id/latest/live", () => {
 
     const frames = originFrames(received) as { origin?: string; process?: ProcessStatus }[]
     expect(frames).toHaveLength(2)
-    // The new deployment's own listener, and the new deployment's own
+    // The new build's own listener, and the new build's own
     // process — not a patch of the old body.
     expect(frames[1]?.origin).not.toBe(frames[0]?.origin)
     expect(frames[1]?.process).toEqual(running)
@@ -1737,7 +1737,7 @@ describe("GET /projects/:id/latest/live", () => {
    * The stream used to check the read policy once, at connect, and reuse that
    * verdict for the rest of the connection. So an anonymous visitor whose
    * access the admin had just withdrawn kept the stream — and the next active
-   * deployment opened a fresh loopback listener for them and sent its origin.
+   * build opened a fresh loopback listener for them and sent its origin.
    *
    * The tick re-runs the same check the plain route runs, against the same
    * request, and ends the response when it no longer passes.
@@ -1770,7 +1770,7 @@ describe("GET /projects/:id/latest/live", () => {
       rotateAll: () => Promise.resolve(),
       hasOrigin: () => true,
       // Only the origin this stream handed out (codex round 47), never the
-      // whole deployment: a replacement another reader opened is theirs.
+      // whole build: a replacement another reader opened is theirs.
       rotateOrigin: (origin) => {
         rotated.push(origin)
         return Promise.resolve()
@@ -1798,7 +1798,7 @@ describe("GET /projects/:id/latest/live", () => {
     })
 
     // The connect event, and nothing after it. A second frame would be the
-    // new deployment's origin — a live listener handed to a caller who lost
+    // new build's origin — a live listener handed to a caller who lost
     // access.
     expect(originFrames(received)).toHaveLength(1)
     // And the port the caller already had is gone.
@@ -1865,7 +1865,7 @@ describe("GET /projects/:id/latest/live", () => {
   /**
    * Codex round 46. A rotation (a revoked reader, an access change) closes
    * the listener a still-allowed reader's frame is on. Its stream used to
-   * compare only the deployment, the access and the process, so it never
+   * compare only the build, the access and the process, so it never
    * learned the new port and the frame sat on a dead socket.
    */
   it("sends a surviving stream the fresh origin once its listener was rotated away", async () => {
@@ -1923,7 +1923,7 @@ describe("GET /projects/:id/latest/live", () => {
    * `ports-exhausted` and `listener-failed` both mean the resolution never
    * got as far as a listener, so no process exists and no process will ever
    * transition — and the tick's only other job is `resendIfProcessChanged`,
-   * which needs a 200 body to read a deployment off. So the page sat on the
+   * which needs a 200 body to read a build off. So the page sat on the
    * unavailable panel for ever, even after the port that was in the way was
    * released. The tick re-runs the whole resolution while the answer is a 503.
    */
@@ -1985,11 +1985,11 @@ describe("GET /projects/:id/latest/live", () => {
   })
 
   /**
-   * The stream's 503 has to name the deployment too, for the same reason the
+   * The stream's 503 has to name the build too, for the same reason the
    * plain route's does: this is the body the page follows, and a rebuild that
    * lands while the origin is unavailable is otherwise invisible to it.
    */
-  it("names the deployment on the 503 it sends", async () => {
+  it("names the build on the 503 it sends", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const ctx = setup({ prototypeListeners: refusingListeners() })
     const project = await seedProject(ctx.storage)
@@ -2006,7 +2006,7 @@ describe("GET /projects/:id/latest/live", () => {
    * Codex round 14, Fix 3. An access change is a body change.
    *
    * The tick refreshes the read POLICY on every pass, but the only thing it
-   * compared afterwards was the active deployment id. So a project that went
+   * compared afterwards was the active build id. So a project that went
    * from anonymously readable to private — while the caller stayed
    * authorised, so the stream rightly survived — kept a body whose
    * `capabilityRequired` was still `false`. The page went on rendering a
@@ -2105,7 +2105,7 @@ describe("GET /projects/:id/latest/live", () => {
   // MOD-122 S0: the second event on this stream. It shares the connection
   // because a browser allows about six per site over plain HTTP, and each
   // review tab already holds two.
-  describe("the deployment-failure event", () => {
+  describe("the build-failure event", () => {
     function failureFrames(received: string): unknown[] {
       return [...received.matchAll(/event: build-failure\ndata: (.+)\n\n/g)].map((m) =>
         JSON.parse(m[1] as string),
@@ -2186,7 +2186,7 @@ describe("GET /projects/:id/latest/live", () => {
       ])
     })
 
-    // The same people the Deployments list is open to. It says that an older
+    // The same people the Builds list is open to. It says that an older
     // version is on screen, and never why the newer one failed.
     it.each(["viewer", "anonymous"] as const)("tells a reader who is %s too, without the reason", async (who) => {
       const t = await seedStream()

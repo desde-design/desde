@@ -64,8 +64,7 @@ export function bootBannerLines(inputs: BootBannerInputs): string[] {
   ]
 
   if (!inputs.adminTokenSet) {
-    // NOT "write endpoints are disabled" — that stopped being true in Phase
-    // 3b-2. `requireWrite` (api.ts) accepts EITHER the admin bearer
+    // NOT "write endpoints are disabled", which is not true. `requireWrite` (api.ts) accepts EITHER the admin bearer
     // OR a `write`-scoped personal access token, so with no admin token
     // configured a signed-in user can still mint a PAT at /settings and use it
     // to create/patch projects and upload deployments. What is actually

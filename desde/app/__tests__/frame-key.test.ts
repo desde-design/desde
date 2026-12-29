@@ -74,7 +74,7 @@ describe("nextFrameKey", () => {
     const keys = run([running(1), running(2)]).map((s) => s.key)
     expect(keys).toEqual(["static", 2])
   })
-  it("never changes for a static deployment or a body with no generation", () => {
+  it("never changes for a static build or a body with no generation", () => {
     expect(nextFrameKey(INITIAL_FRAME_KEY, "static", running(9))).toBe(INITIAL_FRAME_KEY)
     expect(nextFrameKey(INITIAL_FRAME_KEY, "server", undefined)).toBe(INITIAL_FRAME_KEY)
   })
@@ -82,20 +82,20 @@ describe("nextFrameKey", () => {
 
 /**
  * A rebuild can leave the iframe's URL exactly as it was. A static prototype
- * is served from a path that never mentions the deployment, a subdomain is one
+ * is served from a path that never mentions the build, a subdomain is one
  * string for every build, and two server builds both start at generation 1. In
  * all three the generation rules above see nothing to act on, React keeps the
  * same DOM node through the page's `router.refresh()`, and the browser never
  * asks for the new build at all.
  */
-describe("nextFrameKey — following the deployment", () => {
+describe("nextFrameKey — following the build", () => {
   const followingBuildOne: FrameKeyState = { key: "static", generation: 1, build: "dep-1" }
 
-  it("records the first deployment it sees without changing the key", () => {
+  it("records the first build it sees without changing the key", () => {
     expect(nextFrameKey(INITIAL_FRAME_KEY, "server", running(1), "dep-1")).toEqual(followingBuildOne)
   })
 
-  it("changes the key when a new deployment reports the same generation", () => {
+  it("changes the key when a new build reports the same generation", () => {
     expect(nextFrameKey(followingBuildOne, "server", running(1), "dep-2")).toEqual({
       key: "dep-2#1",
       generation: 1,
@@ -103,13 +103,13 @@ describe("nextFrameKey — following the deployment", () => {
     })
   })
 
-  it("keeps the new deployment's key for every later body of that deployment", () => {
+  it("keeps the new build's key for every later body of that build", () => {
     const changed = nextFrameKey(followingBuildOne, "server", running(1), "dep-2")
     expect(nextFrameKey(changed, "server", running(1), "dep-2")).toBe(changed)
     expect(nextFrameKey(changed, "server", starting(1), "dep-2")).toBe(changed)
   })
 
-  it("keys a static deployment on its id alone, so a static rebuild remounts once", () => {
+  it("keys a static build on its id alone, so a static rebuild remounts once", () => {
     const staticOne: FrameKeyState = { key: "static", generation: null, build: "dep-1" }
     const rebuilt = nextFrameKey(staticOne, "static", undefined, "dep-2")
     expect(rebuilt).toEqual({ key: "dep-2#static", generation: null, build: "dep-2" })
@@ -118,24 +118,24 @@ describe("nextFrameKey — following the deployment", () => {
 
   /**
    * The followed generation belongs to the OLD child. Carrying it across would
-   * make the new deployment's own generations look stale, and a later restart
+   * make the new build's own generations look stale, and a later restart
    * under it would not remount at all.
    */
-  it("resets the followed generation to the new deployment's own", () => {
+  it("resets the followed generation to the new build's own", () => {
     const late: FrameKeyState = { key: 5, generation: 5, build: "dep-1" }
     const moved = nextFrameKey(late, "server", running(1), "dep-2")
     expect(moved).toEqual({ key: "dep-2#1", generation: 1, build: "dep-2" })
     expect(nextFrameKey(moved, "server", running(2), "dep-2").key).toBe(2)
   })
 
-  it("keeps the generation rules inside one deployment", () => {
+  it("keeps the generation rules inside one build", () => {
     const keys = run([running(1), crashed(1, true), starting(2), running(2)], INITIAL_FRAME_KEY, "dep-1").map(
       (s) => s.key,
     )
     expect(keys).toEqual(["static", 2, 2, 2])
   })
 
-  it("ignores a body that names no deployment at all", () => {
+  it("ignores a body that names no build at all", () => {
     expect(nextFrameKey(followingBuildOne, "server", running(1))).toBe(followingBuildOne)
   })
 })
@@ -163,7 +163,7 @@ describe("saysStarting", () => {
   })
 })
 
-/** A working version is started again by a sync, so its page can't wait for a click in the frame. */
+/** A draft is started again by a sync, so its page can't wait for a click in the frame. */
 describe("nextDraftFrameKey", () => {
   const runningSince = (since: string, generation = 1): ProcessStatus => ({ state: "running", port: 4321, since, generation })
   const keys = (states: ProcessStatus[]) => {

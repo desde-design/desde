@@ -71,11 +71,10 @@ const BRANCHES_OK = ok({ configured: true, branches: ["main", "feat/new-nav", "r
 /**
  * A small wrapper rather than an inline route entry at every call site, kept
  * for the shape (every state that touches `repoConfig` builds its route
- * table the same way) — not, any more, because the panel needs a second
- * endpoint alongside it. Task 12 dropped `ProjectRepoPanel`'s own `/access/users`
- * fetch entirely (authority is the caller's role now, not a membership row —
- * see `READ_ONLY_USER`'s doc comment), so this used to also mock
- * `/api/v1/projects/:id/access/users` and no longer does.
+ * table the same way). The panel needs no
+ * second endpoint: authority is the caller's role, not a membership row (see
+ * `READ_ONLY_USER`'s doc comment), so nothing here mocks
+ * `/api/v1/projects/:id/access/users`.
  */
 function projectRoutes(repoConfig: unknown) {
   return {
@@ -84,8 +83,8 @@ function projectRoutes(repoConfig: unknown) {
 }
 
 /**
- * Signed in with the `viewer` instance role (viewer-membership Task 12:
- * authority is role-based now, not project membership — see
+ * Signed in with the `viewer` instance role (authority is role-based, not
+ * project membership; see
  * `derivePanelAccess`'s `canManage` param in `project-repo-utils.ts`). An
  * `editor` or `admin` account gets the mutating controls regardless of
  * whether they're on this project's access list at all, so the read-only
@@ -527,11 +526,11 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      // viewer-membership Fix wave 4 (codex round-4): the signed-out CTA
-      // used to key off `authEnabled` (GitHub-only), so a deployment with no
+      // The signed-out CTA
+      // used to key off `authEnabled` (GitHub-only), so a server with no
       // GitHub App but email sign-in configured showed the "not configured"
       // copy here instead of a working "Sign in" link. `authEnabled: false`
-      // + `emailSignInEnabled: true` is exactly that deployment shape.
+      // + `emailSignInEnabled: true` is exactly that server shape.
       id: "project-repo-panel/signed-out-email-only",
       label: "Signed out — email sign-in only, no GitHub App (CTA still offered)",
       render: (ctx) => (
@@ -606,7 +605,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       ),
     },
     {
-      // viewer-membership Fix wave 4 (codex round-4): a member signed in via
+      // A member signed in via
       // invite/magic link on this SMTP-only instance manages their connected
       // repo exactly like a GitHub-signed-in caller — `derivePanelAccess`
       // never looked at `authEnabled` to begin with, so this state is a
@@ -655,7 +654,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       // The old "no App means no way in" gap is closed (2026-08-29): the
       // Add-project dialog wraps this panel in a GitHub-repo/Upload tab
       // pair (`AddPrototypeSource`, rendered by `BaseDialog` for every
-      // add-flow state here), so a deployment with no GitHub App can still
+      // add-flow state here), so a server with no GitHub App can still
       // take a project through the Upload tab.
       id: "project-repo-panel/wizard-not-configured",
       label: "Wizard: GitHub not set up — empty state, Admin offered the setup step",
@@ -680,7 +679,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => <WizardUploadTabFixture ctx={ctx} />,
     },
     {
-      // The step behind that empty state's button: the deployment-wide App
+      // The step behind that empty state's button: the server-wide App
       // setup as its OWN dialog view — its own title, no tabs (Mo,
       // 2026-08-29: another step in the flow).
       id: "project-repo-panel/wizard-not-configured-setup",
@@ -689,7 +688,7 @@ export const PROJECT_REPO_PANEL_SURFACE: SurfaceEntry = {
       render: (ctx) => <WizardGithubSetupFixture ctx={ctx} />,
     },
     {
-      // The same deployment state seen by someone who cannot fix it: the
+      // The same server state seen by someone who cannot fix it: the
       // wizard says who can (an Admin, from Settings) instead of offering a
       // flow the server would refuse.
       id: "project-repo-panel/wizard-not-configured-non-admin",

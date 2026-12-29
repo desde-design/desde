@@ -270,7 +270,7 @@ describe("builds of branches", () => {
     })
   })
 
-  describe("the deployments list", () => {
+  describe("the builds list", () => {
     const list = async (query = "", cookie?: string) => {
       const res = await get(`/api/v1/projects/${project.id}/builds${query}`, cookie).expect(200)
       return (res.body.builds as Build[]).map((d) => d.id)

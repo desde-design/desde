@@ -25,7 +25,7 @@ const DOMAIN = "proto.test"
 
 /**
  * A prototype `Host` as a browser would send it against this file's
- * deployment, whose `publicUrl` is `http://localhost:3100`.
+ * server, whose `publicUrl` is `http://localhost:3100`.
  *
  * The port is not decoration. The Host allowlist
  * (`server/serve/host-allowlist.ts`, mounted first in `createApp`) compares
@@ -52,7 +52,7 @@ describe("slugFromHost", () => {
   it("extracts a single-label slug", () => {
     expect(slugFromHost("acme.proto.test", DOMAIN)).toEqual({ slug: "acme" })
     expect(slugFromHost("ACME.Proto.Test", DOMAIN)).toEqual({ slug: "acme" })
-    // A dev deployment is reached on a port; the configured domain never
+    // A dev server is reached on a port; the configured domain never
     // carries one.
     expect(slugFromHost("acme.proto.test:3100", DOMAIN)).toEqual({ slug: "acme" })
   })
@@ -106,7 +106,7 @@ describe("prototypeOriginFor", () => {
   })
 
   it("carries publicUrl's EXPLICIT port onto the prototype origin", () => {
-    // Task 11 / task 4b: a loopback dev deployment on :3100 with a serve
+    // Task 11 / task 4b: a loopback dev server on :3100 with a serve
     // domain. A port-less origin here is unreachable AND refused by the Host
     // allowlist, which compares the port.
     expect(prototypeOriginFor("acme", "proto.test", "http://localhost:3100")).toBe(
@@ -268,7 +268,7 @@ describe("subdomain serving end to end", () => {
    * never be trusted for the shell origin — there is no way to read the
    * reviewer's actual shell spelling off a slug host at all. So
    * `frame-ancestors` must name `publicUrl` here, exactly as it did before
-   * shell-origin resolution became per-request, even though this deployment's
+   * shell-origin resolution became per-request, even though this server's
    * `publicUrl` is itself a loopback address (the same condition that DOES
    * let the main app's own host flip on the shell's own hosts — this proves
    * a prototype host is not one of them).
@@ -356,7 +356,7 @@ describe("subdomain serving end to end", () => {
   describe("capability on the document load (task 11)", () => {
     const SECRET = "sesh-secret"
 
-    /** An authed http deployment (publicUrl on :3100), so `Secure` is absent. */
+    /** An authed http server (publicUrl on :3100), so `Secure` is absent. */
     function authedAppWith(files: Record<string, StoredAsset>) {
       stable.use(
         createApp({
@@ -376,7 +376,7 @@ describe("subdomain serving end to end", () => {
       return stable.app
     }
 
-    /** An authed https deployment, so a set `dsv_cap` cookie carries `Secure`. */
+    /** An authed https server, so a set `dsv_cap` cookie carries `Secure`. */
     function authedHttpsAppWith(files: Record<string, StoredAsset>) {
       stable.use(
         createApp({
@@ -593,7 +593,7 @@ describe("subdomain serving end to end", () => {
       // Same property as "does not route the API on a prototype subdomain"
       // above: the rewrite sends this path to `/p/acme/api/v1/projects`
       // before the API router is ever reached, so `/api/v1` never matches.
-      // This deployment is static, and `api/v1/projects` is extensionless,
+      // This build is static, and `api/v1/projects` is extensionless,
       // so the serve router's SPA fallback answers with the prototype's own
       // `index.html` (a 200) rather than a 404 — the same shape the existing
       // configured-subdomain test above asserts on the same fallback path.

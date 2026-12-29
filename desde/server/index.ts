@@ -59,12 +59,12 @@ async function main(): Promise<void> {
   const assets: AssetStore = new DiskAssetStore(join(config.dataDir, "assets"))
   const { script: bridgeScript, version: bridgeVersion } = readBridgeBundle()
 
-  // Fix wave 9, item 2: reconcile any deployment a crash or `SIGKILL` left
+  // Reconcile any build a crash or `SIGKILL` left
   // stuck at `"building"`. The graceful-shutdown path (`buildQueue.shutdown()`
   // below) only runs on SIGINT/SIGTERM — a harder kill skips it entirely,
   // and nothing else ever moves a `"building"` row out of that status. Run
   // BEFORE the app serves, so no request can observe a stale `"building"`
-  // deployment this boot is about to correct.
+  // build this boot is about to correct.
   const interrupted = await storage.markInterruptedBuildsFailed()
   if (interrupted > 0) {
     console.log(
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     )
   }
   // The same for a build the crash interrupted one write later, between
-  // marking it deployed and activating it (codex round 56): its assets
+  // marking it deployed and activating it: its assets
   // would otherwise be left alone by every sweep for ever.
   const abandoned = await reconcileActivations(storage)
   if (abandoned > 0) {
@@ -101,10 +101,10 @@ async function main(): Promise<void> {
   // The auth provider, the App client and the build queue, in one holder
   // that can be refilled without restarting the process — see
   // `github-runtime.ts`. Builds require the GitHub App (the runner clones
-  // with an installation token), so an unconfigured deployment simply has no
+  // with an installation token), so an unconfigured server simply has no
   // queue and the trigger route 503s rather than the process failing to boot.
   // THE process's one server-prototype process manager. A `serve: "server"`
-  // deployment runs out of the checkout its build kept, which is why this is
+  // build runs out of the checkout its build kept, which is why this is
   // built from the same `checkouts` root the build queue and the build runner
   // use. Nothing starts at boot: the serve router starts a child on the first
   // request that needs one, and the reaper below stops it once idle.
@@ -116,7 +116,7 @@ async function main(): Promise<void> {
   })
   // A previous Viewer that died without its graceful shutdown (SIGKILL, an
   // uncaught exception) left its detached children running, and this
-  // manager cannot see them (codex round 33). Reaped first, so no child is
+  // manager cannot see them. Reaped first, so no child is
   // running out of a checkout the reconcile below removes.
   const orphans = await prototypeProcesses.reapOrphans()
   if (orphans > 0) {
@@ -130,8 +130,8 @@ async function main(): Promise<void> {
   }
 
   const buildChangeBus = createBuildChangeBus()
-  // Per-deployment loopback listeners: each one an `http.Server` on an
-  // ephemeral loopback port serving ONE deployment at `/`, so a prototype
+  // Per-build loopback listeners: each one an `http.Server` on an
+  // ephemeral loopback port serving ONE build at `/`, so a prototype
   // gets an origin of its own on a computer without DNS. Nothing opens one at
   // boot — the prototype-origin API opens one on first review and the reaper
   // below closes it again once nobody is looking. See
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
         bridgeScript,
         bridgeVersion,
         prototypeCsp: config.prototypeCsp,
-        // The SAME manager the shell app gets — one child per deployment, not
+        // The SAME manager the shell app gets — one child per build, not
         // one per origin it is reviewed on.
         prototypeProcesses,
       }),
@@ -183,16 +183,16 @@ async function main(): Promise<void> {
     // Every log flush and every status transition emits here, which is what
     // makes the SSE stream live rather than polled.
     onBuildChange: (buildId) => buildChangeBus.emit(buildId),
-    // Tells open review pages that the latest deployment failed, or no longer has.
+    // Tells open review pages that the latest build failed, or no longer has.
     onBuilds: (projectId) => buildChangeBus.emitBuilds(projectId),
     emailConfigured: () => email.isConfigured(),
-    // A superseded deployment's checkout is deleted after a successful build.
+    // A superseded build's checkout is deleted after a successful build.
     // `retire`, not `stop`: stop alone would leave the entry `stopped`,
     // which `ensure` treats as safe to start again — a request landing in
     // the gap between this hook and the actual delete could then spawn a
     // fresh child into a directory that is mid-delete. `retire` stops the
     // process AND leaves it permanently refusing, closing that window.
-    // The listener pinned to that deployment closes first (codex round 32):
+    // The listener pinned to that build closes first:
     // a request landing after this hook is refused by the registry rather
     // than proxied into a directory that is mid-delete.
     beforeCheckoutRemove: async (buildId) => {
@@ -202,12 +202,12 @@ async function main(): Promise<void> {
     // Once the directory `retire` was guarding is actually gone, drop the
     // permanent map entry it left behind — otherwise every id ever pruned
     // keeps occupying a live entry forever, and every later build re-visits
-    // it for nothing (codex round 3, item 4).
+    // it for nothing.
     afterCheckoutRemove: (buildId) => prototypeProcesses.forget(buildId),
     // A superseded build of EITHER kind loses its assets; the loopback
     // listener pinned to it used to outlive them until the idle reap, and in
     // a container that is one of the fixed range's twenty ports held for up
-    // to thirty minutes per superseded build (codex round 32).
+    // to thirty minutes per superseded build.
     beforeAssetsRemove: (buildId) => prototypeListeners.closeForBuild(buildId),
   })
 
@@ -391,11 +391,9 @@ async function main(): Promise<void> {
       updateRuntimeConfig(config.dataDir, { browserOpenedForPpid: browser.ppid })
       openUrl(browser.url)
     }
-    // The "nobody can sign in" warning that used to live here is gone with
-    // `shouldMintLocalOperatorToken`'s second conjunct (viewer-membership
-    // Task 4): with no GitHub sign-in configured a token is now ALWAYS minted,
-    // so the state it warned about — no provider and no printed token — can no
-    // longer occur.
+    // No "nobody can sign in" warning is needed here: with no GitHub sign-in
+    // configured a token is ALWAYS minted, so the state of no provider and no
+    // printed token cannot occur.
   })
 
   attachDraftUpgrades(server, shellUpgrades, draftServeDeps(appDeps, () => ""))

@@ -27,7 +27,7 @@ export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
     res.json({ branches: await pushedBranches(deps.storage, deps.github.buildQueue, access.project) })
   }
 
-  /** Why this person can't have working versions of this project here, or null. Somebody without an account has none anywhere. */
+  /** Why this person can't have drafts of this project here, or null. Somebody without an account has none anywhere. */
   const reasonAgainst = (req: Request, project: Project, user: User | null): string | null => {
     if (!project.repoConfig) return "This project was uploaded, so it has no branches."
     return user === null || draftsCanRun(addressFor(req))

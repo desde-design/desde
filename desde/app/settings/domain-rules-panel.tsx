@@ -39,7 +39,7 @@ function isDomainRuleView(v: unknown): v is DomainRuleView {
 }
 
 /**
- * Domain rules panel (viewer-membership Task 8): anyone signing in with an
+ * Domain rules panel: anyone signing in with an
  * email at a listed domain joins automatically, at the listed role, no
  * invite needed. Admin-only — see `MembersPanel`'s doc comment for why the
  * `role !== "admin"` check here is a UX courtesy and not the real gate.

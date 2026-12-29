@@ -153,7 +153,7 @@ describe("one memory budget for every prototype", () => {
     expect(["a", "b", "c"].map((id) => procs.status(id).state)).toEqual(["running", "running", "stopped"])
   })
 
-  it("starts something that is not a deployment, in its own folder and mode", async () => {
+  it("starts something that is not a build, in its own folder and mode", async () => {
     await setup({ memoryBudget: 4 * EXPECTED_BYTES })
     const root = await mkdtemp(join(tmpdir(), "desde-launch-"))
     const command = ["node", "-e", "require('http').createServer((q,r)=>r.end(process.env.NODE_ENV+process.env.X)).listen($PORT,'127.0.0.1')"]

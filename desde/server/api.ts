@@ -77,7 +77,7 @@ import type { Handler } from "./shared/handler"
  * and did not resolve. See `requireInstanceRole`'s doc comment; this guard
  * follows it rather than keeping a second opinion.
  *
- * ## What the handlers behind it get for free (M2 review fix)
+ * ## What the handlers behind it get for free
  *
  * Both delegates park the identity they resolved on `res.locals`, so a handler
  * behind this guard reads it with `getRequestContext(res)` (auth/authorize.ts)
@@ -179,12 +179,12 @@ const DOCUMENT_NAVIGATION_ROUTES = new Set([
  * `Sec-Fetch-Dest: document` and nothing else — so narrowing these exemptions
  * to `document` costs the legitimate flows nothing.
  *
- * `/auth/signin/<token>` (viewer-membership Task 14) gets the IDENTICAL
+ * `/auth/signin/<token>` gets the IDENTICAL
  * treatment because it is the identical hazard, and it shares this code path
  * rather than getting a second bounded-prefix check of its own: a copy is a
  * place for the `document`-only narrowing to be forgotten on one of them.
  *
- * **The exemption is method-blind, and both verbs need it (fix wave 6).**
+ * **The exemption is method-blind, and both verbs need it.**
  * Since the GET/POST split, the GET renders a confirmation page and the POST
  * that page's form performs is what redeems — and a form submission is itself
  * a top-level navigation carrying `Sec-Fetch-Dest: document`, so refusing it
@@ -211,7 +211,7 @@ function isDocumentNavigationExempt(path: string, dest: string): boolean {
 /**
  * Refuses `/api/v1/**` requests the browser is fetching as a DOCUMENT.
  *
- * Closes the auxiliary-browsing-context read (security audit finding B2).
+ * Closes the auxiliary-browsing-context read.
  * Under path serving a prototype is same-origin with the API, and no CSP
  * directive governs `window.open`: `connect-src` covers fetch/XHR,
  * `frame-src`/`object-src` cover NESTED contexts, `form-action` covers form

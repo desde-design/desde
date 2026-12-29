@@ -25,12 +25,13 @@ const RESERVED_PREFIXES = ["/api/", "/p/", "/_next/", "/__nextjs"]
 
 /**
  * Both lanes below run the SAME visibility check the serve router does
- * (Phase 3b-1 Task 3; see ../auth/authorize.ts) — this middleware is
+ * (see ../auth/authorize.ts) — this middleware is
  * reachable without any `/p/` prefix and would otherwise be a cross-project
  * existence oracle: without the check, an unreadable project's assets would
  * still resolve here even though `/p/{slug}/**` itself now 404s them.
  *
- * Second half of the F-1 fix (design spec § Serving model). HTML attribute
+ * The second half of path serving for root-relative URLs (design spec §
+ * Serving model). HTML attribute
  * rewriting cannot reach root-absolute URLs baked inside JS bundles (e.g.
  * Vite emits `"/assets/ace-BoGNNI9v.png"` strings for imported images).
  * Those requests arrive at the viewer root and would 404. This middleware
@@ -39,7 +40,7 @@ const RESERVED_PREFIXES = ["/api/", "/p/", "/_next/", "/__nextjs"]
  * 1. **Referer** — a same-origin request from a page under `/p/{slug}/`
  *    carries the full referring path by default (the default
  *    `strict-origin-when-cross-origin` policy only trims cross-origin).
- *    If that prototype's active deployment has the file, 302 there.
+ *    If that prototype's active build has the file, 302 there.
  *    Per-request scoping — two prototypes open in two tabs cannot
  *    cross-contaminate. When the referer carries a `~c/<token>`
  *    capability prefix (the sandboxed review iframe's own URL — see
@@ -48,9 +49,9 @@ const RESERVED_PREFIXES = ["/api/", "/p/", "/_next/", "/__nextjs"]
  *    sends no session cookie on subresource requests, so an `all-members`
  *    or private bundle's root-absolute asset would 404 for a signed-in
  *    member without it. See the lane below for the two-way authorization.
- * 2. **Active-deployment scan** — content-hashed filenames (Vite/CRA
+ * 2. **Active-build scan** — content-hashed filenames (Vite/CRA
  *    fingerprinting) are location-independent: a name collision implies a
- *    content collision, so redirecting to the first active deployment that
+ *    content collision, so redirecting to the first active build that
  *    has the exact path is safe. `listProjects()` ordering is documented
  *    (createdAt ASC) so the scan is deterministic. Scoped to NESTED paths
  *    only (a path containing `/`) — a root-level file (e.g. `favicon.ico`)
@@ -126,7 +127,7 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
       }
       // Memoized for the same reason and in the same shape as the context
       // above: the hashed-name scan below runs `canReadProject` once per
-      // active deployment, and re-reading an instance-wide setting inside
+      // active build, and re-reading an instance-wide setting inside
       // that loop would both cost a lookup per project and let a mid-request
       // toggle apply to some candidates and not others.
       let policyPromise: ReturnType<typeof loadProjectReadPolicy> | null = null
@@ -157,7 +158,7 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
             //    bundle would otherwise 404 here even for a signed-in
             //    member. The capability is the SAME credential
             //    `/p/{slug}/~c/{token}/` already accepts, verified against
-            //    this slug and the project's CURRENT deployment.
+            //    this slug and the project's CURRENT build.
             //
             // Verifying (not merely trusting) the capability here keeps the
             // no-existence-oracle property: a forged/expired token with no
@@ -182,7 +183,7 @@ export function createRootAssetFallback(deps: RootAssetFallbackDeps): RequestHan
         }
       }
 
-      // 2. Hashed-name scan across active deployments (nested paths only —
+      // 2. Hashed-name scan across active builds (nested paths only —
       //    root-level files belong to the shell or to the Referer lane; a
       //    root-level uploaded file must not shadow the viewer's own
       //    root-level assets, e.g. /favicon.ico).
@@ -238,7 +239,7 @@ function refererSlugAndCapability(referer: string): {
   }
 }
 
-/** True if the deployment has the file; unsafe paths count as a miss. */
+/** True if the build has the file; unsafe paths count as a miss. */
 async function safeHas(assets: AssetStore, buildId: string, relPath: string): Promise<boolean> {
   try {
     return (await assets.get(buildId, relPath)) !== null

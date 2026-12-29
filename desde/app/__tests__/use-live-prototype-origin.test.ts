@@ -58,7 +58,7 @@ describe("useLivePrototypeOrigin", () => {
     )
   })
 
-  it("follows the working version's own stream when one is on screen", () => {
+  it("follows the draft's own stream when one is on screen", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { draftId: "abcdefghijkmnpqr" }))
     expect(latestEventSource()?.url).toBe("/api/v1/drafts/abcdefghijkmnpqr/live")
@@ -78,7 +78,7 @@ describe("useLivePrototypeOrigin", () => {
     expect(result.current.shown).toBe("draft")
   })
 
-  it("hears on a working version's stream that the link shows the build now", () => {
+  it("hears on a draft's stream that the link shows the build now", () => {
     installFakeEventSource()
     const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, { draftId: "abcdefghijkmnpqr" }))
     act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), shown: "build" }))
@@ -141,13 +141,13 @@ describe("useLivePrototypeOrigin", () => {
 
   /**
    * A rebuild's `router.refresh()` re-renders the page with the NEW
-   * deployment's body in the server prop. Once the stream had delivered one
+   * build's body in the server prop. Once the stream had delivered one
    * event this hook answered `live` for ever, so that refreshed prop was
-   * never read and the page stayed on the old deployment — the crashed panel
+   * never read and the page stayed on the old build — the crashed panel
    * included, which is where a reader is most likely to press Rebuild.
    *
    * A new `initial` now drops the followed body and reconnects, so the fresh
-   * connection resolves the new deployment server-side straight away rather
+   * connection resolves the new build server-side straight away rather
    * than waiting on the stream's own heartbeat to notice.
    */
   it("drops the followed body and reconnects when the server body changes identity", () => {

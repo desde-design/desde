@@ -275,9 +275,9 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    // See StorageAdapter.listDeployments contract: ordering by createdAt requires
+    // See StorageAdapter.listBuilds contract: ordering by createdAt requires
     // a deterministic secondary key (creation order) to handle ties within milliseconds.
-    it("creates deployments scoped to their project, newest first", async () => {
+    it("creates builds scoped to their project, newest first", async () => {
       const store = await fresh()
       const a = await store.createProject({ slug: "a", name: "A" })
       const b = await store.createProject({ slug: "b", name: "B" })
@@ -324,7 +324,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("starts a deployment static, and round-trips serve + serverStart through updateDeployment", async () => {
+    it("starts a build static, and round-trips serve + serverStart through updateBuild", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "srv", name: "Srv" })
       const created = await store.createBuild({ projectId: project.id })
@@ -356,7 +356,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("activateDeployment sets the project's active deployment and stamps the row in one change (codex round 49)", async () => {
+    it("activateBuild sets the project's active build and stamps the row in one change (codex round 49)", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "act", name: "Act" })
       const other = await store.createProject({ slug: "other", name: "Other" })
@@ -376,7 +376,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("updates deployment status and build log", async () => {
+    it("updates build status and build log", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
       const build = await store.createBuild({ projectId: project.id })
@@ -394,7 +394,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("starts a new deployment with warnings: null, and round-trips a warnings array through updateDeployment", async () => {
+    it("starts a new build with warnings: null, and round-trips a warnings array through updateBuild", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
       const created = await store.createBuild({ projectId: project.id })
@@ -422,7 +422,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("starts a new deployment with steps: null, and round-trips the phase list", async () => {
+    it("starts a new build with steps: null, and round-trips the phase list", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "steps", name: "Steps" })
       const created = await store.createBuild({ projectId: project.id })
@@ -457,7 +457,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("points a project at its active deployment", async () => {
+    it("points a project at its active build", async () => {
       const store = await fresh()
       const project = await store.createProject({ slug: "a", name: "A" })
       const build = await store.createBuild({ projectId: project.id })
@@ -489,7 +489,7 @@ export function storageAdapterContract(
       await opts.cleanup?.()
     })
 
-    it("cascades deleteProject to that project's deployments, leaving another project's alone", async () => {
+    it("cascades deleteProject to that project's builds, leaving another project's alone", async () => {
       const store = await fresh()
       const a = await store.createProject({ slug: "a", name: "A" })
       const b = await store.createProject({ slug: "b", name: "B" })
@@ -1916,7 +1916,7 @@ export function storageAdapterContract(
       const deployed = (store: StorageAdapter, projectId: string, branch?: string) =>
         store.createBuild({ projectId, branch, status: "deployed" })
 
-      it("records the branch of a deployment, and null for an uploaded one", async () => {
+      it("records the branch of a build, and null for an uploaded one", async () => {
         const store = await fresh()
         const p = await connected(store)
         const pushed = await deployed(store, p.id, "feature/x")
@@ -1999,7 +1999,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("a removed branch is gone, and its deployments stay in the history", async () => {
+      it("a removed branch is gone, and its builds stay in the history", async () => {
         const store = await fresh()
         const p = await connected(store)
         const build = await deployed(store, p.id, "feature/x")
@@ -2031,7 +2031,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("getLatestFinishedDeployment reads what the project opens, or one branch", async () => {
+      it("getLatestFinishedBuild reads what the project opens, or one branch", async () => {
         const store = await fresh()
         const p = await connected(store)
         const main = await store.createBuild({ projectId: p.id, branch: "main", status: "failed" })
@@ -2059,7 +2059,7 @@ export function storageAdapterContract(
       })
     })
 
-    describe("working versions", () => {
+    describe("drafts", () => {
       const at = (second: number): string => `2027-01-01T00:00:${String(second).padStart(2, "0")}.000Z`
 
       it("creates one, updates it, and lists the most recently changed first", async () => {
@@ -3549,14 +3549,14 @@ export function storageAdapterContract(
     })
     /**
      * Phase 3c-2. A build streams log chunks for minutes, so this is an
-     * APPEND rather than a read-modify-write through `updateDeployment`
+     * APPEND rather than a read-modify-write through `updateBuild`
      * (which would be quadratic and would race the terminal status write).
      * Both impls share `appendBounded`, so the point of this block is to
      * prove they are actually wired to it — including the truncation
      * marker, which must appear exactly once and must never be silent.
      */
     let logSlug = 1
-    describe("deployment build log append", () => {
+    describe("build build log append", () => {
       async function seedBuild(store: StorageAdapter) {
         const p = await store.createProject({ slug: `log${logSlug++}`, name: "L", repoUrl: null })
         return store.createBuild({ projectId: p.id })
@@ -3588,7 +3588,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("is a no-op for an unknown deployment rather than throwing", async () => {
+      it("is a no-op for an unknown build rather than throwing", async () => {
         const store = await fresh()
         await expect(store.appendBuildLog("nope", "x", 100)).resolves.toBeUndefined()
         await store.close()
@@ -3603,7 +3603,7 @@ export function storageAdapterContract(
      * is the boot-time reconciliation that closes that.
      */
     describe("markInterruptedBuildsFailed", () => {
-      it("flips every 'building' deployment to 'failed' and appends a log line, leaving other statuses alone", async () => {
+      it("flips every 'building' build to 'failed' and appends a log line, leaving other statuses alone", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "reconcile-1", name: "R" })
         const building1 = await store.createBuild({ projectId: p.id })
@@ -3632,7 +3632,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("returns 0 and changes nothing when no deployment is building", async () => {
+      it("returns 0 and changes nothing when no build is building", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "reconcile-2", name: "R" })
         await store.createBuild({ projectId: p.id, status: "deployed" })
@@ -3659,7 +3659,7 @@ export function storageAdapterContract(
        * Fix wave 10, item 4. The interrupted-build log line used to be
        * appended with a raw concatenation that skipped `MAX_BUILD_LOG_BYTES`
        * entirely — the same cap every OTHER write to `buildLog` respects via
-       * `appendBounded` (see the "deployment build log append" describe
+       * `appendBounded` (see the "build build log append" describe
        * above). A log already AT the cap when the server restarted would
        * grow past it every time. Now it goes through the same bounded path.
        */
@@ -3708,14 +3708,14 @@ export function storageAdapterContract(
     })
 
     /**
-     * MOD-122 S0. Marking a deployment failed and queuing its email is ONE
+     * MOD-122 S0. Marking a build failed and queuing its email is ONE
      * call, so neither can happen without the other.
      */
-    describe("failed deployments", () => {
+    describe("failed builds", () => {
       const notices = async (store: StorageAdapter) =>
         (await store.listPendingNotifications(50)).filter((n) => n.kind === "deployment-failed")
 
-      it("records who started a deployment, and null when nobody is known", async () => {
+      it("records who started a build, and null when nobody is known", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-starter", name: "F" })
         const started = await store.createBuild({ projectId: p.id, startedByUserId: "u1" })
@@ -3727,7 +3727,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("failDeployment marks it failed, stores the reason, and queues exactly one email, even when called twice", async () => {
+      it("failBuild marks it failed, stores the reason, and queues exactly one email, even when called twice", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-once", name: "F" })
         const d = await store.createBuild({ projectId: p.id, startedByUserId: "u1" })
@@ -3756,7 +3756,7 @@ export function storageAdapterContract(
           status: "pending",
         })
 
-        // Still one after it was sent: "once for each failed deployment".
+        // Still one after it was sent: "once for each failed build".
         await store.claimNotification(queued[0].id)
         await store.setNotificationStatus(queued[0].id, "sent")
         await store.failBuild(d.id, { reason: "x", notify: true })
@@ -3765,7 +3765,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("failDeployment with notify: false queues nothing", async () => {
+      it("failBuild with notify: false queues nothing", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-quiet", name: "F" })
         const d = await store.createBuild({ projectId: p.id })
@@ -3776,7 +3776,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("failDeployment rejects an unknown id and queues nothing", async () => {
+      it("failBuild rejects an unknown id and queues nothing", async () => {
         const store = await fresh()
         await expect(store.failBuild("nope", { reason: "x", notify: true })).rejects.toThrow(/not found/i)
         expect(await notices(store)).toHaveLength(0)
@@ -3784,7 +3784,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("two failed deployments of one project queue two emails", async () => {
+      it("two failed builds of one project queue two emails", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "fail-two", name: "F" })
         for (let i = 0; i < 2; i++) {
@@ -3796,7 +3796,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("getLatestFinishedDeployment skips a running build and ignores other projects", async () => {
+      it("getLatestFinishedBuild skips a running build and ignores other projects", async () => {
         const store = await fresh()
         const p = await store.createProject({ slug: "latest-1", name: "L" })
         const other = await store.createProject({ slug: "latest-2", name: "L" })
@@ -3810,7 +3810,7 @@ export function storageAdapterContract(
         await opts.cleanup?.()
       })
 
-      it("getLatestFinishedDeployment breaks a createdAt tie by creation order", async () => {
+      it("getLatestFinishedBuild breaks a createdAt tie by creation order", async () => {
         vi.useFakeTimers()
         vi.setSystemTime(new Date("2026-12-13T12:00:00.000Z"))
         try {

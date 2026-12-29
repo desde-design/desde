@@ -95,9 +95,9 @@ describe("prototypeHref", () => {
     )
   })
 
-  it("carries the shell's scheme onto the isolated origin (http for a local deployment)", () => {
+  it("carries the shell's scheme onto the isolated origin (http for a local server)", () => {
     // Task 11: the isolated origin also carries `publicUrl`'s EXPLICIT port.
-    // A dev deployment on `http://localhost:3100` reaches the prototype at
+    // A dev server on `http://localhost:3100` reaches the prototype at
     // `{slug}.{serveDomain}:3100`, and the Host allowlist compares that port —
     // a port-less origin would be refused with a 400 before routing.
     expect(
@@ -106,7 +106,7 @@ describe("prototypeHref", () => {
   })
 
   it("stays port-less when publicUrl carries no explicit port", () => {
-    // `https://acme.proto.example.com` on a default-port (443) deployment: the
+    // `https://acme.proto.example.com` on a default-port (443) server: the
     // URL API drops a scheme-default port, so the origin is port-less, which is
     // exactly what the allowlist accepts for a no-explicit-port publicUrl.
     expect(prototypeHref(open({ serveDomain: "proto.example.com" }))).toBe(
@@ -466,7 +466,7 @@ describe("prototypeEmbedOrigin", () => {
     // Plain fallback mode.
     expect(prototypeEmbedOrigin(embed({ mode: "fallback", prototypeOrigin: null }))).toBeNull()
     // Isolated mode, but nothing built yet — the answer the loopback route
-    // gives for a project with no active deployment.
+    // gives for a project with no active build.
     expect(prototypeEmbedOrigin(embed({ mode: "loopback", prototypeOrigin: null }))).toBeNull()
     // Isolated mode, but the origin IS the shell's — the fail-closed case.
     expect(

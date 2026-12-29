@@ -1,26 +1,26 @@
 import { EventEmitter } from "node:events"
 
 /**
- * In-process fan-out for build-log SSE streams, keyed by DEPLOYMENT id.
+ * In-process fan-out for build-log SSE streams, keyed by BUILD id.
  *
  * Deliberately a sibling of `comments/change-bus.ts` rather than a
  * generalization of it. The two carry different keys with different
- * lifetimes (a project is permanent, a deployment's stream is interesting
+ * lifetimes (a project is permanent, a build's stream is interesting
  * for the minutes a build runs), and merging them would mean one emitter
  * whose event namespace has to encode which kind of id it holds — more
  * coupling than the ~20 duplicated lines are worth.
  *
  * Content-free by design, same as its sibling: the signal is "this
- * deployment changed", and the SSE handler re-reads the row. That keeps the
- * bus from becoming a second, divergent copy of deployment state.
+ * build changed", and the SSE handler re-reads the row. That keeps the
+ * bus from becoming a second, divergent copy of build state.
  *
  * A second signal, `builds`, is keyed by PROJECT: a push has just started to
  * wait, or one of its builds has started, succeeded or failed. A review page
- * follows a project and cannot know the id of a deployment that did not exist
+ * follows a project and cannot know the id of a build that did not exist
  * when it opened.
  *
- * Single-node, like everything in C-lite. A multi-instance bus is a Phase 4
- * concern.
+ * Single-node, like the rest of the server. Running more than one instance
+ * would need a different bus.
  */
 export interface BuildChangeBus {
   emit(buildId: string): void

@@ -5,7 +5,7 @@
  * ## Why this mode exists
  *
  * Path serving puts the prototype on the SAME ORIGIN as the shell and its
- * API. Every isolation property since Phase 3b-1 has been bought with a
+ * API. Every isolation property there has to be bought with a
  * per-response CSP — a path-scoped `connect-src`, plus `frame-src`,
  * `object-src` and `form-action` set to `'none'` — because same-origin JS
  * would otherwise read `/api/v1/**` with the reviewer's own cookie. That
@@ -24,7 +24,7 @@
  *
  * It needs wildcard DNS and a wildcard TLS certificate. PaaS free domains
  * generally cannot do nested wildcards, which is what made path serving the
- * one true default back in Phase 1.5. This is opt-in for a deployment with
+ * one true default. This is opt-in for a server with
  * its own domain.
  *
  * ## Known limit: `frame-ancestors` on a subdomain document assumes `publicUrl`
@@ -56,7 +56,7 @@ export interface SubdomainMatch {
  * Deliberately strict:
  *
  * - The port is stripped before comparison (`acme.proto.test:3100`), since a
- *   dev deployment is reached on a port and the domain config never carries
+ *   dev server is reached on a port and the domain config never carries
  *   one. Stripping it here is a SLUG-match concern only: the Host allowlist
  *   still compares the port separately (`host-allowlist.ts`'s
  *   `isServeDomainHost`), which is why `prototypeOriginFor` carries
@@ -89,9 +89,9 @@ export function slugFromHost(host: string | undefined, serveDomain: string | nul
  * The CSP for a prototype served from an ORIGIN OF ITS OWN.
  *
  * Two modes reach it, and they must not fork the string: a
- * `{slug}.{serveDomain}` host, and a per-deployment loopback listener
+ * `{slug}.{serveDomain}` host, and a per-build loopback listener
  * (`loopback-listener-app.ts`, whose `shellOrigin` is fixed per listener
- * rather than per deployment). The function name says "isolated origin"
+ * rather than per build). The function name says "isolated origin"
  * rather than "subdomain" for that reason; it still lives here because this
  * is where the policy was first written down and where its argument is
  * recorded.
@@ -105,11 +105,7 @@ export function slugFromHost(host: string | undefined, serveDomain: string | nul
  * `frame-ancestors` is the one directive that must NAME the shell: when a
  * serve domain is configured, `app/prototype-origin.ts` points the review
  * page's iframe at this origin, so the embed IS cross-origin and `'self'`
- * would block the product's main surface. (Until the 2026-08-09 security
- * audit that was a forward-looking claim rather than a true one — the shell
- * hardcoded `/p/{slug}/` and never created a cross-origin review iframe, so
- * the directive was correct for a topology the product did not yet
- * produce. Finding S8; the shell now does.)
+ * would block the product's main surface.
  *
  * `frame-src`/`object-src` stay `'none'` for the same reason as in path mode
  * — they govern nested contexts and navigations that `connect-src` does not
@@ -134,11 +130,10 @@ export function resolveIsolatedOriginCsp(prototypeCsp: string | null, shellOrigi
  * {@link resolveIsolatedOriginCsp}, with `form-action 'self'` instead of
  * `form-action 'none'`.
  *
- * For a `serve: "server"` deployment's PROXIED document only (codex round
- * 15, Fix 2) — a running server has ordinary HTML forms and unhydrated
+ * For a `serve: "server"` build's PROXIED document only — a running server has ordinary HTML forms and unhydrated
  * framework actions that post back to their own origin, and the stricter
  * `'none'` blocked those before the request ever reached the proxy. A
- * static deployment is a folder of files with no server-side action to
+ * static build is a folder of files with no server-side action to
  * receive such a post, so it keeps `resolveIsolatedOriginCsp`'s stricter
  * default — as does every other response this router sends (the bridge
  * bundle, the refusal pages), which is why this is a SEPARATE function
@@ -185,18 +180,17 @@ function resolveIsolatedOriginCspWithFormAction(
  * shell decides where to point a browser at a prototype — the review
  * iframe and the dashboard's "Open" link both route through it. Keeping
  * that decision in one module is what stops this function drifting back to
- * zero callers, which is the state security-audit finding S8 found it in:
- * the server-side isolation was complete and no shell surface ever asked
- * for it, so setting `VIEWER_SERVE_DOMAIN` changed nothing a reviewer
- * actually loaded.
+ * zero callers: the server-side isolation would be complete with no shell
+ * surface asking for it, so setting `VIEWER_SERVE_DOMAIN` would change
+ * nothing a reviewer actually loads.
  *
- * The origin carries `publicUrl`'s EXPLICIT port (task 4b / task 11). An
- * earlier version was port-less, which broke the `/etc/hosts` dev setup: a
+ * The origin carries `publicUrl`'s EXPLICIT port. A port-less origin would
+ * break the `/etc/hosts` dev setup: a
  * loopback `publicUrl` on `:3100` plus a serve domain produced
  * `http://acme.proto.test` — unreachable, and refused by the Host allowlist,
  * which compares the port (`host-allowlist.ts`'s `isServeDomainHost`). The URL
  * API drops a scheme-default port, so a deployed instance on 443/80 stays
- * port-less (`https://acme.desde.test`) while a dev deployment becomes
+ * port-less (`https://acme.desde.test`) while a dev server becomes
  * `http://acme.proto.test:3100`.
  */
 export function prototypeOriginFor(slug: string, serveDomain: string, publicUrl: string): string {

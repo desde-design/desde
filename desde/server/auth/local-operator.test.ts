@@ -110,7 +110,7 @@ describe("signInLocalOperator", () => {
 
   /**
    * Fix wave M1 review. The boot token is equivalent to a password for the
-   * whole deployment — but that password must stop working the moment an
+   * whole server — but that password must stop working the moment an
    * admin explicitly removes the operator's account, exactly like any other
    * removed account's credentials. Before this fix, `signInLocalOperator`
    * found-or-created the row and minted a session unconditionally, so a
@@ -159,7 +159,7 @@ describe("shouldMintLocalOperatorToken", () => {
   /**
    * The regression this replaced test guards against, stated as a property:
    * the sign-in allowlist env var must have NO bearing on whether an
-   * unconfigured deployment can be signed into at all. While it did, setting
+   * unconfigured server can be signed into at all. While it did, setting
    * that variable with no GitHub App configured left nobody able to sign in.
    */
   it("still mints when a sign-in allowlist is configured — the env var no longer gates local sign-in", () => {

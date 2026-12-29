@@ -75,7 +75,7 @@ replaced. Each is narrow and each is here for a measured reason.
 
 Plus `window.fetch`, which `harness/mock-backend.ts` owns.
 
-`loadConfig` is not only a stand-in. It is a control. Deployment configuration
+`loadConfig` is not only a stand-in. It is a control. Server configuration
 changes what these screens say: a configured serve domain changes where every
 "Open" link points, and a configured GitHub App is the difference between the
 404 offering sign-in and not. A fixture calls `setGalleryConfig({…})` to pick.

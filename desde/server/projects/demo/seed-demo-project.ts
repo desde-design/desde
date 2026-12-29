@@ -13,7 +13,7 @@
  *   It survives the demo being DELETED, which is what stops a user who threw
  *   the demo away from finding it back on the next restart.
  * - a non-empty project list answers "is this actually a fresh install?"
- *   It covers an existing deployment that predates this feature, whose
+ *   It covers an existing build that predates this feature, whose
  *   runtime config has no marker but which plainly does not want a demo.
  *
  * A missing fixture directory is a skip, never a throw. The demo is a nicety;
@@ -22,7 +22,7 @@
  *
  * A mid-seed FAILURE (disk full, one unreadable fixture file) is neither of
  * the above — it is not a graceful "there is nothing to seed" state, it is
- * a half-built project + deployment already sitting in storage. Left alone,
+ * a half-built project + build already sitting in storage. Left alone,
  * the marker is never written, but the NEXT boot's "any project exists"
  * skip (below) fires on that half-built project and writes the marker
  * anyway — silently freezing a broken demo in place forever. So the write
@@ -54,14 +54,13 @@ export interface SeedDemoDeps {
    * passes the operator's user id (the row exists before anyone signs in —
    * see `ensureLocalOperatorUser`).
    *
-   * Named `seedMemberUserId` since the M2 review fix. It was `ownerUserId`,
-   * which described a concept this product no longer has: `ProjectMember` lost
-   * its `role` field in Task 9, and since Authorization v2 a membership row
-   * grants no authority at all. Uploads to the demo are admitted by the
+   * It is named `seedMemberUserId`, not `ownerUserId`, because this product
+   * has no concept of an owner: `ProjectMember` has no `role` field, and a
+   * membership row grants no authority at all. Uploads to the demo are admitted by the
    * caller's INSTANCE role — the local operator is `role: "admin"` by
    * definition — and readability comes from `access: "public-link"`, not from
    * membership. So the row is an access-list entry and nothing more; the field
-   * name now says that. Absent on GitHub-configured deployments, where the
+   * name now says that. Absent on GitHub-configured servers, where the
    * demo stays memberless.
    */
   seedMemberUserId?: string
@@ -72,7 +71,7 @@ export interface SeedDemoDeps {
    *
    * Seeded comments store a page key that is compared to the iframe's raw
    * `pathname + hash` by strict equality (`src/bridge/comment-pins.ts`), so
-   * this has to be the mode this deployment actually serves in. Optional, and
+   * this has to be the mode this server actually serves in. Optional, and
    * absent means seed no comments at all: a wrong prefix is worse than none,
    * because it fills the rail with threads whose pins never appear.
    */
@@ -97,7 +96,7 @@ async function listFiles(dir: string, root = dir): Promise<string[]> {
 export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "skipped"> {
   if (loadRuntimeConfig(deps.dataDir).demoSeededAt) return "skipped"
   if ((await deps.storage.listProjects()).length > 0) {
-    // Mark it, so an existing deployment is not re-checked on every boot.
+    // Mark it, so an existing build is not re-checked on every boot.
     updateRuntimeConfig(deps.dataDir, { demoSeededAt: new Date().toISOString() })
     return "skipped"
   }
@@ -140,7 +139,7 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
       buildLog: "Seeded from the bundled demo prototype.\n",
     })
     // Through the one activation path, so the demo carries the "went live"
-    // stamp like any other deployment (codex round 58): the pointer written
+    // stamp like any other build: the pointer written
     // alone read as never activated once the demo was superseded, and boot
     // marked it failed.
     await deps.storage.activateBuild(project.id, build.id)
@@ -177,7 +176,7 @@ export async function seedDemoProject(deps: SeedDemoDeps): Promise<"seeded" | "s
     // Residual, accepted: if a cleanup step also fails, a stale half-built
     // demo project can be left behind. The next boot's "any project
     // exists" check then treats that leftover the same as a real
-    // pre-existing deployment and marks `demoSeededAt` without ever
+    // pre-existing build and marks `demoSeededAt` without ever
     // seeding a working demo. Doubly-degraded (both the seed and its own
     // cleanup failed) — accepted rather than engineered around here.
     if (build) {

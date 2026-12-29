@@ -782,14 +782,14 @@ describe("auth routes", () => {
   })
 
   /**
-   * The `__Host-` cookie hardening, end to end on an https deployment. Both
+   * The `__Host-` cookie hardening, end to end on an https server. Both
    * the CSRF state cookie and the minted session cookie gain the `__Host-`
    * prefix there, and the callback reads ONLY the prefixed state name. The
    * negative case is the point: a validly-shaped but plain-named
    * `viewer_oauth_state` is ignored on https, so a sibling host cannot toss one
    * to satisfy the CSRF check.
    */
-  describe("__Host- cookies on an https deployment", () => {
+  describe("__Host- cookies on an https server", () => {
     function httpsApp(): express.Express {
       const httpsDeps = baseDeps({
         VIEWER_GITHUB_CLIENT_ID: "client-id",
@@ -914,7 +914,7 @@ describe("auth routes", () => {
 
   /**
    * `signInUrl` is the path a signed-out visitor should be sent to — GitHub
-   * when it's configured, `null` when this deployment has no provider they
+   * when it's configured, `null` when this server has no provider they
    * can use. The local-operator URL (`GET /auth/local`) is deliberately
    * never in this set: it carries a secret in its query string and reaches
    * its operator through stdout, never through a public endpoint.
@@ -1242,7 +1242,7 @@ describe("auth routes", () => {
      * The gate's rung 4, from the outside. It exists because the operator's
      * own row makes `countUsers()` nonzero, so the first-user bootstrap can
      * never fire for them — without this rung the operator's first GitHub
-     * sign-in would be refused on the deployment they own, and the handoff
+     * sign-in would be refused on the server they own, and the handoff
      * below could never run.
      */
     it("admits the operator's GitHub identity as an admin, on an instance no other rung would let them into", async () => {
@@ -1432,7 +1432,7 @@ describe("auth routes", () => {
     })
 
     it("DOES clear a tossed Domain copy when the http host has subdomain siblings", async () => {
-      // The defence this route still owes a `.localhost` deployment, where a
+      // The defence this route still owes a `.localhost` server, where a
       // prototype on `<slug>.apps.desde.localhost` really can plant
       // `viewer_session=...; Domain=desde.localhost`. Asserted at the route,
       // not only in `session-cookie.test.ts`, so the two halves of the
@@ -1505,7 +1505,7 @@ describe("auth routes", () => {
       // Guards the logout relocation: `POST /auth/logout` used to sit BEHIND
       // the `if (!auth || !provider) return router` early return, so a
       // local-operator session had no way to end — the account menu's
-      // sign-out would 404 on exactly the deployment that has no other way in.
+      // sign-out would 404 on exactly the server that has no other way in.
       //
       // The plan specified a `request.agent` for the cookie jar. This suite's
       // `supertest` import is ALIASED to `__tests__/supertest-reuse.ts`
@@ -1570,7 +1570,7 @@ describe("auth routes", () => {
      * route registered, and would have kept accepting the stdout-printed
      * token for the whole life of the process. A provider that appears
      * mid-process (the manifest flow) has to switch it off AT ONCE: a
-     * deployment with a real identity provider must never also carry a
+     * server with a real identity provider must never also carry a
      * master key that reaches its operator through a terminal scrollback.
      */
     it("404s the instant a provider appears in the runtime, token or no token", async () => {
@@ -1587,11 +1587,11 @@ describe("auth routes", () => {
       expect(disabled.status).toBe(404)
       expect(setCookies(disabled)).toEqual([])
 
-      // And it is INDISTINGUISHABLE from a deployment that never minted a
+      // And it is INDISTINGUISHABLE from a server that never minted a
       // token at all. Compared against a real response rather than a literal:
       // the claim is that the two cases share one code path, and only two
       // actual responses can show that. A bespoke `{"error":"Not found"}`
-      // would tell an anonymous caller that this deployment has a boot token
+      // would tell an anonymous caller that this server has a boot token
       // AND has since grown a real provider.
       stableAlt.use(createApp({ ...baseDeps(), github: testGithubRuntime() }))
       const neverMinted = await request(stableAlt.app).get("/api/v1/auth/local?token=correct-horse")
@@ -1600,7 +1600,7 @@ describe("auth routes", () => {
     })
 
     it("404s when a GitHub provider is live, even with a token supplied", async () => {
-      // Mutual exclusion by construction, not by precedence: a deployment
+      // Mutual exclusion by construction, not by precedence: a server
       // with a real identity provider must not ALSO carry a stdout-printed
       // master key, even if something upstream hands one down.
       //

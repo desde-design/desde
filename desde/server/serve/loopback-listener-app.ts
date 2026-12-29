@@ -19,12 +19,12 @@ import type { PrototypeProcesses } from "./prototype-processes"
 import type { LoopbackListenerAppContext } from "./loopback-listeners"
 
 /**
- * The Express app one per-deployment loopback listener runs.
+ * The Express app one per-build loopback listener runs.
  *
  * ## What it is
  *
  * A whole viewer in miniature, containing only the parts a prototype origin
- * is allowed to have. One deployment, served at `/` on one loopback port. No
+ * is allowed to have. One build, served at `/` on one loopback port. No
  * API router, no JSON body parser, no rate limiter, no root-asset fallback,
  * no Next handler: the prototype owns `/` on this origin, so there is nothing
  * for any of them to do here, and each one omitted is a shell surface that
@@ -41,8 +41,8 @@ import type { LoopbackListenerAppContext } from "./loopback-listeners"
  *
  * ## What the marker buys, and why it is not a credential
  *
- * `pinnedDeployment` tells the router two things: read assets by THIS
- * deployment id, and skip the project lookup entirely. Skipping is safe
+ * `pinnedBuild` tells the router two things: read assets by THIS
+ * build id, and skip the project lookup entirely. Skipping is safe
  * because reaching this socket is what stands in for a credential, and the
  * API route that opened it already required project read. See the spec's
  * "Loopback mode, in detail" and the comment at the `pinned` read in
@@ -75,21 +75,21 @@ export interface LoopbackListenerAppDeps extends LoopbackListenerAppContext {
   prototypeCsp: string | null
   /**
    * THE process's one process manager, passed straight through to the serve
-   * router. A listener must never build its own: a deployment reviewed on a
+   * router. A listener must never build its own: a build reviewed on a
    * listener and on the shell at once would otherwise get two children, two
    * ports and two idle timers for one prototype.
    */
   prototypeProcesses: PrototypeProcesses
-  /** Set when this address shows a working version instead of a deployment. */
+  /** Set when this address shows a draft instead of a build. */
   serveDraft?: RequestHandler
 }
 
 /**
- * Marks every request with the deployment this listener is pinned to and
+ * Marks every request with the build this listener is pinned to and
  * rewrites its path into the serve router's `/p/{slug}/…` form.
  *
  * The slug is the listener's own, never the caller's: it comes from the
- * deployment the registry was asked to open, so a request cannot name a
+ * build the registry was asked to open, so a request cannot name a
  * different prototype by asking for one. Only the ORIGINAL path is taken from
  * the request, and it keeps its query string.
  *
@@ -110,7 +110,7 @@ function createPinnedBuildRewrite(pinned: { buildId: string; slug: string }): Re
 
 // A loopback listener used to attach `Clear-Site-Data: "cache", "storage"` to
 // the first document response of a recycled origin, to drop any storage a
-// previous deployment left on it. That is gone, because it hung the review
+// previous build left on it. That is gone, because it hung the review
 // iframe on its FIRST open (measured 2026-09-12, root-cause report
 // `.superpowers/sdd/2026-09-11-server-prototypes-rework/first-open-hang-report.md`).
 //
@@ -128,7 +128,7 @@ function createPinnedBuildRewrite(pinned: { buildId: string; slug: string }): Re
 //
 // Origin recycling — the reason the header existed — is prevented structurally
 // instead: with a fixed port range every OPEN gets a fresh, unguessable
-// `<deploymentId>-<hex>.localhost` host (`listenerHostFor`, codex round 62), so
+// `<buildId>-<hex>.localhost` host (`listenerHostFor`), so
 // an origin never repeats whatever the port does, and there is nothing to
 // clear. On ephemeral ports the origin is `127.0.0.1:<fresh OS port>`; the only
 // residual is a same-user prototype reusing a port across viewer restarts while
@@ -170,11 +170,11 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
   app.use(
     createPrototypeHostScope({
       registry,
-      // A listener is pinned to ONE deployment for its whole life, and the
+      // A listener is pinned to ONE build for its whole life, and the
       // rewrite below turns every path on this origin into `/p/{slug}/…` — so
       // the question "is this write headed for the prototype route?" has one
       // answer here for every path, and it is decided by what this listener
-      // fronts rather than by the URL. A `serve: "server"` deployment is a
+      // fronts rather than by the URL. A `serve: "server"` build is a
       // process that takes form posts, server actions and API writes; a folder
       // of files is not, and a write to one is refused exactly where it always
       // was. `serve` rides in on the listener context (`loopback-listeners.ts`)
@@ -194,8 +194,8 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
   // `touch()` alone only covers the START of a request. A response that
   // outlives the idle bound while it is still being answered — an SSE
   // stream, a large streamed download — needs to stay protected for its
-  // whole life, which is what `beginRequest`/`release` are for (codex round
-  // 7, Fix 3, mirroring `prototypeProcesses.withLease`). `release` also
+  // whole life, which is what `beginRequest`/`release` are for (mirroring
+  // `prototypeProcesses.withLease`). `release` also
   // touches the listener again, so the idle clock restarts from when the
   // response actually ends.
   app.use((_req, res, next) => {
@@ -205,8 +205,8 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
     next()
   })
 
-  // No service worker on a loopback origin, ever (codex round 50). A fixed
-  // range recycles origins, and a root-scoped worker a previous deployment
+  // No service worker on a loopback origin, ever. A fixed
+  // range recycles origins, and a root-scoped worker a previous build
   // registered answers a navigation to the recycled port from its own cache
   // before this listener is even asked, so no header sent from here could
   // clear it. The browser fetches a worker's script with this request
@@ -242,7 +242,7 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
       assets: deps.assets,
       config: deps.config,
       // Fixed for the life of this listener, not read per request. A listener
-      // is keyed on (deployment, shellOrigin) precisely so that this string —
+      // is keyed on (build, shellOrigin) precisely so that this string —
       // which becomes the bridge's `data-shell-origin` and the CSP's
       // `frame-ancestors` — is decided once, by the API that opened the
       // listener, from a Host the allowlist had already accepted. The
@@ -257,7 +257,7 @@ export function createLoopbackListenerApp(deps: LoopbackListenerAppDeps): expres
       prototypeProcesses: deps.prototypeProcesses,
       // A loopback prototype is a cross-site frame, so the browser will not
       // keep the cookies its child sets; the proxy keeps them in this jar
-      // and replays them (codex round 60).
+      // and replays them.
       cookieJar: deps.cookieJar,
     }),
   )

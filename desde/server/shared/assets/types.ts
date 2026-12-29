@@ -1,9 +1,9 @@
 /**
  * Built-prototype asset storage seam.
  *
- * Assets are addressed by `(deploymentId, relPath)` — the deployment id
+ * Assets are addressed by `(buildId, relPath)` — the build id
  * IS the storage key, so nothing needs to persist a path. One impl per
- * profile: local disk (selfhost) and GCS (gcp, Phase 4).
+ * profile: local disk (selfhost).
  */
 
 export interface StoredAsset {
@@ -12,7 +12,7 @@ export interface StoredAsset {
 }
 
 /**
- * Thrown by an `AssetStore` when a `deploymentId`/`relPath` pair fails path
+ * Thrown by an `AssetStore` when a `buildId`/`relPath` pair fails path
  * validation (traversal, absolute path, bad build id, etc.) — as
  * opposed to a genuine I/O fault (permissions, disk error). Callers that
  * need to answer a request (e.g. the serve router) use this to distinguish

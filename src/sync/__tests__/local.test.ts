@@ -26,7 +26,7 @@ beforeEach(async () => {
   dir = await stateDir(repo)
 })
 
-describe("the link between a branch and its working version", () => {
+describe("the link between a branch and its draft", () => {
   it("follows a rename, and is not shared by a copy", async () => {
     await writeBranchLink(repo, "main", VERSION)
     expect(await readBranchLink(repo, "main")).toEqual({ link: VERSION, renamed: false })

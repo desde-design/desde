@@ -20,9 +20,9 @@
  * override for exactly that gap, not a bigger heuristic.
  *
  * There is deliberately no second heuristic for HOW the container is
- * networked. Rounds 6, 10 and 18 of the codex review each tried to read
- * `/proc/net/dev` for it (Docker's bridge names; then `lo` + `eth<N>` only as
- * positive evidence of a bridge), and round 31 closed the question: a
+ * networked. Reading `/proc/net/dev` for it does not work, neither by
+ * Docker's bridge names nor by treating `lo` + `eth<N>` as positive evidence
+ * of a bridge: a
  * `--network host` container on a host whose NIC is named `eth0` lists
  * exactly `lo` + `eth0`, the same as a bridged one, so no listing proves
  * bridging. The bind is the operator's explicit `VIEWER_LOOPBACK_BIND`

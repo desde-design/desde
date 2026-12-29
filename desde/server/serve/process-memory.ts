@@ -4,7 +4,7 @@ import { totalmem } from "node:os"
 import { promisify } from "node:util"
 
 const MB = 1024 * 1024
-/** Counted for a prototype that has not been measured yet. Set from M6. */
+/** Counted for a prototype that has not been measured yet. */
 export const EXPECTED_BYTES = 700 * MB
 
 /** The machine's memory, or the container's limit when there is one. */

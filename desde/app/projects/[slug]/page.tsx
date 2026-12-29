@@ -10,7 +10,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return linkTitle((await params).slug)
 }
 
-/** The project's own link. It always opens the last build of the main branch (X31). */
+/** The project's own link. It always opens the last build of the main branch. */
 export default async function ProjectPage({ params, searchParams }: Props) {
   return <OpenLink slug={(await params).slug} build={(await searchParams).build} />
 }

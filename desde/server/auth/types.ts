@@ -19,11 +19,11 @@ export interface ProviderProfile {
    * connect-repo surface filters on; it never arrives from a client, and the
    * sign-in callback is the only writer.
    *
-   * The per-installation repo set is what closes audit B4. Installation
+   * The per-installation repo set matters. Installation
    * visibility alone is the wrong subject: GitHub grants an installation a set
    * of repos, but an individual org member may be denied several of them, so
-   * authorizing on visibility let any signed-in member connect — and therefore
-   * clone, build and read — a repo GitHub itself would refuse them.
+   * authorizing on visibility would let any signed-in member connect — and
+   * therefore clone, build and read — a repo GitHub itself would refuse them.
    *
    * Three distinct states at the top level, all meaningful:
    * - a non-empty array — the user can see these installations;

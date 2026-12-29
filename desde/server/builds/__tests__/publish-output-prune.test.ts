@@ -13,11 +13,11 @@ const row = (id: string, over: object = {}) => ({ id, branch: null, status: "dep
 
 describe("pruneSupersededBuildAssets", () => {
   /**
-   * Codex round 32. A loopback listener pinned to a superseded deployment
+   * Codex round 32. A loopback listener pinned to a superseded build
    * outlived its assets until the idle reap, holding one of a container's
    * twenty fixed ports each; the hook is how the registry closes it first.
    */
-  it("awaits beforeRemove for each stale deployment before deleting its assets", async () => {
+  it("awaits beforeRemove for each stale build before deleting its assets", async () => {
     const ids = ["d-active", "d2", "d3", "d4", "d5", "d-stale-a", "d-stale-b"]
     const storage = storageWith(Promise.resolve(ids.map((id) => row(id))))
     const calls: string[] = []
@@ -50,7 +50,7 @@ describe("pruneSupersededBuildAssets", () => {
     expect(assets.deleteBuild.mock.calls.map(([id]) => id)).toEqual(["d-stale"])
   })
 
-  it("a rejecting beforeRemove skips that deployment's delete and continues the sweep", async () => {
+  it("a rejecting beforeRemove skips that build's delete and continues the sweep", async () => {
     const ids = ["d-active", "d2", "d3", "d4", "d5", "d-stale-a", "d-stale-b"]
     const storage = storageWith(Promise.resolve(ids.map((id) => row(id))))
     const assets = { deleteBuild: vi.fn().mockResolvedValue(undefined) }
@@ -66,8 +66,8 @@ describe("pruneSupersededBuildAssets", () => {
     }
   })
 
-  it("resolves, and deletes nothing, when the deployment listing rejects", async () => {
-    // Codex round 11. Both callers run this after the deployment is marked
+  it("resolves, and deletes nothing, when the build listing rejects", async () => {
+    // Codex round 11. Both callers run this after the build is marked
     // active; a rejection here used to fail the activation they had just
     // recorded.
     const storage = storageWith(Promise.reject(new Error("db locked")))

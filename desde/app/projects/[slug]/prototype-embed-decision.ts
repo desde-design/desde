@@ -5,13 +5,13 @@
  * `review-shell.tsx` only carries out the answer, in `PrototypeUnavailable`
  * (`prototype-unavailable.tsx`).
  *
- * A **server prototype** (`Deployment.serve === "server"`, server-prototypes
+ * A **server prototype** (`Build.serve === "server"`, server-prototypes
  * work, 2026-09-10) is a process the viewer runs and proxies to, not a folder
  * of static files. The router can only proxy it when the review iframe sits at
  * the ORIGIN ROOT — loopback and subdomain mode. In `prototype-origin` mode
  * (the shared `VIEWER_PROTOTYPE_ORIGIN` host, path-namespaced) and `fallback`
  * mode (path-namespaced under the shell's own origin), the router answers 409
- * for a server deployment, because a process expects to own the whole origin,
+ * for a server build, because a process expects to own the whole origin,
  * not a path prefix under it. So those two modes get a panel explaining that,
  * instead of an iframe that would just 503 or 409.
  *
@@ -30,10 +30,10 @@ export type PrototypeEmbed =
   /** `count` is how many ports the range holds, or `null` when none was reported. */
   | { kind: "ports-exhausted"; count: number | null }
   /**
-   * The generic 503 (codex round 6, Fix 2): `ensure()` failed for a reason
+   * The generic 503: `ensure()` failed for a reason
    * other than exhausted ports (an `EADDRNOTAVAIL` on an IPv4-only host
    * trying `::1`, say). Same rule as `ports-exhausted`: only a SERVER
-   * deployment reaches this, since a static one loads from the shell's own
+   * build reaches this, since a static one loads from the shell's own
    * path prefix regardless.
    */
   | { kind: "listener-failed" }
@@ -42,19 +42,19 @@ export type PrototypeEmbed =
 /**
  * Checked in this order:
  *
- * 1. `reason: "ports-exhausted"` on a SERVER deployment — the loopback
+ * 1. `reason: "ports-exhausted"` on a SERVER build — the loopback
  *    listener registry is full, and a server prototype has nowhere else to
  *    run. A STATIC one does: the page's fallback shape serves it from the
  *    asset store under the shell's own path prefix, exactly as it did before
  *    listeners existed, so blanking it would be a regression.
- * 2. `reason: "listener-failed"` on a SERVER deployment — the generic 503
- *    (codex round 6, Fix 2): `ensure()` failed for some other reason. Same
- *    "a static deployment is unaffected" rule as the ports-exhausted case.
- * 3. A static deployment always embeds — the router proxies static assets in
+ * 2. `reason: "listener-failed"` on a SERVER build — the generic 503:
+ * `ensure()` failed for some other reason. Same
+ *    "a static build is unaffected" rule as the ports-exhausted case.
+ * 3. A static build always embeds — the router proxies static assets in
  *    every mode, so there is nothing here to say.
- * 4. A server deployment needs an origin of its own: only `loopback` and
+ * 4. A server build needs an origin of its own: only `loopback` and
  *    `subdomain` mode can proxy it.
- * 5. A server deployment whose process crashed and will NOT be retried shows
+ * 5. A server build whose process crashed and will NOT be retried shows
  *    the crash instead of an iframe that would just 503. A retryable crash
  *    embeds: the iframe's own request is the `ensure` that restarts it, and
  *    that takes seconds where the panel offers a multi-minute rebuild. The

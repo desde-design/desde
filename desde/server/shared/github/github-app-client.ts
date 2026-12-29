@@ -22,10 +22,10 @@ const DEFAULT_API_BASE_URL = "https://api.github.com"
 const API_VERSION = "2022-11-28"
 
 /**
- * Caching (Phase 3c-1b T4). Before this, every repo-list call minted a
- * fresh installation token and re-walked up to 50 sequential GitHub pages,
- * with zero reuse — combined with open sign-in that is a rate-limit DoS
- * against the whole deployment, not just against the caller.
+ * Caching. Without it, every repo-list call would mint a fresh installation
+ * token and re-walk up to 50 sequential GitHub pages, with zero reuse —
+ * combined with open sign-in that is a rate-limit DoS
+ * against the whole server, not just against the caller.
  *
  * **What each cache is keyed on, and why cross-user bleed is impossible:**
  *

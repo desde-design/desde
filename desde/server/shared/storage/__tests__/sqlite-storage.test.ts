@@ -101,14 +101,14 @@ describe("SqliteStorage — corrupt machine_tokens.scopes degrades instead of th
 })
 
 /**
- * `parseServerStart` mirrors `parseDeploymentSteps`: a malformed
+ * `parseServerStart` mirrors `parseBuildSteps`: a malformed
  * `server_start` value degrades to `null` instead of throwing, so a corrupt
  * row (a hand-edited DB, a future writer that bypasses `serializeServerStart`)
- * still reads back and lists instead of failing `getDeployment` /
- * `listDeployments` outright.
+ * still reads back and lists instead of failing `getBuild` /
+ * `listBuilds` outright.
  */
 describe("SqliteStorage — corrupt deployments.server_start degrades instead of throwing", () => {
-  it("getDeployment reads serverStart back as null when the column holds invalid JSON", async () => {
+  it("getBuild reads serverStart back as null when the column holds invalid JSON", async () => {
     const dir = mkdtempSync(join(tmpdir(), "viewer-sqlite-"))
     const store = new SqliteStorage(join(dir, "viewer.db"))
     try {
@@ -221,7 +221,7 @@ describe("SqliteStorage persistence", () => {
  * COLUMN on an existing table would NOT be — `CREATE TABLE IF NOT EXISTS
  * projects (...)` is a no-op against an already-existing `projects` table,
  * so a newly added column would silently never appear on an upgraded
- * deployment while every test against a FRESH database passed regardless.
+ * server while every test against a FRESH database passed regardless.
  *
  * This test proves the safe case by actually exercising it: build a
  * database using a hand-rolled schema matching `projects` as it existed
@@ -298,7 +298,7 @@ describe("project_repo_configs — safe on a pre-existing (pre-3c-1) database", 
    * Phase 3c-1b adds `user_installations` / `user_installation_syncs` on the
    * same terms: new TABLES, never new columns on `users`. This proves the
    * upgrade path against a database that already has a `users` table with
-   * rows in it — the shape a deployment that ran 3a/3b actually has, and the
+   * rows in it — the shape a server that ran 3a/3b actually has, and the
    * shape a column-add would have silently failed against.
    */
   it("user installation tables are safe on a database that already has users, and the pre-existing user reads back as 'never recorded'", async () => {

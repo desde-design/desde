@@ -16,14 +16,13 @@ import { ApiError, failureMessage } from "./api-client"
 /**
  * Upload a built prototype without connecting a repository.
  *
- * The server route this posts to has existed since Phase 2 and was
- * reachable only by `curl` with an admin bearer, which meant the ONLY way
- * to get a prototype into the viewer through its own UI was to register a
- * GitHub App first. That put GitHub on the critical path for people who did
- * not want builds at all.
+ * Without this UI the server route it posts to is reachable only by `curl`
+ * with an admin bearer, so the ONLY way to add a prototype from a browser
+ * would be to register a GitHub App first. That would put GitHub on the
+ * critical path for people who do not want builds at all.
  *
  * Split into a PANEL and a dialog shell (2026-08-29): the Add-project
- * wizard's Upload tab embeds the panel directly, while the Deployments tab
+ * wizard's Upload tab embeds the panel directly, while the Builds tab
  * keeps the standalone dialog. One implementation, two mounts.
  *
  * Deliberately a raw `fetch` rather than the shared `postJson` helper: the
@@ -62,7 +61,7 @@ export function UploadBundlePanel({ projectId, onUploaded, onCancel, onBusyChang
     setBusy(true)
     setError(null)
     // Named once and reused on both `ApiError`s below, rather than the
-    // literal string "deployments" — matches `fetchJson`'s convention
+    // literal string "builds" — matches `fetchJson`'s convention
     // (`api-client.ts`) of keeping the real request URL on the error for
     // the console, even though `failureMessage` never renders it.
     const url = `/api/v1/projects/${encodeURIComponent(projectId)}/upload`

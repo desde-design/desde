@@ -275,9 +275,9 @@ function parseScopes(raw: string): MachineTokenScope[] {
 
 /**
  * Reads `deployments.warnings` — `NULL` for "no warnings" (the common case),
- * a JSON array of `DeploymentWarning` otherwise. Degrades to `null` on ANY
+ * a JSON array of `BuildWarning` otherwise. Degrades to `null` on ANY
  * corruption, the same direction `parseScopes` above degrades in: a row a
- * future version wrote in some other shape must not 500 every deployment
+ * future version wrote in some other shape must not 500 every build
  * list, and treating it as "no warning" can never overstate the risk to a
  * reader — it can only under-report one, which the scan simply re-runs on
  * the next deploy.
@@ -293,19 +293,19 @@ function parseBuildWarnings(raw: string | null): BuildWarning[] | null {
   return Array.isArray(parsed) ? (parsed as BuildWarning[]) : null
 }
 
-/** Inverse of `parseDeploymentWarnings` — `null` stays SQL `NULL`, never the string `"null"`. */
+/** Inverse of `parseBuildWarnings` — `null` stays SQL `NULL`, never the string `"null"`. */
 function serializeBuildWarnings(warnings: BuildWarning[] | null): string | null {
   return warnings === null ? null : JSON.stringify(warnings)
 }
 
-/** Mirrors `serializeDeploymentWarnings` — `NULL` means "no phases to show". */
+/** Mirrors `serializeBuildWarnings` — `NULL` means "no phases to show". */
 function serializeBuildSteps(steps: BuildStep[] | null): string | null {
   return steps === null ? null : JSON.stringify(steps)
 }
 
 /**
  * Reads `deployments.steps`. A malformed or non-array value degrades to
- * `null` rather than throwing: a deployment row whose step JSON is corrupt
+ * `null` rather than throwing: a build row whose step JSON is corrupt
  * should still list, because the log and the status are the parts anyone
  * needs, and the steps are the decoration.
  */
@@ -322,7 +322,7 @@ function parseBuildSteps(raw: string | null): BuildStep[] | null {
 /**
  * Reads `deployments.server_start`. Mirrors `parseDeploymentSteps`: malformed
  * or non-string-array JSON degrades to `null` rather than throwing, so a
- * corrupt row still lists instead of failing `getDeployment`/`listDeployments`
+ * corrupt row still lists instead of failing `getBuild`/`listBuilds`
  * outright.
  */
 function parseServerStart(raw: string | null): string[] | null {
@@ -340,7 +340,7 @@ function serializeServerStart(argv: string[] | null): string | null {
 
 /**
  * Default (selfhost) StorageAdapter. Uses Node's built-in `node:sqlite`
- * so a self-hosted deployment needs no native module and no external
+ * so a self-hosted server needs no native module and no external
  * database — `docker run` with a mounted volume is the whole story.
  */
 export class SqliteStorage implements StorageAdapter {
@@ -349,7 +349,7 @@ export class SqliteStorage implements StorageAdapter {
 
   constructor(dbPath: string) {
     if (dbPath !== ":memory:") {
-      // 0700, not the process umask (audit K10). This database holds every
+      // 0700, not the process umask. This database holds every
       // session row, every machine-token hash and the full comment record —
       // on a shared machine the default 0755/0644 makes all of it readable
       // by any local account. Mirrors the pattern the Editor already uses
@@ -480,7 +480,7 @@ export class SqliteStorage implements StorageAdapter {
       -- create otherwise) but makes adding a column to an EXISTING table
       -- unsafe: \`CREATE TABLE IF NOT EXISTS projects (...)\` is a no-op
       -- against an already-existing \`projects\` table, so a newly added
-      -- column would silently never appear on an upgraded deployment while
+      -- column would silently never appear on an upgraded server while
       -- passing every test against a fresh database. See
       -- sqlite-storage.test.ts's "opens a pre-existing database" test, which
       -- proves this against a hand-rolled pre-3c-1 schema.
@@ -488,7 +488,7 @@ export class SqliteStorage implements StorageAdapter {
       -- their last sign-in. A SEPARATE table for the same reason
       -- \`project_repo_configs\` is one (see the note below it): there is no
       -- migration system, so a new column on the existing \`users\` table
-      -- would silently never appear on an upgraded deployment. One row per
+      -- would silently never appear on an upgraded server. One row per
       -- (user, installation) rather than a JSON blob — the only queries are
       -- "the set for this user" and "replace the set for this user", both of
       -- which a relational shape answers without parsing.
@@ -534,7 +534,7 @@ export class SqliteStorage implements StorageAdapter {
       -- table for exactly the reason \`project_repo_configs\` is one: there is
       -- no migration system here, so a new column on the existing
       -- \`projects\` table would silently never appear on an upgraded
-      -- deployment while passing every test against a fresh database.
+      -- server while passing every test against a fresh database.
       -- UNIQUE on embedded_id because two repos carrying one id is the fork
       -- case, and letting the second claim it would silently re-point
       -- whatever hangs off the join key.
@@ -558,7 +558,7 @@ export class SqliteStorage implements StorageAdapter {
     // Everything above this line is the frozen baseline schema — every
     // table declared `CREATE TABLE IF NOT EXISTS`, re-declared on every
     // boot, safe to no-op against an existing database but unable to add a
-    // column to one or transform existing rows (see the "Phase 3c-1" note
+    // column to one or transform existing rows (see the note
     // earlier in this block, on why that limit forced sibling tables instead
     // of columns). Schema changes that need either of those now go in
     // migrations.ts instead of growing this block.
@@ -567,7 +567,7 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   /**
-   * Chmod the database and its WAL siblings to 0600 (audit K10).
+   * Chmod the database and its WAL siblings to 0600.
    *
    * Runs AFTER the schema `exec` above deliberately: `PRAGMA journal_mode =
    * WAL` plus the first write is what creates `<db>-wal` and `<db>-shm`, and
@@ -837,7 +837,7 @@ export class SqliteStorage implements StorageAdapter {
     // monotonically with insertion order, so pairing it as the secondary
     // sort key satisfies the StorageAdapter.listProjects contract (oldest
     // first, ties broken by creation order). Same pattern as
-    // listDeployments below.
+    // listBuilds below.
     const rows = this.db
       .prepare(`SELECT * FROM projects ORDER BY created_at ASC, rowid ASC`)
       .all() as unknown as ProjectRow[]
@@ -892,7 +892,7 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   async deleteProject(id: string): Promise<void> {
-    // M4: wrapped in a transaction, same `BEGIN IMMEDIATE` pattern
+    // Wrapped in a transaction, same `BEGIN IMMEDIATE` pattern
     // `setUserInstallations` uses. Nine DELETEs across eight tables with no
     // transaction meant a crash (or a process kill) partway through left the
     // project in an undefined in-between state — e.g. `projects` gone but
@@ -1018,7 +1018,7 @@ export class SqliteStorage implements StorageAdapter {
     // this fix: 16 of 30 trials came back in the wrong order. `rowid` is the
     // insertion sequence, which is what "oldest first" actually means.
     //
-    // Same rule `listDeployments` follows, and the same one `StorageAdapter`
+    // Same rule `listBuilds` follows, and the same one `StorageAdapter`
     // states for it: an impl backed by a real clock needs a deterministic
     // secondary key.
     const rows = this.db
@@ -1105,7 +1105,7 @@ export class SqliteStorage implements StorageAdapter {
       commitMessage: null,
       buildLog: "",
       warnings: null,
-      // `null`, not `[]`: a deployment has no phases until a build records
+      // `null`, not `[]`: a build has no phases until a build records
       // one, and an upload never will.
       steps: null,
       serve: "static",
@@ -1179,7 +1179,7 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   async markInterruptedBuildsFailed(): Promise<number> {
-    // Fix wave 10, item 4: a bulk `build_log = build_log || ?` used to skip
+    // A bulk `build_log = build_log || ?` used to skip
     // `MAX_BUILD_LOG_BYTES` entirely — the cap every OTHER write to
     // `build_log` respects via `appendBounded` — so a log already at (or
     // near) the cap when the server restarted could grow past it. Reading
@@ -1561,7 +1561,7 @@ export class SqliteStorage implements StorageAdapter {
           createdAt,
         )
     } catch (error) {
-      // M3: the backstop for the SELECT-then-INSERT race the two checks
+      // The backstop for the SELECT-then-INSERT race the two checks
       // above cannot close — a concurrent createUser call for the same email
       // or identity that wins between the SELECT and this INSERT. Whichever
       // of the two UNIQUE indexes fired, the underlying fact is the same:
@@ -1778,7 +1778,7 @@ export class SqliteStorage implements StorageAdapter {
   }
 
   async getUserByEmail(email: string): Promise<User | null> {
-    // `LIMIT 2`, not `.get()` — audit S18. A bare `.get()` silently returned
+    // `LIMIT 2`, not `.get()`. A bare `.get()` would silently return
     // the LOWEST rowid (the earliest-created account) whenever two rows
     // shared an address, handing a private-project invite to the wrong
     // person. `users_by_email_unique` now makes that state impossible to

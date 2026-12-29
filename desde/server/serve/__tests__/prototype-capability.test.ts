@@ -7,8 +7,8 @@
  * protected from hostile repository code" and "it isn't", so the properties
  * below are load-bearing rather than incidental.
  *
- * The scoping tests matter most. Slug and deployment id are INPUTS to the MAC
- * rather than fields inside the token, so cross-project and cross-deployment
+ * The scoping tests matter most. Slug and build id are INPUTS to the MAC
+ * rather than fields inside the token, so cross-project and cross-build
  * reuse fail structurally — there is no comparison step that could be
  * forgotten. These tests pin that that stays true.
  */
@@ -54,11 +54,11 @@ function verify(token: string, over: Partial<Parameters<typeof verifyPrototypeCa
 }
 
 describe("mintPrototypeCapability", () => {
-  it("round-trips with the matching slug and deployment", () => {
+  it("round-trips with the matching slug and build", () => {
     expect(verify(mint())).toBe(true)
   })
 
-  it("returns null — not a throw — when there is no secret or no deployment", () => {
+  it("returns null — not a throw — when there is no secret or no build", () => {
     // `null` is the documented "fall back to the pre-capability path" signal.
     expect(mintPrototypeCapability({ secret: null, slug: SLUG, buildId: BUILD })).toBeNull()
     expect(mintPrototypeCapability({ secret: SECRET, slug: SLUG, buildId: null })).toBeNull()
@@ -79,7 +79,7 @@ describe("verifyPrototypeCapability — scoping", () => {
     expect(verify(tokenForOtherProject)).toBe(false)
   })
 
-  it("refuses a token minted for a DIFFERENT deployment of the same project", () => {
+  it("refuses a token minted for a DIFFERENT build of the same project", () => {
     // Bounds a leaked capability in time as well as scope: once a new build is
     // activated, yesterday's token stops reading anything.
     const tokenForOldBuild = mint({ buildId: "dep_OLD" })
@@ -90,7 +90,7 @@ describe("verifyPrototypeCapability — scoping", () => {
     expect(verify(mint(), { secret: null })).toBe(false)
   })
 
-  it("refuses when the project currently has no active deployment", () => {
+  it("refuses when the project currently has no active build", () => {
     expect(verify(mint(), { buildId: null })).toBe(false)
   })
 })

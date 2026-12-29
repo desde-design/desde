@@ -5,7 +5,7 @@ const hoursAgo = (n: number) => new Date(Date.now() - n * 60 * 60 * 1000).toISOS
 const live = { status: "deployed" as const, createdAt: hoursAgo(3) }
 
 describe("projectMetaLine", () => {
-  it("is what it always was when no deployment has failed", () => {
+  it("is what it always was when no build has failed", () => {
     for (const latestFailure of [undefined, null]) {
       expect(projectMetaLine({ activeBuild: live, latestFailure })).toBe("Built 3h ago")
       expect(projectMetaLine({ activeBuild: null, latestFailure })).toBe("Not built yet")
@@ -19,7 +19,7 @@ describe("projectMetaLine", () => {
     }
   })
 
-  it("says the latest deployment failed, over the live version's date", () => {
+  it("says the latest build failed, over the live version's date", () => {
     expect(
       projectMetaLine({
         activeBuild: live,

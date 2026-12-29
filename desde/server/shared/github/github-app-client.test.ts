@@ -170,7 +170,7 @@ describe("createGitHubAppClient / listInstallationRepos", () => {
  * Phase 3c-1b T4. Before caching, one repo-list call minted a fresh
  * installation token and re-walked up to 50 sequential GitHub pages — with
  * sign-in open to any GitHub account, that is a rate-limit DoS against the
- * whole deployment. These tests pin BOTH halves of the contract: that a
+ * whole server. These tests pin BOTH halves of the contract: that a
  * repeat call is served from cache, and that expiry actually re-fetches
  * (a cache that never expires would pass a naive "only one fetch" test).
  */

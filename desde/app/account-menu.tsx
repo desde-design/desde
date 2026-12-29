@@ -33,15 +33,15 @@ import { visibleSettingsSections } from "./settings/settings-nav"
  *
  * Renders NOTHING while `GET /api/v1/auth/me` is in flight.
  *
- * Signed out on a deployment with no provider at all (`signInUrl` is `null`
+ * Signed out on a server with no provider at all (`signInUrl` is `null`
  * AND `emailSignInEnabled` is `false`), it drops the "Sign in" button — a
- * dead button on a deployment that cannot sign anyone in is worse than no
+ * dead button on a server that cannot sign anyone in is worse than no
  * button — but KEEPS a link to Settings. That case covers local-mode
- * deployments, whose one way in is the boot console URL that `/auth/me`
+ * servers, whose one way in is the boot console URL that `/auth/me`
  * deliberately never advertises (it carries a secret, and `/auth/me` is a public
- * endpoint). Settings is where such a deployment goes to grow a real
+ * endpoint). Settings is where such a server goes to grow a real
  * provider, and this menu's item is its only entry point anywhere, so
- * rendering nothing used to strand the operator on the one deployment shape
+ * rendering nothing used to strand the operator on the one server shape
  * that most needed the page.
  */
 export interface AccountMenuProps {
@@ -93,7 +93,7 @@ export function AccountMenu({ className, size = "icon-sm", projectActions }: Acc
   // point anywhere in the viewer — this menu's item is the only one — so
   // hiding the whole control took the page with it.
   //
-  // The deployment that lands here is precisely the zero-config one, where
+  // The server that lands here is precisely the zero-config one, where
   // Settings is where the operator goes to set up the GitHub App and stop
   // being in this state. Emptying the corner removed the way out of exactly
   // the situation the corner was empty for.
@@ -120,7 +120,7 @@ export function AccountMenu({ className, size = "icon-sm", projectActions }: Acc
   }
 
   if (!user) {
-    // `/signin` (Task 15) only earns the extra click when it has a CHOICE to
+    // `/signin` only earns the extra click when it has a CHOICE to
     // show — email sign-in configured alongside, or in place of, GitHub.
     // With exactly one method, sending the visitor straight to it (GitHub's
     // `signInUrl`, or nowhere when only email exists — email has no direct

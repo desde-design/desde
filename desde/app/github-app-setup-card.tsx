@@ -13,7 +13,7 @@ import { useRefreshOnReturn } from "./refresh-on-return"
  * The whole create-a-GitHub-App flow as one embeddable card: why the App
  * exists, whose account should own it, and the button that posts a GitHub App
  * Manifest to github.com. Rendered by the connect-repo wizard (when the
- * deployment has no App and the caller is an Admin) and by Settings › GitHub.
+ * server has no App and the caller is an Admin) and by Settings › GitHub.
  * It replaced the `/setup` page, which was one action dressed as a checklist.
  *
  * A real form the person clicks, NOT an auto-submit on mount. This creates a
@@ -50,7 +50,7 @@ interface ManifestResponse {
  *   step.
  * - **403 — signed in, but not the operator.** The server's sentence is
  *   already written for a person, so it is used as-is.
- * - **409 — the deployment already has a GitHub App.** Both mount points hide
+ * - **409 — the server already has a GitHub App.** Both mount points hide
  *   this card once their own data shows an App, so a 409 means it was
  *   configured in the moment between that render and this fetch. Nothing went
  *   wrong; the surface will say so once it reloads.

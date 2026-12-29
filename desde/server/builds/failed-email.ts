@@ -1,5 +1,5 @@
 /**
- * The "a deployment failed" email: what it says, and who gets it.
+ * The "a build failed" email: what it says, and who gets it.
  *
  * It never carries any of the build log. The log can hold private values and
  * an email cannot be taken back, so this module is given the failed step and
@@ -80,8 +80,8 @@ export function buildFailedEmail(input: BuildFailedEmailInput): { subject: strin
 }
 
 /**
- * Who to tell: the person who started the deployment, or nobody. Decided when
- * the email is SENT, so a role changed since the deployment started counts.
+ * Who to tell: the person who started the build, or nobody. Decided when
+ * the email is SENT, so a role changed since the build started counts.
  *
  * They get it only if they can act on it: an active Admin or Editor who can
  * open the project. There is no fallback to anyone else, because the failure

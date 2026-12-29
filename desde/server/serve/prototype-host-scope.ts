@@ -17,7 +17,7 @@ import { slugFromHost } from "./subdomain"
  * `createSubdomainRewrite` rewrites every path on a `{slug}.{serveDomain}`
  * host into `/p/{slug}/…`, so `/api/v1/**` was never routed there. That is a
  * real boundary and it is why subdomain mode is safe today — but it is
- * implicit, and it holds only where a rewrite is mounted. Per-deployment
+ * implicit, and it holds only where a rewrite is mounted. Per-build
  * loopback listeners have a rewrite of their own now
  * (`loopback-listener-app.ts`), so the property holds there too — by the same
  * accident, in a second place, which is exactly the shape that rots. So the
@@ -44,7 +44,7 @@ import { slugFromHost } from "./subdomain"
  * 302 to `${publicUrl}${originalUrl}`. That came from the
  * single-alternate-host design, where the whole app answered on the alternate
  * host and a mistyped host could mint a second session. It does not fit the
- * per-deployment design: the main app's other loopback spelling
+ * per-build design: the main app's other loopback spelling
  * (`127.0.0.1:3100`) is a SHELL host, not a prototype host — the shell keeps
  * whichever spelling the user opened — and a prototype host owns `/`, so
  * there is no non-prototype path left to redirect. A human who types a
@@ -256,7 +256,7 @@ function normalizedOrigin(origin: string): string | null {
 /**
  * Whether a WRITE method reaching a prototype origin came from somewhere this
  * origin should trust, decided from fetch metadata alone — never from the
- * body, the path, or which deployment is behind the origin. Pure, so the
+ * body, the path, or which build is behind the origin. Pure, so the
  * table below is the whole spec and is testable with no Express, no request,
  * no server.
  *
@@ -272,7 +272,7 @@ function normalizedOrigin(origin: string): string | null {
  * `http://localhost:<port>/…` — the fixed container port range makes the
  * port guessable even without a form on the actual origin — and the browser
  * attaches the matching Host on its own. Without this check that request
- * reaches a `serve: "server"` deployment's own process unauthenticated: a
+ * reaches a `serve: "server"` build's own process unauthenticated: a
  * classic CSRF against the prototype's server actions and API routes, one
  * level below whatever CSRF defenses the prototype's OWN framework might
  * apply, because from the prototype's point of view this looks like any other
@@ -338,7 +338,7 @@ export function writeOriginAllowed(headers: WriteOriginHeaders, ownOrigin: strin
  * The single `VIEWER_PROTOTYPE_ORIGIN` host is deliberately NOT included, even
  * though a request there already arrives as `/p/{slug}/…`. That host is
  * path-namespaced, so no prototype owns `/` on it and the serve router refuses
- * a server deployment there outright (409) — nothing on it could ever accept a
+ * a server build there outright (409) — nothing on it could ever accept a
  * write, so letting one through buys nothing. It also costs something: an
  * earlier draft of this rule passed any `/p/`-prefixed path, and
  * `OPTIONS /p/{slug}` (the bare-slug redirect route) then reached the router,
@@ -349,25 +349,25 @@ export function writeOriginAllowed(headers: WriteOriginHeaders, ownOrigin: strin
  *
  * A loopback listener never reaches this rule — it is a separate server with
  * its own app, and its fence asks a different question (see
- * `loopback-listener-app.ts`: a listener is pinned to one deployment, so what
- * it asks is whether THAT deployment is a server).
+ * `loopback-listener-app.ts`: a listener is pinned to one build, so what
+ * it asks is whether THAT build is a server).
  *
  * Passing the request on is not the same as allowing the write. It hands the
  * decision to the serve router, which refuses everything but a
- * `serve: "server"` deployment on an origin of its own — and a refusal there
+ * `serve: "server"` build on an origin of its own — and a refusal there
  * falls through to `createPrototypeHostTerminalFence`, which answers with the
  * same body this module would have.
  *
  * **What a passed write costs before it is refused.** On a slug host a write
  * against an ordinary static prototype now runs `getProjectBySlug`,
  * `resolveReadContextLenient`, `canReadProject`, `loadProjectReadPolicy` and
- * `getDeployment` before the serve router hands it back — where this fence
+ * `getBuild` before the serve router hands it back — where this fence
  * used to refuse it for the price of one string comparison. The requests are
  * unauthenticated, and a rewritten subdomain path never matches the `/api/v1`
  * mount, so the API rate limiter does not see them. This is the same work an
  * unauthenticated GET to the same host already does, so it is not a new class
  * of exposure — but it is a second way to reach that cost, and it is the price
- * of the fence not knowing which deployment it fronts. A loopback listener
+ * of the fence not knowing which build it fronts. A loopback listener
  * pays none of it: its fence reads `serve` off the pinned context.
  */
 export function createPrototypeRouteWriteRule(
@@ -389,7 +389,7 @@ export function createPrototypeRouteWriteRule(
  * answered by a SHELL router". Until server prototypes (task 8b) that was
  * stated as "GET and HEAD only", which was exact while prototype content was
  * always a built static bundle — read-only by construction, so any other
- * method was a method aimed at the shell. A `serve: "server"` deployment is a
+ * method was a method aimed at the shell. A `serve: "server"` build is a
  * process, and a process takes form posts, server actions and API writes of
  * its own, so the rule had to be stated as itself: `writeReachesPrototypeRoute`
  * decides whether a write is going to the prototype, and the serve router then
@@ -410,13 +410,13 @@ export function createPrototypeRouteWriteRule(
  * | host | who answers OPTIONS | what it says |
  * | --- | --- | --- |
  * | `VIEWER_PROTOTYPE_ORIGIN` | this fence | `404 Not found` |
- * | `{slug}.{serveDomain}`, static deployment | `createPrototypeHostTerminalFence`, after the serve router hands it back | `404 Not found` |
+ * | `{slug}.{serveDomain}`, static build | `createPrototypeHostTerminalFence`, after the serve router hands it back | `404 Not found` |
  * | `{slug}.{serveDomain}`, `serve: "server"` | the prototype's own process, proxied | whatever the app says |
- * | a loopback listener | its own fence, unless it fronts a server deployment | `404 Not found`, or the app's answer |
+ * | a loopback listener | its own fence, unless it fronts a server build | `404 Not found`, or the app's answer |
  * | the shell host (path mode) | `serve-router.ts`'s own OPTIONS branch | `200 Allow: GET, HEAD` |
  *
  * Every row is the answer that host gave before server prototypes existed,
- * except the server-deployment rows, which had no prototype to ask. The last
+ * except the server-build rows, which had no prototype to ask. The last
  * row used to come from Express's automatic OPTIONS response and is now
  * written out by hand, byte for byte — see that branch's comment for why it
  * could not stay automatic.

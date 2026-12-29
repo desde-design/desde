@@ -8,7 +8,7 @@ export interface InstallResult {
 export interface UpdaterDeps {
   /** The runner's own copy of the repo. */
   files: string
-  /** Fetches the working version and returns its commit. */
+  /** Fetches the draft and returns its commit. */
   fetch: () => Promise<string>
   install: () => Promise<InstallResult>
   startServer: () => Promise<void>

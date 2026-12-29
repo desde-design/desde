@@ -106,7 +106,7 @@ function EmailSignInForm() {
 }
 
 /**
- * `/signin` — viewer-membership Task 15.
+ * `/signin`.
  *
  * `AccountMenu`'s "Sign in" button already goes straight to GitHub when
  * GitHub is the only configured method (see its own doc comment), so this
@@ -128,7 +128,7 @@ function EmailSignInForm() {
  * | null | false | The local-operator sentence |
  *
  * The last row is reachable only by someone who lands here directly (a stale
- * bookmark, a typed URL): on that deployment shape `AccountMenu` renders no
+ * bookmark, a typed URL): on that server shape `AccountMenu` renders no
  * "Sign in" button anywhere, so nothing in the product links here. (It does
  * still render a Settings link in that corner as of 2026-08-28 — what it
  * drops is the sign-in button, not the whole control.)
@@ -172,7 +172,7 @@ export default function SignInPage() {
           {/*
             "Sign in with", and the button below carries only the provider's
             name (Mo, 2026-08-28). The verb belongs to the heading, so it is
-            said once for however many methods this deployment offers rather
+            said once for however many methods this server offers rather
             than repeated on each button. It also keeps the buttons a column
             of names, which is what makes a list of providers scannable.
 

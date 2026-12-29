@@ -12,7 +12,7 @@ import { DEMO_AVATARS } from "./demo-avatars"
  * ## Why the authors have `user:` uids
  *
  * This is the load-bearing detail, and it is not obvious from the outside.
- * `mayMutateCommentContent` (`../api/comments-routes.ts`) treats a comment as
+ * `mayMutateCommentContent` (`../../comments/routes.ts`) treats a comment as
  * owned only when `author.uid` starts with `user:`. For any other uid it
  * returns TRUE, meaning any caller who can write may rewrite the body or
  * delete it. The public demo allows anonymous comments and has no sign-in, so

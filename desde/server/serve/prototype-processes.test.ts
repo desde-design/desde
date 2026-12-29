@@ -159,7 +159,7 @@ function leasedEnsure(
  * `frameworks/next.ts`'s own note). This is where that bare `node` gets
  * resolved — to `process.execPath`, the Node binary CURRENTLY running this
  * manager — at spawn time, every time, so an image upgrade is picked up for
- * every existing deployment automatically.
+ * every existing build automatically.
  */
 /** A budget that fits `count` prototypes: nothing is measured, so each counts as the expected size. */
 function roomFor(count: number) {
@@ -252,7 +252,7 @@ describe("processStartedAtSync", () => {
 })
 
 describe("createPrototypeProcesses", () => {
-  it("starts a deployment's server, resolves once it answers, and reuses it", async () => {
+  it("starts a build's server, resolves once it answers, and reuses it", async () => {
     const root = await checkoutsRoot(["d1"])
     const procs = createPrototypeProcesses({ checkoutsRoot: root })
     managers.push(procs)
@@ -264,7 +264,7 @@ describe("createPrototypeProcesses", () => {
     expect(procs.serverLog("d1")).toContain("fake server: listening")
   })
 
-  it("rejects a static deployment", async () => {
+  it("rejects a static build", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
     managers.push(procs)
     await expect(procs.ensure({ id: "d1", serverStart: null })).rejects.toBeInstanceOf(PrototypeProcessError)
@@ -371,7 +371,7 @@ describe("createPrototypeProcesses", () => {
     for (const id of ids) expect(procs.status(id).state).toBe("running")
     // The failed attempt released its own reserved slot rather than sitting
     // there as a permanent `crashed` status — nothing is wrong with this
-    // deployment, and it must not spend the restart budget.
+    // build, and it must not spend the restart budget.
     const e = procs.status("e")
     expect(e.state).toBe("stopped")
 
@@ -583,7 +583,7 @@ describe("createPrototypeProcesses", () => {
    * Codex round 7, Fix 4. A failure BEFORE spawn (here, the `.desde-home`
    * `mkdir`) used to put the raw Node error's message into `reason` — and
    * that message carries the full path, absolute and including the
-   * deployment id, which is exactly what a public status must not leak (the
+   * build id, which is exactly what a public status must not leak (the
    * crashed panel and the 503 body reach every reader, public-link readers
    * included). The marker id below stands in for anything sensitive that
    * message could carry.
@@ -955,7 +955,7 @@ describe("createPrototypeProcesses", () => {
 
   /**
    * Codex round 39. A workspace app's launcher resolves its own relative
-   * paths against the working directory, so the deployment records where
+   * paths against the working directory, so the build records where
    * to run from and the manager runs it there. The pid file stays at the
    * checkout root, where the boot reap looks.
    */
@@ -1003,7 +1003,7 @@ describe("createPrototypeProcesses", () => {
    * Codex round 32. `pickLoopbackPort` binds and releases an ephemeral port,
    * so two cold starts under way at once could be handed the SAME port: the
    * first child to bind it answered both readiness probes, and the other
-   * deployment was marked running and proxied to that child. The manager
+   * build was marked running and proxied to that child. The manager
    * keeps every port a live child holds and picks again on a repeat; the
    * port comes back once that child is gone.
    */
@@ -1137,7 +1137,7 @@ describe("createPrototypeProcesses", () => {
    * Codex round 17. `forget` (a prune, a project delete) landing while a cold
    * start awaits `pickPort` dropped the record; the start's next apply went
    * through `entryFor` and CREATED a fresh record for the forgotten
-   * deployment, which nothing ever dropped again. The start must notice its
+   * build, which nothing ever dropped again. The start must notice its
    * record is gone and stop without leaving one behind.
    */
   it("a forget that lands during a cold start leaves no record behind", async () => {
@@ -1212,7 +1212,7 @@ describe("createPrototypeProcesses", () => {
     expect(procs.serverLog("d1")).toBe("")
   })
 
-  it("forget stops the server and drops everything it knew about the deployment", async () => {
+  it("forget stops the server and drops everything it knew about the build", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
     managers.push(procs)
     const { port } = await procs.ensure({ id: "d1", serverStart: start() })
@@ -1419,7 +1419,7 @@ describe("createPrototypeProcesses", () => {
 
   /**
    * The cap only ever counted `running` entries, so several `ensure()`s for
-   * DIFFERENT stopped deployments, fired without awaiting between them,
+   * DIFFERENT stopped builds, fired without awaiting between them,
    * could all pass the "is there room" check before any of them had
    * actually finished starting — spawning more children than the budget fits
    * allows. `FAKE_DELAY_MS` widens the starting window so a bug here would
@@ -1565,7 +1565,7 @@ describe("createPrototypeProcesses", () => {
   })
 
   /** The plain case the admission rule must not change: one over the cap, one eviction. */
-  it("evicts one idle entry when a fifth deployment starts at a cap of four", async () => {
+  it("evicts one idle entry when a fifth build starts at a cap of four", async () => {
     const ids = ["a", "b", "c", "d"]
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot([...ids, "e"]),
@@ -1627,7 +1627,7 @@ describe("createPrototypeProcesses", () => {
     if (after.state === "crashed") expect(after.retryable).toBe(false)
   })
 
-  it("retire on a deployment with no entry yet still leaves it permanently refused", async () => {
+  it("retire on a build with no entry yet still leaves it permanently refused", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot([]) })
     managers.push(procs)
     await procs.retire("never-started")
@@ -1687,7 +1687,7 @@ describe("createPrototypeProcesses", () => {
     second.catch(() => {})
     await new Promise((r) => setTimeout(r, 100))
     expect(procs.status("d2").state).toBe("starting")
-    // What `pruneSupersededCheckouts` does to a superseded deployment.
+    // What `pruneSupersededCheckouts` does to a superseded build.
     await procs.retire("d2")
     await rm(join(root, "d2"), { recursive: true, force: true })
     await procs.forget("d2")
@@ -1880,7 +1880,7 @@ describe("createPrototypeProcesses", () => {
     expect((await get(again.port)).body).toContain("hello from")
   })
 
-  it("stop on a deployment the manager has never seen does nothing, and the id still starts", async () => {
+  it("stop on a build the manager has never seen does nothing, and the id still starts", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
     managers.push(procs)
     await procs.stop("d1")
@@ -1922,7 +1922,7 @@ describe("createPrototypeProcesses", () => {
     if (status.state === "crashed") expect(status.reason).toContain("could not be started")
   })
 
-  it("a setup failure releases its cap slot, so a healthy deployment can still start under a tight cap", async () => {
+  it("a setup failure releases its cap slot, so a healthy build can still start under a tight cap", async () => {
     const procs = createPrototypeProcesses({
       checkoutsRoot: await checkoutsRoot(["bad", "good"]),
       ...roomFor(1),

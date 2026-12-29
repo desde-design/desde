@@ -33,7 +33,7 @@ describe("webhooksReachable", () => {
 
   /**
    * A typo in `VIEWER_PUBLIC_URL` is reported by config validation. This must
-   * not ALSO be the thing that quietly strips a deployment's webhook.
+   * not ALSO be the thing that quietly strips a server's webhook.
    */
   it("assumes reachable when the public URL cannot be parsed", () => {
     expect(webhooksReachable("not a url")).toBe(true)

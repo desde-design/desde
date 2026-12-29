@@ -49,8 +49,8 @@ interface RepoRef {
    *
    * Named `ref` rather than `commitSha` because it is one. The commit would
    * be more precise, since it is literally what the reviewer is looking at,
-   * but the deployment's `commitSha` is deliberately kept off the wire (see
-   * `ProjectView.activeDeployment` in `projects/routes.ts`) and
+   * but the build's `commitSha` is deliberately kept off the wire (see
+   * `ProjectView.activeBuild` in `projects/routes.ts`) and
    * widening the public projection just to build a link is the wrong trade.
    * A branch link always resolves. If a commit ever does reach the client,
    * pass it here and nothing in this file changes.

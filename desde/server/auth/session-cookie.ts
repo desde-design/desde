@@ -22,7 +22,7 @@ export const SESSION_COOKIE_NAME = "viewer_session"
  * `__Host-` cookie when it is `Secure`, has `Path=/`, and carries no `Domain`
  * attribute. Those are all already true of this cookie, so the prefix adds one
  * new guarantee for free: a `__Host-` cookie cannot be overwritten by a
- * `Domain=`-scoped cookie set from a sibling host. On a subdomain deployment
+ * `Domain=`-scoped cookie set from a sibling host. On a subdomain server
  * that closes a cookie-tossing / session-fixation vector. Hostile prototype JS
  * on `{slug}.{serveDomain}` can set `viewer_session=<its own signed value>;
  * Domain=<registrable domain>`, which the browser would otherwise deliver to

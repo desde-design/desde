@@ -18,7 +18,7 @@ export interface RootAbsoluteWarningCalloutProps {
 }
 
 /**
- * The root-absolute-asset warning Callout (viewer-membership row 7).
+ * The root-absolute-asset warning Callout.
  *
  * Rendered only where the caller has already decided it's worth showing —
  * see `shouldShowRootAbsoluteWarning` in `build-log-utils.ts`, which is

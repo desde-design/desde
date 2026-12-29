@@ -159,8 +159,8 @@ export interface UseViewerBridgeResult {
    * RIGHT NOW the one that announced itself. The epoch only ever goes up, so
    * once any frame had said hello it stayed positive forever — including over
    * a replacement frame that had not booted yet, which is how the review
-   * page's loading overlay came to sit permanently hidden over a cold start
-   * (codex round 7, Fix 5). A caller compares this against the generation it
+   * page's loading overlay came to sit permanently hidden over a cold start.
+   * A caller compares this against the generation it
    * is currently rendering; they differ for a frame that has not spoken yet.
    */
   bridgeReadyGeneration: BridgeGeneration | undefined

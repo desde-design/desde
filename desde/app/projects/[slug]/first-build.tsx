@@ -14,7 +14,7 @@
  * different for them shows a loader.
  *
  * There is no button to build with. A push builds, and Try again repeats a
- * build that failed (X35).
+ * build that failed.
  *
  * No "Back to projects" button (Mo, 2026-09-10). The wordmark in the header
  * already goes there, on every full-page surface.
@@ -63,7 +63,7 @@ export function FirstBuild({
   state: FirstBuildState
   /** The branch whose link is open. Absent for the project's own link. */
   branch?: string
-  /** `?deployment={id}`, the link in the email about a failed build. */
+  /** `?build={id}`, the link in the email about a failed build. */
   initialBuildId?: string | null
 }) {
   const { user, loading } = useCurrentUser()
@@ -105,7 +105,7 @@ function PageLoader() {
 }
 
 /**
- * The deployment a link named, open over the page. The page itself is about
+ * The build a link named, open over the page. The page itself is about
  * the newest one, which after a second failure is not the one in the email.
  */
 function LinkedBuild({ projectId, buildId, branch }: { projectId: string; buildId: string; branch?: string }) {
@@ -316,7 +316,7 @@ function PageMessage({
  * in a modal (Mo, 2026-09-11). Outline, not primary: Try again is the
  * action on the failed screen, and the log is what you read before taking
  * it. The modal reads `log` on every render, so it keeps up with a build
- * that is still writing while it is open. Same `pre` as the deployment
+ * that is still writing while it is open. Same `pre` as the build
  * detail dialog, so a log looks the same in both places it can be read.
  */
 function BuildLogButton({ log }: { log: string }) {

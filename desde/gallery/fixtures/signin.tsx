@@ -7,7 +7,7 @@ import { clickLikeUser, runDrivenInteraction, setNativeValue, waitForElement } f
 import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
- * `/signin` — viewer-membership Task 15.
+ * `/signin`.
  *
  * `SignInPage` takes no props; every state below comes from mocking
  * `GET /api/v1/auth/me`, the one call `useCurrentUser()` makes on mount (same

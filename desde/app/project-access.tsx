@@ -108,7 +108,7 @@ export interface ProjectAccessProps {
 }
 
 /**
- * The access dialog (viewer-membership Task 12) — replaces the old
+ * The access dialog — replaces the old
  * membership-only panel. A three-option choice (all members / invited only /
  * public link).
  *
@@ -116,11 +116,11 @@ export interface ProjectAccessProps {
  * (`src/components/blocks/option-card.tsx`): a card SELECTS into local
  * state, a footer button COMMITS. `ChoiceTile` is the block that commits on
  * click; `OptionCard` deliberately looks different so a click never carries
- * more weight than the user can see. The first version of this dialog wired
- * `OptionCardGroup.onValueChange` straight to the `PATCH` — making a project
- * world-readable was one click away with no confirmation, which is exactly
- * the ambiguity the two blocks exist to keep apart. Fixed: picking a card
- * only updates `pendingAccess`; the `DialogFooter`'s Save button
+ * more weight than the user can see. Wiring
+ * `OptionCardGroup.onValueChange` straight to the `PATCH` would make a project
+ * world-readable in one click with no confirmation, which is exactly the
+ * ambiguity the two blocks exist to keep apart. So picking a card only
+ * updates `pendingAccess`; the `DialogFooter`'s Save button
  * performs the `PATCH`, disabled until `pendingAccess` differs from the
  * saved `access`. A failed save keeps the pending pick on screen (with the
  * server's error) so the user can retry or explicitly Cancel — it does NOT
@@ -135,12 +135,12 @@ export interface ProjectAccessProps {
  * operations (add/remove a person) commit immediately, unlike the access
  * value itself — they're independent of what's pending in the picker.
  *
- * **The access list's DATA is owned here, not in `AccessList`** (Fix wave M2
- * review). `AccessList` used to hold its own `members` state and fetch on
- * mount — and it is mounted only while `pendingAccess === "invited"`, so
- * clicking between the three cards before saving unmounted and remounted it,
- * re-fetching `GET …/access/users` on every toggle. Lifting the state up means the
- * list is loaded once per dialog opening and survives the picker being moved
+ * **The access list's DATA is owned here, not in `AccessList`.**
+ * `AccessList` is mounted only while `pendingAccess === "invited"`, so if it
+ * held its own `members` state and fetched on mount, clicking between the
+ * three cards before saving would unmount and remount it, re-fetching
+ * `GET …/access/users` on every toggle. Holding the state here means the list
+ * is loaded once per dialog opening and survives the picker being moved
  * around; `AccessList` is now a presentational component over what it is
  * given, plus the two mutations, which re-load through the same callback.
  */
@@ -646,7 +646,7 @@ interface AccessListProps {
  * the `canManage` branch above — a `viewer` sees the plain summary sentence
  * instead, never this list.
  *
- * Holds no list DATA of its own (Fix wave M2 review): `members`, its load
+ * Holds no list DATA of its own: `members`, its load
  * error, and the reload callback all come from `ProjectAccess`, because this
  * component unmounts every time the user clicks a different card and a
  * fetch-on-mount here meant one `GET …/access/users` per click. What it does still

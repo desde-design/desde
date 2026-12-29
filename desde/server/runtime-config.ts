@@ -6,7 +6,7 @@
  * cannot carry. The session secret must be stable across boots or every
  * restart silently signs everyone out, and a viewer that has never been
  * configured still needs one so that sessions can exist at all. The GitHub
- * App Manifest flow (Task 10) receives an App id, private key and client
+ * App Manifest flow receives an App id, private key and client
  * secret from GitHub at RUNTIME, long after the process read `process.env`.
  *
  * **The environment always wins.** This file is a FALLBACK source, never an
@@ -86,7 +86,7 @@ function filePath(dataDir: string): string {
 
 function write(dataDir: string, value: RuntimeConfigFile): RuntimeConfigFile {
   mkdirSync(dataDir, { recursive: true })
-  // Write-then-rename, never in place. Once Task 10 lands, this file holds
+  // Write-then-rename, never in place. This file holds
   // the GitHub App's private key and client secret, and a torn in-place
   // write would parse as corrupt — which the recovery in `loadRuntimeConfig`
   // answers by REGENERATING, silently discarding those credentials and

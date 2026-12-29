@@ -36,7 +36,7 @@
  * An anonymous holder of a `public-link` URL gets exactly the list they got
  * before this module: the project's own participants, nothing more. Signing in
  * is what makes the instance's roster visible, and that is the same line
- * `field-visibility.ts` draws for email disclosure (security audit S3) — a
+ * `field-visibility.ts` draws for email disclosure — a
  * review link is not membership of anything.
  */
 

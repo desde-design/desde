@@ -45,7 +45,7 @@ export function addressOfPage(first: string, path: string): string {
 /**
  * The page a comment is saved on. The bridge names a page by its path, and on a
  * shared address that path also holds the build and its key. Comments belong to
- * the project (X48), so only the prototype's own part is kept.
+ * the project, so only the prototype's own part is kept.
  */
 export function pageKeyInProject(key: string, first: string): string {
   return isShared(first) ? key.replace(SHARED_PREFIX, "") || "/" : key

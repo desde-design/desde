@@ -162,7 +162,7 @@ describe("in-process build runner", () => {
     expect(result.commitMessage).toBe("init")
   })
 
-  it("builds the deployment's branch, not the one the project opens", async () => {
+  it("builds the branch it was started for, not the one the project opens", async () => {
     const src = await makeRepo({ "dist/index.html": "main" })
     await run("git", ["checkout", "-q", "-b", "feature/x"], { cwd: src })
     await fs.writeFile(join(src, "dist/index.html"), "feature")
@@ -512,7 +512,7 @@ describe("in-process build runner", () => {
   }, 30_000)
 
   /**
-   * MOD-122 S0. The failed-deployment banner sends people to this log, and a
+   * MOD-122 S0. The failed-build banner sends people to this log, and a
    * step cut off by a shutdown is reported by `execStep` as a timeout.
    */
   it("says the restart stopped it, not a timeout, when the Viewer shuts down mid-step", async () => {
@@ -620,9 +620,9 @@ describe("build queue", () => {
 
   /**
    * Codex round 13. For a server build the runner moves the checkout under
-   * `checkoutsRoot` BEFORE the queue writes the deployment and project rows.
+   * `checkoutsRoot` BEFORE the queue writes the build and project rows.
    * A failure at either write used to mark the row failed and walk away, so
-   * the checkout stayed on disk under a deployment nobody can reach — and a
+   * the checkout stayed on disk under a build nobody can reach — and a
    * later prune counted that directory as the retained previous checkout and
    * deleted the last good one in its place.
    */
@@ -686,7 +686,7 @@ describe("build queue", () => {
     expect(forgotten).toContain(id)
   })
 
-  it("removes the checkout and forgets the deployment when the activation write fails", async () => {
+  it("removes the checkout and forgets the build when the activation write fails", async () => {
     const { createBuildQueue } = await import("../build-queue")
     const { checkoutDirFor } = await import("../checkouts")
     const { InMemoryStorage } = await import("../../shared/storage/in-memory-storage")
@@ -694,7 +694,7 @@ describe("build queue", () => {
     const project = await storage.createProject({ slug: "act1", name: "Act", repoUrl: null })
     await storage.setProjectRepoConfig(project.id, repoConfig())
     const checkoutsRoot = await tempDir("viewer-checkouts-")
-    // The second of the two activation writes: the deployment row is already
+    // The second of the two activation writes: the build row is already
     // `deployed` when this rejects, which is the worse half of the window.
     storage.activateBuild = () => Promise.reject(new Error("storage is down"))
 
@@ -738,7 +738,7 @@ describe("build queue", () => {
     expect(forgotten).toEqual([id])
   })
 
-  it("writes the runner's warnings onto the deployment once a build succeeds", async () => {
+  it("writes the runner's warnings onto the build once a build succeeds", async () => {
     const { createBuildQueue } = await import("../build-queue")
     const { InMemoryStorage } = await import("../../shared/storage/in-memory-storage")
     const storage = new InMemoryStorage()
@@ -848,7 +848,7 @@ describe("build queue", () => {
     const overflowProject = projects[MAX_GLOBAL_CONCURRENT_BUILDS]
     await expect(queue.start(overflowProject.id, BRANCH_BUILD)).rejects.toBeInstanceOf(BuildQueueFullError)
     // Rejected BEFORE any storage write for the overflow project — no
-    // deployment row was created for a build that never ran.
+    // build row was created for a build that never ran.
     expect(await storage.listBuilds(overflowProject.id)).toEqual([])
 
     release()
@@ -860,11 +860,11 @@ describe("build queue", () => {
 
   /**
    * S5 — the build lane leaked identically to the upload lane: every
-   * push-triggered rebuild stranded the PREVIOUS deployment's assets
-   * forever. Same asset-only sweep, run right after `activeDeploymentId`
-   * flips to the new deployment.
+   * push-triggered rebuild stranded the PREVIOUS build's assets
+   * forever. Same asset-only sweep, run right after `activeBuildId`
+   * flips to the new build.
    */
-  it("reclaims a superseded deployment's assets once it falls off the retention window", async () => {
+  it("reclaims a superseded build's assets once it falls off the retention window", async () => {
     const { createBuildQueue } = await import("../build-queue")
     const { BUILD_RETENTION_COUNT } = await import("../publish-output")
     const { InMemoryStorage } = await import("../../shared/storage/in-memory-storage")
@@ -874,10 +874,10 @@ describe("build queue", () => {
 
     const assets = collectingAssets()
     // Each build's `put` writes into the SAME shared map keyed by relPath
-    // only, so track which deployment id is "current" to assert against —
-    // simpler: just record every deploymentId `deleteDeployment` is called
+    // only, so track which build id is "current" to assert against —
+    // simpler: just record every buildId `deleteBuild` is called
     // with, which is what retention actually does.
-    // Codex round 32: the listener pinned to the pruned deployment is
+    // Codex round 32: the listener pinned to the pruned build is
     // closed through this hook before its assets go.
     const closed: string[] = []
     const queue = createBuildQueue({
@@ -904,7 +904,7 @@ describe("build queue", () => {
     await vi.waitFor(() => expect(assets.deleted).toContain(ids[0]), 10_000)
     await queue.shutdown()
 
-    // The oldest deployment's assets were reclaimed once it fell out of the
+    // The oldest build's assets were reclaimed once it fell out of the
     // retention window; the rest were not.
     expect(assets.deleted).toContain(ids[0])
     expect(assets.deleted).not.toContain(ids[ids.length - 1])
@@ -951,7 +951,7 @@ describe("build queue", () => {
   /**
    * Found by a LIVE build, not by a test: the runner resolved the sha, put it
    * in its result, and the queue dropped it — so a branch-triggered
-   * deployment permanently recorded `commitSha: null` and nothing could say
+   * build permanently recorded `commitSha: null` and nothing could say
    * what was actually deployed. The earlier queue tests passed because they
    * used a stub returning a sha and never asserted it reached storage.
    */
@@ -1015,7 +1015,7 @@ describe("build queue", () => {
     await queue.shutdown()
   })
 
-  it("records serve and serverStart on the deployment when the runner reports a server build", async () => {
+  it("records serve and serverStart on the build when the runner reports a server build", async () => {
     const { createBuildQueue } = await import("../build-queue")
     const { InMemoryStorage } = await import("../../shared/storage/in-memory-storage")
     const storage = new InMemoryStorage()

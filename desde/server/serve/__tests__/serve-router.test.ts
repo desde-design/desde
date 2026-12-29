@@ -79,11 +79,11 @@ const BRIDGE_URL = `/p/acme/__desde/bridge-${BRIDGE_VERSION}.js`
 const stable = createSwappableApp()
 
 /**
- * The pinned-deployment marker a loopback listener sets on every request it
+ * The pinned-build marker a loopback listener sets on every request it
  * forwards to this router (`serve/loopback-listener-app.ts`).
  *
  * Held in a mutable module variable rather than passed to `setup()` because a
- * test only learns the deployment id AFTER it has created the deployment,
+ * test only learns the build id AFTER it has created the build,
  * which is after the app is built. `setup()` clears it, so a test that does
  * not set it sees the ordinary path-mode behaviour.
  */
@@ -115,8 +115,8 @@ let prototypeOriginMarker = false
  * with any method replaceable per test.
  *
  * The default `ensure` REJECTS rather than returning a port: every test in
- * this file except the server-deployment block below serves a `static`
- * deployment, so an `ensure` that quietly succeeded would hide a router that
+ * this file except the server-build block below serves a `static`
+ * build, so an `ensure` that quietly succeeded would hide a router that
  * started forking on the wrong condition.
  */
 function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypeProcesses {
@@ -202,7 +202,7 @@ describe("createServeRouter", () => {
     await request(ctx.app).get("/p/nope/").expect(404)
   })
 
-  it("404s a project with no active deployment", async () => {
+  it("404s a project with no active build", async () => {
     await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
     const res = await request(ctx.app).get("/p/acme/").expect(404)
     expect(res.text).toMatch(/no build/i)
@@ -621,7 +621,7 @@ describe("createServeRouter", () => {
       expect(csp).toContain("form-action 'none'")
     })
 
-    // A real origin (the alternate-loopback / per-deployment work this task
+    // A real origin (the alternate-loopback / per-build work this task
     // prepares for) makes service workers registrable — `isSecureContext` and
     // `navigator.serviceWorker` both go live on a non-opaque origin. With no
     // explicit `worker-src`, a service-worker script load falls through to
@@ -1153,19 +1153,19 @@ describe("createServeRouter", () => {
   })
 
   /**
-   * The third serving mode: a per-deployment loopback listener rewrites every
-   * request into `/p/{slug}/…` and marks it with the deployment it is pinned
+   * The third serving mode: a per-build loopback listener rewrites every
+   * request into `/p/{slug}/…` and marks it with the build it is pinned
    * to (`serve/loopback-listener-app.ts`). These tests drive the router
    * directly with that marker set, so the branch is pinned here rather than
    * only through a live socket in `loopback-listeners.test.ts`.
    */
-  describe("pinned deployment", () => {
+  describe("pinned build", () => {
     const HTML = "<html><head></head><body><h1>pinned</h1></body></html>"
 
     /**
      * The listener's existence IS the authorization: the API that opened it
      * already required project read. So the router must not repeat the
-     * lookup — proven here by pinning a deployment whose slug names no
+     * lookup — proven here by pinning a build whose slug names no
      * project at all.
      */
     it("serves without any project record", async () => {
@@ -1177,7 +1177,7 @@ describe("createServeRouter", () => {
       expect(res.text).toContain("<h1>pinned</h1>")
     })
 
-    it("serves a private project's deployment with no session and no capability", async () => {
+    it("serves a private project's build with no session and no capability", async () => {
       const locked = await setup({ config: authedConfig })
       const project = await locked.storage.createProject({ slug: "acme", name: "Acme", access: "invited" })
       const build = await locked.storage.createBuild({ projectId: project.id })
@@ -1190,13 +1190,13 @@ describe("createServeRouter", () => {
     })
 
     /**
-     * A listener is keyed on a deployment id, not on "the project's active
-     * deployment". When a new build goes live the API opens a new listener;
+     * A listener is keyed on a build id, not on "the project's active
+     * build". When a new build goes live the API opens a new listener;
      * the old one keeps serving the bytes it was opened for until it is
      * reaped, which is what stops a review session changing under the
      * reviewer mid-read.
      */
-    it("reads assets by the pinned deployment, never the project's active one", async () => {
+    it("reads assets by the pinned build, never the project's active one", async () => {
       const project = await ctx.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
       const older = await ctx.storage.createBuild({ projectId: project.id })
       const newer = await ctx.storage.createBuild({ projectId: project.id })
@@ -1273,7 +1273,7 @@ describe("createServeRouter", () => {
     // Codex round 15, Fix 2. A STATIC document has no forms of its own worth
     // trusting with a same-origin post — it is a folder of files, not code
     // that runs on the server — so it keeps the stricter default. Only a
-    // server document (below, in the "server deployments" describe) is
+    // server document (below, in the "server builds" describe) is
     // allowed to relax this one directive.
     it("keeps form-action 'none' on a static document on an isolated origin", async () => {
       const build = await ctx.storage.createBuild({ projectId: "ghost-project" })
@@ -1510,7 +1510,7 @@ describe("createServeRouter", () => {
     })
 
     it("sets the plain dsv_cap cookie (no __Host-) on http", async () => {
-      // An http deployment → insecure → no Secure, so the __Host- prefix is
+      // An http server → insecure → no Secure, so the __Host- prefix is
       // dropped (a __Host- cookie without Secure is rejected by the browser).
       // Same "sesh-secret" as the minted token so the capability verifies; only
       // the publicUrl scheme differs from authedConfig.
@@ -1611,8 +1611,8 @@ describe("createServeRouter", () => {
   })
 
   /**
-   * A `serve: "server"` deployment is a PROCESS, not a folder. The router
-   * forks on it after the deployment id is known: it asks the process manager
+   * A `serve: "server"` build is a PROCESS, not a folder. The router
+   * forks on it after the build id is known: it asks the process manager
    * for a port and proxies, instead of reading the asset store.
    *
    * The fork only runs on an ISOLATED origin, and the path-mode refusal below
@@ -1622,7 +1622,7 @@ describe("createServeRouter", () => {
    * cookies onto the shell's origin. The 409 lands BEFORE any `ensure`, which
    * is what keeps that from ever being reachable.
    */
-  describe("server deployments", () => {
+  describe("server builds", () => {
     const servers: Server[] = []
     afterEach(() => {
       for (const s of servers.splice(0)) s.close()
@@ -1672,10 +1672,10 @@ describe("createServeRouter", () => {
     }
 
     /**
-     * A router whose storage holds ONE `serve: "server"` deployment at slug
+     * A router whose storage holds ONE `serve: "server"` build at slug
      * `srv`, with the given process manager.
      *
-     * `pinned` is what a per-deployment loopback listener sets
+     * `pinned` is what a per-build loopback listener sets
      * (`loopback-listener-app.ts`); leaving it false is ordinary path mode on
      * the shell host, which is what the 409 test wants.
      */
@@ -1693,7 +1693,7 @@ describe("createServeRouter", () => {
       return { app: c.app, storage: c.storage, build }
     }
 
-    it("proxies a pinned server deployment on an isolated origin and injects the bridge", async () => {
+    it("proxies a pinned server build on an isolated origin and injects the bridge", async () => {
       const port = await child((_req, res) => {
         res.setHeader("content-type", "text/html")
         res.end("<html><body>srv</body></html>")
@@ -1811,7 +1811,7 @@ describe("createServeRouter", () => {
       // sees. `childPathFor` no longer strips a `/p/{slug}/` prefix (codex
       // round 8, Fix 1) — this test harness sends the request AS the literal
       // `/p/srv/…` router-internal form (it never runs the real
-      // `createSubdomainRewrite`/`createPinnedDeploymentRewrite` middleware,
+      // `createSubdomainRewrite`/`createPinnedBuildRewrite` middleware,
       // which in production only ever touches `req.url`, not
       // `req.originalUrl` — see `childPathFor`'s doc comment), so the child
       // sees that same literal form back, minus `~c`.
@@ -1845,7 +1845,7 @@ describe("createServeRouter", () => {
      * listener, or a subdomain) the browser's OWN path is the app's path —
      * `req.originalUrl` is never in the router's internal `/p/{slug}/…`
      * shape in production, because the rewrite that produces that shape
-     * only ever touches `req.url` (see `createPinnedDeploymentRewrite`).
+     * only ever touches `req.url` (see `createPinnedBuildRewrite`).
      * `childPathFor` used to strip a `/p/{slug}/` prefix from
      * `originalUrl` anyway, which was harmless when the browser's path
      * didn't happen to start with that text and silently wrong when it
@@ -1894,7 +1894,7 @@ describe("createServeRouter", () => {
       expect(seen).toBe("/p/acme/orders?x=1")
     })
 
-    it("touches the deployment so an actively reviewed process is not reaped", async () => {
+    it("touches the build so an actively reviewed process is not reaped", async () => {
       const port = await child((_req, res) => res.end("ok"))
       const touched: string[] = []
       const { app, build } = await loopbackAppWith({
@@ -2141,7 +2141,7 @@ describe("createServeRouter", () => {
       expect(ensures).toBe(0)
     })
 
-    it("refuses a server deployment in path mode with a page that names the fix", async () => {
+    it("refuses a server build in path mode with a page that names the fix", async () => {
       let ensures = 0
       const { app } = await loopbackAppWith({
         pinned: false,
@@ -2173,7 +2173,7 @@ describe("createServeRouter", () => {
      * refused for that reason, not the cookie one — see the fork's comment in
      * `serve-router.ts`.
      */
-    it("refuses a server deployment on the shared prototype origin too", async () => {
+    it("refuses a server build on the shared prototype origin too", async () => {
       let ensures = 0
       const { app } = await loopbackAppWith({
         pinned: false,
@@ -2244,10 +2244,10 @@ describe("createServeRouter", () => {
       await request(app).get("/p/srv/").set("x-desde-ask", "1").expect(204)
     })
 
-    it("still serves a static deployment from the asset store", async () => {
+    it("still serves a static build from the asset store", async () => {
       const c = await setup({
         prototypeProcesses: fakeProcesses({
-          ensure: () => Promise.reject(new Error("a static deployment must never start a process")),
+          ensure: () => Promise.reject(new Error("a static build must never start a process")),
         }),
       })
       const project = await c.storage.createProject({ slug: "acme", name: "Acme", access: "public-link" })
@@ -2260,24 +2260,24 @@ describe("createServeRouter", () => {
     })
 
     /**
-     * Every HTTP method, on both kinds of deployment (task 8b).
+     * Every HTTP method, on both kinds of build (task 8b).
      *
      * A prototype that runs as a server takes form posts, server actions and
-     * API writes. A folder of files never did, and a static deployment's
+     * API writes. A folder of files never did, and a static build's
      * answer to a write must not move a single byte — see the doc comment on
      * `staticPinnedApp` below for what that answer is and how it was
      * measured.
      */
     describe("methods other than GET", () => {
       /**
-       * A `serve: "static"` deployment at slug `acme`, on the shell host in
+       * A `serve: "static"` build at slug `acme`, on the shell host in
        * PATH MODE — no pin, no subdomain marker.
        */
       async function staticPathModeApp() {
         const c = await setup({
           prototypeProcesses: fakeProcesses({
             ensure: () =>
-              Promise.reject(new Error("a static deployment must never start a process")),
+              Promise.reject(new Error("a static build must never start a process")),
           }),
         })
         const project = await c.storage.createProject({
@@ -2292,8 +2292,8 @@ describe("createServeRouter", () => {
       }
 
       /**
-       * The same deployment, behind a pinned loopback listener — an ISOLATED
-       * origin, and the control for every server-deployment assertion in this
+       * The same build, behind a pinned loopback listener — an ISOLATED
+       * origin, and the control for every server-build assertion in this
        * block.
        */
       async function staticPinnedApp() {
@@ -2348,7 +2348,7 @@ describe("createServeRouter", () => {
        * write from becoming an existence oracle, since an unknown slug and an
        * unreadable project fall through in exactly the same way.
        */
-      it("does not answer a POST to a static deployment — it still falls through", async () => {
+      it("does not answer a POST to a static build — it still falls through", async () => {
         const c = await staticPinnedApp()
         const res = await request(c.app).post("/p/acme/")
         expect(res.status).toBe(404)
@@ -2356,7 +2356,7 @@ describe("createServeRouter", () => {
         expect(res.text).toContain("Cannot POST /p/acme/")
       })
 
-      it("does not answer a PUT, PATCH or DELETE to a static deployment either", async () => {
+      it("does not answer a PUT, PATCH or DELETE to a static build either", async () => {
         const c = await staticPinnedApp()
         for (const verb of ["put", "patch", "delete"] as const) {
           const res = await request(c.app)[verb]("/p/acme/")
@@ -2409,7 +2409,7 @@ describe("createServeRouter", () => {
         expect(res.text).toContain("Cannot OPTIONS /p/acme/")
       })
 
-      it("still serves GET and HEAD on a static deployment", async () => {
+      it("still serves GET and HEAD on a static build", async () => {
         const c = await staticPinnedApp()
         await request(c.app).get("/p/acme/").expect(200)
         const head = await request(c.app).head("/p/acme/")
@@ -2423,7 +2423,7 @@ describe("createServeRouter", () => {
        * loopback origin authorises by reachability, so a grant would let any
        * page read a private prototype.
        */
-      it("proxies OPTIONS to a server deployment and drops the grant it answers with", async () => {
+      it("proxies OPTIONS to a server build and drops the grant it answers with", async () => {
         let seenMethod: string | undefined
         const port = await child((req, res) => {
           seenMethod = req.method
@@ -2441,7 +2441,7 @@ describe("createServeRouter", () => {
         expect(res.headers["access-control-allow-methods"]).toBeUndefined()
       })
 
-      it("proxies HEAD to a server deployment, like GET", async () => {
+      it("proxies HEAD to a server build, like GET", async () => {
         let seenMethod: string | undefined
         const port = await child((req, res) => {
           seenMethod = req.method
@@ -2463,7 +2463,7 @@ describe("createServeRouter", () => {
        * child's `set-cookie` through untouched, and in path mode the shell and
        * the prototype share an origin.
        */
-      it("refuses a POST to a server deployment in path mode with the same 409, before any ensure", async () => {
+      it("refuses a POST to a server build in path mode with the same 409, before any ensure", async () => {
         let ensures = 0
         const { app } = await loopbackAppWith({
           pinned: false,
@@ -2483,7 +2483,7 @@ describe("createServeRouter", () => {
 
       /**
        * OPTIONS in path mode does NOT take the 409, and that is deliberate.
-       * The 409 needs the deployment row, and reading it would make the
+       * The 409 needs the build row, and reading it would make the
        * OPTIONS answer depend on what storage holds — which is exactly what it
        * never did before this task, when the router answered from route
        * matching alone. A path-mode `Allow: GET, HEAD` for a prototype that
@@ -2492,7 +2492,7 @@ describe("createServeRouter", () => {
        * alike. The 409 still lands on every method that carries a request
        * body, which is the one the boundary is about.
        */
-      it("answers OPTIONS in path mode without reading the deployment, even for a server one", async () => {
+      it("answers OPTIONS in path mode without reading the build, even for a server one", async () => {
         let ensures = 0
         const { app } = await loopbackAppWith({
           pinned: false,
@@ -2510,7 +2510,7 @@ describe("createServeRouter", () => {
         expect(ensures).toBe(0)
       })
 
-      it("refuses a POST to a server deployment on the shared prototype origin too", async () => {
+      it("refuses a POST to a server build on the shared prototype origin too", async () => {
         let ensures = 0
         const { app } = await loopbackAppWith({
           pinned: false,

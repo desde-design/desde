@@ -3,7 +3,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
 
 /**
  * Where a visitor lands when this instance is invite-only and they aren't a
- * member (viewer-membership Task 8).
+ * member.
  *
  * `DeniedPage` (the route's default export) is `async` — Next 16 hands
  * `searchParams` in as a `Promise` — so, like `review-not-found.tsx`'s

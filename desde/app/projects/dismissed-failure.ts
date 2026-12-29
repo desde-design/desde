@@ -1,8 +1,8 @@
 /**
- * Which failed deployment the reader closed the banner for, remembered in
+ * Which failed build the reader closed the banner for, remembered in
  * this browser.
  *
- * One entry per project, holding the deployment's id. A later failure has a
+ * One entry per project, holding the build's id. A later failure has a
  * different id, so it is not covered by the old answer and shows again.
  *
  * Storage can be blocked (a privacy setting, or a full quota). Both functions

@@ -3,13 +3,13 @@ import { createKeyedLock } from "../shared/keyed-lock"
 /**
  * An in-process mutex, one per project id, for the two write paths that must
  * never interleave on the same project: deleting it, and starting a new
- * deployment for it.
+ * build for it.
  *
- * Fix wave 10, item 2. Without this, a `DELETE /projects/:id` and a build (or
+ * Without this, a `DELETE /projects/:id` and a build (or
  * bundle-upload) start could race on the SAME project: `deleteProject`
- * cascades the project's own deployment rows away, and a build-start racing
+ * cascades the project's own build rows away, and a build-start racing
  * in the same window could read the project as still existing, create a
- * fresh deployment row, and hand it to a runner that then writes an asset
+ * fresh build row, and hand it to a runner that then writes an asset
  * directory nothing will ever serve or clean up — a build stranded under a
  * project that no longer exists. `withProjectLock` makes those two paths
  * serialize on the SAME project id, so one of them always sees the other's

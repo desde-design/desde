@@ -84,8 +84,8 @@ function createShellCspGuard(config: Pick<ViewerConfig, "loopbackAvailable">): R
   const directives = config.loopbackAvailable
     ? [
         "frame-ancestors 'none'",
-        // `*.localhost` too (codex round 52): with a fixed port range every
-        // deployment's listener is `<deploymentId>.localhost:<port>`, and a
+        // `*.localhost` too: with a fixed port range every
+        // build's listener is `<buildId>.localhost:<port>`, and a
         // CSP host source never matches subdomains on its own, so the
         // review page's reachability probe was blocked before it ever
         // reached the port.
@@ -149,13 +149,13 @@ export interface AppDeps {
    * missing runtime used to be indistinguishable from a configured-but-empty
    * one, and the routes answered both by not registering. Now every route
    * registers unconditionally and reads the runtime at request time, so
-   * there has to be a runtime to read — an unconfigured deployment passes one
+   * there has to be a runtime to read — an unconfigured server passes one
    * whose three fields are simply undefined. Tests build one with
    * `__tests__/test-github-runtime.ts`.
    */
   github: GithubRuntime
   /**
-   * The process's per-deployment loopback listener registry
+   * The process's per-build loopback listener registry
    * (`serve/loopback-listeners.ts`).
    *
    * REQUIRED, and deliberately so. There must be exactly ONE registry per
@@ -172,13 +172,13 @@ export interface AppDeps {
    */
   prototypeListeners: LoopbackListenerRegistry
   /**
-   * The process's per-deployment server-prototype process manager
+   * The process's per-build server-prototype process manager
    * (`serve/prototype-processes.ts`).
    *
    * REQUIRED for the same reason `prototypeListeners` is: there must be
    * exactly ONE per process. It owns child processes, their ports and their
    * idle timers, so a second instance would start a second child for a
-   * deployment the first one already has running, and neither would ever reap
+   * server the first one already has running, and neither would ever reap
    * the other's. `server/index.ts` builds the one, hands it here AND to every
    * loopback listener's app, and shuts it down on exit. Tests default it to
    * `nullPrototypeProcesses()` through `__tests__/test-app.ts`.
@@ -199,13 +199,13 @@ export interface AppDeps {
    *
    * `server/index.ts` builds it from `config.email` and hands the SAME
    * instance to both this and `startOutboxDrain` — there is deliberately no
-   * second construction anywhere, so a deployment cannot end up with two
+   * second construction anywhere, so a server cannot end up with two
    * transports (two connection pools, two sets of credentials) for one SMTP
    * server.
    *
    * The routes that send mail gate on THIS field rather than on
    * `config.email`, because it is the field that can actually send. Gating on
-   * the config would let a deployment answer "accepted" for a message that had
+   * the config would let a server answer "accepted" for a message that had
    * nowhere to go, which is the one failure mode a magic-link route (whose
    * response is deliberately identical for every input — see
    * `auth/routes.ts`) can never surface to anybody.
@@ -344,7 +344,7 @@ export function createApp(deps: AppDeps): express.Express {
    * (mounted below) has already set by the time the serve router calls this —
    * both run on the same request object, and the router itself is mounted
    * after both. On a subdomain request that makes the answer `publicUrl`
-   * regardless of the slug host's spelling (Task 4b): the reviewer's own
+   * regardless of the slug host's spelling: the reviewer's own
    * shell spelling can never be read off a PROTOTYPE host's `Host` header, so
    * it is not trusted for one.
    */
@@ -392,7 +392,7 @@ export function createApp(deps: AppDeps): express.Express {
       // A server prototype takes writes; a folder of files does not. The rule
       // only decides whether a write is HEADED for the serve router — the
       // router itself refuses one for anything but a `serve: "server"`
-      // deployment on an origin of its own, and a refusal lands on the
+      // build on an origin of its own, and a refusal lands on the
       // terminal fence below. `serveDomain` is the same value the rewrite
       // mounted just after this one reads, which is what makes "the rewrite
       // will put this under /p/" true rather than merely likely.
@@ -459,7 +459,7 @@ export function createApp(deps: AppDeps): express.Express {
     // BEFORE the JSON parser: a refused request should cost the process a
     // map lookup, not a 1 MB body parse. The limiter selects its own lanes —
     // resolve / participant-invite / comment writes / auth (which now also
-    // covers the admin invite + sign-in-link routes, M1) — and every lane
+    // covers the admin invite + sign-in-link routes) — and every lane
     // OTHER than `auth` requires a non-GET method, so neither the comment
     // SSE stream nor the build-log stream can ever be swept into it. `auth`
     // itself DOES match a GET on purpose (the OAuth callback and every
@@ -513,7 +513,7 @@ export function createApp(deps: AppDeps): express.Express {
   // otherwise be answered by Next.
   app.use(createPrototypeHostTerminalFence())
 
-  // Shared with each per-deployment loopback listener's app, which needs the
+  // Shared with each per-build loopback listener's app, which needs the
   // same "never fall through to Express's stack-trace default" guarantee.
   // See `error-handler.ts`.
   app.use(createErrorHandler())

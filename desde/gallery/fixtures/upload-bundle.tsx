@@ -13,7 +13,7 @@ import { fail, PENDING, type FetchOverrideResult } from "@/components/gallery/fe
 import type { SurfaceEntry, SurfaceRenderContext } from "@/components/gallery/types"
 
 /**
- * Upload a build without connecting a repository (the Deployments tab's
+ * Upload a build without connecting a repository (the Builds tab's
  * "Upload a build" button).
  *
  * The dialog has no prop for a preselected file — `file` is `useState`

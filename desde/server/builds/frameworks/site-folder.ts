@@ -10,7 +10,7 @@ import { EXCLUDED_OUTPUT_DIR_NAMES, isFile, walkDirs } from "./fs-probe"
  * app's own `index.html` is a page too, and publishing it shows a blank
  * screen with no error to explain it.
  *
- * It never guesses. One answer is used; several is a failed deployment that
+ * It never guesses. One answer is used; several is a failed build that
  * names them, because the wrong site going live says nothing at all.
  */
 

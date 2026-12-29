@@ -47,7 +47,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
  */
 
 /**
- * A non-admin signed-in user (viewer-membership Task 8) — `ME_SIGNED_IN`'s
+ * A non-admin signed-in user — `ME_SIGNED_IN`'s
  * `SAMPLE_USER` is `role: "admin"`, so the admin sections need an explicit
  * override to prove `MembersPanel` / `DomainRulesPanel` / `InstanceSettingsPanel`
  * render nothing for anyone else, with no gap or error where they'd have been.

@@ -273,7 +273,7 @@ describe("readPrototypeOrigin", () => {
     })
   })
 
-  it("carries the process status for a server deployment", () => {
+  it("carries the process status for a server build", () => {
     const status = { state: "running", port: 4321, since: "2026-09-10T00:00:00.000Z" }
     expect(
       readPrototypeOrigin({
@@ -294,7 +294,7 @@ describe("readPrototypeOrigin", () => {
     })
   })
 
-  it("drops a process field that is not shaped like a status, and ignores one on a static deployment", () => {
+  it("drops a process field that is not shaped like a status, and ignores one on a static build", () => {
     expect(
       readPrototypeOrigin({
         mode: "fallback",
@@ -328,14 +328,14 @@ describe("readPrototypeOrigin", () => {
   })
 
   /**
-   * The shell compares this against the deployment the page was rendered
-   * with, and asks Next to re-render when they differ — a new deployment
+   * The shell compares this against the build the page was rendered
+   * with, and asks Next to re-render when they differ — a new build
    * needs a capability only the server can mint. An older server's body says
    * nothing, so the field is OMITTED rather than nulled: such a body has to
    * parse to exactly the object it used to, or every page would look like a
-   * deployment change to the shell.
+   * build change to the shell.
    */
-  it("carries the active deployment id, and omits it when the body names none", () => {
+  it("carries the active build id, and omits it when the body names none", () => {
     expect(
       readPrototypeOrigin({
         mode: "loopback",
@@ -436,7 +436,7 @@ describe("readPrototypeOrigin", () => {
    * exhausted ports — an `EADDRNOTAVAIL` on an IPv4-only host trying `::1`,
    * say) also has no `mode`, and it carries `serve` but no `range`. Before
    * this, the body was `{ error }` alone, `serve` defaulted to `"static"` on
-   * the client no matter what it actually was, and a server deployment's
+   * the client no matter what it actually was, and a server build's
    * embed decision landed on the iframe instead of a panel.
    */
   it("parses the generic listener-failed 503 body's reason and serve, with no range", () => {

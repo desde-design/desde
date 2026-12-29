@@ -81,7 +81,7 @@ const MAGIC_LINK_EXPIRES_MS = SIGN_IN_LINK_TTL_MINUTES * 60 * 1000
 const MINT_THROTTLE_MS = 60 * 1000
 
 /**
- * The 409 body `POST /auth/magic-link` answers with when this deployment
+ * The 409 body `POST /auth/magic-link` answers with when this server
  * cannot send mail. One constant because the test that matters asserts every
  * input gets the SAME bytes.
  */
@@ -109,23 +109,22 @@ function emailProfile(email: string, displayName?: string): SignInProfile {
 }
 
 /**
- * Audit K08's rule, in one place: refusing a REMOVED account's new sign-in is
+ * One rule, in one place: refusing a REMOVED account's new sign-in is
  * not enough on its own. Sessions and machine tokens that account minted while
  * it was still active authorize against the STORED row, so they outlive the
  * removal and keep working until something explicitly kills them.
  *
  * Every door into the gate needs this, which is exactly why it is a function.
- * It shipped wired to the GitHub callback and not to the invite route, and the
- * gap survived review because each door reads fine on its own — a removed
- * account clicking an old invite link kept its live session and its PAT. There
- * are three doors now (GitHub, invite, sign-in link) and they share one
+ * Wiring it to only one door is easy to miss, because each door reads fine on
+ * its own: a removed account clicking an old invite link would keep its live
+ * session and its PAT. There are three doors (GitHub, invite, sign-in link) and they share one
  * implementation.
  *
  * Best-effort and never fatal: the caller's refusal redirect is the answer
  * either way, and a storage hiccup here must not turn a policy refusal into a
  * 500.
  *
- * Fix wave 10, item 3: the four revocations below now go through the shared
+ * The four revocations below now go through the shared
  * `revokeAllCredentials` (`auth/credential-revocation.ts`) — the same helper
  * `users/routes.ts` uses when an admin removes or restores a member. That
  * helper runs all four independently via `Promise.allSettled` rather than a
@@ -139,7 +138,7 @@ async function revokeStandingCredentials(
   userId: string,
   /**
    * The refused account's own address — read straight off the row the
-   * caller already looked up, never off the request. Fix wave 9, item 3:
+   * caller already looked up, never off the request. It is
    * needed to reach an EMAIL-linked sign-in token below, which names no
    * account and so cannot be found by `userId` alone.
    */
@@ -203,7 +202,7 @@ function sendSignInConfirmation(
  * header name, so page JS cannot forge it and only a real browser navigation
  * produces it.
  *
- * **`Sec-Fetch-Site` (fix wave 7, item 3) closes the gap `Sec-Fetch-Dest`
+ * **`Sec-Fetch-Site` closes the gap `Sec-Fetch-Dest`
  * alone leaves open: `document` says the request is a top-level navigation,
  * it does not say where the navigation STARTED.** A cross-site page can
  * carry a real `<a href>` to this exact path, or an auto-submitting form —
@@ -215,7 +214,7 @@ function sendSignInConfirmation(
  *
  * Refused BEFORE the token is claimed — a refusal must never burn the link.
  *
- * **HTML, not JSON, on refusal (fix wave 7, item 4).** The caller here is
+ * **HTML, not JSON, on refusal.** The caller here is
  * always a real browser mid-navigation — it just submitted the confirmation
  * page's form — so a bare `{"error":…}` body renders as unreadable raw text
  * with no way forward. That is the ordinary shape of a browser old enough to
@@ -228,7 +227,7 @@ function requireDocumentNavigation(req: Request, res: Response): boolean {
   const dest = (req.get("sec-fetch-dest") ?? "").toLowerCase()
   const site = (req.get("sec-fetch-site") ?? "").toLowerCase()
   if (dest === "document" && site === "same-origin") return true
-  // Parity with `sendSignInConfirmation`'s GET page (fix wave 8, item 3):
+  // Parity with `sendSignInConfirmation`'s GET page:
   // this refusal is reached by the same credential-bearing URL, so a shared
   // cache or the browser's own back-forward cache must not hold a copy.
   res.setHeader("Cache-Control", "no-store")
@@ -301,9 +300,9 @@ async function mintSessionCookieValue(
  * A hand-written 404 body is a FINGERPRINT. `/auth/local` answering
  * `{"error":"Not found"}` while an unregistered path answers
  * `{"error":"Not found: GET /api/v1/auth/local"}` tells an anonymous caller
- * the difference between "this deployment minted a boot token and has since
+ * the difference between "this server minted a boot token and has since
  * grown a real provider" and "no token was ever minted" — a fact about the
- * deployment's credentials, given away for free, on an unauthenticated route.
+ * server's credentials, given away for free, on an unauthenticated route.
  *
  * Falling through hands the request to the router's own terminal 404
  * (`api.ts`), which is the exact response an unregistered path
@@ -315,11 +314,11 @@ export function createAuthHandlers(deps: AppDeps) {
   // longer depends on GitHub being configured — a session is a capability
   // of the viewer itself (`config.sessionSecret` is always present).
   // `authEnabled` is what lets a caller
-  // (e.g. Task 4's sign-in chip) distinguish "signed out" from "auth isn't
-  // configured on this deployment at all" — `user: null` alone is
+  // (e.g. the sign-in chip) distinguish "signed out" from "auth isn't
+  // configured on this server at all" — `user: null` alone is
   // ambiguous between those two states, `authEnabled` disambiguates it.
   const me: Handler = async (req, res) => {
-    // Phase 3b-2: resolve through `resolveReadContext`, not `getCurrentUser`,
+    // Resolve through `resolveReadContext`, not `getCurrentUser`,
     // so this endpoint obeys the same bearer rules as every other route under
     // `/api/v1/**`. It previously read the cookie ONLY, which made `/auth/me` the
     // single bearer-blind route in the API — and it is precisely the route a
@@ -375,12 +374,12 @@ export function createAuthHandlers(deps: AppDeps) {
       user,
       authEnabled: provider !== undefined,
       // The path a signed-out visitor should be sent to, or null when this
-      // deployment has no provider they can use. Deliberately omits the
+      // server has no provider they can use. Deliberately omits the
       // local-operator URL: that one carries a secret in its query string
       // and reaches its operator through stdout, never through a public
       // endpoint.
       signInUrl: provider !== undefined ? "/api/v1/auth/github" : null,
-      // Whether `/signin` (Task 15) should offer the email form.
+      // Whether `/signin` should offer the email form.
       //
       // This used to read `deps.config.email` on the stated grounds that
       // "SMTP has no equivalent live reconfiguration story: it is set once,
@@ -407,7 +406,7 @@ export function createAuthHandlers(deps: AppDeps) {
   // Registered whenever a boot token was minted at all. The mutual exclusion
   // with GitHub sign-in did not go away — it moved INTO the handler, because
   // it now has to hold against a provider that appears mid-process. A
-  // deployment with a real identity provider must not also carry a
+  // server with a real identity provider must not also carry a
   // stdout-printed master key, and "must not" has to mean "from the instant
   // the provider exists", not "from the next restart".
   const localToken = deps.localOperatorToken
@@ -440,7 +439,7 @@ export function createAuthHandlers(deps: AppDeps) {
     res.setHeader(
       "Set-Cookie",
       // A sign-in like any other: on http this also clears a tossed
-      // `Domain` copy of the plain cookie name (Task 6).
+      // `Domain` copy of the plain cookie name.
       sessionCookieHeaders(signed, {
         secure,
         maxAgeSeconds: SESSION_MAX_AGE_SECONDS,
@@ -454,7 +453,7 @@ export function createAuthHandlers(deps: AppDeps) {
   // secret (always present) and storage — nothing about it is GitHub-specific.
   // It used to be registered behind a `if (!githubAuth) return router` early
   // return, which left a local-operator session with no way to end: the
-  // account menu's sign-out 404'd on exactly the deployment that has no other
+  // account menu's sign-out 404'd on exactly the server that has no other
   // way in. That early return is gone now (registration is static, the
   // decision is per-request), but this route must stay outside any provider
   // check for the same reason it was moved.
@@ -463,7 +462,7 @@ export function createAuthHandlers(deps: AppDeps) {
     // matching the hard cutover in `getCurrentUser`.
     //
     // A doubled cookie means a tossed `Domain` copy beside the real one
-    // (Task 6) — `getCurrentUser` never trusts either, so there is no
+    // — `getCurrentUser` never trusts either, so there is no
     // session id to read out here either. Skip straight to clearing.
     const doubled = countCookie(req.headers.cookie, sessionCookieName(secure)) > 1
     if (!doubled) {
@@ -525,7 +524,7 @@ export function createAuthHandlers(deps: AppDeps) {
 
       This ALWAYS writes the cookie: the real path when there is one, and an
       expiry otherwise. Only writing it in the first case left a real defect
-      (found by a codex review, 2026-08-29): a connect flow that is abandoned
+: a connect flow that is abandoned
       before its callback leaves the cookie standing for its full ten minutes,
       and an ordinary sign-in started in that window would consume it. Someone
       who pressed "Sign in" from the dashboard would be redirected into a repo
@@ -630,7 +629,7 @@ export function createAuthHandlers(deps: AppDeps) {
 
     if (!admission.admitted) {
       if (admission.reason === "removed") {
-        // Refusing the NEW sign-in is not enough on its own (audit K08).
+        // Refusing the NEW sign-in is not enough on its own.
         // Sessions and machine tokens this account minted while it was still
         // active outlive the removal — they authorize against the STORED row,
         // and nothing in this branch writes to it. So revoke what the account
@@ -719,7 +718,7 @@ export function createAuthHandlers(deps: AppDeps) {
       // Best-effort, exactly like the installations capture below. The
       // manual paths (Members panel, admin bearer) still exist, so a storage
       // hiccup here must degrade — never fail the sign-in the person just
-      // completed and lock them out of the deployment entirely.
+      // completed and lock them out of the server entirely.
       console.error("[viewer] failed to hand local-operator memberships to the GitHub user:", err)
     }
 
@@ -747,7 +746,7 @@ export function createAuthHandlers(deps: AppDeps) {
       }
     }
 
-    // Phase 3c-1b: record which GitHub App installations this user can see.
+    // Record which GitHub App installations this user can see.
     // THE ONLY WRITER of that set — it is authorization input for the
     // connect-repo surface, so it must never be derivable from anything a
     // client sends. `undefined` (the provider didn't answer, or isn't a
@@ -790,12 +789,12 @@ export function createAuthHandlers(deps: AppDeps) {
   }
 
   /**
-   * Invite acceptance (viewer-membership Task 6) — the email lane's
+   * Invite acceptance — the email lane's
    * equivalent of the GitHub callback above. `/users/invites` mints URLs
    * of the form `/auth/invite/<token>`; the GET above is what they resolve
    * to, and this is what its button posts to.
    *
-   * **A POST, not the GET (fix wave 6).** Possession of the URL is sufficient
+   * **A POST, not the GET.** Possession of the URL is sufficient
    * to spend the token, and a URL in an email is fetched by things that are
    * not the recipient — unfurlers, mail security scanners, gateway
    * prefetchers. Every one of those burned the invite before the person
@@ -820,7 +819,7 @@ export function createAuthHandlers(deps: AppDeps) {
    * for a given link, and none of that is actionable for a visitor holding
    * a dead link anyway.
    *
-   * **`usedAt` IS checked, and a used invite is SPENT (I1).** This used to be
+   * **`usedAt` IS checked, and a used invite is SPENT.** This used to be
    * deliberately skipped: a second click on an already-used link still
    * reached `admitSignIn`, which readmitted the caller through the gate's
    * rung 1 (existing account, found by email). That made a leaked or
@@ -877,8 +876,7 @@ export function createAuthHandlers(deps: AppDeps) {
 
     if (!admission.admitted) {
       if (admission.reason === "removed") {
-        // Symmetric with the GitHub callback's removed-refusal above (audit
-        // K08): an old invite link is just another door into the same gate,
+        // Symmetric with the GitHub callback's removed-refusal above: an old invite link is just another door into the same gate,
         // and a removed account's outstanding session/PAT credentials must
         // not survive a refusal reached through THIS door any more than one
         // reached through GitHub. Best-effort and never fatal — the redirect
@@ -903,8 +901,7 @@ export function createAuthHandlers(deps: AppDeps) {
   }
 
   /**
-   * `POST /auth/magic-link` — ask for a sign-in link by email
-   * (viewer-membership Task 14).
+   * `POST /auth/magic-link` — ask for a sign-in link by email.
    *
    * Two audiences, one response:
    *
@@ -987,7 +984,7 @@ export function createAuthHandlers(deps: AppDeps) {
     }
 
     const { email: rawEmail } = (req.body ?? {}) as Record<string, unknown>
-    // `normalizeEmailInput` (viewer-membership X5) trims, refuses anything
+    // `normalizeEmailInput` trims, refuses anything
     // still carrying whitespace or a control character (the classic
     // `victim@example.test\r\nBcc: attacker@evil.test` header-injection
     // payload — this address is handed to a mail transport), runs
@@ -1015,7 +1012,7 @@ export function createAuthHandlers(deps: AppDeps) {
         // identity is reachable through exactly one door by design — a token
         // printed to the server's own stdout — and `/auth/local` switches
         // itself off the instant a real provider appears, precisely so a
-        // deployment never has two ways into it. Mailing that account a
+        // server never has two ways into it. Mailing that account a
         // sign-in link would build the second way in, addressed to
         // `operator@localhost`, which on a host running its own MTA is a
         // mailbox somebody may actually be able to read.
@@ -1027,7 +1024,7 @@ export function createAuthHandlers(deps: AppDeps) {
         // domain rule matched; redemption re-runs the WHOLE gate ladder, where
         // first-user bootstrap (rung 4) sits above the domain rule (rung 5) so
         // that an empty instance always ends up with an admin. Put those two
-        // together — a deployment configured with a GitHub App (so no
+        // together — a server configured with a GitHub App (so no
         // local-operator row exists) whose `VIEWER_ALLOWED_EMAIL_DOMAINS` was
         // seeded into `viewer` rules at boot — and the FIRST person at that
         // domain to type their address into a sign-in box is admitted as

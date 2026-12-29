@@ -7,9 +7,9 @@ import { UploadBundlePanel } from "./upload-bundle-dialog"
 /**
  * Step two of the Add-project flow: where the project's content comes
  * from. Tabs, GitHub first and preselected (Mo, 2026-08-29). Upload is what
- * makes a project possible on a deployment with no GitHub App at all —
+ * makes a project possible on a server with no GitHub App at all —
  * before the tabs, the flow dead-ended there, and uploading was only
- * reachable from the review screen's Deployments tab.
+ * reachable from the review screen's Builds tab.
  *
  * Its own component, not markup inside `projects-list.tsx`, so the surface
  * gallery renders the SAME body the product shows — the first cut lived

@@ -1,5 +1,5 @@
 /**
- * Shared bounded-append logic for `appendDeploymentLog`, so both storage
+ * Shared bounded-append logic for `appendBuildLog`, so both storage
  * impls truncate at exactly the same byte and emit exactly the same marker.
  * Two copies of this drifted apart in review of an earlier phase; one copy
  * makes the conformance suite meaningful rather than coincidental.
@@ -7,12 +7,12 @@
 export const LOG_TRUNCATION_MARKER = "\n[log truncated, build continued]\n"
 
 /**
- * Hard cap on a deployment's `buildLog`, in characters — `appendBounded`
+ * Hard cap on a build's `buildLog`, in characters — `appendBounded`
  * treats JS string length as the byte count throughout this module and its
  * callers. Lives here, alongside `appendBounded`, rather than in
- * `build/build-queue.ts` (which re-exports it for its own callers): the
+ * `builds/build-queue.ts` (which re-exports it for its own callers): the
  * STORAGE layer has its own caller of `appendBounded` that has nothing to do
- * with a running build — `markInterruptedBuildsFailed` (fix wave 10, item 4)
+ * with a running build — `markInterruptedBuildsFailed`
  * appends its own line directly at boot, and that append has to respect the
  * same cap a streaming build does, or a log already at capacity when the
  * server restarts would grow past it.
@@ -20,7 +20,7 @@ export const LOG_TRUNCATION_MARKER = "\n[log truncated, build continued]\n"
 export const MAX_BUILD_LOG_BYTES = 512 * 1024
 
 /**
- * Appended to a `"building"` deployment's log when `markInterruptedBuildsFailed`
+ * Appended to a `"building"` build's log when `markInterruptedBuildsFailed`
  * flips it to `"failed"` at boot (see that method's doc comment,
  * `types.ts`). A shared constant, same reason `LOG_TRUNCATION_MARKER` is one:
  * both storage impls must emit exactly the same text for the conformance
@@ -29,8 +29,8 @@ export const MAX_BUILD_LOG_BYTES = 512 * 1024
 export const INTERRUPTED_BUILD_LOG_LINE = "\nBuild interrupted by a server restart.\n"
 
 /**
- * `Deployment.failureReason` for a deployment a restart cut off. Shared by
- * both storage impls, the boot reconcile (`build/checkouts.ts`) and the build
+ * `Build.failureReason` for a build a restart cut off. Shared by
+ * both storage impls, the boot reconcile (`builds/checkouts.ts`) and the build
  * queue's own shutdown path, so one event reads the same however it was caught.
  */
 export const INTERRUPTED_BUILD_REASON = "The Viewer restarted before this build finished."
@@ -38,12 +38,12 @@ export const INTERRUPTED_BUILD_REASON = "The Viewer restarted before this build 
 /**
  * Returns the new log value, or `null` when nothing should change.
  *
- * K02: truncation state is derived from `existing.length >= maxBytes` alone
+ * Truncation state is derived from `existing.length >= maxBytes` alone
  * — a real, unforgeable measurement — never from `existing.includes(marker)`.
- * The build output streamed into this log is REPO-authored text (S7: it
- * carries the install/build command output verbatim), so a build that
- * simply PRINTS the marker string used to be enough to make this function
- * return `null` forever afterward, from wherever in the log the attacker
+ * The build output streamed into this log is REPO-authored text (it
+ * carries the install/build command output verbatim), so if the decision
+ * used the marker, a build that simply PRINTS the marker string would make
+ * this function return `null` forever afterward, from wherever in the log the attacker
  * chose — silencing everything that followed (including, e.g., the actual
  * failure reason) long before the log was anywhere near its real cap. Basing
  * the decision on length instead closes that: the earliest an attacker's own

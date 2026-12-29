@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 /**
- * Minimal local shape of Task 2's `Participant` (`desde/server/shared/storage/types.ts`)
+ * Minimal local shape of the server's `Participant` (`desde/server/shared/storage/types.ts`)
  * — declared here rather than imported, since that type lives under
  * `desde/server/` which isn't reachable from app code via the `@/*` alias
  * (that alias points at the repo-root `src/`), and pulling server-only code
@@ -18,7 +18,7 @@ export interface ReviewParticipant {
    * `GET /projects/:id/access/participants` omits the field entirely (rather than
    * blanking it) for non-members, so an anonymous reviewer on a public-link
    * project cannot harvest the GitHub-verified email addresses of everyone
-   * involved (audit S3).
+   * involved.
    *
    * Optional here for that reason. It must NOT be required: the guard below
    * runs on every row, so requiring it would filter out every participant and
@@ -49,7 +49,7 @@ export interface UseParticipantsResult {
 
 /**
  * Fetches the project's participant directory (`GET
- * /api/v1/projects/:id/access/participants`, Task 2) for the @-mention picker.
+ * /api/v1/projects/:id/access/participants`) for the @-mention picker.
  * Tolerates fetch failure — falls back to an empty list and a
  * `console.warn`, never throws — since a directory-load hiccup must never
  * block the comment composer. `reload()` re-fetches (used after an inline

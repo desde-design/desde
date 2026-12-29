@@ -72,7 +72,7 @@ import type { SurfaceEntry } from "@/components/gallery/types"
 const PROJECT_ID = "proj-gateway"
 
 /**
- * Fallback mode, which is what a deployment that configures nothing gets: the
+ * Fallback mode, which is what a server that configures nothing gets: the
  * prototype is embedded from the shell's own `/p/{slug}/` prefix. That is what
  * makes the fake prototype at `gallery/public/p/ai-gateway/index.html` load
  * here, and every bridge-driven state below depends on it loading.
@@ -94,7 +94,7 @@ const REVIEW_PROJECT: ReviewShellProject = {
 
 /**
  * The same project under prototype-origin isolation: the shell was reached on
- * `localhost`, so the prototype is served by a per-deployment listener on the
+ * `localhost`, so the prototype is served by a per-build listener on the
  * paired loopback address at its own ephemeral port.
  *
  * The iframe is the subject of this state, not the rail. Two attributes are
@@ -736,7 +736,7 @@ async function flipCrashedProcessToRunning(cancelled: () => boolean): Promise<vo
 }
 
 /**
- * Sends the failed-deployment event the server sends to every reader.
+ * Sends the failed-build event the server sends to every reader.
  * The live version's age is fixed at three days so the sentence is the one in
  * the spec.
  */
@@ -976,7 +976,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
       readyWhen: '[data-testid="prototype-ports-exhausted"]',
     },
     {
-      // The generic 503 (codex round 6, Fix 2): the listener registry
+      // The generic 503: the listener registry
       // rejected ensure() for some reason other than exhausted ports (an
       // EADDRNOTAVAIL on an IPv4-only host trying ::1, say). A STATIC
       // prototype never reaches this state either, same as ports-exhausted.

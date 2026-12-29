@@ -39,7 +39,7 @@ const MAX_BUNDLE_BYTES = 200 * 1024 * 1024
 const MAX_EXTRACTED_BYTES = 200 * 1024 * 1024
 
 /**
- * Hard cap on the number of entries in an uploaded bundle (S4). The byte caps
+ * Hard cap on the number of entries in an uploaded bundle. The byte caps
  * above bound TOTAL size, but the dominant cost here is per-ENTRY, not
  * per-byte: one `mkdir`+`writeFile` per file during extraction, then one more
  * `readFile`+asset-store `put` per file during publish — so a huge count of
@@ -95,15 +95,14 @@ function isUnsafeRelativePath(p: string): boolean {
 }
 
 /**
- * Publish-time honesty check (design spec § Serving model, mechanism 4;
- * generalized viewer-membership row 7). HTML attribute rewriting cannot
+ * Publish-time honesty check for root-absolute assets. HTML attribute rewriting cannot
  * reach root-absolute URLs baked inside JS/CSS, or written literally into
  * the HTML itself; those are served by the root-asset-fallback middleware
  * on a best-effort basis (Referer, or a content-hash match), which does not
  * cover every case — a non-hashed path with no Referer still 404s. Rather
  * than rewriting content (rejected as brittle — see
- * `build/root-absolute-scan.ts`'s header) or failing silently, the shared
- * scanner's result is recorded on the deployment (`Deployment.warnings`) so
+ * `builds/root-absolute-scan.ts`'s header) or failing silently, the shared
+ * scanner's result is recorded on the build (`Build.warnings`) so
  * the uploader learns at publish time instead of from a blank page.
  */
 async function scanUploadedBundleForWarnings(
@@ -116,20 +115,20 @@ async function scanUploadedBundleForWarnings(
 }
 
 /**
- * A deployment as someone who can open the project, but not manage it, sees
- * it: without `buildLog` (S7), and without why it failed or who started it
- * (MOD-122). Each key is left out rather than blanked, so a client can't
- * mistake "not shown to you" for "this deployment genuinely logged nothing"
+ * A build as someone who can open the project, but not manage it, sees
+ * it: without `buildLog`, and without why it failed or who started it.
+ * Each key is left out rather than blanked, so a client can't
+ * mistake "not shown to you" for "this build genuinely logged nothing"
  * (same reasoning as `access/user-routes.ts`'s `includeEmail`).
  *
- * Everything else on `Deployment` passes through, so a new private field has
+ * Everything else on `Build` passes through, so a new private field has
  * to be added HERE.
  *
  * `steps` deliberately SURVIVES this projection and goes to every reader. The
  * log is withheld because it carries the operator's install/build command line
  * and the full stdout of a private repo's toolchain; the phase list carries
  * four fixed names and two timestamps each, and nothing project-specific. A
- * reader who can see that a deployment failed is better served knowing it
+ * reader who can see that a build failed is better served knowing it
  * failed at Install than being told only that it failed.
  */
 function toReaderBuild(
@@ -263,10 +262,10 @@ export function createBuildsHandlers(
     // already-resolved context precisely so a caller in that position does not
     // have to hand-write the disclosure rule a third time.
     //
-    // What the scoping decides here is whether `buildLog` is included at all
-    // (S7): it can carry the operator's install/build command line and the
+    // What the scoping decides here is whether `buildLog` is included at all:
+    // it can carry the operator's install/build command line and the
     // full stdout/stderr of a private repo's toolchain, a much higher-trust
-    // artifact than "this project has a deployment history" — which stays
+    // artifact than "this project has a build history" — which stays
     // visible to every project reader. Only the LOG CONTENT is raised to the
     // manage set, matching the dedicated log-stream route's gate.
     const projectId = String(req.params.id)
@@ -287,7 +286,7 @@ export function createBuildsHandlers(
     const canManage = hasProjectManageAuthority(ctx)
 
     // The project's own builds are the main branch's and uploads. Any other
-    // branch is asked for by name, and `?deployment=` adds the one build that a
+    // branch is asked for by name, and `?build=` adds the one build that a
     // link in an email is about.
     const all = await deps.storage.listBuilds(project.id)
     // Without a repo, the main branch is the one whose build the project still opens.
@@ -304,8 +303,8 @@ export function createBuildsHandlers(
 
   /**
    * Bundle upload — the no-GitHub escape hatch (spec §5). The request
-   * body is a gzipped tar of the build output; Phase 3's build runner
-   * will reuse this same extract-and-activate path.
+   * body is a gzipped tar of the build output; the build runner
+   * uses the same extract-and-activate path.
    */
   const upload: Handler<"id">[] = [requireWrite, async (req, res) => {
     // Composing the plain `RequestHandler`-typed guard (`requireWrite`) with
@@ -316,8 +315,8 @@ export function createBuildsHandlers(
     // coercion, not a cast past a real ambiguity.
     const projectId = String(req.params.id)
     const commitShaParam = req.query.commitSha
-    // Fix wave 10, item 2: only the "does the project still exist, create a
-    // deployment row" start is serialized against a concurrent project
+    // Only the "does the project still exist, create a
+    // build row" start is serialized against a concurrent project
     // DELETE (`projects/locks.ts`) — same split as the build queue's own
     // start path. The extraction/publish work below is the long-running
     // part and runs OUTSIDE the lock.
@@ -344,7 +343,7 @@ export function createBuildsHandlers(
     // Guards against responding twice: the no-index.html branch below calls
     // `fail()` from inside the `try`, whose `catch` also calls `fail()` on
     // any thrown error. If `fail()` itself throws partway through (e.g.
-    // `failDeployment` rejects), the `catch` would otherwise re-run it and
+    // `failBuild` rejects), the `catch` would otherwise re-run it and
     // fire a second `res.status(...).json(...)` after headers are already
     // sent. Setting the guard as the very first step — before any of
     // `fail()`'s own async work — means a re-entrant call always short-
@@ -354,7 +353,7 @@ export function createBuildsHandlers(
       if (responded) return
       responded = true
       await deps.storage.updateBuild(build.id, { buildLog: message })
-      // Emailed like any other failed deployment. The response reaches whoever
+      // Emailed like any other failed build. The response reaches whoever
       // sent the request, but that can be a script nobody is watching.
       await deps.storage.failBuild(build.id, {
         reason: message,
@@ -364,7 +363,7 @@ export function createBuildsHandlers(
       await rm(workDir, { recursive: true, force: true })
       // Best-effort: if any files from this upload were already written to
       // the asset store (a mid-loop `assets.put` failure partway through),
-      // don't leave them orphaned under a deployment that never activated.
+      // don't leave them orphaned under a build that never activated.
       // A cleanup failure here must not mask the original error/response.
       try {
         await deps.assets.deleteBuild(build.id)
@@ -377,7 +376,7 @@ export function createBuildsHandlers(
       res.status(400).json({ error: message, buildId: build.id })
     }
 
-    // S4: counted OUTSIDE the pipeline so the `catch` below can tell "too
+    // Counted OUTSIDE the pipeline so the `catch` below can tell "too
     // many entries" apart from every other extraction failure and report a
     // clear reason instead of whatever message `AbortError` happens to carry.
     let entryCount = 0
@@ -432,7 +431,7 @@ export function createBuildsHandlers(
 
       const files = await collectFiles(extractDir)
 
-      // Second, INDEPENDENT check (S4): the `filter` above counts tar
+      // Second, INDEPENDENT check: the `filter` above counts tar
       // entries as the parser walks the incoming stream and aborts once
       // that count is exceeded, but the abort racing already-in-flight
       // writes means a few entries can land on disk before extraction
@@ -470,11 +469,10 @@ export function createBuildsHandlers(
           ? files
           : files.filter((f) => f.startsWith(bundleRoot)).map((f) => f.slice(bundleRoot.length))
 
-      // Reuses the build lane's shared publish step (S4's total-published-
+      // Reuses the build lane's shared publish step (with its total-published-
       // bytes bound, checked via a `stat` per file) instead of a bespoke
-      // read+put loop — the two lanes converge here on purpose, see this
-      // module's own header comment ("Phase 3's build runner will reuse
-      // this same extract-and-activate path").
+      // read+put loop — the two lanes converge here on purpose, see the header
+      // comment of `publish-output.ts`.
       await publishOutputDir(deps.assets, build.id, publishDir, publishFiles, MAX_PUBLISHED_BYTES)
 
       // Never allowed to fail the upload — a scan bug must not turn a
@@ -492,24 +490,24 @@ export function createBuildsHandlers(
       const deployed = await deps.storage.updateBuild(build.id, {
         status: "deployed",
         // The re-root is stated in the log so an unexpected serving layout
-        // is diagnosable from the deployment record, not a mystery.
+        // is diagnosable from the build record, not a mystery.
         buildLog: `Uploaded ${publishFiles.length} files${bundleRoot ? ` (bundle root: ${bundleRoot})` : ""}\n${warnings ? `Warning: ${warnings[0].summary}\n` : ""}`,
         warnings,
       })
-      // The pointer and the durable "went live" stamp, as one change (codex
-      // rounds 48 and 49); the stamped row is what the response carries.
+      // The pointer and the durable "went live" stamp, as one change; the
+      // stamped row is what the response carries.
       const activated = await deps.storage.activateBuild(project.id, build.id)
       deps.buildChangeBus?.emitBuilds(project.id)
       await rm(workDir, { recursive: true, force: true })
 
-      // S5: this project just got a new active deployment — reclaim
+      // This project just got a new active build — reclaim
       // whatever fell off the retained-history window. See
-      // `pruneSupersededDeploymentAssets` for why this is asset-only and
+      // `pruneSupersededBuildAssets` for why this is asset-only and
       // best-effort (it never throws, so it can't turn a successful upload
       // into a failed response).
-      // The listener pinned to a pruned deployment closes with its assets
-      // (codex round 32): it held one of the fixed range's ports until the
-      // idle reap, and enough rapid uploads left the current deployment
+      // The listener pinned to a pruned build closes with its assets:
+      // it held one of the fixed range's ports until the
+      // idle reap, and enough rapid uploads left the current build
       // with `ports-exhausted`.
       await pruneSupersededBuildAssets(deps.storage, deps.assets, project.id, (id) =>
         deps.prototypeListeners.closeForBuild(id),

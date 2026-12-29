@@ -6,7 +6,7 @@
  * operator sets before boot, whereas these are toggles an admin flips at
  * runtime from the Settings panel.
  *
- * ## Why there is a cache here now (M2 review fix)
+ * ## Why there is a cache here now
  *
  * This module's original comment said the setting is "read per request, not
  * cached — one indexed point lookup", and pointed at a change-bus-invalidated
@@ -157,7 +157,7 @@ export async function getAllowPublicLinks(storage: SettingsStorage): Promise<boo
  * ABSENT → `true`, because that is what the product has always done and the
  * code says so outright: "anonymous review links are the product"
  * (`requireProjectWrite`, authorize.ts). Turning this off is a deliberate
- * choice for a deployment whose projects are reachable by strangers.
+ * choice for a server whose projects are reachable by strangers.
  *
  * The case it exists for is a public demo instance, where the project is
  * `public-link` so anyone can open it, and anonymous writes therefore mean

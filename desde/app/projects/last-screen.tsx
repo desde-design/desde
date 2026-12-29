@@ -25,7 +25,7 @@ const Context = createContext<LastScreen | null>(null)
  *
  * It sits in the layout, above everything a project's links can show, so it
  * outlives the frame: unpushed work, a build, a newer build and another branch
- * all open on the same screen (X32).
+ * all open on the same screen.
  */
 export function LastScreenProvider({ children }: { children: ReactNode }) {
   const [screen] = useState(createLastScreen)
