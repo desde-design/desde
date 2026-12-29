@@ -164,7 +164,7 @@ describe("buildHostAllowlist / isAllowedHost", () => {
   })
 
   /**
-   * Task 4b. `viewer/app/review/[slug]/page.tsx` makes an internal fetch to
+   * Task 4b. `viewer/app/project/[slug]/page.tsx` makes an internal fetch to
    * `http://127.0.0.1:<config.port>` (`internalApiBaseUrl`) to read the
    * project list, forwarding the reviewer's cookie. Before this task, that
    * request was refused with 400 on any deployment whose `publicUrl` was not

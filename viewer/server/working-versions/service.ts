@@ -45,7 +45,8 @@ export interface WorkingVersions {
   /** Versions with changes that are not on GitHub yet, most recently changed first. */
   list(projectId: string): Promise<WorkingVersionView[]>
   view(version: WorkingVersion): Promise<WorkingVersionView>
-  spec(version: WorkingVersion, project: Project): RunnerSpec
+  /** Starts it when it isn't running, and brings it up to date. */
+  start(version: WorkingVersion, project: Project): Promise<void>
   /** Fetches GitHub's branches and counts again. At most once a minute per project unless forced. */
   refresh(project: Project, force?: boolean): Promise<void>
   subscribe(projectId: string, listener: () => void): () => void
@@ -143,6 +144,14 @@ export function createWorkingVersions(deps: {
     installCommand: project.repoConfig?.installCommand ?? "npm ci",
   })
 
+  const start = async (version: WorkingVersion, project: Project): Promise<void> => {
+    watch(version)
+    await launcher.open(spec(version, project))
+    // It may have fetched its files before the newest push, and only it knows
+    // whether an install failed, so it is asked even when it has just started.
+    noteRunner(project.id, version.id, await launcher.update(version.id))
+  }
+
   const view = async (version: WorkingVersion): Promise<WorkingVersionView> => {
     watch(version)
     const owner = await storage.getUser(version.userId)
@@ -163,7 +172,7 @@ export function createWorkingVersions(deps: {
 
   return {
     refresh,
-    spec,
+    start,
     view,
     async findOrCreate(user, project, branch) {
       return lock.run(`create:${project.id}:${user.id}`, async () => {
@@ -218,13 +227,12 @@ export function createWorkingVersions(deps: {
         updatedAt: new Date(now()).toISOString(),
         problem: null,
       })
-      watch(updated)
       changed(project.id)
       // Not waited for: the laptop's push is done, and an install can take minutes.
       void (async () => {
         launcher.touch(versionId)
-        if (launcher.address(versionId)) noteRunner(project.id, versionId, await launcher.update(versionId))
-        else await launcher.open(spec(updated, project))
+        await launcher.filesChanged(versionId)
+        await start(updated, project)
       })().catch((error: unknown) => console.error(`[viewer] working version ${versionId}:`, error))
       void refresh(project).catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))
     },

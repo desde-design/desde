@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { INITIAL_FRAME_KEY, nextFrameKey, type FrameKeyState } from "../review/frame-key"
+import {
+  INITIAL_FRAME_KEY,
+  INITIAL_VERSION_FRAME_KEY,
+  nextFrameKey,
+  nextVersionFrameKey,
+  type FrameKeyState,
+} from "../project/frame-key"
 import type { ProcessStatus } from "../../server/serve/prototype-processes"
 
 const running = (generation: number): ProcessStatus => ({
@@ -130,5 +136,50 @@ describe("nextFrameKey — following the deployment", () => {
 
   it("ignores a body that names no deployment at all", () => {
     expect(nextFrameKey(followingDeploymentOne, "server", running(1))).toBe(followingDeploymentOne)
+  })
+})
+
+/** A working version is started again by a sync, so its page can't wait for a click in the frame. */
+describe("nextVersionFrameKey", () => {
+  const runningSince = (since: string, generation = 1): ProcessStatus => ({ state: "running", port: 4321, since, generation })
+  const keys = (states: ProcessStatus[]) => {
+    let current = INITIAL_VERSION_FRAME_KEY
+    return states.map((state) => (current = nextVersionFrameKey(current, state)).key)
+  }
+
+  it("keeps the key through the start the frame itself asked for", () => {
+    expect(keys([stopped, starting(1), runningSince("a"), runningSince("a")])).toEqual(["static", "static", "static", "static"])
+  })
+  it("keeps the frame while the version is paused, because loading it would start it again", () => {
+    expect(keys([runningSince("a"), stopped, stopped])).toEqual(["static", "static", "static"])
+  })
+  it("changes the key once when a paused version runs again", () => {
+    expect(keys([runningSince("a"), stopped, starting(2), runningSince("b", 2), runningSince("b", 2)])).toEqual([
+      "static", "static", "static", "b", "b",
+    ])
+  })
+  it("changes the key after each restart of the server, which counts from 1 again", () => {
+    expect(keys([runningSince("a"), stopped, runningSince("b"), stopped, runningSince("c")])).toEqual(["static", "static", "b", "b", "c"])
+  })
+  it("changes the key once for a retryable crash and the start that follows", () => {
+    const [before, ...after] = keys([runningSince("a"), crashed(1, true), crashed(1, true), starting(2), runningSince("b", 2)])
+    expect(after[0]).not.toBe(before)
+    expect(new Set(after).size).toBe(1)
+  })
+  it("asks again after every retryable crash, also when no try got as far as running", () => {
+    expect(new Set(keys([starting(1), crashed(1, true), starting(2), crashed(2, true)])).size).toBe(3)
+  })
+  it("changes the key when a version that had stopped for good runs again, also if it never ran before", () => {
+    expect(keys([crashed(3, false), starting(4), runningSince("a", 4)])).toEqual(["static", "static", "a"])
+  })
+  it("changes the key when it runs again after its last try failed", () => {
+    const all = keys([runningSince("a"), crashed(1, true), crashed(2, false), starting(3), runningSince("b", 3)])
+    expect(all.at(-1)).toBe("b")
+  })
+  it("keeps the same state when there is nothing to change", () => {
+    const state = nextVersionFrameKey(INITIAL_VERSION_FRAME_KEY, runningSince("a"))
+    expect(nextVersionFrameKey(state, runningSince("a"))).toBe(state)
+    expect(nextVersionFrameKey(state, stopped)).toBe(state)
+    expect(nextVersionFrameKey(state, undefined)).toBe(state)
   })
 })

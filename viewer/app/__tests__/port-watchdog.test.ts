@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { shouldWarnPortUnreachable } from "../review/port-watchdog"
+import { shouldWarnPortUnreachable } from "../project/port-watchdog"
 
 describe("shouldWarnPortUnreachable", () => {
   const base = { mode: "loopback" as const, bridgeReady: false, probe: "pending" as const }

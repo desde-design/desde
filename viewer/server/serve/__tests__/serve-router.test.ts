@@ -128,6 +128,7 @@ function fakeProcesses(overrides: Partial<PrototypeProcesses> = {}): PrototypePr
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),
     retire: () => Promise.resolve(),
+    filesChanged: async () => undefined,
     markUnreachable: () => Promise.resolve(),
     status: () => ({ state: "stopped" }),
     subscribe: () => () => {},

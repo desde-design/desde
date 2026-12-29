@@ -28,24 +28,24 @@ afterEach(() => {
 
 describe("appendCheckMarker", () => {
   it("adds the marker to a bare path", () => {
-    expect(appendCheckMarker("/review/ai-gateway")).toBe("/review/ai-gateway?gh=check")
+    expect(appendCheckMarker("/project/ai-gateway")).toBe("/project/ai-gateway?gh=check")
   })
 
   it("keeps an existing query", () => {
-    expect(appendCheckMarker("/review/ai-gateway?repo=1")).toBe("/review/ai-gateway?repo=1&gh=check")
+    expect(appendCheckMarker("/project/ai-gateway?repo=1")).toBe("/project/ai-gateway?repo=1&gh=check")
   })
 
   it("keeps the hash last, where a URL needs it", () => {
-    expect(appendCheckMarker("/review/x#c1")).toBe("/review/x?gh=check#c1")
+    expect(appendCheckMarker("/project/x#c1")).toBe("/project/x?gh=check#c1")
   })
 })
 
 describe("githubAccessFlowHref", () => {
   it("points at sign-in, with the marked return path encoded", () => {
-    const href = githubAccessFlowHref("/review/ai-gateway?repo=1")
+    const href = githubAccessFlowHref("/project/ai-gateway?repo=1")
     expect(href.startsWith("/api/v1/auth/github?next=")).toBe(true)
     const next = new URL(href, "https://viewer.test").searchParams.get("next")
-    expect(next).toBe("/review/ai-gateway?repo=1&gh=check")
+    expect(next).toBe("/project/ai-gateway?repo=1&gh=check")
   })
 })
 
@@ -67,21 +67,21 @@ describe("clearGithubCheckMarker", () => {
    * bounces to GitHub again on a page they only reloaded.
    */
   it("removes only the marker, leaving the rest of the URL alone", () => {
-    window.history.replaceState(null, "", "/review/x?repo=1&gh=check#c1")
+    window.history.replaceState(null, "", "/project/x?repo=1&gh=check#c1")
     clearGithubCheckMarker()
     expect(window.location.search).toBe("?repo=1")
     expect(window.location.hash).toBe("#c1")
-    expect(window.location.pathname).toBe("/review/x")
+    expect(window.location.pathname).toBe("/project/x")
   })
 
   it("does nothing when the marker is absent", () => {
-    window.history.replaceState(null, "", "/review/x?repo=1")
+    window.history.replaceState(null, "", "/project/x?repo=1")
     clearGithubCheckMarker()
     expect(window.location.search).toBe("?repo=1")
   })
 
   it("leaves no trailing '?' when the marker was the only parameter", () => {
-    window.history.replaceState(null, "", "/review/x?gh=check")
+    window.history.replaceState(null, "", "/project/x?gh=check")
     clearGithubCheckMarker()
     expect(window.location.search).toBe("")
     expect(window.location.href).not.toContain("?")
@@ -115,7 +115,7 @@ describe("githubInstallUrl", () => {
  */
 describe("round trip — the host's reopen parameter survives the flow", () => {
   const hosts: [string, string, string][] = [
-    ["review screen", "/review/ai-gateway?repo=1", "repo"],
+    ["review screen", "/project/ai-gateway?repo=1", "repo"],
     ["dashboard wizard", "/?connect=proj_123", "connect"],
     ["dashboard card settings", "/?settings=proj_123", "settings"],
   ]
@@ -152,14 +152,14 @@ describe("round trip — the host's reopen parameter survives the flow", () => {
  */
 describe("githubCheckInstallationId", () => {
   it("round-trips through the href the button uses", () => {
-    const href = githubAccessFlowHref("/review/x?repo=1", 42)
+    const href = githubAccessFlowHref("/project/x?repo=1", 42)
     const next = new URL(href, "https://viewer.test").searchParams.get("next") as string
     const landed = new URL(next, "https://viewer.test")
     expect(githubCheckInstallationId(landed.search)).toBe(42)
   })
 
   it("is null when the flow was about no account in particular", () => {
-    const href = githubAccessFlowHref("/review/x?repo=1")
+    const href = githubAccessFlowHref("/project/x?repo=1")
     const next = new URL(href, "https://viewer.test").searchParams.get("next") as string
     expect(next).not.toContain("ghi=")
     expect(githubCheckInstallationId(new URL(next, "https://viewer.test").search)).toBeNull()
@@ -182,7 +182,7 @@ describe("githubCheckInstallationId", () => {
   })
 
   it("comes off with the rest of the marker", () => {
-    window.history.replaceState(null, "", "/review/x?repo=1&gh=check&ghi=42")
+    window.history.replaceState(null, "", "/project/x?repo=1&gh=check&ghi=42")
     clearGithubCheckMarker()
     expect(window.location.search).toBe("?repo=1")
   })
@@ -190,12 +190,12 @@ describe("githubCheckInstallationId", () => {
 
 describe("appendCheckMarker with an account", () => {
   it("keeps the hash last", () => {
-    expect(appendCheckMarker("/review/x#c1", 7)).toBe("/review/x?gh=check&ghi=7#c1")
+    expect(appendCheckMarker("/project/x#c1", 7)).toBe("/project/x?gh=check&ghi=7#c1")
   })
 
   it("ignores a non-finite id rather than writing NaN into a URL", () => {
-    expect(appendCheckMarker("/review/x", Number.NaN)).toBe("/review/x?gh=check")
-    expect(appendCheckMarker("/review/x", null)).toBe("/review/x?gh=check")
+    expect(appendCheckMarker("/project/x", Number.NaN)).toBe("/project/x?gh=check")
+    expect(appendCheckMarker("/project/x", null)).toBe("/project/x?gh=check")
   })
 })
 
@@ -358,11 +358,11 @@ describe("decideAccessFlowCheck", () => {
  */
 describe("clearUrlParams", () => {
   it("removes the named parameter and leaves the rest of the URL alone", () => {
-    window.history.replaceState(null, "", "/review/x?repo=1&tab=comments#c1")
+    window.history.replaceState(null, "", "/project/x?repo=1&tab=comments#c1")
     clearUrlParams("repo")
     expect(window.location.search).toBe("?tab=comments")
     expect(window.location.hash).toBe("#c1")
-    expect(window.location.pathname).toBe("/review/x")
+    expect(window.location.pathname).toBe("/project/x")
   })
 
   it("removes several at once", () => {

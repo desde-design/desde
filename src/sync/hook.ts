@@ -1,0 +1,147 @@
+import { spawn } from "node:child_process"
+import { readCheckoutState } from "./checkout-state"
+import { mayConnectByItself } from "./connect"
+import { tryGit } from "./git"
+import { readBranchLink, readRepoLink } from "./link"
+import { messageFor } from "./messages"
+import { takeSnapshot } from "./snapshot"
+import { anyTurnActive, clearTurn, readLast, setTurn, stateDir, takeNotice, writeLast } from "./state"
+import {
+  forgetTurnFolders,
+  hasAgents,
+  readTurnFolders,
+  saveTurnFolders,
+  takeOverAgents,
+  withFolder,
+  type TurnFolder,
+} from "./turn-folders"
+
+export interface HookInput {
+  hook_event_name: string
+  session_id: string
+  cwd: string
+  source?: string
+  reason?: string
+  background_tasks?: { type: string; status?: string }[]
+}
+
+const AGENTS = new Set(["subagent", "workflow", "teammate"])
+/** Reasons for `SessionEnd` where only the conversation ends. */
+const LEAVING = new Set(["clear", "resume"])
+
+export interface HookDeps {
+  /** Claude Code's process id. */
+  claudePid: number
+  /** Starts a sync that goes on after this hook has ended. */
+  startSync: (repo: string, kind: "claude" | "hand") => void
+}
+
+/** The checkout around `cwd`, or null when there is none, or no longer. */
+async function checkoutAround(cwd: string): Promise<string | null> {
+  // Git can't start in a folder that is gone.
+  const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]).catch(() => null)
+  return top?.code === 0 ? top.stdout.trim() : null
+}
+
+/** The checkout around `cwd`, or null when it isn't connected or no longer exists. */
+async function connectedFolder(cwd: string): Promise<TurnFolder | null> {
+  const repo = await checkoutAround(cwd)
+  if (repo === null) return null
+  // The one rule that protects every other repo: not connected, nothing happens.
+  return (await readRepoLink(repo)) ? { repo, dir: await stateDir(repo) } : null
+}
+
+/** Syncs every folder the turn worked in. While its agents run, those syncs wait. */
+async function endTurn(input: HookInput, deps: HookDeps, folders: TurnFolder[], agents: number): Promise<void> {
+  const waiting: TurnFolder[] = []
+  for (const folder of folders) {
+    // A folder deleted during the turn can now belong to the repo around it.
+    const connected = (await connectedFolder(folder.repo))?.repo === folder.repo
+    if (connected && agents > 0) {
+      await setTurn(folder.dir, input.session_id, deps.claudePid, false, agents)
+      waiting.push(folder)
+    } else {
+      await clearTurn(folder.dir, input.session_id)
+    }
+    if (connected) deps.startSync(folder.repo, "claude")
+  }
+  if (waiting.length > 0) await saveTurnFolders(input.session_id, deps.claudePid, waiting, agents)
+  else await forgetTurnFolders(input.session_id)
+}
+
+/** Returns a line to show the user, or null. */
+export async function handleHook(input: HookInput, deps: HookDeps): Promise<string | null> {
+  const session = input.session_id
+  const here = await connectedFolder(input.cwd)
+
+  switch (input.hook_event_name) {
+    case "SessionStart":
+      // A long conversation being shortened can happen in the middle of a turn.
+      if (input.source === "compact") return null
+      if (here) await clearTurn(here.dir, session)
+      await takeOverAgents(session, deps.claudePid)
+      if (here) {
+        deps.startSync(here.repo, "hand")
+      } else {
+        // The other program looks for the project, so that Claude Code never waits for a server.
+        const repo = await checkoutAround(input.cwd)
+        if (repo && (await mayConnectByItself(repo))) deps.startSync(repo, "hand")
+      }
+      return null
+    case "UserPromptSubmit": {
+      // Folders from the last turn are still here when its agents are running.
+      const folders = withFolder(await readTurnFolders(session), here)
+      if (folders.length > 0) await saveTurnFolders(session, deps.claudePid, folders)
+      const repo = here?.repo ?? (await checkoutAround(input.cwd))
+      const notice = repo ? await takeNotice(repo) : null
+      const message = here ? await startTurn(here, session, deps.claudePid) : null
+      return [notice, message].filter((line) => line !== null).join("\n") || null
+    }
+    case "Stop":
+    case "StopFailure":
+    case "Interrupt": {
+      const agents = (input.background_tasks ?? []).filter((t) => AGENTS.has(t.type) && (t.status ?? "running") === "running")
+      await endTurn(input, deps, withFolder(await readTurnFolders(session), here), agents.length)
+      return null
+    }
+    case "SessionEnd": {
+      // Claude Code itself goes on, and so do the agents. Their work goes up when they end.
+      if (LEAVING.has(input.reason ?? "") && (await hasAgents(session))) return null
+      // Also runs when nothing is going on, as when the desktop app puts a session away.
+      const folders = await readTurnFolders(session)
+      if (folders.length > 0) await endTurn(input, deps, withFolder(folders, here), 0)
+      return null
+    }
+    default:
+      return null
+  }
+}
+
+async function startTurn({ repo, dir }: TurnFolder, session: string, claudePid: number): Promise<string | null> {
+  const others = await anyTurnActive(dir)
+  const checkout = await readCheckoutState(repo)
+  const link = checkout.ready ? await readBranchLink(repo, checkout.branch) : null
+  await setTurn(dir, session, claudePid, true)
+  const last = await readLast(dir)
+  // With another session at work, the changes since the last entry are not only the user's.
+  // After a refusal, everything goes up as one entry, so this doesn't add one.
+  if (link && !link.renamed && !others && last?.outcome.state !== "refused") {
+    // If this fails, the sync at the end of the turn fails the same way and says so.
+    await takeSnapshot(repo, link.link.versionId, "hand").catch(() => undefined)
+  }
+  const message = last ? messageFor(last) : null
+  if (!last || last.outcome.state !== "synced") return message
+  // Sync works, so this only names files that were left out. Once is enough, until the list changes.
+  if (message === (last.shown ?? null)) return null
+  await writeLast(dir, { ...last, shown: message ?? undefined })
+  return message
+}
+
+export function startDetachedSync(script: string): HookDeps["startSync"] {
+  return (repo, kind) => {
+    spawn(process.execPath, [script, "worker", kind], { cwd: repo, detached: true, stdio: "ignore" })
+      // The folder can go between the check and this line. A hook must not fail over it.
+      .on("error", () => undefined)
+      .unref()
+  }
+}

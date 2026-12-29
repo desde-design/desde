@@ -51,7 +51,7 @@ function versionLine(input: DeploymentFailedEmailInput): string | null {
 }
 
 export function deploymentFailedEmail(input: DeploymentFailedEmailInput): { subject: string; html: string } {
-  const url = `${input.baseUrl}/review/${encodeURIComponent(input.projectSlug)}?deployment=${encodeURIComponent(input.deploymentId)}`
+  const url = `${input.baseUrl}/project/${encodeURIComponent(input.projectSlug)}?deployment=${encodeURIComponent(input.deploymentId)}`
   const lines = [
     whatFailed(input.failedStep, input.failureReason),
     versionLine(input),

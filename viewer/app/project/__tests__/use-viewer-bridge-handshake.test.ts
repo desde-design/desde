@@ -4,7 +4,7 @@
  * The BRIDGE_READY handshake race, and the one message that closes it.
  *
  * MEASURED against the live viewer (2026-08-20, bridge
- * `2026-08-17b-iteration-scope-widen`, demo project on `/review/demo`): the
+ * `2026-08-17b-iteration-scope-widen`, demo project on `/project/demo`): the
  * review page's `<iframe>` is part of the SERVER-rendered HTML, so the
  * browser starts fetching `/p/{slug}/` while the document is still parsing.
  * The bridge's IIFE runs at the end of that document's body and fires its

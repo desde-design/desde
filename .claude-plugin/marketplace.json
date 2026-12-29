@@ -1,0 +1,7 @@
+{
+  "name": "desde",
+  "owner": { "name": "Desde" },
+  "plugins": [
+    { "name": "desde", "source": "./claude-plugin", "description": "Shows your work in Desde after each Claude turn." }
+  ]
+}

@@ -70,7 +70,7 @@ describe("deploymentFailedEmail", () => {
 
   it("links to that deployment's details", () => {
     const { html } = deploymentFailedEmail(input({ projectSlug: "a b", deploymentId: "d&1" }))
-    expect(html).toContain('href="https://viewer.example.com/review/a%20b?deployment=d%261"')
+    expect(html).toContain('href="https://viewer.example.com/project/a%20b?deployment=d%261"')
     expect(text(html)).toContain("See the log")
   })
 

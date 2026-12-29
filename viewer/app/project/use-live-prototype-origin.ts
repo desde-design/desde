@@ -43,6 +43,7 @@
 
 import { useEffect, useState } from "react"
 import { readPrototypeOrigin, type ReviewEmbedOrigin } from "./[slug]/prototype-origin-response"
+import type { WorkingVersionSummary } from "./working-versions"
 
 /** Mirrors the server's `DeploymentFailureView` (`server/api/deployment-failure-view.ts`). */
 export interface DeploymentFailure {
@@ -63,7 +64,9 @@ function isDeploymentFailure(v: unknown): v is DeploymentFailure {
 export function useLivePrototypeOrigin(
   projectId: string,
   initial: ReviewEmbedOrigin,
-): { origin: ReviewEmbedOrigin; failure: DeploymentFailure | null } {
+  /** Set when a working version is on screen: its own stream has the same shape, and carries the version too. */
+  versionId?: string,
+): { origin: ReviewEmbedOrigin; failure: DeploymentFailure | null; version: WorkingVersionSummary | null } {
   /**
    * `null` until the first event, rather than seeding with `initial`. Seeding
    * would make a later change to the server-rendered prop invisible, and it
@@ -73,6 +76,8 @@ export function useLivePrototypeOrigin(
   const [live, setLive] = useState<ReviewEmbedOrigin | null>(null)
   /** The standing failure, or `null` for none. */
   const [failure, setFailure] = useState<DeploymentFailure | null>(null)
+  /** The working version as its stream last sent it, or `null` before that. */
+  const [version, setVersion] = useState<WorkingVersionSummary | null>(null)
 
   /**
    * The server-rendered body the followed one is an update OF.
@@ -99,7 +104,9 @@ export function useLivePrototypeOrigin(
   useEffect(() => {
     if (typeof EventSource === "undefined") return
     const source = new EventSource(
-      `/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream`,
+      versionId
+        ? `/api/v1/working-versions/${versionId}/stream`
+        : `/api/v1/projects/${encodeURIComponent(projectId)}/prototype-origin/stream`,
     )
 
     function onOrigin(event: Event): void {
@@ -120,6 +127,7 @@ export function useLivePrototypeOrigin(
       // difference is still visible.
       if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return
       setLive(readPrototypeOrigin(parsed))
+      if (versionId) setVersion((parsed as { version?: WorkingVersionSummary }).version ?? null)
     }
 
     function onFailure(event: Event): void {
@@ -139,7 +147,7 @@ export function useLivePrototypeOrigin(
       source.removeEventListener("deployment-failure", onFailure)
       source.close()
     }
-  }, [projectId, initial])
+  }, [projectId, initial, versionId])
 
-  return { origin: live ?? initial, failure }
+  return { origin: live ?? initial, failure, version }
 }

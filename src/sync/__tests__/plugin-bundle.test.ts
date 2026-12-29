@@ -1,0 +1,61 @@
+// @vitest-environment node
+import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
+import { mkdtemp, readFile, realpath } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { build } from "esbuild"
+import { describe, expect, it } from "vitest"
+import { makeRepo } from "./helpers"
+
+const PROGRAM = resolve("claude-plugin/dist/desde.mjs")
+
+it("the plugin's built program is up to date", async () => {
+  const built = await build({
+    entryPoints: ["src/sync/cli.ts"],
+    bundle: true,
+    platform: "node",
+    target: "node20",
+    format: "esm",
+    legalComments: "none",
+    write: false,
+  })
+  const committed = await readFile(PROGRAM, "utf8")
+  // Run `npm run build:plugin` and commit the result.
+  expect(committed === built.outputFiles[0]?.text).toBe(true)
+})
+
+it("runs on every moment that can start or end a turn", async () => {
+  const { hooks } = JSON.parse(await readFile("claude-plugin/hooks/hooks.json", "utf8")) as { hooks: Record<string, unknown> }
+  expect(Object.keys(hooks).sort()).toEqual(["Interrupt", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"])
+})
+
+describe("the built program as a hook", () => {
+  const run = (cwd: string, input: string, env: Record<string, string> = {}) =>
+    new Promise<{ code: number | null; out: string }>((done) => {
+      const child = spawn(process.execPath, [PROGRAM, "hook"], { cwd, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] })
+      let out = ""
+      child.stdout.on("data", (chunk) => (out += chunk))
+      child.on("close", (code) => done({ code, out }))
+      child.stdin.end(input)
+    })
+
+  it("never stops Claude Code, whatever it gets", async () => {
+    const folder = await realpath(await mkdtemp(join(tmpdir(), "desde-plain-")))
+    for (const input of ["", "not json", "{}", JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: "/nowhere" })]) {
+      expect(await run(folder, input)).toEqual({ code: 0, out: "" })
+    }
+  })
+
+  it("leaves a repo that isn't connected alone, also without git on this computer", async () => {
+    const repo = await makeRepo()
+    const config = await realpath(await mkdtemp(join(tmpdir(), "desde-config-")))
+    for (const event of ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "StopFailure", "SessionEnd"]) {
+      const input = JSON.stringify({ hook_event_name: event, session_id: "s", cwd: repo })
+      expect(await run(repo, input, { XDG_CONFIG_HOME: config })).toEqual({ code: 0, out: "" })
+      expect(await run(repo, input, { XDG_CONFIG_HOME: config, PATH: "/nowhere" })).toEqual({ code: 0, out: "" })
+    }
+    expect(existsSync(join(repo, ".git", "desde"))).toBe(false)
+    expect(existsSync(join(config, "desde"))).toBe(false)
+  })
+})

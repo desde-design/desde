@@ -65,6 +65,7 @@ describe("working versions", () => {
       },
       address: () => at,
       update: vi.fn(async () => null),
+      filesChanged: vi.fn(async () => undefined),
       stop: vi.fn(async () => undefined),
       status: () => log ? { state: "crashed", exitCode: 1, restarts: 1, reason: "It stopped.", retryable: true, generation: 1 } : (at ? { state: "running", port: at.port, since: "", generation: 1 } : { state: "stopped" }),
       log: () => log,
@@ -168,6 +169,36 @@ describe("working versions", () => {
     expect(got.history).toEqual([expect.objectContaining({ kind: "claude", files: ["a.txt"] })])
   })
 
+  it("sends a runner that was still starting the work that arrived meanwhile", async () => {
+    let ready = (): void => undefined
+    const starting = new Promise<void>((done) => (ready = done))
+    launcher.open = async (spec) => {
+      opened.push(spec.versionId)
+      await starting
+      return (at = { host: "127.0.0.1", port: 1, secret: "x" })
+    }
+    const { id, repo, sync } = await syncedVersion(people.mo)
+    await sync()
+    await writeFile(join(repo, "a.txt"), "three")
+    await sync()
+    await vi.waitFor(() => expect(opened).toEqual([id, id]))
+    expect(launcher.update).not.toHaveBeenCalled()
+    ready()
+    await vi.waitFor(() => expect(launcher.update).toHaveBeenCalledWith(id))
+  })
+
+  it("gives a version that kept failing a fresh start when new work arrives", async () => {
+    const calls: string[] = []
+    launcher.filesChanged = async () => void calls.push("files changed")
+    launcher.open = async () => {
+      calls.push("open")
+      throw refusal
+    }
+    const { sync } = await syncedVersion(people.mo)
+    await sync()
+    await vi.waitFor(() => expect(calls).toEqual(["files changed", "open"]))
+  })
+
   it("gives the page an address of its own on a laptop, where the page asks from inside", async () => {
     const { id } = await syncedVersion(people.mo)
     await startServer({ VIEWER_PUBLIC_URL: "http://desde.localhost:3100", PORT: "3100" })
@@ -178,6 +209,22 @@ describe("working versions", () => {
     }
     expect(await ask("http://desde.localhost:3100")).toMatchObject({ mode: "subdomain", origin: `http://${versionLabel(id)}.apps.desde.localhost:3100` })
     expect(await ask("http://evil.test")).not.toMatchObject({ origin: expect.stringContaining("evil") })
+  })
+
+  it("says why one shared address can't show working versions", async () => {
+    await startServer({ VIEWER_PUBLIC_URL: "http://desde.test" })
+    const headers = { host: "desde.test", ...(await session(people.mo)) }
+    const first = await new Promise<string>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path: `/api/v1/projects/${project.id}/working-versions/stream`, headers }, (res) =>
+        res.once("data", (chunk: Buffer) => {
+          resolve(chunk.toString())
+          req.destroy()
+        }),
+      )
+      req.on("error", reject)
+      req.end()
+    })
+    expect(first).toContain("Desde serves every prototype from one address here, so it can't show working versions.")
   })
 
   it("gives the same branch the same version, and each person their own", async () => {
@@ -324,6 +371,21 @@ describe("working versions", () => {
     })
   })
 
+  it("asks a version that a page started whether its packages could be installed", async () => {
+    const { id, sync } = await syncedVersion(people.mo)
+    await sync()
+    await vi.waitFor(() => expect(opened).toEqual([id]))
+    launcher.open = async () => (at = { host: "127.0.0.1", port: 1, secret: "x" })
+    launcher.update = async () => ({ shown: "a", shownAt: "2026-12-22T10:00:00Z", installing: false, failed: { commit: "b", log: "" } })
+    const key = mintVersionKey({ secret: SECRET, versionId: id, userId: people.ana.id })
+    await call("GET", `/?~c=${key}`, { host: `${versionLabel(id)}.apps.test`, "sec-fetch-dest": "iframe" })
+    const headers = await session(people.ana)
+    await vi.waitFor(async () => {
+      const { version } = JSON.parse((await call("GET", `/api/v1/working-versions/${id}`, headers)).body) as { version: WorkingVersionView }
+      expect(version.installFailed).toEqual({ showing: "2026-12-22T10:00:00Z" })
+    })
+  })
+
   it("stops everything and deletes the git folder with the project", async () => {
     const { id, sync } = await syncedVersion(people.mo)
     await sync()
@@ -344,20 +406,44 @@ describe("working versions", () => {
     expect((await sync()).state).toBe("synced")
   })
 
-  it("connects a repo with a one-time code that only the asking plugin can use", async () => {
-    const remote = `https://github.com/acme/${project.repoConfig?.name}.git`
-    const verifier = "v".repeat(50)
-    const challenge = createHash("sha256").update(verifier).digest("base64url")
-    const approve = async (user: User) =>
-      call("POST", "/api/v1/connect/approve", await session(user), { remote, projectId: project.id, challenge, device: "Mo's Mac" })
+  const CHALLENGED = "v".repeat(50)
+  const approve = async (user: User) =>
+    call("POST", "/api/v1/connect/approve", await session(user), {
+      challenge: createHash("sha256").update(CHALLENGED).digest("base64url"),
+      device: "Mo's Mac",
+    })
+  const swap = async (code: string, proof = CHALLENGED) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
+
+  it("signs a laptop in with a one-time code that only the asking plugin can use", async () => {
     expect((await approve(people.vic)).status).toBe(403)
-    const swap = async (code: string, proof: string) => call("POST", "/api/v1/connect/token", {}, { code, verifier: proof })
     const stolen = JSON.parse((await approve(people.mo)).body).code
     expect((await swap(stolen, "wrong")).status).toBe(400)
-    expect((await swap(stolen, verifier)).status).toBe(400)
-    const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code, verifier)).body)
-    expect(got.project.id).toBe(project.id)
+    expect((await swap(stolen)).status).toBe(400)
+    const got = JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body)
+    expect(Object.keys(got)).toEqual(["token"])
     const auth = { authorization: `Bearer ${got.token}` }
     expect((await call("POST", "/api/v1/sync/versions", auth, { projectId: project.id, branch: "z" })).status).toBe(200)
+  })
+
+  it("says who is signing in, and whether they may sync", async () => {
+    const account = async (user: User) => JSON.parse((await call("GET", "/api/v1/connect/account", await session(user))).body)
+    expect(await account(people.mo)).toEqual({ name: "mo", canSync: true })
+    expect(await account(people.vic)).toEqual({ name: "vic", canSync: false })
+    expect((await call("GET", "/api/v1/connect/account")).status).toBe(401)
+  })
+
+  it("lists the projects a laptop can match its repos with, and no others", async () => {
+    await storage.createProject({ slug: `no-repo-${project.slug}`, name: "No repo", access: "all-members" })
+    const hidden = await storage.createProject({ slug: `hidden-${project.slug}`, name: "Hidden", access: "invited" })
+    await storage.setProjectRepoConfig(hidden.id, { ...project.repoConfig!, name: "hidden" })
+    const auth = { authorization: `Bearer ${JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body).token}` }
+    const listed = await call("GET", "/api/v1/sync/projects", auth)
+    expect(listed.status).toBe(200)
+    const mine = (JSON.parse(listed.body) as { projects: { id: string }[] }).projects.filter((p) => [project.id, hidden.id].includes(p.id))
+    expect(mine).toEqual([{ id: project.id, name: "Demo", owner: "acme", repo: project.repoConfig!.name }])
+    expect(listed.body).not.toContain("No repo")
+    // A browser session is not a laptop, and nobody at all is nobody.
+    expect((await call("GET", "/api/v1/sync/projects", await session(people.mo))).status).toBe(401)
+    expect((await call("GET", "/api/v1/sync/projects")).status).toBe(401)
   })
 })

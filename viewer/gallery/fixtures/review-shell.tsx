@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect } from "react"
-import { ReviewShell, type ReviewShellProject } from "../../app/review/[slug]/review-shell"
-import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/review/reviewer-identity"
+import { ReviewShell, type ReviewShellProject } from "../../app/project/[slug]/review-shell"
+import type { WorkingVersionList, WorkingVersionSummary } from "../../app/project/working-versions"
+import { REVIEWER_IDENTITY_STORAGE_KEY } from "../../app/project/reviewer-identity"
 import {
   ME_SIGNED_OUT,
   SAMPLE_COMMENTS,
@@ -162,6 +163,68 @@ const RESTARTED_SERVER_BODY = {
   range: { from: 45000, to: 45019 },
 }
 
+const VERSIONS_STREAM = `/api/v1/projects/${PROJECT_ID}/working-versions/stream`
+
+const SAMPLE_VERSION: WorkingVersionSummary = {
+  id: "abcdefghijkmnpqr",
+  branch: "feature-x",
+  owner: { id: "u-sam", name: "Sam" },
+  uncommittedFiles: 3,
+  unpushedCommits: 1,
+  commitsToPull: 0,
+  updatedAt: "2026-12-22T09:14:00.000Z",
+  problem: null,
+  process: { state: "running" },
+  waitingForMemory: false,
+  installFailed: null,
+}
+
+const OTHER_VERSIONS: WorkingVersionSummary[] = [
+  {
+    ...SAMPLE_VERSION,
+    id: "bcdefghijkmnpqrs",
+    branch: "checkout-redesign-with-a-long-branch-name",
+    owner: { id: "u-ana", name: "Ana Castellanos" },
+    problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" },
+  },
+  { ...SAMPLE_VERSION, id: "cdefghijkmnpqrst", branch: "main", owner: { id: "u-lee", name: "Lee" }, commitsToPull: 2 },
+]
+
+/** The project page with Sam's version in the frame. The gallery's stand-in page takes the version's place. */
+const versionProject = (version: Partial<WorkingVersionSummary> = {}): ReviewShellProject => ({
+  ...REVIEW_PROJECT,
+  version: { ...SAMPLE_VERSION, ...version },
+})
+
+const VERSION_PATH = `/api/v1/working-versions/${SAMPLE_VERSION.id}`
+/** Sends the versions once the screen is listening, then opens the menu when asked to. */
+async function showVersions(list: WorkingVersionList, open: boolean, cancelled: () => boolean): Promise<void> {
+  const send = async (): Promise<void> => {
+    while (!hasOpenStream(VERSIONS_STREAM)) {
+      if (cancelled()) return
+      await new Promise((done) => setTimeout(done, 50))
+    }
+    emitNamedEvent(VERSIONS_STREAM, "versions", list)
+  }
+  await send()
+  if (!open) return
+  const button = await waitForElement(
+    () => document.querySelector<HTMLElement>('[aria-label="Choose a version"]'),
+    { isCancelled: cancelled },
+  )
+  if (!button || cancelled()) return
+  button.focus()
+  button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  // The open menu asks again, to stay current.
+  await send()
+}
+
+/** Clicks a button by its text once it is there. */
+async function press(cancelled: () => boolean, text: RegExp): Promise<void> {
+  const button = await waitForElement(() => findButtonByText(text))
+  if (button && !cancelled()) clickLikeUser(button)
+}
+
 /** What the fake prototype reports as its current page. */
 const SAMPLE_ROUTE = {
   url: "/checkout/review",
@@ -172,6 +235,25 @@ const SAMPLE_ROUTE = {
 // throws "response missing 'comments' array" otherwise, and the rail shows its
 // load-error state instead of the one the fixture claims.
 const COMMENTS_OK = ok({ comments: SAMPLE_COMMENTS })
+
+const SAMPLE_VERSION_LOG = [
+  "$ npm install",
+  "added 812 packages in 19s",
+  "$ npm run dev",
+  'npm error Missing script: "dev"',
+].join("\n")
+
+const VERSION_ROUTES = {
+  [COMMENTS_PATH]: COMMENTS_OK,
+  [`${VERSION_PATH}/log`]: ok({ log: SAMPLE_VERSION_LOG }),
+  [VERSION_PATH]: ok({
+    history: [
+      { commitSha: "c3", kind: "claude", createdAt: "2026-12-22T09:14:00.000Z", files: ["src/pages/Checkout.tsx", "src/components/OrderSummary.tsx"] },
+      { commitSha: "c2", kind: "hand", createdAt: "2026-12-22T09:02:00.000Z", files: ["src/styles/theme.css"] },
+      { commitSha: "c1", kind: "combined", createdAt: "2026-12-21T16:40:00.000Z", files: ["package.json", "package-lock.json"] },
+    ],
+  }),
+}
 
 // ---- reaching the fake iframe's bridge stub -------------------------------
 
@@ -637,7 +719,7 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
   id: "review",
   title: "Review screen",
   kind: "page",
-  sourceFile: "viewer/app/review/[slug]/review-shell.tsx",
+  sourceFile: "viewer/app/project/[slug]/review-shell.tsx",
   states: [
     {
       id: "review/rail-loading",
@@ -1184,6 +1266,113 @@ export const REVIEW_SHELL_SURFACE: SurfaceEntry = {
         />
       ),
       readyWhen: '[data-testid="collapse-rail"]',
+    },
+    {
+      id: "review/versions-menu",
+      label: "Version menu open",
+      render: () => (
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) =>
+            showVersions({ versions: [SAMPLE_VERSION, ...OTHER_VERSIONS], unavailable: null }, true, cancelled)
+          }
+        />
+      ),
+      readyWhen: '[role="menu"]',
+    },
+    {
+      id: "review/versions-none",
+      label: "Version menu open: nobody has one yet",
+      render: () => (
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) => showVersions({ versions: [], unavailable: null }, true, cancelled)}
+        />
+      ),
+      readyWhen: '[role="menu"]',
+    },
+    {
+      id: "review/versions-unavailable",
+      label: "Version menu open: this project can't have any",
+      render: () => (
+        <ReviewShellFixture
+          routes={{ [COMMENTS_PATH]: COMMENTS_OK }}
+          run={(cancelled) =>
+            showVersions(
+              { versions: [], unavailable: "Uploaded projects have no repo, so they have no working versions." },
+              true,
+              cancelled,
+            )
+          }
+        />
+      ),
+      readyWhen: '[role="menu"]',
+    },
+    {
+      id: "review/version-open",
+      label: "Working version on screen",
+      render: () => <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} />,
+    },
+    {
+      id: "review/version-history",
+      label: "Working version: history open",
+      render: () => (
+        <ReviewShellFixture project={versionProject()} routes={VERSION_ROUTES} run={(cancelled) => press(cancelled, /^History$/)} />
+      ),
+      readyWhen: '[role="dialog"] li',
+    },
+    {
+      id: "review/version-paused",
+      label: "Working version: paused after 30 minutes",
+      render: () => (
+        <ReviewShellFixture project={versionProject({ process: { state: "stopped" } })} routes={VERSION_ROUTES} />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-waiting",
+      label: "Working version: waiting for memory",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ process: { state: "stopped" }, waitingForMemory: true })}
+          routes={VERSION_ROUTES}
+        />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-conflict",
+      label: "Working version: sync is paused by a conflict",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ problem: { state: "conflict", files: ["src/pages/Checkout.tsx"], detail: "" } })}
+          routes={VERSION_ROUTES}
+        />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-install-failed",
+      label: "Working version: the last install failed",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ installFailed: { showing: "2026-12-21T14:32:00.000Z" } })}
+          routes={VERSION_ROUTES}
+        />
+      ),
+      readyWhen: '[data-testid="version-notice"]',
+    },
+    {
+      id: "review/version-log",
+      label: "Working version: it isn't running, log open",
+      render: () => (
+        <ReviewShellFixture
+          project={versionProject({ process: { state: "crashed" } })}
+          routes={VERSION_ROUTES}
+          run={(cancelled) => press(cancelled, /^View log$/)}
+        />
+      ),
+      readyWhen: '[role="dialog"] pre',
     },
     {
       id: "review/access-dialog",

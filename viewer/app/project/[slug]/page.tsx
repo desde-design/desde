@@ -1,3 +1,5 @@
+import type { Metadata } from "next"
+import { cache } from "react"
 import { headers } from "next/headers"
 import { notFound } from "next/navigation"
 import type { ViewerConfig } from "../../../server/config"
@@ -209,6 +211,39 @@ export function resolveReviewProject(
 }
 
 /**
+ * The projects this person can read. Asked once for each request, although the
+ * page and its title both need it.
+ *
+ * A network-level throw (connection refused, DNS hiccup) is folded into the
+ * same `null` as a non-OK response. Both mean "couldn't resolve the project",
+ * and a rejection left uncaught would crash the render instead of showing the
+ * app's normal not-found page.
+ */
+export const loadProjects = cache(
+  async (): Promise<{ projects: ProjectSummary[]; publicLinksEnabled?: boolean } | null> => {
+    const cookie = (await headers()).get("cookie")
+    const { port } = loadConfig()
+    try {
+      const res = await fetch(`${internalApiBaseUrl(port)}/api/v1/projects`, internalProjectsFetchInit(cookie))
+      return res.ok ? ((await res.json()) as { projects: ProjectSummary[]; publicLinksEnabled?: boolean }) : null
+    } catch {
+      return null
+    }
+  },
+)
+
+/** The browser tab. Empty for a project this person can't open, so the tab gives nothing away. */
+export function projectTitle(resolution: ReviewProjectResolution, version?: { owner: string; branch: string }): Metadata {
+  if (resolution.kind === "not-found") return {}
+  return { title: [resolution.project.name, ...(version ? [version.owner, version.branch] : [])].join(" · ") }
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params
+  return projectTitle(resolveReviewProject((await loadProjects())?.projects ?? [], slug))
+}
+
+/**
  * Server component: resolves the project by slug and renders the
  * interactive review shell. There's no `GET /api/v1/projects/:slug` route
  * (only by id) — same as `ProjectsList`, this fetches the list and finds
@@ -278,23 +313,7 @@ export default async function ReviewPage({
   const origins = reviewOriginResolution(config, hdrs.get("host") ?? undefined)
   const shellOrigin = origins.shellOrigin
 
-  // A network-level throw (connection refused, DNS hiccup) is folded into
-  // the same not-found path as a non-OK response — both mean "couldn't
-  // resolve the project" from this page's perspective, and a bare fetch
-  // rejection left uncaught would otherwise crash the render with an
-  // unhandled error instead of the app's normal not-found boundary.
-  let data: { projects: ProjectSummary[]; publicLinksEnabled?: boolean } | null = null
-  try {
-    const res = await fetch(
-      `${internalApiBaseUrl(config.port)}/api/v1/projects`,
-      internalProjectsFetchInit(cookie),
-    )
-    if (res.ok) {
-      data = (await res.json()) as { projects: ProjectSummary[]; publicLinksEnabled?: boolean }
-    }
-  } catch {
-    data = null
-  }
+  const data = await loadProjects()
   if (!data) notFound()
 
   const resolution = resolveReviewProject(data.projects, slug)

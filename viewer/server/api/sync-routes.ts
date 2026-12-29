@@ -24,13 +24,13 @@ function readProblem(value: unknown): WorkingVersionProblem | null | undefined {
   }
 }
 
-/** The only API a `sync` token can use. Everything here is about the caller's own working versions. */
+/** The only API a `sync` token can use. Everything here is about the caller's own work. */
 export function createSyncRoutes(deps: AppDeps): Router {
   const router = Router()
   const syncer = async (req: Request, res: Response): Promise<User | null> => {
     const user = await resolveSyncUser(deps, req)
     if (!user) {
-      res.status(401).json({ error: "Connect this repo again with /desde:connect" })
+      res.status(401).json({ error: "Sign in again with /desde:connect" })
       return null
     }
     if (!maySync(user)) {
@@ -46,6 +46,21 @@ export function createSyncRoutes(deps: AppDeps): Router {
     if (!found) res.status(404).json({ error: "Working version not found" })
     return found?.version.id ?? null
   }
+
+  /**
+   * Every project with a repo that the caller can open. The laptop looks for a
+   * match itself, so the addresses of its other repos never leave it.
+   */
+  router.get("/sync/projects", async (req, res) => {
+    const user = await syncer(req, res)
+    if (!user) return
+    const projects: { id: string; name: string; owner: string; repo: string }[] = []
+    for (const { id } of await deps.storage.listProjects()) {
+      const project = await deps.workingVersions.readableProject(user, id)
+      if (project?.repoConfig) projects.push({ id, name: project.name, owner: project.repoConfig.owner, repo: project.repoConfig.name })
+    }
+    res.json({ projects })
+  })
 
   router.post("/sync/versions", async (req, res) => {
     const user = await syncer(req, res)

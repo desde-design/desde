@@ -365,7 +365,7 @@ describe("createPrototypeProcesses", () => {
     const releases = ids.map((id) => holdLease(procs, id))
 
     await expect(procs.ensure({ id: "e", serverStart: start() })).rejects.toMatchObject({
-      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+      message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
     })
 
     for (const id of ids) expect(procs.status(id).state).toBe("running")
@@ -402,7 +402,7 @@ describe("createPrototypeProcesses", () => {
     const releaseA = holdLease(procs, "a")
 
     await expect(procs.ensure({ id: "b", serverStart: start() })).rejects.toMatchObject({
-      message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+      message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
     })
     expect(procs.status("a").state).toBe("running")
 
@@ -1100,6 +1100,20 @@ describe("createPrototypeProcesses", () => {
     expect(aged.state === "crashed" && aged.reason).toBe("The server exited.")
   })
 
+  it("starts again at once after its files changed, though its tries were used up", async () => {
+    const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]), spawnEnv: { FAKE_EXIT_CODE: "1" } })
+    managers.push(procs)
+    for (let i = 0; i < 4; i++) await expect(procs.ensure({ id: "d1", serverStart: start() })).rejects.toThrow()
+    const spent = procs.status("d1")
+    expect(spent).toMatchObject({ state: "crashed", retryable: false })
+    const told: unknown[] = []
+    procs.subscribe("d1", (status) => told.push(status))
+    await procs.filesChanged("d1")
+    expect(told).toEqual([expect.objectContaining({ state: "crashed", retryable: true })])
+    await procs.filesChanged("never-seen")
+    expect(procs.recordCount()).toBe(1)
+  })
+
   it("refuses to ensure after shutdown, and spawns nothing", async () => {
     const procs = createPrototypeProcesses({ checkoutsRoot: await checkoutsRoot(["d1"]) })
     managers.push(procs)
@@ -1539,7 +1553,7 @@ describe("createPrototypeProcesses", () => {
     expect(refusals).toHaveLength(2)
     for (const refusal of refusals) {
       expect(refusal.refused).toMatchObject({
-        message: "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops.",
+        message: "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops.",
       })
       // Not refused while a slot was still free: every one of the four was up
       // and holding its request's lease before either of these gave up.

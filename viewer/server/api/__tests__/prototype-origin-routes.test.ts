@@ -210,6 +210,7 @@ function fakePrototypeProcesses(): FakePrototypeProcesses {
     stop: () => Promise.resolve(),
     forget: () => Promise.resolve(),
     retire: () => Promise.resolve(),
+    filesChanged: async () => undefined,
     markUnreachable: () => Promise.resolve(),
     status: (id) => statusFor.get(id) ?? { state: "stopped" },
     subscribe(id, listener) {

@@ -5,7 +5,8 @@
  * that can read this one version and stops working when this process stops.
  */
 import { fork, type ChildProcess } from "node:child_process"
-import { mkdir } from "node:fs/promises"
+import { rmSync } from "node:fs"
+import { mkdir, mkdtemp } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { git } from "../../src/sync/git"
@@ -22,6 +23,8 @@ export interface RunnerConfig {
   key: string
   secret: string
   installCommand: string
+  /** The server's process. When it is gone, this one has nobody to work for. */
+  serverPid: number
 }
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
@@ -35,12 +38,28 @@ async function main(): Promise<void> {
   await mkdir(files, { recursive: true })
   await git(files, ["init", "--quiet"])
   let server: { child: ChildProcess; host: string; port: number } | null = null
+  // Nuxt puts sockets in the temporary folder, and a socket's whole path has to fit in about 100 characters.
+  // The one this process got is inside the version's own folder, which is too deep for that on many machines.
+  const temporary = await mkdtemp("/tmp/desde-")
+  const removeTemporary = () => rmSync(temporary, { recursive: true, force: true })
+  process.once("exit", removeTemporary)
   // An install runs in a process group of its own, so stopping this one does not reach it.
   const stopped = new AbortController()
   process.once("SIGTERM", () => {
     stopped.abort()
     process.exit(143)
   })
+  // A server that was killed could not stop this one, or anything it started.
+  setInterval(() => {
+    if (process.ppid === config.serverPid) return
+    stopped.abort()
+    removeTemporary()
+    try {
+      process.kill(-process.pid, "SIGKILL")
+    } catch {
+      process.exit(143)
+    }
+  }, 1000).unref()
 
   const updater = createUpdater({
     files,
@@ -69,10 +88,16 @@ async function main(): Promise<void> {
       return { ok: done.code === 0, log: done.output }
     },
     startServer: async () => {
+      const port = String(await pickLoopbackPort())
       const child = fork(
         fileURLToPath(new URL("./dev-server.ts", import.meta.url)),
-        [files, String(await pickLoopbackPort()), join(root, "artifacts")],
-        { execArgv: ["--import", import.meta.resolve("tsx")], stdio: ["ignore", "inherit", "inherit", "ipc"] },
+        [files, port, join(root, "artifacts")],
+        {
+          execArgv: ["--import", import.meta.resolve("tsx")],
+          stdio: ["ignore", "inherit", "inherit", "ipc"],
+          // PORT is this process's own port, and Nuxt would listen on it instead of the one it is given.
+          env: { ...process.env, PORT: port, TMPDIR: temporary },
+        },
       )
       const message = await new Promise<DevServerMessage>((resolve, reject) => {
         child.once("message", (value) => resolve(value as DevServerMessage))

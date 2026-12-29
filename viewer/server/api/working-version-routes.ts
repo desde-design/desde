@@ -64,7 +64,7 @@ export function createWorkingVersionRoutes(deps: AppDeps): Router {
     const { mode } = addressFor(req)
     return mode === "subdomain" || mode === "loopback"
       ? null
-      : "This Viewer serves every prototype from one address, so it can't show working versions."
+      : "Desde serves every prototype from one address here, so it can't show working versions."
   }
 
   /** The same answer a deployed prototype gives, so the review page needs no second way to show one. */

@@ -213,6 +213,12 @@ export interface PrototypeProcesses {
    * All four of those rows are the machine's, not this file's.
    */
   markUnreachable(deploymentId: string): Promise<void>
+  /**
+   * What this one runs was replaced, so it gets all its tries back. Without
+   * this, a working version whose packages could not be installed stayed
+   * stopped for minutes after they were put right.
+   */
+  filesChanged(id: string): Promise<void>
   status(deploymentId: string): ProcessStatus
   serverLog(deploymentId: string): string
   /** True while somebody has its page open and there is no memory to start it. */
@@ -446,7 +452,7 @@ const MISSING_CHECKOUT_REASON = "The checkout for this deployment is missing. Re
  * here, since this is never that deployment's own fault. A reload retries the
  * `ensure` and nothing else is needed on the client (codex round 8, Fix 2).
  */
-const BUSY_MESSAGE = "Every running prototype is in use, and this Viewer has no memory left for another. It starts when one of them stops."
+const BUSY_MESSAGE = "Every running prototype is in use, and Desde has no memory left for another. It starts when one of them stops."
 
 /** The refusal when a start ends with no more specific reason on record. */
 const DID_NOT_START_REASON = "The server did not start."
@@ -1480,6 +1486,12 @@ export function createPrototypeProcesses(deps: PrototypeProcessesDeps): Prototyp
       await lock.run(id, () => {
         if (!entries.has(id)) return Promise.resolve()
         return applyAllowingRefusal(id, { type: "unreachable" })
+      })
+    },
+    async filesChanged(id) {
+      await lock.run(id, () => {
+        if (!entries.has(id)) return Promise.resolve()
+        return applyAllowingRefusal(id, { type: "files-changed" })
       })
     },
     async forget(id) {

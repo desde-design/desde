@@ -36,14 +36,12 @@ import {
 /**
  * Viewer URL for the linked project, or null when it cannot be built.
  *
- * The route is `/review/<slug>`. It used to be `/project/<projectId>`, which
- * no longer exists anywhere in `viewer/app` — the self-hosted viewer registers
- * `review/[slug]` and `settings`, nothing else. Every "Open in viewer" and
- * "Copy project link" therefore produced a dead URL.
+ * The route is `/project/<slug>`. The slug is the project's name in the link, so
+ * people can tell which project it opens. An id does not work there.
  *
  * Returns null when the slug is unknown rather than guessing. `slug` is
  * populated by project resolve/link; a repo whose `.desde/config.json`
- * carries only a `projectId` has none, and `/review/null` would be a 404
+ * carries only a `projectId` has none, and `/project/null` would be a 404
  * that looks like the project is missing. A disabled menu item is the honest
  * answer — the id cannot be substituted, because the route keys on slug.
  */
@@ -51,7 +49,7 @@ function viewerProjectUrl(): string | null {
   const base = EDITOR_PROJECT?.platformBaseUrl
   const slug = EDITOR_PROJECT?.slug
   if (!base || !slug) return null
-  return `${base.replace(/\/$/, "")}/review/${encodeURIComponent(slug)}`
+  return `${base.replace(/\/$/, "")}/project/${encodeURIComponent(slug)}`
 }
 
 export function ProjectMenu({

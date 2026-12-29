@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/blocks"
  * Deliberately bare: no sign-in button, no "request access" link, no
  * mention of whether the instance itself, or any project on it, exists.
  * This is the same indistinguishable-404 discipline
- * `review/[slug]/not-found.tsx` uses — an affordance here would tell an
+ * `project/[slug]/not-found.tsx` uses — an affordance here would tell an
  * outsider something about a private instance that the plain refusal does
  * not.
  */

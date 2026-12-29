@@ -20,13 +20,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, renderHook } from "@testing-library/react"
-import { useLivePrototypeOrigin } from "../review/use-live-prototype-origin"
-import type { ReviewEmbedOrigin } from "../review/[slug]/prototype-origin-response"
+import { useLivePrototypeOrigin } from "../project/use-live-prototype-origin"
+import type { ReviewEmbedOrigin } from "../project/[slug]/prototype-origin-response"
 import {
   installFakeEventSource,
   latestEventSource,
   openEventSources,
-} from "../review/__tests__/fake-event-source"
+} from "../project/__tests__/fake-event-source"
 
 const PROJECT_ID = "proj-live"
 
@@ -56,6 +56,17 @@ describe("useLivePrototypeOrigin", () => {
     expect(latestEventSource()?.url).toBe(
       `/api/v1/projects/${PROJECT_ID}/prototype-origin/stream`,
     )
+  })
+
+  it("follows the working version's own stream when one is on screen", () => {
+    installFakeEventSource()
+    const { result } = renderHook(() => useLivePrototypeOrigin(PROJECT_ID, INITIAL, "abcdefghijkmnpqr"))
+    expect(latestEventSource()?.url).toBe("/api/v1/working-versions/abcdefghijkmnpqr/stream")
+    expect(result.current.version).toBeNull()
+
+    const version = { id: "abcdefghijkmnpqr", branch: "feature-x" }
+    act(() => latestEventSource()?.dispatch("origin", { ...(loopbackBody({ state: "stopped" }) as object), version }))
+    expect(result.current.version).toEqual(version)
   })
 
   it("does nothing at all when the environment has no EventSource", () => {

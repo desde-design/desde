@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev:testapp": "cd ai-gateway-prototype && npx vite --port 5188",
+    "build:plugin": "esbuild src/sync/cli.ts --bundle --platform=node --target=node20 --format=esm --legal-comments=none --outfile=claude-plugin/dist/desde.mjs",
     "build:bridge": "esbuild src/bridge/comment-bridge.ts --bundle --outfile=dist/bridge-bundle.js --format=iife --target=es2020 --minify",
     "build:editor": "npm --prefix editor-cli run build",
     "build:all": "npm run build:bridge && npm run build:editor",

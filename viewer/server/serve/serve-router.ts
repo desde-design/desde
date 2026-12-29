@@ -646,7 +646,7 @@ export function createServeRouter(deps: ServeRouterDeps): Router {
     // cookie/PAT path it took before capabilities existed, ending in the
     // identical byte-for-byte 404. Nothing here can widen access: the
     // capability is only ever minted for a caller the ordinary gate had
-    // already admitted (`app/review/[slug]/page.tsx`).
+    // already admitted (`app/project/[slug]/page.tsx`).
     //
     // `project !== null` here and on the `if` below is the PINNED SKIP, and
     // it is the only place authorization is conditional: `project` is null

@@ -96,7 +96,7 @@ function buildProcessIntentDeps(
         authorName: comment.author.displayName,
         projectId,
         projectName: resolveProjectName(project, projectId),
-        // Powers the "View comment" CTA's deep link (`/review/<slug>`, the
+        // Powers the "View comment" CTA's deep link (`/project/<slug>`, the
         // review-surface route — see mention-email.ts's `mentionEmail`).
         // Falls back to the raw id in the same rare case as
         // `resolveProjectName` (project record gone) — an unresolvable

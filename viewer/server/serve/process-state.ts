@@ -38,6 +38,8 @@ export type ProcessEvent =
   | { type: "start-failed"; reason: string; permanent: boolean }
   | { type: "timed-out" }
   | { type: "stop-requested" }
+  /** What it runs was replaced, so its earlier failures say nothing about the next start. */
+  | { type: "files-changed" }
   | { type: "retire" }
   | { type: "forget" }
   | { type: "lease-acquired" }
@@ -154,6 +156,10 @@ export function isReapable(record: ProcessRecord, now: number, idleMs: number): 
   return record.state.kind === "running" && record.leases === 0 && now - record.lastUsedAt >= idleMs
 }
 
+function withoutAttempts(record: ProcessRecord): ProcessRecord {
+  return { ...record, attempts: [] }
+}
+
 export function newRecord(now: number): ProcessRecord {
   return { state: { kind: "idle" }, leases: 0, attempts: [], lastUsedAt: now, generation: 0 }
 }
@@ -180,6 +186,8 @@ export function transition(
         case "timed-out":
         case "stop-requested":
           return ok(record)
+        case "files-changed":
+          return ok(withoutAttempts(record))
         case "retire":
           return ok({ ...record, state: { kind: "retired" } })
         case "forget":
@@ -235,6 +243,8 @@ export function transition(
           )
         case "stop-requested":
           return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+        case "files-changed":
+          return ok(withoutAttempts(record))
         case "retire":
           return ok({ ...record, state: { kind: "retired" } }, [{ kind: "kill" }])
         case "forget":
@@ -282,6 +292,8 @@ export function transition(
           return ok(record)
         case "stop-requested":
           return ok({ ...record, state: { kind: "idle" } }, [{ kind: "kill" }])
+        case "files-changed":
+          return ok(withoutAttempts(record))
         case "retire":
           return ok({ ...record, state: { kind: "retired" } }, [{ kind: "kill" }])
         case "forget":
@@ -331,6 +343,8 @@ export function transition(
           return ok(record)
         case "stop-requested":
           return ok(record)
+        case "files-changed":
+          return ok(withoutAttempts(record))
         case "retire":
           return ok({ ...record, state: { kind: "retired" } })
         case "forget":
@@ -369,6 +383,7 @@ export function transition(
         case "start-failed":
         case "timed-out":
         case "stop-requested":
+        case "files-changed":
         case "retire":
         case "lease-acquired":
         case "lease-released":

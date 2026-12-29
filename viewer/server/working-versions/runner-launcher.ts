@@ -23,6 +23,8 @@ export interface RunnerLauncher {
   address(versionId: string): RunnerAddress | null
   /** Tells a running one that there are newer files. Null when it isn't running. */
   update(versionId: string): Promise<RunnerStatus | null>
+  /** There are newer files, so earlier failed starts no longer count. */
+  filesChanged(versionId: string): Promise<void>
   stop(versionId: string): Promise<void>
   status(versionId: string): ProcessStatus
   log(versionId: string): string
@@ -107,6 +109,7 @@ export function createLocalRunnerLauncher(deps: {
         gitUrl: `${deps.serverUrl}/git/${spec.versionId}.git`,
         ref: spec.ref,
         installCommand: spec.installCommand,
+        serverPid: process.pid,
         ...own,
       }
       const { port } = await processes.ensure({
@@ -131,6 +134,7 @@ export function createLocalRunnerLauncher(deps: {
       const at = address(versionId)
       return at === null ? null : control(at, "POST", "/__desde-runner/update")
     },
+    filesChanged: (versionId) => processes.filesChanged(versionId),
     stop: (versionId) => processes.stop(versionId),
     status: (versionId) => processes.status(versionId),
     log: (versionId) => processes.serverLog(versionId),

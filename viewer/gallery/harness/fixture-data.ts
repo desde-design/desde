@@ -389,7 +389,7 @@ export const SAMPLE_TOKENS = [
 /** Shown once at mint time and never again — see `machine-token.ts`. */
 export const SAMPLE_PLAINTEXT_TOKEN = "dsv_9f2c41ba7d6e4c0fa8b35172e94d0c6a"
 
-/** `ReviewParticipant` (`viewer/app/review/use-participants.ts`) — the @-mention directory. */
+/** `ReviewParticipant` (`viewer/app/project/use-participants.ts`) — the @-mention directory. */
 export const SAMPLE_PARTICIPANTS = [
   { id: "user-mo", email: "mo@example.com", displayName: "Mo Chang", status: "active" as const },
   { id: "user-rin", email: "rin@example.com", displayName: "Rin Adeyemi", status: "active" as const },

@@ -70,11 +70,16 @@ import type { DeploymentServe } from "../../../server/storage/types"
 import { decidePrototypeEmbed } from "./prototype-embed-decision"
 import { PrototypeUnavailable } from "./prototype-unavailable"
 import { PORT_WATCHDOG_MS, shouldWarnPortUnreachable } from "../port-watchdog"
+import { VersionHistory } from "../version-history"
+import { VersionMenu } from "../version-menu"
+import { VersionNotice } from "../version-notice"
+import { useWorkingVersions, type WorkingVersionSummary } from "../working-versions"
 import { useLivePrototypeOrigin } from "../use-live-prototype-origin"
 import { DeploymentFailedBanner } from "../deployment-failed-banner"
 import { readDismissedFailure, saveDismissedFailure } from "../dismissed-failure"
 import { useRouterRefresh } from "../use-router-refresh"
-import { INITIAL_FRAME_KEY, nextFrameKey } from "../frame-key"
+import { INITIAL_FRAME_KEY, INITIAL_VERSION_FRAME_KEY, nextFrameKey, nextVersionFrameKey } from "../frame-key"
+import { addressOfPage, pagePath } from "../page-path"
 import type { ReviewEmbedOrigin } from "./prototype-origin-response"
 
 export interface ReviewShellProject {
@@ -174,6 +179,8 @@ export interface ReviewShellProject {
    * the frame belongs to the previous build.
    */
   deploymentId?: string
+  /** The working version on screen. Absent for the deployed prototype. */
+  version?: WorkingVersionSummary
 }
 
 const POPUP_WIDTH = 320
@@ -267,7 +274,15 @@ export function ReviewShell({
    * each found a defect in one of those pieces. The server pushes the body
    * now, and the decision below is simply recomputed from it.
    */
-  const { origin: liveOrigin, failure: deploymentFailure } = useLivePrototypeOrigin(project.id, initialOrigin)
+  const {
+    origin: liveOrigin,
+    failure: deploymentFailure,
+    version: liveVersion,
+  } = useLivePrototypeOrigin(project.id, initialOrigin, project.version?.id)
+  /** The working version on screen, or null for the deployed prototype. */
+  const openVersion = liveVersion ?? project.version ?? null
+  const [versionMenuOpen, setVersionMenuOpen] = useState(false)
+  const versions = useWorkingVersions(project.id, versionMenuOpen)
 
   /**
    * What the iframe slot shows for THIS prototype right now — the frame
@@ -277,7 +292,9 @@ export function ReviewShell({
   const embed = decidePrototypeEmbed({
     mode: liveOrigin.mode,
     serve: liveOrigin.serve,
-    process: liveOrigin.process,
+    // A working version always keeps its frame. The page inside it says why it
+    // stopped, and the panel's Rebuild would rebuild the deployment instead.
+    process: openVersion ? undefined : liveOrigin.process,
     reason: liveOrigin.reason,
     range: liveOrigin.range,
   })
@@ -375,7 +392,11 @@ export function ReviewShell({
   const [frameKey, setFrameKey] = useState(INITIAL_FRAME_KEY)
   const nextKey = nextFrameKey(frameKey, liveOrigin.serve, liveProcess, liveOrigin.deploymentId)
   if (nextKey !== frameKey) setFrameKey(nextKey)
-  const frameGeneration: BridgeGeneration = nextKey.key
+  // A working version has its own table: a sync starts it again, so its frame must follow.
+  const [versionKey, setVersionKey] = useState(INITIAL_VERSION_FRAME_KEY)
+  const nextVersionKey = openVersion ? nextVersionFrameKey(versionKey, liveProcess) : versionKey
+  if (nextVersionKey !== versionKey) setVersionKey(nextVersionKey)
+  const frameGeneration: BridgeGeneration = openVersion ? nextVersionKey.key : nextKey.key
 
   /**
    * The one resolved answer to "where is this prototype, and how contained".
@@ -415,7 +436,9 @@ export function ReviewShell({
       prototypeOrigin: liveOrigin.origin,
       mode: liveOrigin.mode,
       capability: project.capability,
-      anonymouslyReadable: prototypeAnonymouslyReadable(project.access, project.publicLinksEnabled),
+      // A public link opens the deployed prototype, never a working version.
+      anonymouslyReadable:
+        project.version === undefined && prototypeAnonymouslyReadable(project.access, project.publicLinksEnabled),
     }),
     [
       project.slug,
@@ -425,6 +448,7 @@ export function ReviewShell({
       project.capability,
       project.access,
       project.publicLinksEnabled,
+      project.version,
     ],
   )
   const iframeProps = useMemo(() => resolvePrototypeEmbed(embedTarget), [embedTarget])
@@ -459,6 +483,21 @@ export function ReviewShell({
     // overlay below can tell THIS frame's hello from the one it replaced.
     generation: frameGeneration,
   })
+
+  /**
+   * A working version's frame loads again on the page the reader was on. The
+   * page is read once for each load: following it all the time would change
+   * the frame's address, and so load it again, on every click in the prototype.
+   */
+  const frameLoad = `${frameGeneration} ${iframeProps.src}`
+  const [frameStart, setFrameStart] = useState<{ load: string; path: string | null }>({ load: frameLoad, path: null })
+  let startPath = frameStart.path
+  if (frameStart.load !== frameLoad) {
+    startPath = page && pagePath(page.url)
+    setFrameStart({ load: frameLoad, path: startPath })
+  }
+  const frameSrc =
+    openVersion && bridgeOrigin !== null && startPath !== null ? addressOfPage(iframeProps.src, startPath) : iframeProps.src
 
   /**
    * Reads from the server always; writes go to the server only when this caller
@@ -503,7 +542,8 @@ export function ReviewShell({
       store.setAllowRemoteWrites(projectDetail.canComment)
     }
   }, [store, projectDetail?.canComment])
-  const projectRepo = repoSourceBase(projectDetail)
+  // A working version is not on GitHub, so a link there would show other code.
+  const projectRepo = openVersion ? null : repoSourceBase(projectDetail)
 
   const { user: currentUser, loading: currentUserLoading } = useCurrentUser()
   // Who may change access / manage the invite list in the dialog below —
@@ -643,7 +683,11 @@ export function ReviewShell({
    * has the frame ON SCREEN said hello. It is false for a freshly remounted,
    * not yet booted frame, and true again the moment its own bridge speaks.
    */
-  const prototypeVisible = prototypeLoaded || bridgeReadyGeneration === frameGeneration
+  // A version that stopped or waits for memory has a page in the frame that says
+  // so. That page has no bridge, so when its load event is lost, nothing else
+  // would ever clear the overlay.
+  const frameExplains = openVersion !== null && (openVersion.process.state === "crashed" || openVersion.waitingForMemory)
+  const prototypeVisible = prototypeLoaded || bridgeReadyGeneration === frameGeneration || frameExplains
 
   /**
    * The port-unreachable watchdog's real signal: does the shell page's OWN
@@ -849,6 +893,7 @@ export function ReviewShell({
   // open with no sign-in configured at all: every visitor's first sight of
   // the product was a warning that its intended configuration was a mistake.
   const effectivelyPublic =
+    openVersion === null &&
     liveAccess === "public-link" &&
     project.publicLinksEnabled &&
     !currentUserLoading &&
@@ -864,6 +909,7 @@ export function ReviewShell({
   const recordedRootAbsolute =
     projectDetail?.activeDeployment?.warnings?.find((w) => w.kind === "root-absolute-assets") ?? null
   const rootAbsoluteWarning =
+    openVersion === null &&
     recordedRootAbsolute !== null &&
     shouldShowRootAbsoluteWarning({
       access: liveAccess,
@@ -1416,6 +1462,7 @@ export function ReviewShell({
               key={frameGeneration}
               ref={iframeRef}
               {...iframeProps}
+              src={frameSrc}
               className="h-full w-full border-0"
               onLoad={() => setLoadedGeneration(frameGeneration)}
             />
@@ -1678,6 +1725,19 @@ export function ReviewShell({
           </Button>
         </div>
 
+        {/* A row of its own: beside the project's name neither would fit in 320px. */}
+        {versions === null && openVersion === null ? null : (
+          <div className="flex flex-none items-center justify-between gap-1 px-1">
+            <VersionMenu
+              slug={project.slug}
+              list={versions ?? { versions: [], unavailable: null }}
+              current={openVersion}
+              onOpenChange={setVersionMenuOpen}
+            />
+            {openVersion ? <VersionHistory versionId={openVersion.id} /> : null}
+          </div>
+        )}
+
         {/*
           The page under the breadcrumb (Mo, 2026-08-19). It answers "what am
           I actually looking at" on every tab, which is why it sits in the
@@ -1746,7 +1806,7 @@ export function ReviewShell({
               className="min-w-0 truncate text-sm font-medium text-muted-foreground"
               data-testid="rail-page-path"
             >
-              {page?.url ?? "—"}
+              {(page && pagePath(page.url, iframeProps.src)) ?? "—"}
             </span>
           )}
           </div>
@@ -1834,6 +1894,14 @@ export function ReviewShell({
               Set up authentication
             </a>
           </Callout>
+        ) : null}
+
+        {openVersion ? (
+          <VersionNotice
+            version={openVersion}
+            canSeeLog={canManageAccess || currentUser?.id === openVersion.owner.id}
+            className="flex-none shadow-xs"
+          />
         ) : null}
 
         {deploymentFailure && deploymentFailure.deploymentId !== dismissedFailureId ? (

@@ -1,4 +1,7 @@
+import { parseRepoRemote } from "../../../src/sync/repo-address"
 import type { Project } from "../storage/types"
+
+export { parseRepoRemote }
 
 /**
  * The reconcile protocol between the Viewer and the Editor.
@@ -82,28 +85,6 @@ export interface ResolveLookups {
    * made the old behaviour depend on database row order.
    */
   byRepo: Project[]
-}
-
-/**
- * Normalise a git remote to `owner/name`, or null when it isn't recognisable.
- *
- * Handles the three forms a real checkout produces — HTTPS, SSH scp-style, and
- * `ssh://` — with or without a trailing `.git`. Anything else returns null and
- * the caller simply skips the by-repo lookup: failing to RECOGNISE a remote
- * must degrade to "no match found", never to an error, because a project with
- * an exotic remote is still a perfectly valid project.
- */
-export function parseRepoRemote(
-  remoteUrl: string,
-): { owner: string; name: string } | null {
-  const trimmed = remoteUrl.trim()
-  if (trimmed === "") return null
-  // git@host:owner/name(.git) | ssh://…/owner/name(.git) | https://…/owner/name(.git)
-  const match = trimmed.match(/[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/)
-  if (!match) return null
-  const [, owner, name] = match
-  if (!owner || !name) return null
-  return { owner, name }
 }
 
 /**
