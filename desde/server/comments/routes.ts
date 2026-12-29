@@ -12,7 +12,7 @@ import {
   resolveReadContext,
   type ProjectReadPolicy,
   type ReadContext,
-} from "../auth/authorize"
+} from "../auth"
 import { commentAccess } from "./branch-comments"
 import type { CommentChangeBus } from "./change-bus"
 import type { Project, StorageAdapter } from "../shared/storage/types"
@@ -23,9 +23,7 @@ import {
   createConcurrencyLimiter,
   createFixedWindowCounter,
 } from "../shared/rate-limit"
-import { isProjectInsider } from "../access/field-visibility"
-import { isMentionableMember, parseUserMentionId } from "../access/mention-directory"
-import { upsertAuthorParticipant } from "../access/participant-routes"
+import { isProjectInsider, isMentionableMember, parseUserMentionId, upsertAuthorParticipant } from "../access"
 import { MAX_EMAIL_CHARS, MAX_NAME_CHARS } from "../shared/validate-email"
 
 const MAX_BODY_CHARS = 10_000

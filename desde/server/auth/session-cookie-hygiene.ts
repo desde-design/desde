@@ -1,7 +1,7 @@
 import type { RequestHandler } from "express"
 import type { ViewerConfig } from "../config"
 import { isSecurePublicUrl } from "./state-cookie"
-import type { PrototypeHostScopedRequest } from "../serve/prototype-host-scope"
+import type { PrototypeHostScopedRequest } from "../serve"
 import {
   canCarryDomainCookie,
   clearTossedSessionCookie,

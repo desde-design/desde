@@ -4,10 +4,10 @@ import {
   PROJECT_NOT_FOUND,
   requireProjectReadWithPolicy,
   resolveReadContext,
-} from "../auth/authorize"
+} from "../auth"
 import type { AppDeps } from "../create-app"
-import type { Follow } from "../drafts/follow"
-import { createRequestAddress } from "../serve/shell-origin"
+import type { Follow } from "../drafts"
+import { createRequestAddress } from "../serve"
 import type { Handler } from "../shared/handler"
 import type { Project, User } from "../shared/storage/types"
 import { pushedBranches, pushedLines } from "./pushed"

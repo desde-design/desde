@@ -45,7 +45,7 @@ import {
   makeProjectMembership,
   type AuthorityContext,
   type ProjectReadPolicy,
-} from "../auth/authorize"
+} from "../auth"
 import type { Participant, Project, StorageAdapter } from "../shared/storage/types"
 
 /**

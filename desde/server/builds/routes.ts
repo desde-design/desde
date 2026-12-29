@@ -15,11 +15,11 @@ import {
   hasProjectManageAuthority,
   requireReadableProject,
   resolveReadContext,
-} from "../auth/authorize"
+} from "../auth"
 import { pruneSupersededCheckouts } from "./checkouts"
 import { pruneSupersededDeploymentAssets, publishOutputDir } from "./publish-output"
 import { scanOutputTreeForRootAbsoluteAssets } from "./root-absolute-scan"
-import { withProjectLock } from "../projects/locks"
+import { withProjectLock } from "../projects"
 import type { Deployment, DeploymentWarning } from "../shared/storage/types"
 
 /**

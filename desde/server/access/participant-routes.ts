@@ -5,7 +5,7 @@ import {
   requireProjectRead,
   requireProjectWrite,
   resolveReadContext,
-} from "../auth/authorize"
+} from "../auth"
 import type { Participant, StorageAdapter } from "../shared/storage/types"
 import { isProjectInsider } from "./field-visibility"
 import { buildMentionDirectory, type MentionDirectoryEntry } from "./mention-directory"

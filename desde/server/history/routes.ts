@@ -1,6 +1,6 @@
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { branchOf, resolveReadContext } from "../auth/authorize"
+import { branchOf, resolveReadContext } from "../auth"
 
 const HISTORY = 100
 

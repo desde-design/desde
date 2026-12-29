@@ -1,5 +1,5 @@
-import type { ReadContext } from "../auth/authorize"
-import { projectAtBranch } from "../branches/pushed"
+import type { ReadContext } from "../auth"
+import { projectAtBranch } from "../branches"
 import type { Project, StorageAdapter, StoredComment } from "../shared/storage/types"
 
 /** As long as a branch may be when the laptop syncs one. */

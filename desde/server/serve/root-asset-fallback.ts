@@ -5,11 +5,11 @@ import {
   loadProjectReadPolicy,
   makeProjectMembership,
   resolveReadContextLenient,
-} from "../auth/authorize"
+} from "../auth"
 import { UnsafePathError, type AssetStore } from "../shared/assets/types"
 import type { ViewerConfig } from "../config"
 import type { StorageAdapter } from "../shared/storage/types"
-import { projectAtAddress } from "../branches/pushed"
+import { projectAtAddress } from "../branches"
 import { allowPrototypeCors } from "./prototype-cors"
 import { verifyPrototypeCapability } from "./prototype-capability"
 import { CAPABILITY_SEGMENT, splitCapabilityPrefix } from "./prototype-capability-path"

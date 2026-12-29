@@ -15,6 +15,21 @@ const AI_SDK_DYNAMIC_IMPORT = {
 const RUNNER_MESSAGE =
   "The server's own process must not load dev servers or edit code. Put it in desde/runner/, which runs as a separate process.";
 
+const SERVER_IMPORTS = {
+  paths: [{ name: "ai", message: AI_SDK_MESSAGE }],
+  patterns: [
+    { group: ["ai/*", "@ai-sdk/*"], message: AI_SDK_MESSAGE },
+    { regex: "(^@/|/src/)(editor|dev-host|edit-engine)(/|$)", message: RUNNER_MESSAGE },
+    { regex: "/runner/", allowTypeImports: true, message: RUNNER_MESSAGE },
+  ],
+};
+
+const FRONT_DOOR = {
+  regex:
+    "^(\\.\\./)+(access|auth|branches|builds|comments|drafts|history|plugin|projects|repo|serve|settings|users)/.",
+  message: "Another group's files are its own. Import what its index.ts offers, or add it there.",
+};
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -180,16 +195,19 @@ const eslintConfig = defineConfig([
     files: ["desde/server/**/*.ts", "desde/app/**/*.{ts,tsx}"],
     ignores: ["**/__tests__/**"],
     rules: {
+      "no-restricted-imports": ["error", SERVER_IMPORTS],
+    },
+  },
+  // Each group has a front door, its index.ts. Files at the top of server/ put
+  // the groups together, and tests may look inside. This block repeats the
+  // rules above, because a later block replaces an earlier one.
+  {
+    files: ["desde/server/*/**/*.ts"],
+    ignores: ["**/__tests__/**", "**/*.test.ts"],
+    rules: {
       "no-restricted-imports": [
         "error",
-        {
-          paths: [{ name: "ai", message: AI_SDK_MESSAGE }],
-          patterns: [
-            { group: ["ai/*", "@ai-sdk/*"], message: AI_SDK_MESSAGE },
-            { regex: "(^@/|/src/)(editor|dev-host|edit-engine)(/|$)", message: RUNNER_MESSAGE },
-            { regex: "/runner/", allowTypeImports: true, message: RUNNER_MESSAGE },
-          ],
-        },
+        { ...SERVER_IMPORTS, patterns: [...SERVER_IMPORTS.patterns, FRONT_DOOR] },
       ],
     },
   },

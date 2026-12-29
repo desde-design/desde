@@ -5,25 +5,27 @@ import {
   requireProjectReadWithPolicy,
   resolveProjectReadAccess,
   type ProjectReadPolicy,
-} from "../auth/authorize"
-import { LoopbackPortsExhaustedError } from "../serve/loopback-listeners"
+} from "../auth"
 import {
+  LoopbackPortsExhaustedError,
   loopbackBindHostFor,
   prototypeAnonymouslyReadable,
   type PrototypeOriginResponse,
   type PrototypeProcessStatus,
   type ResolvedOrigins,
-} from "../serve/prototype-origin-resolve"
-import type { ProcessStatus } from "../serve/prototype-processes"
-import { bridgeAssetRelPath } from "../serve/serve-router"
-import { acceptableShellOrigins, createRequestAddress, readStatedShellOrigin } from "../serve/shell-origin"
+  type ProcessStatus,
+  bridgeAssetRelPath,
+  acceptableShellOrigins,
+  createRequestAddress,
+  readStatedShellOrigin,
+  prototypeOriginFor,
+} from "../serve"
 import { createShown, versionsCanRun } from "./shown"
 import { shownKey } from "./shown-key"
-import { prototypeOriginFor } from "../serve/subdomain"
 import { clientKeyFor, createConcurrencyLimiter, MAX_CONCURRENT_STREAMS_PER_CLIENT } from "../shared/rate-limit"
 import type { DeploymentServe, Project } from "../shared/storage/types"
 import { webhooksReachable } from "../shared/github/webhook-reachability"
-import { loadDeploymentFailure } from "../builds/failure-view"
+import { loadDeploymentFailure } from "../builds"
 
 /**
  * `GET /api/v1/projects/:id/prototype-origin` — which origin the shell

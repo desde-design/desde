@@ -1,15 +1,18 @@
 import { isInstanceRole, ROLE_ERROR } from "./role"
-import { rotateAllListeners } from "../serve/rotate-listeners"
+import { rotateAllListeners } from "../serve"
 import type { Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { requireInstanceAdmin } from "../auth/authorize"
-import { revokeAllCredentials } from "../auth/credential-revocation"
-import { generateOneTimeToken } from "../auth/one-time-token"
-import { isLocalOperatorUser } from "../auth/local-operator"
-import { ADMIN_SIGN_IN_LINK_TTL_HOURS } from "../auth/auth-constants"
-import { inviteEmail } from "../auth/email"
-import { inviteAcceptUrl, signInUrl } from "../auth/urls"
+import {
+  requireInstanceAdmin,
+  revokeAllCredentials,
+  generateOneTimeToken,
+  isLocalOperatorUser,
+  ADMIN_SIGN_IN_LINK_TTL_HOURS,
+  inviteEmail,
+  inviteAcceptUrl,
+  signInUrl,
+} from "../auth"
 import { normalizeEmailInput } from "../shared/validate-email"
 import type { InstanceInvite, InstanceRole, User, UserStatus } from "../shared/storage/types"
 

@@ -19,11 +19,11 @@ import { rm, stat } from "node:fs/promises"
 import type { Project, StorageAdapter } from "../shared/storage/types"
 import type { AssetStore } from "../shared/assets/types"
 import { INTERRUPTED_DEPLOYMENT_REASON, MAX_BUILD_LOG_BYTES } from "../shared/storage/log-append"
-import { withProjectLock } from "../projects/locks"
+import { withProjectLock } from "../projects"
 import { checkoutDirFor, pruneSupersededCheckouts } from "./checkouts"
 import { pruneSupersededDeploymentAssets } from "./publish-output"
 import { sameRepo } from "./pushed-work"
-import { serverMemory } from "../serve/process-memory"
+import { serverMemory } from "../serve"
 import type { BuildResult, BuildRunner } from "./types"
 
 // Re-exported for this module's own callers — see `log-append.ts` for why

@@ -10,8 +10,14 @@
  * up by one tick is invisible to the next.
  */
 
-import { showsOnMain } from "../../comments/branch-comments"
-import { projectAtBranch } from "../../branches/pushed"
+import {
+  showsOnMain,
+  processIntent,
+  type MentionComment,
+  type MentionRecipient,
+  type ProcessIntentDeps,
+} from "../../comments"
+import { projectAtBranch } from "../../branches"
 import type { EmailProvider } from "./email-provider"
 import type { ReloadableEmailProvider } from "./reloadable-email-provider"
 import type { ViewerConfig } from "../../config"
@@ -22,13 +28,7 @@ import type {
   Project,
   StorageAdapter,
 } from "../storage/types"
-import { deploymentFailedEmail, deploymentFailureRecipient } from "../../builds/failed-email"
-import {
-  processIntent,
-  type MentionComment,
-  type MentionRecipient,
-  type ProcessIntentDeps,
-} from "../../comments/mention-email"
+import { deploymentFailedEmail, deploymentFailureRecipient } from "../../builds"
 
 /**
  * Human-readable project name for the mention-email subject/body.

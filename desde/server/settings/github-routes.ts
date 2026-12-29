@@ -36,7 +36,7 @@
 import type { Request, Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { resolveReadContext } from "../auth/authorize"
+import { resolveReadContext } from "../auth"
 import { callerCanSeeInstallation, resolveCallerInstallations } from "../shared/github/caller-installations"
 import type { User } from "../shared/storage/types"
 

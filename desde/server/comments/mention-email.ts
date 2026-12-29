@@ -13,8 +13,8 @@
  * Outlook refuse both). Read that file's header before changing either.
  */
 
-import { WORDMARK_PNG_PATH } from "../auth/auth-constants"
-import { branchHref } from "../branches/link"
+import { WORDMARK_PNG_PATH } from "../auth"
+import { branchHref } from "../branches"
 
 /**
  * Must stay identical to `MENTION_PATTERN` in

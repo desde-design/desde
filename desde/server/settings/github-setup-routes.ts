@@ -111,19 +111,21 @@ import type { NextFunction, Request, RequestHandler, Response } from "express"
 import type { Handler } from "../shared/handler"
 import { loadConfig, type ViewerConfig } from "../config"
 import type { AppDeps } from "../create-app"
-import { hasAdminAuthority, resolveReadContext } from "../auth/authorize"
-import { isLocalOperatorUser } from "../auth/local-operator"
-import { readCookie } from "../auth/session-cookie"
-import { updateRuntimeConfig } from "../runtime-config"
-import { webhooksReachable } from "../shared/github/webhook-reachability"
 import {
+  hasAdminAuthority,
+  resolveReadContext,
+  isLocalOperatorUser,
+  readCookie,
   clearStateCookie,
   isSecurePublicUrl,
   serializeStateCookie,
   stateCookieName,
   statesMatch,
-} from "../auth/state-cookie"
-import { DEFAULT_RETURN_PATH, safeReturnPath } from "../auth/return-path"
+  DEFAULT_RETURN_PATH,
+  safeReturnPath,
+} from "../auth"
+import { updateRuntimeConfig } from "../runtime-config"
+import { webhooksReachable } from "../shared/github/webhook-reachability"
 
 const SETUP_STATE_COOKIE_NAME = "viewer_setup_state"
 /**

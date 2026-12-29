@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, promises as fs } from "node:fs"
 import { dirname, join, normalize, resolve, sep } from "node:path"
-import { contentTypeFor } from "../../serve/mime"
+import { contentTypeFor } from "../../serve"
 import { UnsafePathError, type AssetStore, type StoredAsset } from "./types"
 
 /**

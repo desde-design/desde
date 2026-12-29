@@ -4,9 +4,9 @@
  */
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { getRequestContext, requireProjectManage, requireProjectManageRead } from "../auth/authorize"
+import { getRequestContext, requireProjectManage, requireProjectManageRead } from "../auth"
 import { BuildInProgressError, BuildQueueFullError } from "./build-queue"
-import { projectAtBranch } from "../branches/pushed"
+import { projectAtBranch } from "../branches"
 
 export function createBuildHandlers(deps: AppDeps) {
   const start: Handler<"id"> = async (req, res) => {

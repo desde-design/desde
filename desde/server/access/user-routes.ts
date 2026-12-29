@@ -5,7 +5,7 @@ import {
   requireProjectManage,
   requireReadableProject,
   resolveReadContext,
-} from "../auth/authorize"
+} from "../auth"
 import type { ProjectMember, StorageAdapter } from "../shared/storage/types"
 import { normalizeEmailInput } from "../shared/validate-email"
 

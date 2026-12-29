@@ -11,12 +11,15 @@ import {
   hasProjectManageAuthority,
   loadProjectReadPolicy,
   makeProjectMembership,
-} from "../auth/authorize"
-import { isLocalOperatorUser } from "../auth/local-operator"
+  isLocalOperatorUser,
+  BODY_TEXT,
+  ctaButton,
+  emailShell,
+  escapeHtml,
+} from "../auth"
 import type { Deployment, Project, StorageAdapter, User } from "../shared/storage/types"
-import { branchHref } from "../branches/link"
-import { BODY_TEXT, ctaButton, emailShell, escapeHtml } from "../auth/email"
-import { headerSafe } from "../comments/mention-email"
+import { branchHref } from "../branches"
+import { headerSafe } from "../comments"
 
 export interface DeploymentFailedEmailInput {
   deploymentId: string

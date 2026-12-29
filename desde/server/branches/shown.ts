@@ -1,7 +1,7 @@
-import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth/authorize"
+import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth"
 import type { AppDeps } from "../create-app"
 import { newestBuildState, projectAtBranch } from "./pushed"
-import type { resolveOrigins } from "../serve/prototype-origin-resolve"
+import type { resolveOrigins } from "../serve"
 import type { FirstBuildState, Shown } from "./shown-key"
 
 /** Working versions need an address of their own, because they answer from `/`. */

@@ -1,12 +1,11 @@
 import type { Request, Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { resolveSyncUser } from "../auth/authorize"
-import { branchHref } from "../branches/link"
-import { createVersionOrigin } from "../serve/version-origin"
+import { resolveSyncUser } from "../auth"
+import { branchHref } from "../branches"
+import { createVersionOrigin } from "../serve"
 import type { Project, User, WorkingVersion, WorkingVersionProblem } from "../shared/storage/types"
-import { liveRef } from "../drafts/version-id"
-import { maySync } from "../drafts/service"
+import { liveRef, maySync } from "../drafts"
 
 const PROBLEMS: readonly string[] = ["conflict", "paused", "needs-choice", "refused", "busy", "crashed"]
 const MAX_FILES = 200

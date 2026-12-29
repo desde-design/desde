@@ -37,7 +37,7 @@
  * in is not membership of anything.
  */
 
-import { hasAdminAuthority, makeProjectMembership, type ReadContext } from "../auth/authorize"
+import { hasAdminAuthority, makeProjectMembership, type ReadContext } from "../auth"
 import type { StorageAdapter } from "../shared/storage/types"
 
 type MembershipStorage = Pick<StorageAdapter, "getProjectMember">

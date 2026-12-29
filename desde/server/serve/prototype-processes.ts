@@ -4,10 +4,9 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import { mkdir, readdir, readFile, realpath, rm, stat } from "node:fs/promises"
 import { basename, join, resolve, sep } from "node:path"
 import { promisify } from "node:util"
-import { buildEnv } from "../builds/exec"
+import { buildEnv, checkoutDirFor } from "../builds"
 import { memoryUse, type MemoryWait } from "./memory-wait"
 import { defaultMemoryBudget, EXPECTED_BYTES, memoryByGroup } from "./process-memory"
-import { checkoutDirFor } from "../builds/checkouts"
 import { createKeyedLock } from "../shared/keyed-lock"
 import {
   chooseVictim,

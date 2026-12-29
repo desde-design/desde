@@ -6,7 +6,7 @@ import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
 import { MAX_BUILD_LOG_BYTES, appendBounded, INTERRUPTED_BUILD_LOG_LINE, INTERRUPTED_DEPLOYMENT_REASON } from "./log-append"
-import { newVersionId } from "../../drafts/version-id"
+import { newVersionId } from "../../drafts"
 import type {
   BuildStep,
   CloneProblem,

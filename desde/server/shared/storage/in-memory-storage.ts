@@ -6,7 +6,7 @@ import {
   INTERRUPTED_BUILD_LOG_LINE,
   INTERRUPTED_DEPLOYMENT_REASON,
 } from "./log-append"
-import { newVersionId } from "../../drafts/version-id"
+import { newVersionId } from "../../drafts"
 import { omitUndefined } from "./patch-utils"
 import type {
   CreateUserInput,

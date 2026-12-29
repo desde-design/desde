@@ -13,14 +13,14 @@
 
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { getRequestContext, hasAdminAuthority, requireProjectManage, resolveReadContext } from "../auth/authorize"
+import { getRequestContext, hasAdminAuthority, requireProjectManage, resolveReadContext } from "../auth"
 import { callerCanSeeInstallation, filterReposForCaller } from "../shared/github/caller-installations"
 import { GitHubApiError } from "../shared/github/github-app-client"
 import type { Repo } from "../shared/github/types"
 import { NotFoundError } from "../shared/storage/errors"
 import { readIdentityFromConfig } from "../../../src/core/project-identity"
 import type { ProjectRepoConfig } from "../shared/storage/types"
-import { sameRepo } from "../builds/pushed-work"
+import { sameRepo } from "../builds"
 
 /** What connecting a repo says about the build it asked for. */
 type FirstBuildResult = { deploymentId: string } | { waiting: true } | { error: string }

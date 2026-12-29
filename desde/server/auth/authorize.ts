@@ -20,8 +20,8 @@ import type {
   StorageAdapter,
   User,
 } from "../shared/storage/types"
-import { getAllowAnonymousComments, getAllowPublicLinks } from "../settings/instance-settings"
-import { projectAtBranch } from "../branches/pushed"
+import { getAllowAnonymousComments, getAllowPublicLinks } from "../settings"
+import { projectAtBranch } from "../branches"
 import { getCurrentUser } from "./current-user"
 import { verifyMachineToken } from "./machine-token"
 

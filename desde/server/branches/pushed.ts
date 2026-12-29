@@ -1,4 +1,4 @@
-import type { BuildQueue } from "../builds/build-queue"
+import type { BuildQueue } from "../builds"
 import type { FirstBuildState } from "./shown-key"
 import type { Deployment, Project, ProjectBranch, StorageAdapter } from "../shared/storage/types"
 

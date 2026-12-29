@@ -1,7 +1,7 @@
 import type { Request } from "express"
 import type { AppDeps } from "../create-app"
 import type { WorkingVersion } from "../shared/storage/types"
-import { versionLabel } from "../drafts/version-id"
+import { versionLabel } from "../drafts"
 import { LOOPBACK_HOSTS, loopbackBindHostFor, type PrototypeOriginResponse } from "./prototype-origin-resolve"
 import { bridgeAssetRelPath } from "./serve-router"
 import { createRequestAddress } from "./shell-origin"

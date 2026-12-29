@@ -5,9 +5,13 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { RunnerConfig } from "../../runner/main"
 import type { RunnerStatus } from "../../runner/updater"
-import type { PausedFor } from "../serve/process-state"
-import type { ProcessStatus, PrototypeProcesses } from "../serve/prototype-processes"
-import { RUNNER_SECRET_HEADER, type RunnerAddress } from "../serve/ws-tunnel"
+import {
+  type PausedFor,
+  type ProcessStatus,
+  type PrototypeProcesses,
+  RUNNER_SECRET_HEADER,
+  type RunnerAddress,
+} from "../serve"
 import { unsupportedReason } from "./unsupported"
 import { isVersionId } from "./version-id"
 

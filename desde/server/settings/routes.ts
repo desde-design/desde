@@ -1,8 +1,8 @@
-import { isInstanceRole, ROLE_ERROR } from "../users/role"
-import { rotateAllListeners } from "../serve/rotate-listeners"
+import { isInstanceRole, ROLE_ERROR } from "../users"
+import { rotateAllListeners } from "../serve"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { requireInstanceAdmin } from "../auth/authorize"
+import { requireInstanceAdmin } from "../auth"
 import { loadRuntimeConfig, updateRuntimeConfig } from "../runtime-config"
 import {
   ALLOW_ANONYMOUS_COMMENTS_KEY,

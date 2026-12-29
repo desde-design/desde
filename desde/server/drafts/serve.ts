@@ -2,17 +2,26 @@ import type { Request, RequestHandler, Response } from "express"
 import type { EventEmitter } from "node:events"
 import type { IncomingMessage, Server } from "node:http"
 import type { Duplex } from "node:stream"
-import { isSecurePublicUrl } from "../auth/state-cookie"
-import { readCookie } from "../auth/session-cookie"
+import { isSecurePublicUrl, readCookie } from "../auth"
 import { effectiveServeDomain, type ViewerConfig } from "../config"
-import { memoryWaitPage } from "../serve/memory-wait"
-import { PrototypeProcessError } from "../serve/prototype-processes"
-import { CAPABILITY_SEGMENT, capabilityCookieName } from "../serve/prototype-capability-path"
-import { answerReady, isAsking, sendPrototypePage, type PrototypePage } from "../serve/prototype-page"
-import { proxyToProcess } from "../serve/proxy-to-process"
-import { bridgeAssetRelPath, childPathFor } from "../serve/serve-router"
-import { resolveIsolatedOriginServerCsp, slugFromHost } from "../serve/subdomain"
-import { refuseUpgrade, sameOrigin, tunnelUpgrade } from "../serve/ws-tunnel"
+import {
+  memoryWaitPage,
+  PrototypeProcessError,
+  CAPABILITY_SEGMENT,
+  capabilityCookieName,
+  answerReady,
+  isAsking,
+  sendPrototypePage,
+  type PrototypePage,
+  proxyToProcess,
+  bridgeAssetRelPath,
+  childPathFor,
+  resolveIsolatedOriginServerCsp,
+  slugFromHost,
+  refuseUpgrade,
+  sameOrigin,
+  tunnelUpgrade,
+} from "../serve"
 import type { StorageAdapter } from "../shared/storage/types"
 import type { RunnerLauncher } from "./runner-launcher"
 import type { WorkingVersions } from "./service"

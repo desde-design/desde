@@ -2,10 +2,9 @@ import { createHash, randomBytes } from "node:crypto"
 import type { Request, Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
-import { resolveReadContext } from "../auth/authorize"
-import { generateMachineToken } from "../auth/machine-token"
+import { resolveReadContext, generateMachineToken } from "../auth"
 import type { User } from "../shared/storage/types"
-import { maySync } from "../drafts/service"
+import { maySync } from "../drafts"
 
 const CODE_TTL_MS = 2 * 60_000
 const TOKEN_DAYS = 365

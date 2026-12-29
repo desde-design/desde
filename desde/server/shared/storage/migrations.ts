@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite"
-import { LOCAL_OPERATOR_PROVIDER_USER_ID } from "../../auth/local-operator"
+import { LOCAL_OPERATOR_PROVIDER_USER_ID } from "../../auth"
 
 /**
  * One schema change, applied at most once per database.

@@ -3,7 +3,7 @@ import type { Handler } from "../shared/handler"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { AppDeps } from "../create-app"
-import { checkoutDirFor } from "../builds/checkouts"
+import { checkoutDirFor, loadDeploymentFailure, type DeploymentFailureView } from "../builds"
 import {
   canReadProject,
   getRequestContext,
@@ -15,14 +15,13 @@ import {
   requireProjectReadWithPolicy,
   resolveReadContext,
   type ReadContext,
-} from "../auth/authorize"
-import { getAllowAnonymousComments, getAllowPublicLinks } from "../settings/instance-settings"
+} from "../auth"
+import { getAllowAnonymousComments, getAllowPublicLinks } from "../settings"
 import { withProjectLock } from "./locks"
 import { webhooksReachable } from "../shared/github/webhook-reachability"
 import { ConflictError, NotFoundError } from "../shared/storage/errors"
 import { nextSlugCandidate } from "./free-slug"
 import { deriveSlug } from "../../../src/core/project-identity"
-import { loadDeploymentFailure, type DeploymentFailureView } from "../builds/failure-view"
 import { decideResolution, parseRepoRemote } from "./resolve"
 import type {
   Deployment,

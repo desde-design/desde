@@ -6,7 +6,9 @@ import {
   loadProjectReadPolicy,
   makeProjectMembership,
   resolveReadContextLenient,
-} from "../auth/authorize"
+  readCookie,
+  isSecurePublicUrl,
+} from "../auth"
 import { UnsafePathError, type AssetStore } from "../shared/assets/types"
 import type { ViewerConfig } from "../config"
 import type { StorageAdapter } from "../shared/storage/types"
@@ -19,10 +21,8 @@ import {
   prototypePathPrefix,
   splitCapabilityPrefix,
 } from "./prototype-capability-path"
-import { projectAtAddress } from "../branches/pushed"
+import { projectAtAddress } from "../branches"
 import { verifyPrototypeCapability } from "./prototype-capability"
-import { readCookie } from "../auth/session-cookie"
-import { isSecurePublicUrl } from "../auth/state-cookie"
 import { allowPrototypeCors } from "./prototype-cors"
 import { PROTOTYPE_NOT_FOUND_BODY, type PrototypeOriginHostRequest } from "./prototype-host-scope"
 import { resolveIsolatedOriginCsp, resolveIsolatedOriginServerCsp, type SubdomainRequest } from "./subdomain"
