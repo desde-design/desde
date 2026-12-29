@@ -29,6 +29,8 @@ async function detect(committed: string[], built: string[] | null) {
   await write(root, committed)
   // `null` is a project with no build command: everything there is an answer.
   const before = built === null ? new Map() : await listSiteFolders(root)
+  // File times on Linux move in steps of a few ms. A real build never ends within the step it began in.
+  await new Promise((done) => setTimeout(done, 20))
   await write(root, built ?? [], "built")
   return inspectBuild(root, "", undefined, before)
 }
