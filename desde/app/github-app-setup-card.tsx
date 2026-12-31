@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ApiError, fetchJson, failureMessage } from "./api-client"
+import { rememberTripStart } from "./github-access-flow"
 import { useRefreshOnReturn } from "./refresh-on-return"
 
 /**
@@ -213,7 +214,14 @@ export function GithubAppSetupCard({ footer, onConfigured }: GithubAppSetupCardP
     // INSIDE this form, so the form's gap is what separates it from the
     // content above — at `gap-3` this was the one modal whose footer sat
     // 12px under its body instead of 16 (Mo, 2026-08-29).
-    <form method="POST" action={action} target="_blank" rel="noopener" className="flex flex-col gap-4">
+    <form
+      method="POST"
+      action={action}
+      target="_blank"
+      rel="noopener"
+      onSubmit={rememberTripStart}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="manifest" value={JSON.stringify(data.manifest)} />
 
       {/* In a dialog (`footer` set) the intro is the host's

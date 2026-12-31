@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils"
 import { LoadFailure } from "./load-failure"
 import { GithubAppUnreachableBanner } from "./github-app-unreachable-banner"
 import { failureMessage, fetchJson } from "./api-client"
-import { githubAccessHref } from "./github-access-flow"
+import { githubAccessHref, rememberTripStart } from "./github-access-flow"
 import { useCurrentUser } from "./use-current-user"
 import { useRefreshOnReturn } from "./refresh-on-return"
 import { canManageProjects } from "./instance-role"
@@ -640,6 +640,7 @@ function RefreshAccessNote({ missing, href }: { missing: "an account" | "a repos
       Not seeing {missing}?{" "}
       <a
         href={href}
+        onClick={rememberTripStart}
         target="_blank"
         rel="noreferrer"
         className="underline underline-offset-2 hover:text-foreground"
@@ -655,7 +656,7 @@ function RefreshAccessNote({ missing, href }: { missing: "an account" | "a repos
 function GithubAccessButton({ installationId = null, children }: { installationId?: number | null; children: ReactNode }) {
   return (
     <Button asChild size="sm">
-      <a href={githubAccessHref(installationId)} target="_blank" rel="noreferrer">
+      <a href={githubAccessHref(installationId)} onClick={rememberTripStart} target="_blank" rel="noreferrer">
         {children} <ExternalLink />
       </a>
     </Button>

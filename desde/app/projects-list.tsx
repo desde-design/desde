@@ -24,7 +24,7 @@ import { LoadFailure } from "./load-failure"
 import { AddPrototypeSource } from "./add-prototype-source"
 import { CreateProjectDialog } from "./create-project-dialog"
 import { GITHUB_APP_SETUP_INTRO, GithubAccessSetupStep } from "./github-app-setup-card"
-import { clearUrlParams } from "./github-access-flow"
+import { clearUrlParams, setUrlParam } from "./github-access-flow"
 import { ProjectRepoPanel } from "./project-repo-panel"
 import { failureMessage, fetchJson } from "./api-client"
 import { prototypeAnonymouslyReadable, prototypeHref } from "./prototype-origin"
@@ -128,6 +128,12 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
    */
   const [addingGithubAccess, setAddingGithubAccess] = useState(false)
 
+  /** Puts `?connect=` in the address, so a way back from GitHub opens this dialog again. */
+  const openConnecting = (project: NonNullable<typeof connecting>) => {
+    setConnecting(project)
+    setUrlParam("connect", project.id)
+  }
+
   const closeConnecting = useCallback(() => {
     setConnecting(null)
     setAddingGithubAccess(false)
@@ -174,7 +180,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
     // A freshly created project always starts at the server's default
     // access ("all-members" — see `POST /projects`), so this is accurate
     // without waiting on a round trip.
-    setConnecting({ id: project.id, name: project.name, access: "all-members" })
+    openConnecting({ id: project.id, name: project.name, access: "all-members" })
   }
 
   /** A project is gone — drop it from the list in place, no round trip. */
@@ -387,7 +393,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
               canManage={canManage}
               onDeleted={handleDeleted}
               onSetUp={() =>
-                setConnecting({ id: project.id, name: project.name, access: project.access })
+                openConnecting({ id: project.id, name: project.name, access: project.access })
               }
               tint={rowTint(index, columns)}
             />

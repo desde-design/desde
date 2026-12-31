@@ -8,7 +8,8 @@
  *            → nothing to connect yet? → GitHub's page → /github-access
  *
  * The first tab reads the list again when the person comes back to it
- * (`refresh-on-return.ts`).
+ * (`refresh-on-return.ts`). In a browser that has only one tab, the access
+ * page leads back instead (`rememberTripStart`).
  *
  * **Why it starts with a sign-in.** Which accounts and repositories a person
  * can reach is read while they sign in, and their GitHub token is never stored
@@ -54,6 +55,44 @@ export function parseAccountParam(raw: unknown): number | null {
   if (typeof raw !== "string" || !/^[0-9]+$/.test(raw)) return null
   const id = Number(raw)
   return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+const TRIP_START_KEY = "desde:github-trip-start"
+
+/**
+ * Notes which page a trip to GitHub starts from. Call it in the click.
+ *
+ * Every link asks for a new tab, but some browsers have only one and open the
+ * link in it (the browser inside the Claude app, measured 2026-12-31). The
+ * page is gone then, and the trip has to end with a way back to it.
+ *
+ * Session storage belongs to one tab. So the note is there at the end of the
+ * trip exactly when the trip happened in the tab where it started.
+ */
+export function rememberTripStart(): void {
+  try {
+    window.sessionStorage.setItem(TRIP_START_KEY, window.location.href)
+  } catch {
+    // Storage is switched off. The access page then has no way back to offer.
+  }
+}
+
+/** The page where the trip in this tab started, or `null` in a new tab. */
+export function readTripStart(): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    const href = window.sessionStorage.getItem(TRIP_START_KEY)
+    return href?.startsWith(`${window.location.origin}/`) ? href : null
+  } catch {
+    return null
+  }
+}
+
+/** Puts `name` in the address bar without a navigation, so a reload or a way back opens the same thing. */
+export function setUrlParam(name: string, value: string): void {
+  const url = new URL(window.location.href)
+  url.searchParams.set(name, value)
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`)
 }
 
 /**

@@ -8,6 +8,7 @@ import type { ReactNode } from "react"
 import { fail, ok, routeTable, useFetchOverride, type FetchOverrideResult } from "@/components/gallery/fetch-override"
 import { GithubAccessSetupStep } from "../github-app-setup-card"
 import { GithubAccess } from "../github-access/github-access"
+import { readTripStart } from "../github-access-flow"
 import { ProjectRepoPanel } from "../project-repo-panel"
 
 const LIST = "/api/v1/settings/github/installations"
@@ -38,6 +39,7 @@ function comeBack(): void {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  window.sessionStorage.clear()
   window.history.replaceState(null, "", "/")
 })
 
@@ -96,6 +98,55 @@ describe("the repository dialog", () => {
     comeBack()
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
     expect((screen.getByLabelText("Build command") as HTMLInputElement).value).toBe("npm run my-build")
+  })
+})
+
+/**
+ * Some browsers open every link in the same tab, whatever the page asks for.
+ * The browser inside the Claude app does. There is no other tab to go back to
+ * then, so the trip has to end with a way back.
+ */
+describe("a browser that has only one tab", () => {
+  const signedIn = ok({ user: { id: "u1", provider: "github", email: "a@example.com", displayName: "A", avatarUrl: "", role: "admin", createdAt: "" }, authEnabled: true })
+  const leave = (element: HTMLElement) => {
+    // jsdom cannot open a page, and says so loudly.
+    element.addEventListener("click", (event) => event.preventDefault())
+    fireEvent.click(element)
+  }
+
+  it("offers the way back to the page where the trip started", async () => {
+    window.history.replaceState(null, "", "/?connect=p1")
+    answers = { "/api/v1/auth/me": signedIn, "/api/v1/projects/p1": ok({ repoConfig: null }), [LIST]: list() }
+    const view = render(<Server><ProjectRepoPanel projectId="p1" /></Server>)
+    leave(await screen.findByRole("link", { name: /Connect GitHub access/ }))
+    view.unmount()
+
+    window.history.replaceState(null, "", "/github-access")
+    answers = { [LIST]: list(acme) }
+    render(<Server><GithubAccess goOn={false} installationId={null} /></Server>)
+    const back = await screen.findByRole("link", { name: "Go back" })
+    expect(back.getAttribute("href")).toBe(`${window.location.origin}/?connect=p1`)
+    expect(screen.queryByText(/Go back to the tab/)).toBeNull()
+  })
+
+  it("remembers the page when the trip starts with creating the App", async () => {
+    window.history.replaceState(null, "", "/?connect=p1")
+    answers = { [MANIFEST]: ok({ manifest: {}, state: "one" }) }
+    render(<Server><GithubAccessSetupStep onBack={() => {}} /></Server>)
+    fireEvent.submit((await screen.findByRole("button", { name: /Create GitHub App/ })).closest("form")!)
+    expect(readTripStart()).toBe(`${window.location.origin}/?connect=p1`)
+  })
+
+  it("does not offer a way back in a new tab, which did not start the trip", async () => {
+    answers = { [LIST]: list(acme) }
+    render(<Server><GithubAccess goOn={false} installationId={null} /></Server>)
+    await screen.findByText(/Go back to the tab this started from/)
+    expect(screen.queryByRole("link", { name: "Go back" })).toBeNull()
+  })
+
+  it("ignores an address of another site", () => {
+    window.sessionStorage.setItem("desde:github-trip-start", "https://example.com/")
+    expect(readTripStart()).toBeNull()
   })
 })
 

@@ -11,6 +11,7 @@ import {
   clearUrlParams,
   githubCheckAgainHref,
   readGithubAccess,
+  readTripStart,
   type GithubAccessResult,
 } from "../github-access-flow"
 import {
@@ -118,8 +119,14 @@ function Result({
     case "ready":
       return (
         <Message
+          done
           title="GitHub access is up to date"
-          description={`The GitHub App is installed on ${inWords(result.accounts)}. Go back to the tab this started from. It updates by itself, and this tab can be closed.`}
+          description={
+            `The GitHub App is installed on ${inWords(result.accounts)}.` +
+            (readTripStart() === null
+              ? " Go back to the tab this started from. It updates by itself, and this tab can be closed."
+              : "")
+          }
         >
           <OpenGithub url={result.githubUrl}>
             Change access on GitHub
@@ -180,7 +187,21 @@ function OpenGithub({ url, children }: { url: string | null; children: ReactNode
   )
 }
 
-function Message({ title, description, children }: { title: string; description: string; children?: ReactNode }) {
+function Message({
+  title,
+  description,
+  done = false,
+  children,
+}: {
+  title: string
+  description: string
+  /** Nothing is left to do here, so the way back is the main button. */
+  done?: boolean
+  children?: ReactNode
+}) {
+  // Only read here, after the first answer from the server, so the page never
+  // differs from what the server rendered.
+  const tripStart = readTripStart()
   return (
     <main className="mx-auto flex min-h-screen max-w-lg items-center p-6">
       <Card className="w-full">
@@ -188,7 +209,21 @@ function Message({ title, description, children }: { title: string; description:
           <CardTitle>{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
-        {children ? <CardFooter className="justify-end gap-2">{children}</CardFooter> : null}
+        {children || tripStart ? (
+          <CardFooter className="justify-end gap-2">
+            {tripStart && !done ? (
+              <Button asChild size="sm" variant="ghost" className="mr-auto">
+                <a href={tripStart}>Go back</a>
+              </Button>
+            ) : null}
+            {children}
+            {tripStart && done ? (
+              <Button asChild size="sm">
+                <a href={tripStart}>Go back</a>
+              </Button>
+            ) : null}
+          </CardFooter>
+        ) : null}
       </Card>
     </main>
   )
