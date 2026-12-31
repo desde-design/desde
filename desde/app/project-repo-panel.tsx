@@ -261,7 +261,7 @@ export function ProjectRepoPanel({
    *
    * Every branch lives in `decideInitialFlowMode`, which is pure and tested;
    * this effect only carries out the answer. The same split, for the same
-   * reason, as `decideAccessFlowCheck`. It was two effects reading three
+   * reason, as `readGithubAccess`. It was two effects reading three
    * independently-fetched values, and they raced: see that function's doc
    * comment for what shipped.
    */
