@@ -1,12 +1,14 @@
 import express from "express"
 import request from "supertest"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore } from "../../shared/assets/types"
 import { generateMachineToken } from "../machine-token"
 import { clearSessionCookie, clearTossedSessionCookie, signSessionId } from "../session-cookie"
 import type { AuthProvider } from "../types"
 import { loadConfig } from "../../config"
 import { createApp, type AppDeps } from "../../__tests__/test-app"
+import { createFakeGitHubAppClient } from "../../shared/github/fake-github-app-client"
+import type { GitHubAppClient } from "../../shared/github/types"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
@@ -496,13 +498,13 @@ describe("auth routes", () => {
    */
   describe("installation capture on sign-in (Phase 3c-1b)", () => {
     /** Drives a full start→callback round trip against a provider of the test's choosing. */
-    async function signInWith(provider: AuthProvider) {
+    async function signInWith(provider: AuthProvider, appClient?: GitHubAppClient) {
       const localStorage = new InMemoryStorage()
       stable.use(
         createApp({
           ...deps,
           storage: localStorage,
-          github: testGithubRuntime({ config: deps.config, overrides: { authProvider: provider } }),
+          github: testGithubRuntime({ config: deps.config, overrides: { authProvider: provider, appClient } }),
         }),
       )
       const localApp = stable.app
@@ -541,6 +543,15 @@ describe("auth routes", () => {
         recorded?.installations.map((i) => i.installationId).slice().sort((a, b) => a - b),
       ).toEqual([7, 9])
       expect(Date.parse(recorded!.syncedAt)).not.toBeNaN()
+    })
+
+    // The App's own lists are kept for a minute, for everybody. Somebody who
+    // opens the list, installs the App and comes back is faster than that.
+    it("drops the App's saved lists, so a new install shows at once", async () => {
+      const appClient = createFakeGitHubAppClient()
+      const forgetLists = vi.spyOn(appClient, "forgetLists")
+      await signInWith(providerReturning([7]), appClient)
+      expect(forgetLists).toHaveBeenCalledTimes(1)
     })
 
     it("records an empty set as an empty set — 'can see none' is a real answer", async () => {

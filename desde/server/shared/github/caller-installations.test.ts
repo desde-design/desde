@@ -42,6 +42,7 @@ function countingClient(): { client: GitHubAppClient; calls: { listInstallations
   const inner = createFakeGitHubAppClient({ installations: APP_INSTALLATIONS })
   const calls = { listInstallations: 0 }
   const client: GitHubAppClient = {
+    forgetLists() {},
     async listInstallations(): Promise<Installation[]> {
       calls.listInstallations++
       return inner.listInstallations()

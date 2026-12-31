@@ -290,6 +290,22 @@ describe("createGitHubAppClient / caching (T4)", () => {
     expect((await client.listInstallations())[0].accountLogin).toBe("acme")
   })
 
+  it("reads both lists from GitHub again after forgetLists, and keeps the token", async () => {
+    const { fetchImpl, calls } = countingFetch()
+    const { client } = makeCachingClient(fetchImpl)
+    const count = (part: string) => calls.filter((u) => u.includes(part)).length
+
+    await client.listInstallations()
+    await client.listInstallationRepos(1)
+    client.forgetLists()
+    await client.listInstallations()
+    await client.listInstallationRepos(1)
+
+    expect(count("/app/installations?")).toBe(2)
+    expect(count("/installation/repositories")).toBe(2)
+    expect(count("/access_tokens")).toBe(1)
+  })
+
   it("does not cache a token whose expires_at is unparseable — used once, then re-minted", async () => {
     const calls: string[] = []
     const fetchImpl: typeof fetch = async (input) => {

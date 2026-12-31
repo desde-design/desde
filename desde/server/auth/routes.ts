@@ -786,6 +786,9 @@ export function createAuthHandlers(deps: AppDeps) {
         console.error("[viewer] failed to record GitHub App installations for user:", err)
       }
     }
+    // The App's own lists are kept for a minute. An App that was installed
+    // just now would be missing from them.
+    deps.github.appClient?.forgetLists()
 
     // `res.append` here (not `setHeader`, which would clobber the state
     // cookie set above) so both Set-Cookie headers reach the client.
