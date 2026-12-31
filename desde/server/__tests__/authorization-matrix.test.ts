@@ -22,6 +22,7 @@ import type { ViewerConfig } from "../config"
 import { sessionCookieName, signSessionId } from "../auth/session-cookie"
 import { isSecurePublicUrl } from "../auth/state-cookie"
 import { generateMachineToken } from "../auth/machine-token"
+import type { BuildQueue } from "../builds/build-queue"
 import { createSwappableApp } from "./swappable-app"
 import { testGithubRuntime } from "./test-github-runtime"
 import { upsertTestUser } from "./user-fixtures"
@@ -122,14 +123,14 @@ async function patFor(
  * the outsider, so "listed" and "not listed" are both exercised at the same
  * instance role.
  */
-async function setup(opts: { allowPublicLinks?: boolean } = {}): Promise<Fixture> {
+async function setup(opts: { allowPublicLinks?: boolean; github?: AppDeps["github"] } = {}): Promise<Fixture> {
   const storage = new InMemoryStorage()
   const deps: AppDeps = {
     storage,
     assets: new NullAssetStore(),
     config,
     bridgeScript: "// bridge",
-    github: testGithubRuntime(),
+    github: opts.github ?? testGithubRuntime(),
   }
   stable.use(createApp(deps))
 
@@ -383,6 +384,63 @@ describe("matrix — editor role", () => {
     expect(res.status).toBe(200)
     expect(res.body).toHaveProperty("repoConfig")
     expect(res.body).toHaveProperty("embeddedId")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Opening a branch that isn't built yet
+// ---------------------------------------------------------------------------
+
+describe("matrix — the first build of a branch", () => {
+  const BRANCH = "old"
+  type Caller = keyof Fixture["as"] | "anonymous" | "admin token" | "read token" | "write token"
+  type On = keyof Fixture["projects"]
+
+  /** Who starts a build where, with what the server answers. */
+  it.each<[Caller, On, number]>([
+    ["anonymous", "publicLink", 403],
+    ["anonymous", "allMembers", 404],
+    ["anonymous", "invited", 404],
+    ["viewer", "publicLink", 202],
+    ["viewer", "allMembers", 202],
+    ["viewer", "invited", 202],
+    ["editor", "allMembers", 202],
+    ["outsider", "allMembers", 202],
+    ["outsider", "invited", 404],
+    ["admin", "invited", 202],
+    ["admin token", "invited", 202],
+    ["read token", "allMembers", 403],
+    ["write token", "allMembers", 202],
+  ])("%s on the %s project: %i", async (caller, on, status) => {
+    const built: string[] = []
+    const queue = {
+      isWaiting: (_id: string, branch: string) => built.includes(branch),
+      startFirst: async (_id: string, { branch }: { branch: string }) => void built.push(branch),
+    } as unknown as BuildQueue
+    const f = await setup({ github: testGithubRuntime({ overrides: { appClient: {} as never, buildQueue: queue } }) })
+    const { id } = f.projects[on]
+    await f.storage.setProjectRepoConfig(id, {
+      installationId: 1, owner: "acme", name: "web", defaultBranch: "main", branch: "main",
+      installCommand: "", buildCommand: "", outputDir: "",
+    })
+    await f.storage.addProjectBranch(id, BRANCH)
+    const headers = async (): Promise<Record<string, string>> => {
+      switch (caller) {
+        case "anonymous":
+          return {}
+        case "admin token":
+          return ADMIN_BEARER
+        case "read token":
+          return patFor(f.storage, f.users.editor.id, ["read"])
+        case "write token":
+          return patFor(f.storage, f.users.viewer.id, ["read", "write"])
+        default:
+          return f.as[caller]
+      }
+    }
+    const res = await request(f.app).post(`/api/v1/projects/${id}/branches/${BRANCH}/build`).set(await headers())
+    expect(res.status).toBe(status)
+    expect(built).toEqual(status === 202 ? [BRANCH] : [])
   })
 })
 

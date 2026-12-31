@@ -73,6 +73,7 @@ function recordingQueue(events: string[], label: string): BuildQueue {
       return `${label}-dep`
     },
     startFromPush: async () => "dropped",
+    startFirst: async () => undefined,
     activeBuildFor: () => undefined,
     isWaiting: () => false,
     pendingCommits: () => new Map(),
@@ -184,6 +185,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
@@ -212,6 +214,7 @@ describe("createGithubRuntime", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),

@@ -18,13 +18,13 @@ export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
   const addressFor = createRequestAddress(deps)
 
   /**
-   * The project's pushed branches, without the main one, which is the project
+   * Every branch of the project's repo, without the main one, which is the project
    * itself. For everyone who can open the project, also with a public link.
    */
   const list: Handler<"id"> = async (req, res) => {
     const access = await requireProjectReadWithPolicy(deps, req, res, String(req.params.id))
     if (!access) return
-    res.json({ branches: await pushedBranches(deps.storage, deps.github.buildQueue, access.project) })
+    res.json({ branches: await pushedBranches(deps.storage, access.project) })
   }
 
   /** Why this person can't have drafts of this project here, or null. Somebody without an account has none anywhere. */
@@ -35,7 +35,7 @@ export function createBranchesHandlers(deps: AppDeps, { stream }: Follow) {
       : "Unpushed work needs an address of its own, and every prototype on this server shares one."
   }
 
-  /** Everything in the branch menu: the pushed branches, and this person's own unpushed work. */
+  /** Everything in the branch menu: the branches of the repo, and this person's own unpushed work. */
   const liveList: Handler<"id"> = async (req, res) => {
     const ctx = await resolveReadContext(deps, req)
     if ("error" in ctx) {

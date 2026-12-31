@@ -10,6 +10,7 @@ import { requireInstanceEditor, requireProjectManage } from "./auth/authorize"
 import { createCommentChangeBus } from "./comments/change-bus"
 import { createCommentsHandlers } from "./comments/routes"
 import { createBranchesHandlers } from "./branches/routes"
+import { createFirstBuildHandlers } from "./branches/first-build"
 import { createOpenHandlers } from "./branches/open"
 import { createBuildsHandlers } from "./builds/routes"
 import { createBuildHandlers } from "./builds/start-and-log-routes"
@@ -272,7 +273,7 @@ export function createDocumentDestinationGuard(): RequestHandler {
 }
 
 /** Who may use an address. The function behind it checks this itself. */
-type Who = "everyone" | "signed in" | "can open" | "can comment" | "can manage" | "its owner" | "editors" | "admins" | "the plugin"
+type Who = "everyone" | "signed in" | "can open" | "signed in and can open" | "can comment" | "can manage" | "its owner" | "editors" | "admins" | "the plugin"
 
 interface Address {
   method: "get" | "post" | "put" | "patch" | "delete"
@@ -315,6 +316,7 @@ export function listAddresses(deps: AppDeps): Address[] {
   const comments = createCommentsHandlers({ ...deps, changeBus })
   const branches = createBranchesHandlers(deps, follow)
   const links = createOpenHandlers(deps)
+  const firstBuilds = createFirstBuildHandlers(deps)
   const builds = createBuildsHandlers(deps, guard)
   const buildRuns = createBuildHandlers(deps)
   const history = createHistoryHandlers(deps)
@@ -343,6 +345,7 @@ export function listAddresses(deps: AppDeps): Address[] {
     address("POST", "/projects/:id/comments/:commentId/replies", "can comment", comments.reply),
     address("GET", "/projects/:id/branches/:branch", "can open", links.open),
     address("GET", "/projects/:id/branches/:branch/live", "can open", links.live),
+    address("POST", "/projects/:id/branches/:branch/build", "signed in and can open", firstBuilds.start),
     address("GET", "/projects/:id/branches", "can open", branches.list),
     address("GET", "/projects/:id/latest", "can open", links.open),
     address("GET", "/projects/:id/latest/live", "can open", links.live),

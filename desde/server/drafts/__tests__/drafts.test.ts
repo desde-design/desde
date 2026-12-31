@@ -20,6 +20,7 @@ import { upsertTestUser } from "../../__tests__/user-fixtures"
 import type { AssetStore } from "../../shared/assets/types"
 import { createBuildChangeBus } from "../../builds/build-change-bus"
 import { linkAddress } from "../../branches/link"
+import type { BuiltBy } from "../../branches/shown-key"
 import type { BuildQueue } from "../../builds/build-queue"
 import { generateMachineToken } from "../../auth/machine-token"
 import { SESSION_COOKIE_NAME, signSessionId } from "../../auth/session-cookie"
@@ -1321,6 +1322,7 @@ describe("drafts", () => {
     const version = () => ({ kind: "draft", id: mo.id })
     const build = (buildId: string) => ({ kind: "build", slug: expect.stringMatching(/^br-[a-z0-9]{16}$/), buildId, origin: expect.objectContaining({ buildId }) })
     const firstBuild = (state: string) => ({ kind: "first-build", state })
+    const notBuilt = (builtBy: BuiltBy) => ({ ...firstBuild("none"), builtBy })
 
     it("shows its owner their work from the first sync on, and nobody else that the branch exists", async () => {
       await counted(mo.id, mo.sync)
@@ -1382,7 +1384,7 @@ describe("drafts", () => {
 
     it("says that a pushed branch waits for its build, or gets one at its next push", async () => {
       await storage.addProjectBranch(project.id, "old")
-      expect(await shows(people.ana, "old")).toEqual(firstBuild("none"))
+      expect(await shows(people.ana, "old")).toEqual(notBuilt("opening"))
       waits.add("old")
       expect(await shows(people.ana, "old")).toEqual(firstBuild("waiting"))
     })
@@ -1439,8 +1441,8 @@ describe("drafts", () => {
       await storage.addProjectBranch(project.id, "pushed")
       expect(await shows(null, null)).toEqual(firstBuild("building"))
       expect(await shows(null, "main")).toEqual(firstBuild("building"))
-      expect(await shows(people.ana, "pushed")).toEqual(firstBuild("none"))
-      expect(await shows(null, "pushed")).toEqual(firstBuild("none"))
+      expect(await shows(people.ana, "pushed")).toEqual(notBuilt("opening"))
+      expect(await shows(null, "pushed")).toEqual(notBuilt("sign-in"))
       await counted(mo.id, mo.sync)
       expect(await shows(null)).toBe(404)
       expect((await ask(null)).body).toBe((await ask(null, "never-there")).body)
@@ -1474,7 +1476,7 @@ describe("drafts", () => {
     it("has no branches in an uploaded project", async () => {
       const uploaded = await storage.createProject({ slug: `up-${project.slug}`, name: "Up", access: "all-members" })
       const get = async (branch?: string) => (await call("GET", `/api/v1${linkAddress(uploaded.id, branch)}`, await session(people.mo)))
-      expect(JSON.parse((await get()).body)).toEqual(firstBuild("none"))
+      expect(JSON.parse((await get()).body)).toEqual(notBuilt("push"))
       expect((await get("main")).status).toBe(404)
     })
 
@@ -1506,8 +1508,9 @@ describe("drafts", () => {
       }
       const [mos, anas] = [await menu(people.mo), await menu(people.ana)]
       const main = { branch: "main", state: "none", pushedAt: null }
-      expect(mos()).toMatchObject({ main, branches: [], versions: [{ branch: "feature-x" }] })
-      expect(anas()).toMatchObject({ main, branches: [], versions: [] })
+      const branches = [{ branch: "from-before", state: "none", pushedAt: null }]
+      expect(mos()).toMatchObject({ main, branches, versions: [{ branch: "feature-x" }] })
+      expect(anas()).toMatchObject({ main, branches, versions: [] })
       await commit()
       await push()
       const building = { branch: "feature-x", state: "building", pushedAt: expect.any(String) }
