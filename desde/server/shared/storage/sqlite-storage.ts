@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite"
 import { randomUUID } from "node:crypto"
 import { chmodSync, mkdirSync } from "node:fs"
 import { dirname } from "node:path"
+import { fullName, isSameRepo, repoKey, withFormerNames, type RepoName } from "../repo-name"
 import { ConflictError, NotFoundError } from "./errors"
 import { runMigrations } from "./migrations"
 import { omitUndefined } from "./patch-utils"
@@ -184,6 +185,8 @@ interface ProjectRepoConfigRow {
   install_command: string
   build_command: string
   output_dir: string
+  repo_id: number | null
+  former_names: string
 }
 
 interface MachineTokenRow {
@@ -629,6 +632,8 @@ export class SqliteStorage implements StorageAdapter {
       installCommand: row.install_command,
       buildCommand: row.build_command,
       outputDir: row.output_dir,
+      ...(row.repo_id === null ? {} : { repoId: row.repo_id }),
+      ...(row.former_names === "[]" ? {} : { formerNames: JSON.parse(row.former_names) as string[] }),
     }
   }
 
@@ -928,44 +933,73 @@ export class SqliteStorage implements StorageAdapter {
   async setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project> {
     const project = await this.getProject(projectId)
     if (!project) throw new NotFoundError("Project", projectId)
+    const before = project.repoConfig
+    return { ...project, repoConfig: this.saveRepoConfig(projectId, isSameRepo(before, config) ? before : null, config) }
+  }
 
-    const result = this.db
-      .prepare(
-        `INSERT INTO project_repo_configs
-           (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(project_id) DO UPDATE SET
-           starting_branches = CASE
-             WHEN lower(owner) = lower(excluded.owner) AND lower(name) = lower(excluded.name)
-             THEN starting_branches ELSE 0 END,
-           installation_id = excluded.installation_id,
-           owner = excluded.owner,
-           name = excluded.name,
-           default_branch = excluded.default_branch,
-           branch = excluded.branch,
-           install_command = excluded.install_command,
-           build_command = excluded.build_command,
-           output_dir = excluded.output_dir
-         RETURNING *`,
-      )
-      .get(
-        projectId,
-        config.installationId,
-        config.owner,
-        config.name,
-        config.defaultBranch,
-        config.branch,
-        config.installCommand,
-        config.buildCommand,
-        config.outputDir,
-      ) as ProjectRepoConfigRow | undefined
+  async followRepo(
+    projectId: string,
+    asked: RepoName,
+    found: { id: number; owner: string; name: string },
+  ): Promise<void> {
+    const row = this.getRepoConfigRow(projectId)
+    const before = row && this.toRepoConfig(row)
+    if (!before || !isSameRepo(before, asked)) return
+    this.saveRepoConfig(projectId, before, { ...before, repoId: found.id, owner: found.owner, name: found.name })
+  }
 
-    // Fallback in case RETURNING isn't honored — same defensive pattern as
-    // upsertParticipant above.
-    const row = result ?? this.getRepoConfigRow(projectId)
-    if (!row) throw new Error(`Failed to set repo config for project: ${projectId}`)
-
-    return { ...project, repoConfig: this.toRepoConfig(row) }
+  /** `before` is the same repo as it was saved until now, or null when this is another one. */
+  private saveRepoConfig(
+    projectId: string,
+    before: ProjectRepoConfig | null,
+    config: ProjectRepoConfig,
+  ): ProjectRepoConfig {
+    const saved = withFormerNames(before, config)
+    this.db.exec("BEGIN IMMEDIATE")
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO project_repo_configs
+             (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir, repo_id, former_names)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(project_id) DO UPDATE SET
+             installation_id = excluded.installation_id,
+             owner = excluded.owner,
+             name = excluded.name,
+             default_branch = excluded.default_branch,
+             branch = excluded.branch,
+             install_command = excluded.install_command,
+             build_command = excluded.build_command,
+             output_dir = excluded.output_dir,
+             repo_id = excluded.repo_id,
+             former_names = excluded.former_names`,
+        )
+        .run(
+          projectId,
+          saved.installationId,
+          saved.owner,
+          saved.name,
+          saved.defaultBranch,
+          saved.branch,
+          saved.installCommand,
+          saved.buildCommand,
+          saved.outputDir,
+          saved.repoId ?? null,
+          JSON.stringify(saved.formerNames ?? []),
+        )
+      if (before) {
+        this.db
+          .prepare(`UPDATE working_versions SET repo = ? WHERE project_id = ? AND repo = ?`)
+          .run(repoKey(saved), projectId, repoKey(before))
+      } else {
+        this.db.prepare(`UPDATE project_repo_configs SET starting_branches = 0 WHERE project_id = ?`).run(projectId)
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
+    return saved
   }
 
   async clearProjectRepoConfig(projectId: string): Promise<Project> {
@@ -1023,14 +1057,15 @@ export class SqliteStorage implements StorageAdapter {
     // secondary key.
     const rows = this.db
       .prepare(
-        `SELECT rc.project_id FROM project_repo_configs rc
+        `SELECT rc.project_id, LOWER(rc.owner || '/' || rc.name) = :name AS is_now FROM project_repo_configs rc
          JOIN projects p ON p.id = rc.project_id
-         WHERE LOWER(rc.owner) = LOWER(?) AND LOWER(rc.name) = LOWER(?)
+         WHERE is_now OR EXISTS (SELECT 1 FROM json_each(rc.former_names) WHERE value = :name)
          ORDER BY p.created_at ASC, p.rowid ASC`,
       )
-      .all(owner, name) as { project_id: string }[]
+      .all({ name: fullName({ owner, name }) }) as { project_id: string; is_now: number }[]
+    const now = rows.filter((row) => row.is_now === 1)
     const found: Project[] = []
-    for (const row of rows) {
+    for (const row of now.length > 0 ? now : rows) {
       const project = await this.getProject(row.project_id)
       // A repo config whose project row is gone is skipped rather than
       // thrown on: a dangling index entry must not fail a whole lookup.

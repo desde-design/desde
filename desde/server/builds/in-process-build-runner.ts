@@ -11,6 +11,7 @@ import { join } from "node:path"
 import type { AssetStore } from "../shared/assets/types"
 import type { BuildStep, BuildWarning, ProjectRepoConfig } from "../shared/storage/types"
 import { INTERRUPTED_BUILD_LOG_LINE } from "../shared/storage/log-append"
+import { findCurrentRepo } from "../shared/github/current-repo"
 import type { GitHubAppClient } from "../shared/github/types"
 import { checkoutDirFor, keepCheckout } from "./checkouts"
 import { buildEnv, buildStepEnv, execStep, redact } from "./exec"
@@ -60,8 +61,8 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
 
   return {
     async run(request: BuildRequest): Promise<BuildResult> {
-      const { repo, build, onLog, signal } = request
-      const branch = build.branch ?? repo.branch
+      const { repo: saved, build, onLog, signal } = request
+      const branch = build.branch ?? saved.branch
       // Populated once the installation token is minted, below. `say`
       // redacts against whatever this array holds AT CALL TIME — every
       // `say()` call in this function happens after minting, so this is a
@@ -121,13 +122,15 @@ export function createInProcessBuildRunner(opts: InProcessBuildRunnerOptions): B
         await mkdir(home, { recursive: true })
         await mkdir(checkout, { recursive: true })
 
-        const minted = await opts.githubApp.createInstallationToken(repo.installationId)
+        const minted = await opts.githubApp.createInstallationToken(saved.installationId)
         token = minted.token
         // Every step (runner-authored AND child-captured, now `say` too)
         // scrubs the token. The `-c http.extraHeader` form below keeps it
         // out of the URL, but assume one path leaks it anyway — git is
         // verbose and the build log is shown in the UI.
         secrets.push(token)
+        const found = await findCurrentRepo(opts.githubApp, saved)
+        const repo = found ? { ...saved, owner: found.owner, name: found.name } : saved
 
         const env = buildEnv(home, {
           // Nothing may prompt: a build that blocks on a credential prompt

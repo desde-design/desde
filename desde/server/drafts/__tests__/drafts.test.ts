@@ -65,6 +65,9 @@ describe("drafts", () => {
   let onGithub: string | null
   /** GitHub answers when this does. */
   let githubAnswers: Promise<void>
+  /** What GitHub says about the project's repo, or null when it says nothing. */
+  let nameOnGitHub: { id: number; owner: string; name: string } | null
+  let fetchedFrom: string[]
   /** Where the server keeps the project's git data. */
   let gitFolder: string
   let buildQueue: BuildQueue | undefined
@@ -80,6 +83,8 @@ describe("drafts", () => {
     refusal = new Error("no runner in this test")
     onGithub = null
     githubAnswers = Promise.resolve()
+    nameOnGitHub = null
+    fetchedFrom = []
     buildQueue = undefined
     minutesLater = 0
     launcher = {
@@ -121,7 +126,7 @@ describe("drafts", () => {
   })
   const startServer = async (env: Record<string, string>) => {
     const config = loadConfig({ VIEWER_DATA_DIR: tmpViewerDataDir(), VIEWER_SESSION_SECRET: SECRET, ...env })
-    const appClient = { createInstallationToken: async () => ({ token: "t" }) } as never
+    const appClient = { createInstallationToken: async () => ({ token: "t" }), findRepo: async () => nameOnGitHub } as never
     const github = testGithubRuntime(onGithub === null ? {} : { overrides: { appClient, ...(buildQueue ? { buildQueue } : {}) } })
     const store = createGitStore(await mkdtemp(join(tmpdir(), "desde-store-")))
     gitFolder = store.dirFor(project.id)
@@ -129,7 +134,8 @@ describe("drafts", () => {
       storage,
       store: {
         ...store,
-        refresh: async (projectId) => {
+        refresh: async (projectId, { url }) => {
+          fetchedFrom.push(url)
           await githubAnswers
           await git(store.dirFor(projectId), ["fetch", "-q", onGithub ?? "", "+refs/heads/*:refs/heads/*"])
         },
@@ -1689,6 +1695,26 @@ describe("drafts", () => {
     })
   })
 
+  it("follows a repo that gets a new name on GitHub, and hides and stops nothing", async () => {
+    onGithub = await mkdtemp(join(tmpdir(), "desde-github-"))
+    await git(onGithub, ["init", "-q", "-b", "main"])
+    await git(onGithub, ["commit", "-q", "--allow-empty", "-m", "one"])
+    await startServer({ VIEWER_SERVE_DOMAIN: "apps.test", VIEWER_PUBLIC_URL: "http://desde.test" })
+    const old = await syncedDraft(people.mo)
+    await counted(old.id, old.sync)
+    const before = project.repoConfig!
+
+    nameOnGitHub = { id: 7, owner: "acme", name: "renamed" }
+    await versions.refresh(project, true)
+    const after = (await storage.getProject(project.id))!
+    expect(after.repoConfig).toMatchObject({ repoId: 7, name: "renamed", formerNames: [`acme/${before.name}`.toLowerCase()] })
+    expect(fetchedFrom.at(-1)).toBe("https://github.com/acme/renamed.git")
+    expect((await versions.list(project.id, people.mo.id)).map((v) => v.id)).toContain(old.id)
+    expect(launcher.stop).not.toHaveBeenCalled()
+    await writeFile(join(old.repo, "a.txt"), "three")
+    expect((await old.sync()).state).toBe("synced")
+  })
+
   it("stops everything and deletes the git folder with the project", async () => {
     const { id, sync } = await syncedDraft(people.mo)
     await sync()
@@ -1775,11 +1801,12 @@ describe("drafts", () => {
     await storage.createProject({ slug: `no-repo-${project.slug}`, name: "No repo", access: "all-members" })
     const hidden = await storage.createProject({ slug: `hidden-${project.slug}`, name: "Hidden", access: "invited" })
     await storage.setProjectRepoConfig(hidden.id, { ...project.repoConfig!, name: "hidden" })
+    await storage.followRepo(project.id, project.repoConfig!, { id: 7, owner: "acme", name: "renamed" })
     const auth = { authorization: `Bearer ${JSON.parse((await swap(JSON.parse((await approve(people.mo)).body).code)).body).token}` }
     const listed = await call("GET", "/api/v1/plugin/projects", auth)
     expect(listed.status).toBe(200)
     const mine = (JSON.parse(listed.body) as { projects: { id: string }[] }).projects.filter((p) => [project.id, hidden.id].includes(p.id))
-    expect(mine).toEqual([{ id: project.id, name: "Demo", owner: "acme", repo: project.repoConfig!.name }])
+    expect(mine).toEqual([{ id: project.id, name: "Demo", owner: "acme", repo: "renamed", formerNames: [`acme/${project.repoConfig!.name}`] }])
     expect(listed.body).not.toContain("No repo")
     // A browser session is not a computer, and nobody at all is nobody.
     expect((await call("GET", "/api/v1/plugin/projects", await session(people.mo))).status).toBe(401)

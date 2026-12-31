@@ -1,3 +1,4 @@
+import { isSameRepo, type RepoName } from "../shared/repo-name"
 import type { Project, StorageAdapter } from "../shared/storage/types"
 import type { BuildQueue } from "./build-queue"
 
@@ -14,13 +15,9 @@ export interface PushedWork {
   look(project: Project, fetch: () => Promise<void>): Promise<void>
 }
 
-/** One name for a repo. GitHub's names ignore case. */
-export const repoKey = ({ owner, name }: { owner: string; name: string }): string => `${owner}/${name}`.toLowerCase()
-
 /** Whether a project is still connected to the repo a push was made to. */
-export function sameRepo(project: Project | null, repo: { owner: string; name: string } | null): boolean {
-  const now = project?.repoConfig
-  return !!now && !!repo && repoKey(now) === repoKey(repo)
+export function sameRepo(project: Project | null, repo: RepoName | null): boolean {
+  return isSameRepo(project?.repoConfig, repo)
 }
 
 const NEWEST = "newest"

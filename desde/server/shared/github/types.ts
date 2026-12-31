@@ -9,6 +9,8 @@
  * GitHub's field names (`account.login`, `full_name`, `default_branch`, …).
  */
 
+import type { RepoName } from "../repo-name"
+
 /** A GitHub App installation the caller can act as. */
 export interface Installation {
   id: number
@@ -98,4 +100,13 @@ export interface GitHubAppClient {
    * commit shas and protection flags that no caller here has asked for.
    */
   listBranches(installationId: number, owner: string, name: string): Promise<string[]>
+
+  /**
+   * One repo as it is on GitHub now: by its number, or by its name while the
+   * number isn't known. Null when GitHub doesn't show it to this installation.
+   *
+   * Only for a repo that a project has already. For the reasons above this
+   * must never decide what somebody may connect.
+   */
+  findRepo(installationId: number, repo: RepoName): Promise<Repo | null>
 }

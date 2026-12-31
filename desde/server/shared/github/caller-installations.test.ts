@@ -52,6 +52,9 @@ function countingClient(): { client: GitHubAppClient; calls: { listInstallations
     listBranches(...args: Parameters<GitHubAppClient["listBranches"]>) {
       return inner.listBranches(...args)
     },
+    findRepo(...args: Parameters<GitHubAppClient["findRepo"]>) {
+      return inner.findRepo(...args)
+    },
     getRepoFile(...args: Parameters<GitHubAppClient["getRepoFile"]>) {
       return inner.getRepoFile(...args)
     },

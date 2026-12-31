@@ -83,8 +83,8 @@ interface Attempt {
 }
 
 /**
- * A version stays with the repo its project had. When GitHub gave this repo a
- * new name and the project uses that one, the branch goes on in a new version.
+ * A draft stays with the repo its project had. When the project uses this
+ * repo now, the branch goes on in a new draft.
  */
 async function openAgain(repo: string, branch: string, server: string, projectId: string, token: string): Promise<void> {
   const projects = await matching(repo, server, token)

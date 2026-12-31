@@ -355,3 +355,30 @@ describe("createGitHubAppClient / secret discipline", () => {
     }
   })
 })
+
+describe("createGitHubAppClient / findRepo", () => {
+  const client = (answer: Response, seen: string[]) =>
+    makeClient(async (input) => {
+      const url = input.toString()
+      if (url.endsWith("/access_tokens")) {
+        return new Response(JSON.stringify({ token: INSTALLATION_TOKEN, expires_at: "2099-01-01T00:00:00Z" }))
+      }
+      seen.push(url)
+      return answer
+    })
+  const saved = { owner: "acme", name: "old name" }
+
+  it("asks by the number when it is known, and else by the name", async () => {
+    const seen: string[] = []
+    for (const repoId of [7, undefined]) {
+      const found = await client(new Response(JSON.stringify({ ...makeRawRepo(7), extra: 1 })), seen).findRepo(1, { ...saved, repoId })
+      expect(found).toMatchObject({ id: 7, owner: "acme", name: "proto-7" })
+    }
+    expect(seen).toEqual(["https://api.github.com/repositories/7", "https://api.github.com/repos/acme/old%20name"])
+  })
+
+  it("finds nothing when GitHub doesn't show the repo, and throws when GitHub fails", async () => {
+    expect(await client(new Response("{}", { status: 404 }), []).findRepo(1, saved)).toBeNull()
+    await expect(client(new Response("{}", { status: 502 }), []).findRepo(1, saved)).rejects.toThrow("502")
+  })
+})

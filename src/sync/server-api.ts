@@ -80,6 +80,8 @@ export interface SyncProject {
   name: string
   owner: string
   repo: string
+  /** `owner/name`, in lower case, of every name the repo had before. */
+  formerNames?: string[]
 }
 
 export async function listProjects(server: string, token: string): Promise<SyncProject[]> {

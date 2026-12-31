@@ -1227,6 +1227,8 @@ describe("migration 19: a comment records its branch", () => {
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        ALTER TABLE project_repo_configs DROP COLUMN repo_id;
+        ALTER TABLE project_repo_configs DROP COLUMN former_names;
         PRAGMA user_version = 18;
         INSERT INTO comments (id, project_id, number, position, body, author, created_at) VALUES
           ('c1', 'p1', 1, '{"anchorSelector":"h1","page":"/"}', 'old', '{"uid":"viewer:mo","displayName":"Mo","email":"","photoURL":""}', '2026-02-01T00:00:00.000Z');
@@ -1256,6 +1258,8 @@ describe("migration 20: each clone has its own sync problem", () => {
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        ALTER TABLE project_repo_configs DROP COLUMN repo_id;
+        ALTER TABLE project_repo_configs DROP COLUMN former_names;
         PRAGMA user_version = 19;
         INSERT INTO working_versions (id, project_id, user_id, branch, created_at, updated_at, uncommitted_files, problem) VALUES
           ('v1', 'p1', 'u1', 'main', '2026-02-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z', 3, '{"state":"conflict","files":["a.txt"],"detail":""}');
@@ -1283,6 +1287,8 @@ describe("migration 21: an entry keeps what Claude said, and where its lines sta
         ALTER TABLE working_version_entries DROP COLUMN base_sha;
         ALTER TABLE working_version_entries DROP COLUMN said;
         ALTER TABLE working_version_entries DROP COLUMN is_stopped;
+        ALTER TABLE project_repo_configs DROP COLUMN repo_id;
+        ALTER TABLE project_repo_configs DROP COLUMN former_names;
         PRAGMA user_version = 20;
         INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
           ('v1', 'c0', 'hand', '2026-01-31T00:00:00.000Z', '[]'),
@@ -1310,6 +1316,8 @@ describe("migration 22: an entry has a name of its own", () => {
       db.exec(`
         DROP INDEX working_version_entries_by_id;
         ALTER TABLE working_version_entries DROP COLUMN id;
+        ALTER TABLE project_repo_configs DROP COLUMN repo_id;
+        ALTER TABLE project_repo_configs DROP COLUMN former_names;
         PRAGMA user_version = 21;
         INSERT INTO working_version_entries (version_id, commit_sha, kind, created_at, files) VALUES
           ('v1', 'c1', 'claude', '2026-02-01T00:00:00.000Z', '["a.txt"]'),
@@ -1322,6 +1330,37 @@ describe("migration 22: an entry has a name of its own", () => {
         { id: "c1", commitSha: "c1" },
       ])
       expect(await store.getDraftEntry("v1", "c1")).toMatchObject({ files: ["a.txt"] })
+      await store.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("migration 23: a repo keeps its number", () => {
+  it("starts without a number or former names, and keeps the drafts of a repo that is filled in later", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "viewer-migration-23-"))
+    const dbPath = join(dir, "viewer.db")
+    try {
+      await new SqliteStorage(dbPath).close()
+      const db = new DatabaseSync(dbPath)
+      db.exec(`
+        ALTER TABLE project_repo_configs DROP COLUMN repo_id;
+        ALTER TABLE project_repo_configs DROP COLUMN former_names;
+        PRAGMA user_version = 22;
+        INSERT INTO projects (id, slug, name, access, created_at) VALUES ('p1', 'p', 'P', 'all-members', '2026-02-01T00:00:00.000Z');
+        INSERT INTO project_repo_configs (project_id, installation_id, owner, name, default_branch, branch, install_command, build_command, output_dir, starting_branches)
+          VALUES ('p1', 1, 'Acme', 'Proto', 'main', 'main', '', '', '', 1);
+        INSERT INTO working_versions (id, project_id, user_id, branch, repo, created_at, updated_at) VALUES ('d1', 'p1', 'u1', 'x', 'acme/proto', '', '');
+      `)
+      db.close()
+      const store = new SqliteStorage(dbPath)
+      const saved = (await store.getProject("p1"))!.repoConfig!
+      expect(saved.repoId).toBeUndefined()
+      await store.followRepo("p1", saved, { id: 7, owner: "Acme", name: "Shop" })
+      expect((await store.getProject("p1"))!.repoConfig).toMatchObject({ repoId: 7, name: "Shop", formerNames: ["acme/proto"] })
+      expect((await store.getDraft("d1"))!.repo).toBe("7")
+      expect(await store.hasStartingBranches("p1")).toBe(true)
       await store.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })

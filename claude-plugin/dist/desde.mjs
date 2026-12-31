@@ -609,8 +609,10 @@ async function signIn(server, open) {
 async function matching(repo, server, token) {
   const projects = await listProjects(server, token);
   const address = await repoAddress(repo);
-  const same = (a, b) => a.toLowerCase() === b?.toLowerCase();
-  return projects.filter((project) => same(project.owner, address?.owner) && same(project.repo, address?.name));
+  if (!address) return [];
+  const name = `${address.owner}/${address.name}`.toLowerCase();
+  const now = projects.filter((project) => `${project.owner}/${project.repo}`.toLowerCase() === name);
+  return now.length > 0 ? now : projects.filter((project) => project.formerNames?.includes(name));
 }
 async function chooseServer(repo, asked) {
   if (asked) return serverOrigin(asked);

@@ -15,6 +15,7 @@
  */
 
 import type { GitHubAppClient, Installation, Repo } from "./types"
+import type { RepoName } from "../repo-name"
 import { buildAppJwt } from "./app-jwt"
 import { createTtlCache } from "./ttl-cache"
 
@@ -311,6 +312,17 @@ export function createGitHubAppClient(cfg: GitHubAppClientConfig): GitHubAppClie
         (body) => (Array.isArray(body) ? (body as { name?: unknown }[]) : []),
       )
       return raw.map((b) => b.name).filter((n): n is string => typeof n === "string")
+    },
+
+    async findRepo(installationId: number, { owner, name, repoId }: RepoName): Promise<Repo | null> {
+      const { token } = await createInstallationToken(installationId)
+      // The address GitHub itself forwards to when a repo has a new name.
+      const path =
+        repoId === undefined ? `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}` : `/repositories/${repoId}`
+      const res = await doFetch(`${apiBaseUrl}${path}`, { headers: installationHeaders(token) })
+      if (res.status === 404) return null
+      if (!res.ok) throw githubApiError(`Read ${owner}/${name}`, res)
+      return toRepo((await res.json()) as GitHubRepoResponse)
     },
 
     async getRepoFile(

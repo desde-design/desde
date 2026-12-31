@@ -1,4 +1,5 @@
 import { parseRepoRemote } from "../../../src/sync/repo-address"
+import { hasOrHadName } from "../shared/repo-name"
 import type { Project } from "../shared/storage/types"
 
 export { parseRepoRemote }
@@ -109,10 +110,7 @@ export function decideResolution(
     const claimed = byEmbeddedId.repoConfig
     const incoming = req.remoteUrl ? parseRepoRemote(req.remoteUrl) : null
     if (claimed && incoming) {
-      const sameRepo =
-        claimed.owner.toLowerCase() === incoming.owner.toLowerCase() &&
-        claimed.name.toLowerCase() === incoming.name.toLowerCase()
-      if (!sameRepo) {
+      if (!hasOrHadName(claimed, incoming)) {
         // The claimed repo's owner/name is deliberately NOT named here: the
         // caller proved they hold the embedded id, which says nothing about
         // being entitled to know which private repo currently serves it.

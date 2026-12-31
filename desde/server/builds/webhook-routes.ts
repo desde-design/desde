@@ -192,7 +192,7 @@ export function createWebhookHandlers(deps: AppDeps) {
         return
       }
 
-      const repo = payload.repository as { full_name?: unknown } | undefined
+      const repo = payload.repository as { id?: unknown; full_name?: unknown } | undefined
       const fullName = typeof repo?.full_name === "string" ? repo.full_name.toLowerCase() : null
       const branch = branchFromRef(payload.ref)
       const after = typeof payload.after === "string" ? payload.after : null
@@ -200,7 +200,11 @@ export function createWebhookHandlers(deps: AppDeps) {
         res.json({ ok: true, ignored: "not a branch push" })
         return
       }
-      const pushedTo = { owner: fullName.slice(0, fullName.indexOf("/")), name: fullName.slice(fullName.indexOf("/") + 1) }
+      const pushedTo = {
+        owner: fullName.slice(0, fullName.indexOf("/")),
+        name: fullName.slice(fullName.indexOf("/") + 1),
+        ...(typeof repo?.id === "number" ? { repoId: repo.id } : {}),
+      }
       const isConnected = (p: Project): boolean => sameRepo(p, pushedTo)
       const matches = (await deps.storage.listProjects()).filter(isConnected)
       // Every connected project hears about every push: its drafts may

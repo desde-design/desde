@@ -57,10 +57,11 @@ export function createSyncHandlers(deps: AppDeps) {
   const projects: Handler = async (req, res) => {
     const user = await syncer(req, res)
     if (!user) return
-    const projects: { id: string; name: string; owner: string; repo: string }[] = []
+    const projects: { id: string; name: string; owner: string; repo: string; formerNames: string[] }[] = []
     for (const { id } of await deps.storage.listProjects()) {
       const project = await deps.drafts.readableProject(user, id)
-      if (project?.repoConfig) projects.push({ id, name: project.name, owner: project.repoConfig.owner, repo: project.repoConfig.name })
+      const repo = project?.repoConfig
+      if (repo) projects.push({ id, name: project.name, owner: repo.owner, repo: repo.name, formerNames: repo.formerNames ?? [] })
     }
     res.json({ projects })
   }

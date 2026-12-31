@@ -161,6 +161,19 @@ describe("decideResolution — the collision matrix", () => {
     expect(d).toEqual({ decision: "adopt", project: view(existing) })
   })
 
+  it("C5 does not fire for a checkout that still uses the repo's former name", () => {
+    const existing = project({
+      id: "p9",
+      embeddedId: "emb-1",
+      repoConfig: { ...repoConfig("acme", "shop"), formerNames: ["acme/proto"] },
+    })
+    const d = decideResolution(
+      { embeddedId: "emb-1", remoteUrl: "https://github.com/Acme/proto.git" },
+      { byEmbeddedId: existing, byRepo: [] },
+    )
+    expect(d).toEqual({ decision: "adopt", project: view(existing) })
+  })
+
   it("adopts rather than conflicting when the incoming remote is unparseable", () => {
     // We cannot prove a fork from a remote we can't read, and an unprovable
     // conflict must not block the user.

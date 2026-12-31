@@ -806,6 +806,36 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         expect((await storage.listBuilds(project.id))[0]).toMatchObject({ branch: "main", status: "building" })
       })
 
+      it("saving a repo that got a new name keeps its branches, with the old name in the form or the new one", async () => {
+        for (const name of ["before", REPO.name]) {
+          const { project, built, save } = await connectedWith("main", "feature")
+          await storage.setProjectRepoConfig(project.id, { ...VALID_REPO_BODY, defaultBranch: "main", repoId: REPO.id, name: "before" })
+          const res = await save({ name, buildCommand: "make" })
+          expect(res.body.repoConfig).toMatchObject({ repoId: REPO.id, name: REPO.name, buildCommand: "make", formerNames: [`${REPO.owner}/before`.toLowerCase()] })
+          expect((await storage.listProjectBranches(project.id)).map((b) => b.activeBuildId).sort()).toEqual(Object.values(built).sort())
+        }
+      })
+
+      it("connects another repo that has the old name now, when somebody picks it", async () => {
+        const { project, save } = await connectedWith("main", "feature")
+        const renamed = { ...VALID_REPO_BODY, defaultBranch: "main", repoId: 99 }
+        await storage.setProjectRepoConfig(project.id, renamed)
+        await storage.followRepo(project.id, renamed, { id: 99, owner: REPO.owner, name: "renamed" })
+        const res = await save({})
+        expect(res.body.repoConfig).toMatchObject({ repoId: REPO.id, name: REPO.name })
+        expect(res.body.repoConfig.formerNames).toBeUndefined()
+        expect(await storage.listProjectBranches(project.id)).toEqual([])
+      })
+
+      it("says to sign in again when the project's own repo isn't among the repos saved for this person", async () => {
+        const { project, owner, ownerCookie } = await seedOwnedProject()
+        const put = () => request(appWithGithub()).put(`/api/v1/projects/${project.id}/repo`).set("Cookie", ownerCookie).send(VALID_REPO_BODY).expect(400)
+        await storage.setUserInstallations(owner.id, [{ installationId: INSTALLATION.id, repoFullNames: [`${REPO.owner}/before`] }], new Date().toISOString())
+        expect((await put()).body.error).toBe("Repository not found in that installation")
+        await storage.setProjectRepoConfig(project.id, { ...VALID_REPO_BODY, defaultBranch: "main", repoId: REPO.id })
+        expect((await put()).body.error).toBe("Sign in with GitHub again to change this. The repository may have a new name.")
+      })
+
       it("keeps the connect when builds are not enabled, and says why nothing built", async () => {
         const { project, ownerCookie } = await seedOwnedProject()
         const res = await request(appWithGithub())
@@ -930,6 +960,7 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
         installCommand: "npm ci",
         buildCommand: "npm run build",
         outputDir: "dist",
+        repoId: REPO.id,
       })
 
       const stored = await storage.getProject(project.id)

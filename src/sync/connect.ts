@@ -78,12 +78,18 @@ async function signIn(server: string, open: (url: string) => void): Promise<stri
   }
 }
 
-/** The projects that use this repo. */
+/**
+ * The projects that use this repo. A clone keeps the repo's old address after
+ * GitHub gives it a new name, so a former name counts too, unless another
+ * project's repo has that name now.
+ */
 export async function matching(repo: string, server: string, token: string): Promise<SyncProject[]> {
   const projects = await listProjects(server, token)
   const address = await repoAddress(repo)
-  const same = (a: string, b: string | undefined): boolean => a.toLowerCase() === b?.toLowerCase()
-  return projects.filter((project) => same(project.owner, address?.owner) && same(project.repo, address?.name))
+  if (!address) return []
+  const name = `${address.owner}/${address.name}`.toLowerCase()
+  const now = projects.filter((project) => `${project.owner}/${project.repo}`.toLowerCase() === name)
+  return now.length > 0 ? now : projects.filter((project) => project.formerNames?.includes(name))
 }
 
 async function chooseServer(repo: string | null, asked: string | undefined): Promise<string> {
