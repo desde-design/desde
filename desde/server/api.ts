@@ -387,7 +387,6 @@ export function listAddresses(deps: AppDeps): Address[] {
     address("GET", "/auth/page-asset/portal.svg", "everyone", pageAssets.portal),
     address("GET", "/auth/page-asset/cats.svg", "everyone", pageAssets.cats),
     address("GET", "/auth/page-asset/wordmark.png", "everyone", pageAssets.wordmark),
-    address("GET", "/auth/page-asset/wordmark.woff2", "everyone", pageAssets.wordmarkFont),
     address("POST", "/auth/tokens", "signed in", tokens.create),
     address("GET", "/auth/tokens", "signed in", tokens.list),
     address("DELETE", "/auth/tokens/:id", "signed in", tokens.remove),
