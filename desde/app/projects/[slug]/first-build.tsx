@@ -165,13 +165,8 @@ function StateMessage({ state, branch, children }: { state: FirstBuildState; bra
 /** The same page for an editor or an admin. It remembers open settings while the state changes. */
 function ManagedFirstBuild({ project, state, branch }: { project: ProjectSummary; state: FirstBuildState; branch?: string }) {
   const { detail, error } = useProjectDetail(project.id)
-  const [settingsOpen, setSettingsOpen] = useState(
-    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("repo"),
-  )
-  const closeSettings = () => {
-    setSettingsOpen(false)
-    clearUrlParams("repo")
-  }
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const closeSettings = () => setSettingsOpen(false)
   const repo = detail?.repoConfig ?? null
 
   function body(): ReactNode {
@@ -216,7 +211,6 @@ function ManagedFirstBuild({ project, state, branch }: { project: ProjectSummary
       {body()}
       <RepoSettingsDialog
         projectId={project.id}
-        slug={project.slug}
         open={settingsOpen}
         onClose={closeSettings}
         onSaved={closeSettings}

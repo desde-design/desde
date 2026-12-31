@@ -11,13 +11,11 @@ import { ProjectRepoPanel } from "../project-repo-panel"
  */
 export function RepoSettingsDialog({
   projectId,
-  slug,
   open,
   onClose,
   onSaved,
 }: {
   projectId: string
-  slug: string
   open: boolean
   onClose: () => void
   /** Called after a save, instead of leaving the saved form open. */
@@ -29,8 +27,6 @@ export function RepoSettingsDialog({
     setGithubAccess(false)
     onClose()
   }
-  /* Come back with this dialog open, not to a bare page. */
-  const returnPath = `/projects/${slug}?repo=1`
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && close()}>
@@ -41,7 +37,7 @@ export function RepoSettingsDialog({
               <DialogTitle>Set up GitHub access</DialogTitle>
               <DialogDescription>{GITHUB_APP_SETUP_INTRO}</DialogDescription>
             </DialogHeader>
-            <GithubAccessSetupStep onBack={() => setGithubAccess(false)} onClose={close} returnTo={returnPath} />
+            <GithubAccessSetupStep onBack={() => setGithubAccess(false)} onClose={close} />
           </>
         ) : (
           <>
@@ -54,7 +50,6 @@ export function RepoSettingsDialog({
             <ProjectRepoPanel
               projectId={projectId}
               onClose={close}
-              returnPath={returnPath}
               onSetUpGithub={() => setGithubAccess(true)}
               onConnected={onSaved}
             />

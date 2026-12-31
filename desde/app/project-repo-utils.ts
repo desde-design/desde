@@ -222,8 +222,8 @@ export function derivePanelAccess(input: {
  * This was two effects racing each other, and on 2026-09-10 it put a
  * connected project on the FRESH wizard with a dead Connect button, reachable
  * on a real install and escapable only by reloading the page. The same shape
- * of defect `decideAccessFlowCheck` (`github-access-flow.ts`) was pulled out
- * for, and for the same reason: an effect that decided wrongly and an effect
+ * of defect the GitHub access flow had, and for the same reason it is a
+ * function now: an effect that decided wrongly and an effect
  * that correctly decided to do nothing look identical from the outside, so
  * neither one is testable while it lives inside a `useEffect`.
  *
@@ -323,7 +323,7 @@ export type ConnectFlowStage =
   | { kind: "installation-picker"; installations: GithubInstallationView[] }
   | { kind: "loading-repos" }
   | { kind: "no-repos"; installationId: number }
-  | { kind: "repo-picker"; repos: GithubRepoView[] }
+  | { kind: "repo-picker"; installationId: number; repos: GithubRepoView[] }
   | { kind: "build-form"; repo: RepoRef }
 
 export function deriveConnectFlowStage(input: {
@@ -352,7 +352,9 @@ export function deriveConnectFlowStage(input: {
   if (input.repos === null) return { kind: "loading-repos" }
   if (input.repos.length === 0) return { kind: "no-repos", installationId: input.selectedInstallationId }
 
-  if (input.selectedRepo === null) return { kind: "repo-picker", repos: input.repos }
+  if (input.selectedRepo === null) {
+    return { kind: "repo-picker", installationId: input.selectedInstallationId, repos: input.repos }
+  }
 
   return { kind: "build-form", repo: repoRefFromPicked(input.selectedInstallationId, input.selectedRepo) }
 }

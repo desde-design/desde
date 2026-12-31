@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { RefreshCw } from "lucide-react"
+import { ExternalLink, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -24,14 +24,7 @@ import { cn } from "@/lib/utils"
 import { LoadFailure } from "./load-failure"
 import { GithubAppUnreachableBanner } from "./github-app-unreachable-banner"
 import { failureMessage, fetchJson } from "./api-client"
-import {
-  accessFlowDestination,
-  clearGithubCheckMarker,
-  decideAccessFlowCheck,
-  githubAccessFlowHref,
-  githubCheckInstallationId,
-  isGithubCheckReturn,
-} from "./github-access-flow"
+import { githubAccessHref } from "./github-access-flow"
 import { useCurrentUser } from "./use-current-user"
 import { useRefreshOnReturn } from "./refresh-on-return"
 import { canManageProjects } from "./instance-role"
@@ -69,17 +62,6 @@ export interface ProjectRepoPanelProps {
    * with Close, is exactly the split this replaces.
    */
   onClose?: () => void
-  /**
-   * Where the GitHub-access flow should return to.
-   *
-   * Supplied by the HOST, because only the host knows the URL that reopens
-   * its own dialog: the review screen's is `?repo=1`, and a dialog held in
-   * local state would otherwise be shut when the reader lands back. Defaults
-   * to the current URL, which is right for a host whose dialog is not
-   * addressable — they come back to the same page with it closed, which is
-   * worse than reopening but better than the dashboard.
-   */
-  returnPath?: string
   /**
    * The wizard's not-configured screen offers Admins a "Set up GitHub
    * access" button that calls this — the HOST then shows the App-setup step
@@ -144,38 +126,11 @@ export function ProjectRepoPanel({
   projectId,
   onClose,
   onConnected,
-  returnPath,
   onSetUpGithub,
   className,
 }: ProjectRepoPanelProps) {
   const { user, loading: currentUserLoading, signInUrl, emailSignInEnabled } = useCurrentUser()
 
-  /**
-   * The GitHub App's slug, for the install URL.
-   *
-   * `https://github.com/settings/installations` only LISTS what you have
-   * already installed; `https://github.com/apps/<slug>/installations/new` is
-   * the page that installs this App. The combined action needs the second
-   * one, so the slug the installations endpoint already returned stops being
-   * discarded (2026-08-29).
-   */
-  const [appSlug, setAppSlug] = useState<string | null>(null)
-  /**
-   * True when this page load is the return leg of the combined flow (see
-   * `github-access-flow.ts`). Read once, in a lazy initializer, and the
-   * marker is stripped off the URL by the effect below so a refresh is an
-   * ordinary visit.
-   */
-  const [checkingAfterSignIn, setCheckingAfterSignIn] = useState(
-    () => typeof window !== "undefined" && isGithubCheckReturn(window.location.search),
-  )
-  /**
-   * The account the flow was about, when it was about one. See
-   * `githubCheckInstallationId` for why the refreshed list cannot answer this.
-   */
-  const [pendingInstallationId] = useState<number | null>(() =>
-    typeof window === "undefined" ? null : githubCheckInstallationId(window.location.search),
-  )
   const [projectLoaded, setProjectLoaded] = useState(false)
   const [repoConfig, setRepoConfig] = useState<ProjectRepoConfigView | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -243,7 +198,6 @@ export function ProjectRepoPanel({
     try {
       const {
         configured,
-        appSlug: slug,
         installations: list,
         stale,
         // `fetchJson` + `failureMessage`, not a hand-built `GET … ${status}`
@@ -251,7 +205,6 @@ export function ProjectRepoPanel({
         // to ask the meaning of (2026-08-29). `failureMessage` renders the
         // server's prose when there is any, and a human sentence otherwise.
       } = parseInstallationsResponse(await fetchJson("/api/v1/settings/github/installations"))
-      setAppSlug(slug)
       setGithubConfigured(configured)
       setInstallations(configured ? list : [])
       setInstallationsStale(configured && stale)
@@ -292,64 +245,6 @@ export function ProjectRepoPanel({
       void loadRepos(selectedInstallationId)
     }
   }, [flowMode, selectedInstallationId, repos, loadRepos])
-
-  /**
-   * The last leg of the combined flow: signed in, came back, and now what?
-   *
-   * Every branch lives in `decideAccessFlowCheck`, which is pure and tested;
-   * this effect only carries out the answer. That split is deliberate, not
-   * tidiness: the logic has been wrong twice, and both times an effect that
-   * did nothing looked exactly like an effect that had correctly decided to
-   * do nothing.
-   *
-   * It sits here rather than beside its state because it needs the repo list,
-   * and a hook cannot be declared after this component's first early return.
-   */
-  useEffect(() => {
-    if (!checkingAfterSignIn) return
-
-    const decision = decideAccessFlowCheck({
-      installations,
-      installationsStale,
-      pendingInstallationId,
-      flowMode,
-      access,
-      selectedInstallationId,
-      repos,
-    })
-    if (decision.action === "wait") return
-
-    if (decision.action === "select") {
-      setSelectedInstallationId(decision.installationId)
-      setRepos(null)
-      return
-    }
-
-    // The marker comes off HERE, not on the first pass. Clearing it earlier
-    // would lose the check if the reader reloads while a fetch is still in
-    // flight; leaving it on through a failure means a reload retries, which
-    // is what someone staring at an error would expect.
-    clearGithubCheckMarker()
-    setCheckingAfterSignIn(false)
-
-    if (decision.action === "continueToGithub") {
-      const destination = accessFlowDestination(decision, appSlug)
-      // Null means neither an installation page nor an App slug, so there is
-      // nowhere to send them and the screen already says so. Stopping is the
-      // whole handling.
-      if (destination) window.location.href = destination
-    }
-  }, [
-    checkingAfterSignIn,
-    installations,
-    installationsStale,
-    appSlug,
-    pendingInstallationId,
-    flowMode,
-    access,
-    selectedInstallationId,
-    repos,
-  ])
 
   const resetWizardSelections = useCallback(() => {
     setSelectedInstallationId(null)
@@ -532,27 +427,14 @@ export function ProjectRepoPanel({
   )
 
   /*
-   * Granting an App access to a repository happens on github.com, in another
-   * tab, and nothing tells this page when it is done. Before this, the panel
-   * kept showing what it had read before the reader left and the only way out
-   * was reloading (Mo, 2026-09-10, after having to hard-refresh).
+   * The trip to GitHub happens in another tab (`github-access-flow.ts`), and
+   * nothing tells this page when it is done. So it reads the accounts and the
+   * repositories again when the reader comes back. Whatever they picked or
+   * typed stays.
    *
-   * The installations call is the one that reliably helps: it carries whether
-   * a GitHub App is configured at all, which is what changes when the reader
-   * finishes creating one. The repository list rides along because it is a
-   * live GitHub read, so a repository granted while they were away reappears
-   * in it. Whether they can then CONNECT that repository is gated against a
-   * per-user set captured at sign-in and does not move here. See
-   * `refresh-on-return.ts` for the full account of what this cannot fix.
-   *
-   * `loadProject` is deliberately NOT here. The reader was on GitHub, not in
-   * this viewer, so the connection cannot have changed under them, and
-   * refetching it would replace `repoConfig` and reset the form they are
-   * standing in for nothing.
-   *
-   * What this cannot fix: the ACCOUNT list is a snapshot from sign-in and no
-   * provider token is stored, so installing the App on a new account still
-   * needs the "Refresh GitHub access" link. See `refresh-on-return.ts`.
+   * `loadProject` is deliberately NOT here. The connection cannot have changed
+   * while they were on GitHub, and reading it again would replace `repoConfig`
+   * and reset the form they are standing in for nothing.
    */
   const refreshGithubState = useCallback(() => {
     void loadInstallations()
@@ -705,7 +587,6 @@ export function ProjectRepoPanel({
     <div className={cn("flex flex-col gap-3", className)}>
       <ConnectWizard
         onClose={onClose}
-        returnPath={returnPath}
         onSetUpGithub={onSetUpGithub}
         stage={stage}
         mode={flowMode === "edit" ? "edit" : "fresh"}
@@ -747,18 +628,37 @@ export function ProjectRepoPanel({
  * question the reader actually arrives with is "why isn't my account here?"
  * — so the note asks that, and the link IS the refresh. The list is a
  * snapshot taken at sign-in and no credential is stored to re-query with
- * (see the server's `caller-installations.ts`), so the linked flow signs in
- * again and returns here.
+ * (see the server's `caller-installations.ts`), so the link signs in again,
+ * in a new tab, and this list updates when the reader comes back.
+ *
+ * The repository list has the same note. It too shows only what the last
+ * sign-in saw, so a repository added on GitHub since then is missing from it.
  */
-function RefreshAccessNote({ href }: { href: string }) {
+function RefreshAccessNote({ missing, href }: { missing: "an account" | "a repository"; href: string }) {
   return (
     <p className="text-2xs text-muted-foreground">
-      Not seeing an account?{" "}
-      <a href={href} className="underline underline-offset-2 hover:text-foreground">
+      Not seeing {missing}?{" "}
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        className="underline underline-offset-2 hover:text-foreground"
+      >
         Refresh GitHub access
       </a>{" "}
       to update the list.
     </p>
+  )
+}
+
+/** Opens the trip to GitHub in a new tab, so this dialog stays as it is. The glyph says that it leaves. */
+function GithubAccessButton({ installationId = null, children }: { installationId?: number | null; children: ReactNode }) {
+  return (
+    <Button asChild size="sm">
+      <a href={githubAccessHref(installationId)} target="_blank" rel="noreferrer">
+        {children} <ExternalLink />
+      </a>
+    </Button>
   )
 }
 
@@ -885,29 +785,11 @@ function ConnectWizard({
   onChangeBuildFields,
   onSubmit,
   onCancel,
-  returnPath,
   onSetUpGithub,
 }: ConnectWizardProps & {
   onClose?: () => void
-  returnPath?: string
   onSetUpGithub?: () => void
 }) {
-  /*
-    Where the sign-in leg should return to: this exact page, as it stands.
-
-    Read from `window.location` rather than passed in, because the panel is
-    mounted from three different dialogs on two different routes and none of
-    them knows the reader's current URL better than the browser does. On the
-    server it is "/" — the value is only ever used inside an `href` the reader
-    has to click, so a first-render placeholder costs nothing, and the server
-    re-validates whatever arrives anyway (`safeReturnPath`).
-  */
-  const currentPath =
-    typeof window === "undefined"
-      ? "/"
-      : `${window.location.pathname}${window.location.search}`
-  const flowReturnPath = returnPath ?? currentPath
-
   const { user } = useCurrentUser()
   const isAdmin = user?.role === "admin"
 
@@ -1007,7 +889,7 @@ function ConnectWizard({
         <EmptyState
           size="sm"
           title="Your GitHub access needs refreshing"
-          description="Which repositories you can connect is read from GitHub when you sign in, and this account's is missing or out of date. Refreshing reads it again."
+          description="Which repositories can be connected is read from GitHub during sign-in, and this account's is missing or out of date. Refreshing reads it again, in a new tab."
         />
         <WizardFooter
           onClose={onClose}
@@ -1022,9 +904,7 @@ function ConnectWizard({
           {/* "Refresh", matching the title's verb (Mo, 2026-08-29) — the
               sibling states keep "Connect GitHub access", because there the
               same flow GRANTS access rather than re-reading it. */}
-          <Button asChild size="sm">
-            <a href={githubAccessFlowHref(flowReturnPath)}>Refresh GitHub access</a>
-          </Button>
+          <GithubAccessButton>Refresh GitHub access</GithubAccessButton>
         </WizardFooter>
       </>
     )
@@ -1054,8 +934,8 @@ function ConnectWizard({
       <>
         <EmptyState
           size="sm"
-          title="No repositories to connect"
-          description="Repositories are read through a GitHub App. Connecting signs you in to GitHub, and takes you there to grant access if the App doesn't have it yet."
+          title="Desde can't see any repositories yet"
+          description="The GitHub App isn't installed yet, or it was installed after Desde last checked. Connecting checks again in a new tab, and opens GitHub if the App still has to be installed."
         />
         <WizardFooter
           onClose={onClose}
@@ -1067,14 +947,12 @@ function ConnectWizard({
             ) : undefined
           }
         >
-          {/* ONE action (Mo, 2026-08-29). It signs in, comes back, and
-              continues to GitHub only if there is still nothing to connect —
-              see `github-access-flow.ts`. Two buttons asked the reader to
-              know which of those their situation needed, which the screen
-              cannot tell them because it does not know either. */}
-          <Button asChild size="sm">
-            <a href={githubAccessFlowHref(flowReturnPath)}>Connect GitHub access</a>
-          </Button>
+          {/* ONE action (Mo, 2026-08-29). It signs in, and goes on to GitHub
+              only if there is still nothing to connect — see
+              `github-access-flow.ts`. Two buttons asked the reader to know
+              which of those their situation needed, which the screen cannot
+              tell them because it does not know either. */}
+          <GithubAccessButton>Connect GitHub access</GithubAccessButton>
         </WizardFooter>
       </>
     )
@@ -1107,7 +985,7 @@ function ConnectWizard({
               <OptionCard key={inst.id} value={String(inst.id)} title={inst.accountLogin} />
             ))}
           </OptionCardGroup>
-          <RefreshAccessNote href={githubAccessFlowHref(flowReturnPath)} />
+          <RefreshAccessNote missing="an account" href={githubAccessHref()} />
         </div>
         <WizardFooter
           onClose={onClose}
@@ -1175,8 +1053,8 @@ function ConnectWizard({
       <>
         <EmptyState
           size="sm"
-          title="No repositories shared with this account"
-          description="The GitHub App hasn't been given access to any repository on this account. Granting access takes you to GitHub to choose repositories."
+          title="Desde can't see any repositories on this account yet"
+          description="The GitHub App has no access to a repository here, or it got access after Desde last checked. This checks again in a new tab, and opens GitHub if repositories still have to be chosen."
         />
         <WizardFooter
           onClose={onClose}
@@ -1186,23 +1064,14 @@ function ConnectWizard({
             </Button>
           }
         >
-          {/* ONE action (Mo, 2026-08-29). It signs in, comes back, and
-              continues to GitHub only if there is still nothing to connect —
-              see `github-access-flow.ts`. Two buttons asked the reader to
-              know which of those their situation needed, which the screen
-              cannot tell them because it does not know either.
-
-              The account travels with it. On THIS screen the refreshed list
-              always comes back non-empty (the account is in it), so the
-              return leg has to ask about this account's repositories rather
-              than about the list. Without the id it stops here every time.
+          {/* The same one action as above. The account travels with it: the
+              refreshed list always has this account in it, so the access
+              page has to ask about this account's repositories.
 
               "Grant repo access", the same name Settings › GitHub gives the
               same GitHub page (Mo, 2026-08-29: not "Connect GitHub access"
               — here the job is changing what the App may see). */}
-          <Button asChild size="sm">
-            <a href={githubAccessFlowHref(flowReturnPath, stage.installationId)}>Grant repo access</a>
-          </Button>
+          <GithubAccessButton installationId={stage.installationId}>Grant repo access</GithubAccessButton>
         </WizardFooter>
       </>
     )
@@ -1236,6 +1105,7 @@ function ConnectWizard({
               ))}
             </OptionCardGroup>
           </div>
+          <RefreshAccessNote missing="a repository" href={githubAccessHref(stage.installationId)} />
         </div>
         {/* Plain "Back" to the account step (Mo, 2026-08-29) — every
             step-back ghost carries the same name; where it goes is the

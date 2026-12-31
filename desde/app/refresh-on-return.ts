@@ -8,40 +8,21 @@
  *
  * ## What this is for, and what it cannot do
  *
- * Granting an App access to more repositories happens on github.com, and the
- * reader does it in another tab or another window. Nothing tells this page
- * about it. Before this, the panel kept showing the answer it had read
- * before they left, and the only way out was reloading.
+ * GitHub opens in another tab, and nothing tells this page what happened
+ * there. Without this, the page kept what it had read before the reader left,
+ * and the only way out was reloading.
  *
- * What it reliably fixes is **whether a GitHub App is configured at all**.
- * That changes when the reader finishes creating one, it is read from the
- * live runtime config, and there is no snapshot in front of it. This is the
- * case Mo's "refresh the credentials" names, and the one to trust.
- *
- * **Two things this hook does NOT bring fully up to date, and neither may be
- * described as if it did.** Both are sign-in snapshots, because the OAuth
- * callback is the only place a user token exists and none is stored
- * (`server/shared/github/caller-installations.ts`):
- *
- * - **The account list.** Installing the App on a NEW account cannot become
- *   visible without signing in again. The panel already offers exactly that,
- *   under "Not seeing an account? Refresh GitHub access".
- * - **Which repositories the reader may personally connect.** The repository
- *   LIST is a live call, so a repository granted while they were away does
- *   reappear in it. Connecting it is gated separately, against a per-user
- *   repo set captured at sign-in (enforced in
- *   `repo/routes.ts`), and that set does not move here. So the row
- *   can show up and the connect still refuse until the reader signs in
- *   again.
- *
- * That last mismatch is a real one and it predates this hook: the list route
- * does not apply the per-caller filter the connect route does. Refreshing
- * makes it easier to run into, not worse than it was. It is written down
- * here so nobody reads this hook as having closed it.
+ * It reads what the SERVER knows. Which accounts and repositories a person can
+ * reach is saved while they sign in (`server/shared/github/caller-installations.ts`),
+ * so a change on GitHub shows up here once that person has signed in again. The
+ * trip in the other tab does that (`github-access-flow.ts`). It does not when
+ * somebody only adds repositories to an App that is installed already, or when
+ * the App was made before Desde asked GitHub for a sign-in after an install.
+ * Then the texts on the page say to check again.
  *
  * ## Why a pure decision plus a thin hook
  *
- * The same split `decideAccessFlowCheck` and `decideInitialFlowMode` use in
+ * The same split `readGithubAccess` and `decideInitialFlowMode` use in
  * this directory. A listener that fires and correctly declines to do anything
  * is indistinguishable from a listener that is silently broken, and browser
  * events are the least pleasant thing in this codebase to drive from a test.
