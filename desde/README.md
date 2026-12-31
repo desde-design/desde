@@ -160,7 +160,7 @@ below).
 
 - **Homepage URL**: `$VIEWER_PUBLIC_URL`
 - **Callback URL**: `${VIEWER_PUBLIC_URL}/api/v1/auth/github/callback`
-- **Request user authorization (OAuth) during installation**: optional, either way.
+- **Request user authorization (OAuth) during installation**: select it. GitHub then signs people in right after they install the App, so Desde sees the new repositories at once. Without it, they press **Connect GitHub access** once more after an install. GitHub takes no **Setup URL** together with this.
 - **Webhook**: optional, so a push is built right away. Leave it inactive
   for now if you're not setting that up yet. You can activate it later by
   following "Building every push" below, which needs the webhook
@@ -781,7 +781,7 @@ Practically: install the App only on accounts/orgs whose repository list you are
 
 Two further properties worth knowing:
 
-- **The installation snapshot is refreshed on every sign-in and expires after 30 days.** There is deliberately no stored GitHub credential to re-query with, so signing in again *is* the refresh. Losing access to an org on GitHub therefore takes effect here at the next sign-in, or at the 30-day expiry, whichever comes first.
+- **The installation snapshot is refreshed on every sign-in and expires after 30 days.** There is deliberately no stored GitHub credential to re-query with, so signing in again *is* the refresh. The GitHub buttons in the repository dialog do that in a new tab, and the dialog updates when you come back to it. After adding repositories to an App that is already installed, press the button once more. Losing access to an org on GitHub therefore takes effect here at the next sign-in, or at the 30-day expiry, whichever comes first.
 - **Installation access tokens are minted on demand and never stored.** Nothing in the database can read a GitHub repository; the App private key in the environment is the only credential that can, and it is bounded by where the App is installed.
 - **`VIEWER_ADMIN_TOKEN` is deliberately NOT installation-scoped.** Connecting a repo with the admin bearer and no session bypasses the per-caller installation filter entirely. That is intended, not an oversight: whoever holds the admin token is the operator, who also holds the App private key and can therefore already mint an installation token for anything the App is installed on. Scoping them would be theatre. Treat the admin token as equivalent to the private key and don't hand it to reviewers.
 
