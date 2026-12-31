@@ -13,14 +13,14 @@
  * them to others. Until the page knows who is reading, a state that looks
  * different for them shows a loader.
  *
- * There is no button to build with. A push builds, and Try again repeats a
- * build that failed.
+ * There is no button to build with. A push builds, and so does opening a branch
+ * that has no build yet. Try again repeats a build that failed.
  *
  * No "Back to projects" button (Mo, 2026-09-10). The wordmark in the header
  * already goes there, on every full-page surface.
  */
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { Plug, RotateCw, ScrollText, Settings } from "lucide-react"
 import { AppHeader, Callout, EmptyState, ProjectLoader } from "@/components/blocks"
 import { Button } from "@/components/ui/button"
@@ -32,8 +32,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { FirstBuildState } from "../../../server/branches/shown-key"
+import { linkAddress } from "../../../server/branches/link"
+import type { BuiltBy, FirstBuildState } from "../../../server/branches/shown-key"
 import { AccountMenu } from "../../account-menu"
+import { failureMessage, fetchJson } from "../../api-client"
 import { asSentence, type BuildView } from "../../build-log-utils"
 import { clearUrlParams } from "../../github-access-flow"
 import { GithubAppUnreachableBanner } from "../../github-app-unreachable-banner"
@@ -56,11 +58,14 @@ import type { ProjectSummary } from "./project-request"
 export function FirstBuild({
   project,
   state,
+  builtBy = "push",
   branch,
   initialBuildId = null,
 }: {
   project: ProjectSummary
   state: FirstBuildState
+  /** What builds it, while the state is `none`. The server decides it, and refuses anybody else. */
+  builtBy?: BuiltBy
   /** The branch whose link is open. Absent for the project's own link. */
   branch?: string
   /** `?build={id}`, the link in the email about a failed build. */
@@ -85,12 +90,14 @@ export function FirstBuild({
         <AccountMenu size="icon" />
       </AppHeader>
 
-      {canManage ? (
+      {state === "none" && builtBy === "opening" && branch !== undefined ? (
+        <StartingBuild key={branch} projectId={project.id} branch={branch} />
+      ) : canManage ? (
         <ManagedFirstBuild project={project} state={state} branch={branch} />
       ) : loading && (state === "failed" || state === "none") ? (
         <PageLoader />
       ) : (
-        <StateMessage state={state} branch={branch} />
+        <StateMessage state={state} branch={branch} canSignIn={builtBy === "sign-in"} />
       )}
       {!loading && canManage && initialBuildId ? (
         <LinkedBuild projectId={project.id} buildId={initialBuildId} branch={branch} />
@@ -136,31 +143,91 @@ function LinkedBuild({ projectId, buildId, branch }: { projectId: string; buildI
   )
 }
 
-/** What the state is, for everyone. A build that waits or runs shows the loader, with `children` under it. */
-function StateMessage({ state, branch, children }: { state: FirstBuildState; branch?: string; children?: ReactNode }) {
+/** The loader of a first build, with `children` under it. */
+function BuildLoader({ says, children }: { says: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 pb-20">
+      <ProjectLoader size={80} />
+      <p className="max-w-md text-center text-sm text-muted-foreground">
+        {says} The prototype opens here when it is ready.
+      </p>
+      {children ? <div className="flex items-center gap-2">{children}</div> : null}
+    </div>
+  )
+}
+
+/** Calls `run` once somebody looks at the page. A browser can run a page before that, to have it ready. */
+function whenOpened(run: () => void): () => void {
+  if (!(document as Document & { prerendering?: boolean }).prerendering) {
+    run()
+    return () => undefined
+  }
+  document.addEventListener("prerenderingchange", run, { once: true })
+  return () => document.removeEventListener("prerenderingchange", run)
+}
+
+/**
+ * Somebody opened a branch that has no build yet, so the page asks for one. The
+ * server makes one build of it, however often and by however many people the page
+ * is open. The page hears that the build runs like any other change.
+ */
+function StartingBuild({ projectId, branch }: { projectId: string; branch: string }) {
+  const [error, setError] = useState<string | null>(null)
+  const start = useCallback(() => {
+    fetchJson(`/api/v1${linkAddress(projectId, branch)}/build`, { method: "POST" }).catch((cause: unknown) =>
+      setError(failureMessage(cause)),
+    )
+  }, [projectId, branch])
+  useEffect(() => whenOpened(start), [start])
+
+  if (error === null) return <BuildLoader says="The first build is starting." />
+  return (
+    <PageMessage tone="failure" title="The build didn't start" description={error}>
+      <Button
+        size="sm"
+        onClick={() => {
+          setError(null)
+          start()
+        }}
+      >
+        <RotateCw />
+        Try again
+      </Button>
+    </PageMessage>
+  )
+}
+
+/** What the state is, for everyone. */
+function StateMessage({
+  state,
+  branch,
+  canSignIn = false,
+  children,
+}: {
+  state: FirstBuildState
+  branch?: string
+  /** Opening the branch would build it for somebody who is signed in. */
+  canSignIn?: boolean
+  children?: ReactNode
+}) {
   switch (state) {
     case "waiting":
+      return <BuildLoader says="The first build is waiting for its turn.">{children}</BuildLoader>
     case "building":
-      return (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 pb-20">
-          <ProjectLoader size={80} />
-          <p className="max-w-md text-center text-sm text-muted-foreground">
-            {state === "waiting" ? "The first build is waiting for its turn." : "The first build is running."} The
-            prototype opens here when it is ready.
-          </p>
-          {children ? <div className="flex items-center gap-2">{children}</div> : null}
-        </div>
-      )
+      return <BuildLoader says="The first build is running.">{children}</BuildLoader>
     case "failed":
       return <PageMessage tone="failure" title="The build failed" description="The next push builds it again." />
     case "none":
       return (
-        <PageMessage title="Not built yet" description={branch ? `The next push to ${branch} builds it.` : undefined}>
+        <PageMessage title="Not built yet" description={branch && nextStep(branch, canSignIn)}>
           {children}
         </PageMessage>
       )
   }
 }
+
+const nextStep = (branch: string, canSignIn: boolean): string =>
+  canSignIn ? `Sign in to build it, or wait for the next push to ${branch}.` : `The next push to ${branch} builds it.`
 
 /** The same page for an editor or an admin. It remembers open settings while the state changes. */
 function ManagedFirstBuild({ project, state, branch }: { project: ProjectSummary; state: FirstBuildState; branch?: string }) {

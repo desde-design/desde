@@ -5,8 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
-import { ok, routeTable, useFetchOverride } from "@/components/gallery/fetch-override"
-import type { FirstBuildState } from "../../../server/branches/shown-key"
+import { fail, ok, routeTable, useFetchOverride, type FetchOverrideResult } from "@/components/gallery/fetch-override"
+import type { BuiltBy, FirstBuildState } from "../../../server/branches/shown-key"
 import { FirstBuild } from "../[slug]/first-build"
 import { NoLiveAddress } from "../[slug]/no-live-address"
 import { installFakeEventSource, LINK_STREAM, openEventSources } from "./fake-event-source"
@@ -43,8 +43,10 @@ interface PageProps {
   state: FirstBuildState
   branch?: string
   repo?: object | null
+  builtBy?: BuiltBy
+  started?: FetchOverrideResult
 }
-function Page({ role, state, branch, repo = REPO }: PageProps): ReactNode {
+function Page({ role, state, branch, repo = REPO, builtBy = "push", started = ok({ state: "building" }) }: PageProps): ReactNode {
   const base = "/api/v1/projects/p1"
   const user = role && { id: "u1", provider: "email", email: "a@example.com", displayName: "A", avatarUrl: "", role, createdAt: "" }
   const table = routeTable({
@@ -53,6 +55,7 @@ function Page({ role, state, branch, repo = REPO }: PageProps): ReactNode {
     [`GET ${base}/builds`]: ok({ builds: state === "none" ? [] : [build(state)] }),
     [`GET ${base}`]: ok({ ...PROJECT, ...(repo ? { repoConfig: repo } : {}) }),
     [`POST ${base}/builds`]: ok({ buildId: "d2" }),
+    [`POST ${base}/branches/${encodeURIComponent(branch ?? "")}/build`]: started,
   })
   useFetchOverride({
     match: table.match,
@@ -61,7 +64,7 @@ function Page({ role, state, branch, repo = REPO }: PageProps): ReactNode {
       return table.respond(url.replace(/\?.*/, ""), init)
     },
   })
-  return <FirstBuild project={PROJECT} state={state} branch={branch} />
+  return <FirstBuild project={PROJECT} state={state} branch={branch} builtBy={builtBy} />
 }
 
 const settle = () => act(() => new Promise((done) => setTimeout(done, 30)))
@@ -116,6 +119,48 @@ describe("for everyone who can open the link", () => {
     hear("shown", "build")
     hear("shown", "build")
     expect(router.refresh).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a branch that opening builds", () => {
+  const BUILD = "/api/v1/projects/p1/branches/feat%2Fa%20b/build"
+  const posts = () => asked.filter(({ method }) => method === "POST").map(({ url }) => url)
+  afterEach(() => {
+    Reflect.deleteProperty(document, "prerendering")
+  })
+
+  it.each(["viewer", "editor", "admin"] as const)("asks for its build once, and says that it starts, for the %s role", async (role) => {
+    const { rerender } = render(<Page role={role} state="none" builtBy="opening" branch="feat/a b" />)
+    expect(await screen.findByText("The first build is starting. The prototype opens here when it is ready.")).toBeTruthy()
+    rerender(<Page role={role} state="none" builtBy="opening" branch="feat/a b" />)
+    await settle()
+    expect(posts()).toEqual([BUILD])
+    expect(text()).not.toContain("Not built yet")
+    hear("shown", "first-build:building")
+    expect(router.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks for nothing while the browser only loads the page ahead of time", async () => {
+    Object.defineProperty(document, "prerendering", { value: true, configurable: true })
+    render(<Page role="viewer" state="none" builtBy="opening" branch="feat/a b" />)
+    await settle()
+    expect(posts()).toEqual([])
+    act(() => void document.dispatchEvent(new Event("prerenderingchange")))
+    await waitFor(() => expect(posts()).toEqual([BUILD]))
+  })
+
+  it("says why the build didn't start, and tries again", async () => {
+    render(<Page role="viewer" state="none" builtBy="opening" branch="feat/a b" started={fail(500, "Could not start the build")} />)
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(posts()).toEqual([BUILD, BUILD]))
+    expect(await screen.findByText("The build didn't start")).toBeTruthy()
+  })
+
+  it("isn't built by somebody with only the public link, and says what builds it", async () => {
+    render(<Page role={null} state="none" builtBy="sign-in" branch="feat/a b" />)
+    expect(await screen.findByText("Sign in to build it, or wait for the next push to feat/a b.")).toBeTruthy()
+    expect(screen.getByText("Not built yet")).toBeTruthy()
+    expect(posts()).toEqual([])
   })
 })
 
