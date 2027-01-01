@@ -37,7 +37,7 @@ import type { Request, Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "../auth"
-import { callerCanSeeInstallation, resolveCallerInstallations } from "../shared/github/caller-installations"
+import { callerCanSeeInstallation, filterReposForCaller, resolveCallerInstallations } from "../shared/github/caller-installations"
 import type { User } from "../shared/storage/types"
 
 /**
@@ -156,7 +156,15 @@ export function createGithubHandlers(deps: AppDeps) {
       return
     }
 
-    const repos = await appClient.listInstallationRepos(installationId)
+    // Only the repos this caller can reach on GitHub, which is the rule the
+    // connect step applies (`repo/routes.ts`). Without it, a repo that was
+    // added after the last sign-in showed up here and was then refused.
+    const repos = await filterReposForCaller(
+      { storage: deps.storage },
+      user,
+      installationId,
+      await appClient.listInstallationRepos(installationId),
+    )
     res.json({ configured: true, repos })
   }
 

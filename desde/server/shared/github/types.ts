@@ -62,6 +62,12 @@ export interface GitHubAppClient {
    */
   listInstallationRepos(installationId: number): Promise<Repo[]>
   /**
+   * Drop the saved answers of the two lists above, so the next call asks
+   * GitHub. Called when somebody finishes a GitHub sign-in, because that is
+   * when Desde learns what changed there.
+   */
+  forgetLists(): void
+  /**
    * Mint a short-lived (~1h) installation access token for git/API
    * operations. The token is a SECRET: callers must never log it, put it in
    * an error message, or persist it — mint on demand, use, discard.

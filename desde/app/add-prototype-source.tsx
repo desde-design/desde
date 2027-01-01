@@ -20,8 +20,6 @@ export interface AddPrototypeSourceProps {
   projectId: string
   /** Closes the hosting dialog — the wizard's Cancel and the upload tab's. */
   onClose: () => void
-  /** The URL that reopens this dialog, for the GitHub flow's return legs. */
-  returnPath: string
   /** Called once an upload returns 2xx; the host closes and refreshes. */
   onUploaded: () => void
   /** Called once a GitHub connect returns 2xx, with the project's slug. See `ProjectRepoPanelProps.onConnected`. */
@@ -33,7 +31,6 @@ export interface AddPrototypeSourceProps {
 export function AddPrototypeSource({
   projectId,
   onClose,
-  returnPath,
   onUploaded,
   onConnected,
   onSetUpGithub,
@@ -51,7 +48,6 @@ export function AddPrototypeSource({
         <ProjectRepoPanel
           projectId={projectId}
           onClose={onClose}
-          returnPath={returnPath}
           onSetUpGithub={onSetUpGithub}
           onConnected={onConnected}
         />

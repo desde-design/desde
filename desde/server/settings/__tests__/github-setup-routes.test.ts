@@ -421,23 +421,20 @@ describe("setup routes — GitHub App Manifest flow", () => {
       expect(res.body.manifest.default_events).toBeUndefined()
     })
 
-    it("omits setup_url on a loopback publicUrl — same caution as hook_attributes", async () => {
-      // A setup redirect happens in the operator's own browser, so loopback
-      // SHOULD be fine — but the manifest endpoint provably validates some
-      // URLs (the hook rejection is MEASURED) and documents none of it, and a
-      // rejected manifest would break the zero-config first boot. See
-      // buildAppManifest.
-      const cookie = await signIn()
-      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
-      expect(res.body.manifest.setup_url).toBeUndefined()
-    })
-
-    it("sets setup_url to the public URL on a non-loopback server, so installing the App returns the person here", async () => {
-      rebuildWith({ VIEWER_PUBLIC_URL: "https://viewer.example.com" })
-      const cookie = await signIn()
-      const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
-      expect(res.body.manifest.setup_url).toBe("https://viewer.example.com")
-    })
+    // GitHub allows no setup URL together with this setting, so the manifest
+    // never carries both. The callback is where an install comes back to.
+    it.each(["http://localhost:3100", "https://desde.example.com"])(
+      "asks GitHub to sign the person in after an install, on %s",
+      async (publicUrl) => {
+        rebuildWith({ VIEWER_PUBLIC_URL: publicUrl })
+        const cookie = await signIn()
+        const res = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
+        expect(res.body.manifest.request_oauth_on_install).toBe(true)
+        expect(res.body.manifest).not.toHaveProperty("setup_url")
+        expect(res.body.manifest).not.toHaveProperty("setup_on_update")
+        expect(res.body.manifest.callback_urls).toEqual([`${publicUrl}/api/v1/auth/github/callback`])
+      },
+    )
 
     it("includes hook_attributes and default_events for a public, non-loopback publicUrl", async () => {
       rebuildWith({ VIEWER_PUBLIC_URL: "https://viewer.example.com" })
@@ -463,6 +460,26 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // browser would never send it back on localhost.
       expect(raw).not.toContain("Secure")
       expect(cookieValue(setCookies(res), "viewer_setup_state")).toBe(res.body.state)
+    })
+
+    it("gives one browser the same state until a callback uses it, so a second read breaks no open GitHub tab", async () => {
+      const cookie = await signIn()
+      const first = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
+      const second = await request(app)
+        .get("/api/v1/settings/github/manifest")
+        .set("Cookie", `${cookie}; viewer_setup_state=${first.body.state}`)
+      expect(second.body.state).toBe(first.body.state)
+      expect(findCookie(setCookies(second), "viewer_setup_state")).toContain("Max-Age=600")
+      const other = await request(app).get("/api/v1/settings/github/manifest").set("Cookie", cookie)
+      expect(other.body.state).not.toBe(first.body.state)
+    })
+
+    it("does not take over a state cookie it could not have written", async () => {
+      const cookie = await signIn()
+      const res = await request(app)
+        .get("/api/v1/settings/github/manifest")
+        .set("Cookie", `${cookie}; viewer_setup_state=short`)
+      expect(res.body.state).not.toBe("short")
     })
 
     it("marks the response uncacheable — it carries a per-request nonce", async () => {
@@ -634,54 +651,6 @@ describe("setup routes — GitHub App Manifest flow", () => {
       // around it.
       expect(reloaded[0]?.githubApp?.appId).toBe("987654")
       expect(reloaded[0]?.githubApp?.slug).toBe("desde-viewer-localhost-3100")
-    })
-
-    it("returns to a same-origin `next` path instead of the install page, when the flow supplied one", async () => {
-      const cookie = await signIn()
-      const next = "/?connect=p-1"
-      const res0 = await request(app)
-        .get(`/api/v1/settings/github/manifest?next=${encodeURIComponent(next)}`)
-        .set("Cookie", cookie)
-      expect(res0.status).toBe(200)
-      // The path rides its own cookie, minted alongside the state.
-      expect(cookieValue(setCookies(res0), "viewer_setup_return")).toBe(next)
-      const state = res0.body.state as string
-
-      const res = await request(app)
-        .get(`/api/v1/settings/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
-        .set(
-          "Cookie",
-          `${cookie}; viewer_setup_state=${encodeURIComponent(state)}; viewer_setup_return=${encodeURIComponent(next)}`,
-        )
-
-      expect(res.status).toBe(302)
-      expect(res.headers.location).toBe(next)
-      // The App was still persisted — the destination changed, not the work.
-      expect(persisted(dataDir).githubApp?.slug).toBe("desde-viewer-localhost-3100")
-    })
-
-    it("refuses a cross-origin `next`: the return cookie is cleared, and even a forged cookie cannot move the redirect off this origin", async () => {
-      const cookie = await signIn()
-      const res0 = await request(app)
-        .get(`/api/v1/settings/github/manifest?next=${encodeURIComponent("https://evil.example/")}`)
-        .set("Cookie", cookie)
-      expect(res0.status).toBe(200)
-      // A refused `next` clears the return cookie rather than storing it.
-      expect(cookieValue(setCookies(res0), "viewer_setup_return")).toBe("")
-      const state = res0.body.state as string
-
-      // Belt and braces: `safeReturnPath` runs AGAIN on the cookie at the
-      // callback, so a hostile value planted directly in the cookie still
-      // degrades to the default install-page redirect.
-      const res = await request(app)
-        .get(`/api/v1/settings/github/callback?code=good-code&state=${encodeURIComponent(state)}`)
-        .set(
-          "Cookie",
-          `${cookie}; viewer_setup_state=${encodeURIComponent(state)}; viewer_setup_return=${encodeURIComponent("https://evil.example/")}`,
-        )
-
-      expect(res.status).toBe(302)
-      expect(res.headers.location).toContain("/installations/new")
     })
 
     it("omits webhookSecret when GitHub does not return one", async () => {

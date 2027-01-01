@@ -1,12 +1,14 @@
 import express from "express"
 import request from "supertest"
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AssetStore } from "../../shared/assets/types"
 import { generateMachineToken } from "../machine-token"
 import { clearSessionCookie, clearTossedSessionCookie, signSessionId } from "../session-cookie"
 import type { AuthProvider } from "../types"
 import { loadConfig } from "../../config"
 import { createApp, type AppDeps } from "../../__tests__/test-app"
+import { createFakeGitHubAppClient } from "../../shared/github/fake-github-app-client"
+import type { GitHubAppClient } from "../../shared/github/types"
 import { InMemoryStorage } from "../../shared/storage/in-memory-storage"
 import { createSwappableApp } from "../../__tests__/swappable-app"
 import { tmpViewerDataDir } from "../../__tests__/test-config"
@@ -496,13 +498,13 @@ describe("auth routes", () => {
    */
   describe("installation capture on sign-in (Phase 3c-1b)", () => {
     /** Drives a full start→callback round trip against a provider of the test's choosing. */
-    async function signInWith(provider: AuthProvider) {
+    async function signInWith(provider: AuthProvider, appClient?: GitHubAppClient) {
       const localStorage = new InMemoryStorage()
       stable.use(
         createApp({
           ...deps,
           storage: localStorage,
-          github: testGithubRuntime({ config: deps.config, overrides: { authProvider: provider } }),
+          github: testGithubRuntime({ config: deps.config, overrides: { authProvider: provider, appClient } }),
         }),
       )
       const localApp = stable.app
@@ -541,6 +543,15 @@ describe("auth routes", () => {
         recorded?.installations.map((i) => i.installationId).slice().sort((a, b) => a - b),
       ).toEqual([7, 9])
       expect(Date.parse(recorded!.syncedAt)).not.toBeNaN()
+    })
+
+    // The App's own lists are kept for a minute, for everybody. Somebody who
+    // opens the list, installs the App and comes back is faster than that.
+    it("drops the App's saved lists, so a new install shows at once", async () => {
+      const appClient = createFakeGitHubAppClient()
+      const forgetLists = vi.spyOn(appClient, "forgetLists")
+      await signInWith(providerReturning([7]), appClient)
+      expect(forgetLists).toHaveBeenCalledTimes(1)
     })
 
     it("records an empty set as an empty set — 'can see none' is a real answer", async () => {
@@ -764,6 +775,70 @@ describe("auth routes", () => {
     const res = await request(app).get("/api/v1/auth/github/callback?code=good-code&state=whatever")
     expect(res.status).toBe(400)
     expect(setCookies(res).join(";")).not.toContain("viewer_session=")
+  })
+
+  /**
+   * GitHub sends the person here after they install the App
+   * (`request_oauth_on_install`), and that visit was not started by Desde, so
+   * it carries no state. Its code is never used. Desde starts its own sign-in
+   * instead, and that one has a state.
+   */
+  describe("a return from GitHub with a code and no state", () => {
+    const codes: string[] = []
+    const spying: AuthProvider = {
+      ...fakeProvider,
+      exchangeCode: async (code, redirectUri) => {
+        codes.push(code)
+        return fakeProvider.exchangeCode(code, redirectUri)
+      },
+    }
+    beforeEach(() => {
+      codes.length = 0
+      stable.use(createApp({ ...deps, github: testGithubRuntime({ config: deps.config, overrides: { authProvider: spying } }) }))
+    })
+
+    it("starts a sign-in of its own, and never uses the code it was given", async () => {
+      const res = await request(app).get(
+        "/api/v1/auth/github/callback?code=good-code&installation_id=7&setup_action=install",
+      )
+      expect(res.status).toBe(302)
+      const state = new URL(res.headers.location).searchParams.get("state")
+      expect(state).toBeTruthy()
+      expect(extractCookie(setCookies(res), "viewer_oauth_state")).toBe(state)
+      expect(setCookies(res).join(";")).not.toContain("viewer_session=")
+      expect(codes).toEqual([])
+    })
+
+    it("does not use the code even when a sign-in is waiting in this browser", async () => {
+      const start = await request(app).get("/api/v1/auth/github")
+      const waiting = extractCookie(setCookies(start), "viewer_oauth_state")!
+      const res = await request(app)
+        .get("/api/v1/auth/github/callback?code=attacker-code&state=")
+        .set("Cookie", `viewer_oauth_state=${waiting}`)
+      expect(res.status).toBe(302)
+      expect(new URL(res.headers.location).searchParams.get("state")).not.toBe(waiting)
+      expect(setCookies(res).join(";")).not.toContain("viewer_session=")
+      expect(codes).toEqual([])
+    })
+
+    it("ends on the GitHub access page", async () => {
+      const first = await request(app).get("/api/v1/auth/github/callback?code=thrown-away")
+      const state = extractCookie(setCookies(first), "viewer_oauth_state")!
+      const back = extractCookie(setCookies(first), "viewer_oauth_return")!
+      const res = await request(app)
+        .get(`/api/v1/auth/github/callback?code=good-code&state=${state}`)
+        .set("Cookie", `viewer_oauth_state=${state}; viewer_oauth_return=${back}`)
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe("/github-access")
+      expect(extractCookie(setCookies(res), "viewer_session")).toBeTruthy()
+      expect(codes).toEqual(["good-code"])
+    })
+
+    it("does not start again when GitHub sent no code, so a refusal is not asked twice", async () => {
+      const res = await request(app).get("/api/v1/auth/github/callback?error=access_denied")
+      expect(res.status).toBe(400)
+      expect(codes).toEqual([])
+    })
   })
 
   it("clears the state cookie on the callback response regardless of outcome", async () => {

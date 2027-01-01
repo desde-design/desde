@@ -24,7 +24,7 @@ import { LoadFailure } from "./load-failure"
 import { AddPrototypeSource } from "./add-prototype-source"
 import { CreateProjectDialog } from "./create-project-dialog"
 import { GITHUB_APP_SETUP_INTRO, GithubAccessSetupStep } from "./github-app-setup-card"
-import { clearUrlParams } from "./github-access-flow"
+import { clearUrlParams, setUrlParam } from "./github-access-flow"
 import { ProjectRepoPanel } from "./project-repo-panel"
 import { failureMessage, fetchJson } from "./api-client"
 import { prototypeAnonymouslyReadable, prototypeHref } from "./prototype-origin"
@@ -91,10 +91,8 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
     null,
   )
   /**
-   * `?connect=<id>` reopens this wizard, so the combined GitHub-access flow
-   * can come back to it (2026-08-29). That flow leaves for github.com, and a
-   * dialog held only in local state would be shut on arrival: the reader would
-   * land on the dashboard with no sign their one click had finished.
+   * `?connect=<id>` opens this wizard for a project that has no repository
+   * yet. The page of such a project links here (`first-build.tsx`).
    *
    * It resolves against the loaded list rather than opening straight away,
    * because the wizard's header needs the project's name and access, and an
@@ -109,7 +107,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
   if (connectParamId !== null && projects !== null) {
     // Adjust during render rather than in an effect: an effect would paint the
     // dashboard first and pop the dialog a frame later, which reads as a stray
-    // modal rather than as the flow resuming.
+    // modal rather than as the page that was asked for.
     const match = projects.find((p) => p.id === connectParamId)
     setConnectParamId(null)
     if (match) {
@@ -129,6 +127,12 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
    * tabbed screen). Reset on close so a reopened dialog starts at the tabs.
    */
   const [addingGithubAccess, setAddingGithubAccess] = useState(false)
+
+  /** Puts `?connect=` in the address, so a way back from GitHub opens this dialog again. */
+  const openConnecting = (project: NonNullable<typeof connecting>) => {
+    setConnecting(project)
+    setUrlParam("connect", project.id)
+  }
 
   const closeConnecting = useCallback(() => {
     setConnecting(null)
@@ -176,7 +180,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
     // A freshly created project always starts at the server's default
     // access ("all-members" — see `POST /projects`), so this is accurate
     // without waiting on a round trip.
-    setConnecting({ id: project.id, name: project.name, access: "all-members" })
+    openConnecting({ id: project.id, name: project.name, access: "all-members" })
   }
 
   /** A project is gone — drop it from the list in place, no round trip. */
@@ -389,7 +393,7 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
               canManage={canManage}
               onDeleted={handleDeleted}
               onSetUp={() =>
-                setConnecting({ id: project.id, name: project.name, access: project.access })
+                openConnecting({ id: project.id, name: project.name, access: project.access })
               }
               tint={rowTint(index, columns)}
             />
@@ -417,10 +421,6 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
               <GithubAccessSetupStep
                 onBack={() => setAddingGithubAccess(false)}
                 onClose={closeConnecting}
-                /* Come back with this wizard open, not to a bare dashboard. */
-                returnTo={
-                  connecting ? `/?connect=${encodeURIComponent(connecting.id)}` : undefined
-                }
               />
             </>
           ) : (
@@ -429,8 +429,8 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
                 {/* The wizard's second step keeps the wizard's TITLE (Mo,
                     2026-08-29): both steps say "Add project", so these
                     screens read as part of adding, not as settings. This
-                    dialog only ever opens from `handleCreated` and its
-                    `?connect=` return leg, so the title is never wrong for
+                    dialog only ever opens from `handleCreated` and from
+                    `?connect=`, so the title is never wrong for
                     some other entry. */}
                 <DialogTitle>Add project</DialogTitle>
                 {/* No project name (Mo, 2026-08-29: keep copy generic
@@ -444,8 +444,6 @@ export function ProjectsList({ serveDomain, publicUrl }: ProjectsListProps) {
                 <AddPrototypeSource
                   projectId={connecting.id}
                   onClose={closeConnecting}
-                  /* Come back with this wizard open, not to a bare dashboard. */
-                  returnPath={`/?connect=${encodeURIComponent(connecting.id)}`}
                   onSetUpGithub={() => setAddingGithubAccess(true)}
                   onUploaded={() => {
                     closeConnecting()
@@ -546,31 +544,12 @@ function ProjectCard({
 }) {
   const deployed = project.activeBuildId !== null
 
-  /**
-   * `?settings=<id>` opens this card's repo dialog, so the combined
-   * GitHub-access flow can come back to it (2026-08-29). Each card tests the
-   * parameter against its OWN id, which is why this needs no lookup: a card
-   * only renders for a project the reader can already see.
-   *
-   * Lazy initializer rather than an effect, for the reason `SettingsNav` and
-   * the review screen record for theirs: an effect paints the closed state
-   * first and opens a frame later, which reads as a stray modal rather than
-   * as the flow resuming. Reading `window` during render is safe because a
-   * dialog's open state is not in the server-rendered markup — Radix portals
-   * its content, so both sides agree on an empty container.
-   */
-  const [settingsOpen, setSettingsOpen] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("settings") === project.id,
-  )
+  const [settingsOpen, setSettingsOpen] = useState(false)
   /** Same step state as the Add flow's — see `addingGithubAccess` there. */
   const [settingsGithubAccess, setSettingsGithubAccess] = useState(false)
-  /** Closing drops `?settings=`, for the reason `closeConnecting` records. */
   const closeSettings = useCallback(() => {
     setSettingsOpen(false)
     setSettingsGithubAccess(false)
-    clearUrlParams("settings")
   }, [])
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -776,7 +755,6 @@ function ProjectCard({
               <GithubAccessSetupStep
                 onBack={() => setSettingsGithubAccess(false)}
                 onClose={closeSettings}
-                returnTo={`/?settings=${encodeURIComponent(project.id)}`}
               />
             </>
           ) : (
@@ -794,8 +772,6 @@ function ProjectCard({
               <ProjectRepoPanel
                 projectId={project.id}
                 onClose={closeSettings}
-                /* Come back with this dialog open, not to a bare dashboard. */
-                returnPath={`/?settings=${encodeURIComponent(project.id)}`}
                 onSetUpGithub={() => setSettingsGithubAccess(true)}
               />
             </>

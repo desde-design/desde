@@ -114,7 +114,7 @@ const SAMPLE_MANIFEST_RESPONSE = ok({
     name: "Desde Viewer (viewer.example.dev)",
     url: "https://viewer.example.dev",
     redirect_url: "https://viewer.example.dev/api/v1/settings/github/callback",
-    setup_url: "https://viewer.example.dev",
+    request_oauth_on_install: true,
     public: false,
   },
   state: "gallery-fixture-state",
@@ -230,13 +230,11 @@ function BaseDialog({
           <GithubAccessSetupStep
             onBack={() => setSettingUpGithub(false)}
             onClose={() => ctx.log("onClose")}
-            returnTo={`/?connect=${PID}`}
           />
         ) : isAddFlow ? (
           <AddPrototypeSource
             projectId={PID}
             onClose={() => ctx.log("onClose")}
-            returnPath={`/?connect=${PID}`}
             onSetUpGithub={() => setSettingUpGithub(true)}
             onUploaded={() => ctx.log("onUploaded")}
             onConnected={(slug) => ctx.log("onConnected", slug)}

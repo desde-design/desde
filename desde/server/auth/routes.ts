@@ -3,6 +3,7 @@ import type { Request, Response } from "express"
 import type { Handler } from "../shared/handler"
 import type { AppDeps } from "../create-app"
 import { resolveReadContext } from "./authorize"
+import type { AuthProvider } from "./types"
 import { getCurrentUser } from "./current-user"
 import { SIGN_IN_LINK_TTL_MINUTES } from "./auth-constants"
 import { revokeAllCredentials } from "./credential-revocation"
@@ -18,7 +19,7 @@ import {
   navigationRequiredPageHtml,
   signInConfirmPageHtml,
 } from "./confirm-page"
-import { INVITE_ACCEPT_PATH, SIGN_IN_ACCEPT_PATH, signInUrl } from "./urls"
+import { GITHUB_ACCESS_PATH, INVITE_ACCEPT_PATH, SIGN_IN_ACCEPT_PATH, signInUrl } from "./urls"
 import { DEFAULT_RETURN_PATH, safeReturnPath } from "./return-path"
 import { normalizeEmailInput } from "../shared/validate-email"
 import {
@@ -509,18 +510,13 @@ export function createAuthHandlers(deps: AppDeps) {
   // route") — this is the one line it names as load-bearing and accidental.
   const redirectUri = `${deps.config.publicUrl}/api/v1/auth/github/callback`
 
-  const githubSignIn: Handler = (req, res, next) => {
-    const provider = deps.github.authProvider
-    if (!provider) {
-      next()
-      return
-    }
+  /** Sends the browser to GitHub with a new state, to come back to `returnPath`. */
+  function startGithubSignIn(res: Response, provider: AuthProvider, returnPath: string): void {
     const state = randomUUID()
     res.append("Set-Cookie", serializeStateCookie(OAUTH_STATE_COOKIE_NAME, state, secure))
     /*
-      `?next=` — where to land afterwards. Validated HERE rather than at the
-      callback so a hostile value never reaches a cookie at all; see
-      `safeReturnPath`, which is total and falls back to "/".
+      `returnPath` is where to land afterwards. The caller has validated it
+      with `safeReturnPath`, so a hostile `?next=` never reaches a cookie.
 
       This ALWAYS writes the cookie: the real path when there is one, and an
       expiry otherwise. Only writing it in the first case left a real defect
@@ -531,7 +527,6 @@ export function createAuthHandlers(deps: AppDeps) {
       dialog they had walked away from, and on into GitHub, because the stale
       path still carried the flow's own marker.
     */
-    const returnPath = safeReturnPath(req.query.next)
     res.append(
       "Set-Cookie",
       returnPath === DEFAULT_RETURN_PATH
@@ -539,6 +534,15 @@ export function createAuthHandlers(deps: AppDeps) {
         : serializeStateCookie(OAUTH_RETURN_COOKIE_NAME, returnPath, secure),
     )
     res.redirect(302, provider.authorizeUrl(state, redirectUri))
+  }
+
+  const githubSignIn: Handler = (req, res, next) => {
+    const provider = deps.github.authProvider
+    if (!provider) {
+      next()
+      return
+    }
+    startGithubSignIn(res, provider, safeReturnPath(req.query.next))
   }
 
   const githubCallback: Handler = async (req, res, next) => {
@@ -552,6 +556,20 @@ export function createAuthHandlers(deps: AppDeps) {
       return
     }
     const stateParam = typeof req.query.state === "string" ? req.query.state : ""
+    /*
+      A code and no state: GitHub sends this after somebody installs the App
+      (`request_oauth_on_install` in the manifest). Desde did not start that
+      visit, so nothing proves that this browser did either, and the code is
+      never used. Desde starts its own sign-in, which has a state. GitHub
+      answers it at once, because the person has just allowed the App.
+
+      It cannot go round in circles: every sign-in started here has a state,
+      so its return is matched below or refused.
+    */
+    if (!stateParam && typeof req.query.code === "string" && req.query.code) {
+      startGithubSignIn(res, provider, GITHUB_ACCESS_PATH)
+      return
+    }
     // Hard cutover: on https ONLY `__Host-viewer_oauth_state` is read, so a
     // plain-named cookie tossed by a sibling host cannot satisfy this check.
     const stateCookie = readCookie(
@@ -768,6 +786,9 @@ export function createAuthHandlers(deps: AppDeps) {
         console.error("[viewer] failed to record GitHub App installations for user:", err)
       }
     }
+    // The App's own lists are kept for a minute. An App that was installed
+    // just now would be missing from them.
+    deps.github.appClient?.forgetLists()
 
     // `res.append` here (not `setHeader`, which would clobber the state
     // cookie set above) so both Set-Cookie headers reach the client.

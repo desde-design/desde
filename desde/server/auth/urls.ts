@@ -53,6 +53,12 @@ export const INVITE_ACCEPT_PATH = "/api/v1/auth/invite"
 /** The sign-in-link route's full path. Same discipline as the invite one. */
 export const SIGN_IN_ACCEPT_PATH = "/api/v1/auth/signin"
 
+/**
+ * The page a trip to GitHub ends on, in the tab that GitHub was opened in
+ * (`app/github-access/page.tsx`). It says what Desde can reach now.
+ */
+export const GITHUB_ACCESS_PATH = "/github-access"
+
 export function inviteAcceptUrl(deps: Pick<AppDeps, "config">, req: Request, token: string): string {
   return `${linkOrigin(deps, req)}${INVITE_ACCEPT_PATH}/${token}`
 }
