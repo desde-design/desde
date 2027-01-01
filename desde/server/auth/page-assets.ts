@@ -1,7 +1,7 @@
 /**
  * The brand files that are needed OUTSIDE a React bundle: the two
- * illustrations and the wordmark's typeface for the server-rendered auth
- * pages, plus the wordmark itself as a PNG for the emails.
+ * illustrations for the server-rendered auth pages, plus the wordmark itself
+ * as a PNG for the emails.
  *
  * Those pages are plain HTML served by Express, not Next (see
  * `auth/confirm-page.ts` for why they must stay inert), so they get no
@@ -31,8 +31,8 @@
  * cacheable while the page that references them is `no-store`.
  *
  * A read that fails is not an error worth failing the page over: the route
- * 404s, the `<img>` renders as nothing and the `@font-face` falls back to the
- * sans stack. The page is still a readable, working sign-in.
+ * 404s and the `<img>` renders as nothing. The page is still a readable,
+ * working sign-in.
  */
 
 import { readFile } from "node:fs/promises"
@@ -51,7 +51,6 @@ import type { Handler } from "../shared/handler"
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..")
 
 const CAT_AT_PORTAL_TSX = path.join(REPO_ROOT, "src/components/blocks/cat-at-portal.tsx")
-const CHILLAX_WOFF2 = path.join(REPO_ROOT, "src/styles/fonts/Chillax-Variable.woff2")
 
 /**
  * The error-state drawing: two cats at a tablet (Mo, 2026-09-01).
@@ -78,7 +77,7 @@ const WORDMARK_PNG = path.join(import.meta.dirname, "images", "wordmark-email.pn
 /**
  * The wordmark route, relative to this router's `/api/v1` mount point.
  *
- * Derived rather than written out, because unlike its three siblings this
+ * Derived rather than written out, because unlike its two siblings this
  * path has a second reader — the emails — and so is declared once in
  * `auth/auth-constants.ts`. See that constant for why it lives over there.
  */
@@ -91,13 +90,11 @@ const WORDMARK_PNG = path.join(import.meta.dirname, "images", "wordmark-email.pn
  */
 export const PORTAL_SVG_URL = "/api/v1/auth/page-asset/portal.svg"
 export const CATS_SVG_URL = "/api/v1/auth/page-asset/cats.svg"
-export const WORDMARK_FONT_URL = "/api/v1/auth/page-asset/wordmark.woff2"
 
 /** Every asset here is immutable for a given build; a year is the usual maximum. */
 const IMMUTABLE = "public, max-age=31536000, immutable"
 
 let portalSvgCache: string | null | undefined
-let wordmarkFontCache: Buffer | null | undefined
 
 /**
  * The illustration as a standalone SVG document.
@@ -155,17 +152,6 @@ async function readWordmarkPng(): Promise<Buffer | null> {
   }
 }
 
-async function readWordmarkFont(): Promise<Buffer | null> {
-  if (wordmarkFontCache !== undefined) return wordmarkFontCache
-  try {
-    wordmarkFontCache = await readFile(CHILLAX_WOFF2)
-    return wordmarkFontCache
-  } catch {
-    wordmarkFontCache = null
-    return null
-  }
-}
-
 /**
  * These files are the same bytes for everyone, for the life of a
  * release. The API router marks everything under `/api/v1` `no-store` and
@@ -174,7 +160,7 @@ async function readWordmarkFont(): Promise<Buffer | null> {
  *
  * Dropping the `Vary` matters as much as overriding the `Cache-Control`. A
  * shared cache that varies on `Cookie` keeps one copy per distinct cookie
- * value, so a year-long `immutable` on a font would still be re-fetched by
+ * value, so a year-long `immutable` on a picture would still be re-fetched by
  * every reader — the caching this route asks for would exist on paper and
  * never happen.
  */
@@ -183,7 +169,7 @@ function cacheAsPublicAsset(res: Response): void {
   res.removeHeader("Vary")
 }
 
-/** The pictures and the font of the sign-in pages. */
+/** The pictures of the sign-in pages and the emails. */
 export function createPageAssetHandlers() {
   const portal: Handler = async (_req: Request, res: Response) => {
     const svg = await readPortalSvg()
@@ -215,14 +201,5 @@ export function createPageAssetHandlers() {
     res.type("image/png").send(png)
   }
 
-  const wordmarkFont: Handler = async (_req: Request, res: Response) => {
-    const font = await readWordmarkFont()
-    if (font === null) {
-      res.status(404).end()
-      return
-    }
-    cacheAsPublicAsset(res)
-    res.type("font/woff2").send(font)
-  }
-  return { portal, cats, wordmark, wordmarkFont }
+  return { portal, cats, wordmark }
 }

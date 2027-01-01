@@ -552,9 +552,9 @@ function CreateTokenDialog({
               They did not: the address is the thing this instance cannot
               expect anyone to guess (Mo, 2026-09-13).
             */}
-            <div className="grid gap-2">
+            <div className="grid grid-cols-1 gap-2">
               {shellOrigin !== "" && (
-                <div className="grid gap-1">
+                <div className="grid grid-cols-1 gap-1">
                   <span className="text-xs text-muted-foreground">Viewer URL</span>
                   <div className="flex items-center gap-1.5">
                     <code
@@ -567,7 +567,7 @@ function CreateTokenDialog({
                   </div>
                 </div>
               )}
-              <div className="grid gap-1" data-testid="token-plaintext-row">
+              <div className="grid grid-cols-1 gap-1" data-testid="token-plaintext-row">
                 <span className="text-xs text-muted-foreground">Access token</span>
                 <div className="flex items-center gap-1.5">
                   <code className="min-w-0 flex-1 truncate rounded-sm bg-muted px-2 py-1 text-code">

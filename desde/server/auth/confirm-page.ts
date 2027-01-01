@@ -49,19 +49,17 @@
  * hand-written copy of what the real sign-in page renders.
  * `desde/app/signin/page.tsx` is the original; keep the two in step by eye.
  *
- * Two assets cannot be copied, only served, so they come from their own
- * routes (`auth/page-assets.ts`): the portal illustration and the Chillax
- * face the wordmark is set in. Either one failing to load degrades to a page
- * that still reads correctly.
+ * The illustrations cannot be copied, only served, so they come from their own
+ * routes (`auth/page-assets.ts`). A page whose illustration fails to load still
+ * reads correctly.
  */
 
 import { escapeHtml, htmlPage, tone } from "../shared/html-page"
-import { CATS_SVG_URL, PORTAL_SVG_URL, WORDMARK_FONT_URL } from "./page-assets"
+import { CATS_SVG_URL, PORTAL_SVG_URL } from "./page-assets"
 
 /** What only these pages have: the illustration, the wordmark and the button. */
-const STYLES = `@font-face{font-family:"Chillax";src:url("${WORDMARK_FONT_URL}") format("woff2");font-weight:200 700;font-style:normal;font-display:swap;}
-.illustration{width:160px;height:160px;flex-shrink:0;}
-.wordmark{font-family:"Chillax","DM Sans",sans-serif;font-size:19px;font-weight:500;letter-spacing:-0.025em;${tone("color", "primary")}}
+const STYLES = `.illustration{width:160px;height:160px;flex-shrink:0;}
+.wordmark{font-size:19px;font-weight:500;letter-spacing:-0.025em;${tone("color", "primary")}}
 form{margin:8px 0 0;}
 button{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 12px;border:1px solid transparent;border-radius:6px;font:inherit;font-size:12px;font-weight:400;${tone("background", "primary")}${tone("color", "primaryForeground")}cursor:pointer;transition:opacity .15s;}
 button:hover{opacity:.8;}
