@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { ConflictError, NotFoundError } from "../errors"
+import { repoKey } from "../../repo-name"
 import { LOG_TRUNCATION_MARKER, MAX_BUILD_LOG_BYTES } from "../log-append"
 import type { ProjectRepoConfig, StorageAdapter, UserInstallationEntry } from "../types"
 
@@ -263,6 +264,99 @@ export function storageAdapterContract(
       expect(await store.listProjectsByRepo("acme", "other")).toEqual([])
       await store.close()
       await opts.cleanup?.()
+    })
+
+    describe("a repo that GitHub gives a new name", () => {
+      const CONFIG = {
+        installationId: 1,
+        owner: "Acme",
+        name: "Proto",
+        defaultBranch: "main",
+        branch: "main",
+        installCommand: "npm ci",
+        buildCommand: "npm run build",
+        outputDir: "dist",
+      }
+      const seeded = async (store: StorageAdapter, repoId?: number) => {
+        const { id } = await store.createProject({ slug: "p", name: "P" })
+        const config = { ...CONFIG, repoId }
+        await store.setProjectRepoConfig(id, config)
+        await store.recordStartingBranches(id, [])
+        await store.createDraft({ id: "d1", projectId: id, userId: "u1", branch: "x", repo: repoKey(config) })
+        return { id, config }
+      }
+      const isDraftOfRepo = async (store: StorageAdapter, id: string) =>
+        (await store.getDraft("d1"))!.repo === repoKey((await store.getProject(id))!.repoConfig!)
+
+      it.each([[7], [undefined]])("keeps everything under the new name, with the number %s saved before", async (repoId) => {
+        const store = await fresh()
+        const { id, config } = await seeded(store, repoId)
+        await store.followRepo(id, config, { id: 7, owner: "Acme", name: "Shop" })
+        expect((await store.getProject(id))!.repoConfig).toEqual({ ...CONFIG, repoId: 7, name: "Shop", formerNames: ["acme/proto"] })
+        expect(await isDraftOfRepo(store, id)).toBe(true)
+        expect(await store.hasStartingBranches(id)).toBe(true)
+        for (const name of ["shop", "proto"]) {
+          expect((await store.listProjectsByRepo("acme", name)).map((p) => p.id)).toEqual([id])
+        }
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("only saves the number when the name is the same, and forgets a former name that is back", async () => {
+        const store = await fresh()
+        const { id, config } = await seeded(store)
+        await store.followRepo(id, config, { id: 7, owner: "Acme", name: "Proto" })
+        expect((await store.getProject(id))!.repoConfig).toEqual({ ...CONFIG, repoId: 7 })
+        expect(await isDraftOfRepo(store, id)).toBe(true)
+        await store.followRepo(id, { ...config, repoId: 7 }, { id: 7, owner: "Acme", name: "Shop" })
+        await store.followRepo(id, { ...config, repoId: 7 }, { id: 7, owner: "Acme", name: "Proto" })
+        expect((await store.getProject(id))!.repoConfig?.formerNames).toEqual(["acme/shop"])
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("leaves a project alone that got another repo meanwhile, or none", async () => {
+        const store = await fresh()
+        const { id, config } = await seeded(store, 7)
+        const other = { ...CONFIG, name: "Other", repoId: 8 }
+        await store.setProjectRepoConfig(id, other)
+        await store.followRepo(id, config, { id: 7, owner: "Acme", name: "Shop" })
+        expect((await store.getProject(id))!.repoConfig).toEqual(other)
+        await store.clearProjectRepoConfig(id)
+        await store.followRepo(id, config, { id: 7, owner: "Acme", name: "Shop" })
+        expect((await store.getProject(id))!.repoConfig).toBeNull()
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("knows the same repo when it is connected again, and another one that took its name", async () => {
+        const store = await fresh()
+        const { id } = await seeded(store)
+        await store.setProjectRepoConfig(id, { ...CONFIG, repoId: 7, buildCommand: "make" })
+        expect(await isDraftOfRepo(store, id)).toBe(true)
+        await store.setProjectRepoConfig(id, { ...CONFIG, repoId: 7, name: "Shop" })
+        expect((await store.getProject(id))!.repoConfig?.formerNames).toEqual(["acme/proto"])
+        expect(await isDraftOfRepo(store, id)).toBe(true)
+        expect(await store.hasStartingBranches(id)).toBe(true)
+
+        await store.setProjectRepoConfig(id, { ...CONFIG, repoId: 8, name: "Shop" })
+        expect((await store.getProject(id))!.repoConfig).toEqual({ ...CONFIG, repoId: 8, name: "Shop" })
+        expect(await isDraftOfRepo(store, id)).toBe(false)
+        expect(await store.hasStartingBranches(id)).toBe(false)
+        await store.close()
+        await opts.cleanup?.()
+      })
+
+      it("finds the repo that has a name now before one that had it once", async () => {
+        const store = await fresh()
+        const { id, config } = await seeded(store, 7)
+        await store.followRepo(id, config, { id: 7, owner: "Acme", name: "Shop" })
+        const second = await store.createProject({ slug: "p2", name: "P2" })
+        await store.setProjectRepoConfig(second.id, { ...CONFIG, repoId: 8 })
+        expect((await store.listProjectsByRepo("acme", "proto")).map((p) => p.id)).toEqual([second.id])
+        await store.close()
+        await opts.cleanup?.()
+      })
     })
 
     it("deletes a project", async () => {

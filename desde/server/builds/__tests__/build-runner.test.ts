@@ -117,6 +117,9 @@ function runnerFor(sourceDir: string, assets: AssetStore, over: Record<string, u
       async listInstallationRepos() {
         return []
       },
+      async findRepo() {
+        return null
+      },
     } as never,
     // Keeps the real clone/checkout/publish code path — only the URL differs.
     cloneUrlFor: () => sourceDir,
@@ -146,6 +149,29 @@ async function build(
 }
 
 describe("in-process build runner", () => {
+  it("clones a repo under the name it has on GitHub now", async () => {
+    const src = await makeRepo({ "dist/index.html": "<h1>hi</h1>" })
+    const asked: unknown[] = []
+    const cloned: string[] = []
+    const { result, log } = await build(src, repoConfig({ repoId: 7 }), collectingAssets(), {
+      githubApp: {
+        createInstallationToken: async () => ({ token: "t", expiresAt: "" }),
+        findRepo: async (...args: unknown[]) => {
+          asked.push(args)
+          return { id: 7, owner: "acme", name: "renamed" }
+        },
+      },
+      cloneUrlFor: (r: ProjectRepoConfig) => {
+        cloned.push(`${r.owner}/${r.name}`)
+        return src
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(asked).toEqual([[1, expect.objectContaining({ repoId: 7 })]])
+    expect(cloned).toEqual(["acme/renamed"])
+    expect(log).toContain("Cloning acme/renamed @ main")
+  })
+
   it("clones, builds, and publishes a real repo", async () => {
     const src = await makeRepo({
       "dist/index.html": "<!doctype html><title>hi</title>",

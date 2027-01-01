@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { fullName, hasOrHadName, isSameRepo, repoKey, withFormerNames, type RepoName } from "../repo-name"
 import { ConflictError, NotFoundError } from "./errors"
 import {
   MAX_BUILD_LOG_BYTES,
@@ -276,14 +277,32 @@ export class InMemoryStorage implements StorageAdapter {
     const existing = this.projects.get(projectId)
     if (!existing) throw new NotFoundError("Project", projectId)
     const before = existing.repoConfig
-    if (
-      before?.owner.toLowerCase() !== config.owner.toLowerCase() ||
-      before.name.toLowerCase() !== config.name.toLowerCase()
-    ) {
-      this.startingBranches.delete(projectId)
+    return this.saveRepoConfig(existing, isSameRepo(before, config) ? before : null, config)
+  }
+
+  async followRepo(
+    projectId: string,
+    asked: RepoName,
+    found: { id: number; owner: string; name: string },
+  ): Promise<void> {
+    const existing = this.projects.get(projectId)
+    const before = existing?.repoConfig
+    if (!existing || !before || !isSameRepo(before, asked)) return
+    this.saveRepoConfig(existing, before, { ...before, repoId: found.id, owner: found.owner, name: found.name })
+  }
+
+  /** `before` is the same repo as it was saved until now, or null when this is another one. */
+  private saveRepoConfig(existing: Project, before: ProjectRepoConfig | null, config: ProjectRepoConfig): Project {
+    const repoConfig = withFormerNames(before, config)
+    if (before) {
+      for (const draft of this.drafts.values()) {
+        if (draft.projectId === existing.id && draft.repo === repoKey(before)) draft.repo = repoKey(repoConfig)
+      }
+    } else {
+      this.startingBranches.delete(existing.id)
     }
-    const updated: Project = { ...existing, repoConfig: { ...config } }
-    this.projects.set(projectId, updated)
+    const updated: Project = { ...existing, repoConfig }
+    this.projects.set(existing.id, updated)
     return this.cloneProject(updated)
   }
 
@@ -321,15 +340,9 @@ export class InMemoryStorage implements StorageAdapter {
   }
 
   async listProjectsByRepo(owner: string, name: string): Promise<Project[]> {
-    const o = owner.toLowerCase()
-    const n = name.toLowerCase()
-    const found: Project[] = []
-    for (const p of this.projects.values()) {
-      const rc = p.repoConfig
-      if (rc && rc.owner.toLowerCase() === o && rc.name.toLowerCase() === n) {
-        found.push(this.cloneProject(p))
-      }
-    }
+    const named = [...this.projects.values()].filter((p) => p.repoConfig && hasOrHadName(p.repoConfig, { owner, name }))
+    const now = named.filter((p) => fullName(p.repoConfig!) === fullName({ owner, name }))
+    const found = (now.length > 0 ? now : named).map((p) => this.cloneProject(p))
     // Sorted on `createdAt` ALONE, and the tie is left to sort stability.
     //
     // `found` was built by iterating `this.projects` in insertion order, and

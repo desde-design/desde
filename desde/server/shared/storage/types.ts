@@ -10,6 +10,7 @@
  */
 
 import type { Comment, CommentAuthor, CommentPosition } from "@/types/bridge"
+import type { RepoName } from "../repo-name"
 
 /**
  * Who may read a project.
@@ -53,6 +54,10 @@ export interface ProjectRepoConfig {
   installCommand: string
   buildCommand: string
   outputDir: string
+  /** GitHub's number for the repo. Missing until the server has asked GitHub, for a repo connected before it was saved. */
+  repoId?: number
+  /** Names the repo had before, as `fullName` writes them. The storage keeps them, whatever a caller passes. */
+  formerNames?: string[]
 }
 
 export interface Project {
@@ -723,8 +728,16 @@ export interface StorageAdapter {
    * config. There is no partial-patch variant — the connect-repo route
    * always has the full form, so a second call fully replaces the first
    * rather than merging. Throws NotFoundError if the project doesn't exist.
+   * What belongs to the repo stays when it is the same one, see `isSameRepo`.
    */
   setProjectRepoConfig(projectId: string, config: ProjectRepoConfig): Promise<Project>
+
+  /**
+   * Save what GitHub says about a project's repo: its number, and the name it
+   * has now. `asked` is the repo that GitHub was asked about. When the project
+   * has another one by now, or none, nothing changes.
+   */
+  followRepo(projectId: string, asked: RepoName, found: { id: number; owner: string; name: string }): Promise<void>
 
   /**
    * Adopt a repo-embedded project id. Idempotent for the SAME project; throws
@@ -759,6 +772,8 @@ export interface StorageAdapter {
    *
    * Matched case-INSENSITIVELY, because GitHub treats owner/name that way and
    * a case-sensitive lookup would mint a duplicate project for the same repo.
+   *
+   * When no repo has the name now, the ones that had it before.
    */
   listProjectsByRepo(owner: string, name: string): Promise<Project[]>
 

@@ -6,6 +6,7 @@
  * GitHub.
  */
 
+import { isSameRepo, type RepoName } from "../repo-name"
 import { GitHubApiError } from "./github-app-client"
 import type { GitHubAppClient, Installation, Repo } from "./types"
 
@@ -63,6 +64,11 @@ export function createFakeGitHubAppClient(cfg: FakeGitHubAppClientConfig = {}): 
     async listInstallationRepos(installationId: number): Promise<Repo[]> {
       assertKnown(installationId)
       return (reposByInstallation[installationId] ?? []).map((r) => ({ ...r }))
+    },
+
+    async findRepo(installationId: number, repo: RepoName): Promise<Repo | null> {
+      const found = (reposByInstallation[installationId] ?? []).find((r) => isSameRepo({ ...r, repoId: r.id }, repo))
+      return found ? { ...found } : null
     },
 
     async createInstallationToken(installationId: number): Promise<{ token: string; expiresAt: string }> {

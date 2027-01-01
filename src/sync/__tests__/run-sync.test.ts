@@ -112,7 +112,7 @@ describe("when the project got another repo", () => {
   })
   afterEach(() => new Promise((done) => server.close(done)))
 
-  it("goes on in a new version when that is this repo, under the name it has now", async () => {
+  it("goes on in a new draft when the project uses this repo now", async () => {
     uses = { owner: "acme", repo: "shop" }
     await writeFile(join(repo, "page.txt"), "mine")
     expect((await runSync({ repo, kind: "claude" }))?.outcome.state).toBe("synced")

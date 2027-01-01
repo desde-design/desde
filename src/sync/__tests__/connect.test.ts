@@ -175,6 +175,23 @@ describe("/desde:connect on a computer that is signed in", () => {
   })
 })
 
+describe("a repo with a new name on GitHub", () => {
+  beforeEach(() => saveToken(desde.url, "dsv_secret"))
+  const renamed = { ...SHOP, repo: "store", formerNames: ["acme/shop"] }
+
+  it("is found by a computer that still uses the old name, and by one that uses the new one", async () => {
+    desde.state.projects = [renamed]
+    expect(await connect({ repo, open: nobody })).toEqual({ state: "connected", name: "Shop" })
+    await git(repo, ["remote", "set-url", "origin", "git@github.com:acme/Store.git"])
+    expect(await connect({ repo, open: nobody })).toEqual({ state: "connected", name: "Shop" })
+  })
+
+  it("isn't taken for another repo that has the old name now", async () => {
+    desde.state.projects = [renamed, SHOP_TWO]
+    expect(await connect({ repo, open: nobody })).toEqual({ state: "connected", name: "Shop two" })
+  })
+})
+
 describe("connecting by itself", () => {
   it("connects a repo that one project uses, and says so once", async () => {
     await saveToken(desde.url, "dsv_secret")

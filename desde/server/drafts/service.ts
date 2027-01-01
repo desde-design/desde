@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto"
 import type { IncomingMessage } from "node:http"
 import { syncProblemText } from "../../../src/lib/sync-problem"
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership, verifyMachineToken } from "../auth"
-import { createPushedWork, repoKey } from "../builds"
+import { createPushedWork } from "../builds"
+import { findCurrentRepo } from "../shared/github/current-repo"
+import { repoKey } from "../shared/repo-name"
 import type { GitGrant } from "./git-http"
 import type { GithubRuntime } from "../github-runtime"
 import { createKeyedLock } from "../shared/keyed-lock"
@@ -269,15 +271,19 @@ export function createDrafts(deps: {
     await storage.saveDraftEntries(draftId, [...entries.values()], [...gone])
   }
 
-  const refresh = async (project: Project, force = false): Promise<void> => {
-    const repo = project.repoConfig
+  const refresh = async ({ id, repoConfig }: Project, force = false): Promise<void> => {
     const app = deps.github.appClient
-    if (!repo || !app) return
-    if (!force && now() - (refreshedAt.get(project.id) ?? 0) < REFRESH_EVERY_MS) return
-    refreshedAt.set(project.id, now())
-    await lock.run(`github:${project.id}`, async () => {
-      // It may have been deleted while this waited, and nothing would remove a new folder.
-      if (!(await storage.getProject(project.id))) return
+    if (!repoConfig || !app) return
+    if (!force && now() - (refreshedAt.get(id) ?? 0) < REFRESH_EVERY_MS) return
+    refreshedAt.set(id, now())
+    await lock.run(`github:${id}`, async () => {
+      const saved = (await storage.getProject(id))?.repoConfig
+      const found = saved && (await findCurrentRepo(app, saved))
+      if (found) await storage.followRepo(id, saved, found)
+      // It may have been deleted meanwhile, and nothing would remove a new folder.
+      const project = await storage.getProject(id)
+      const repo = project?.repoConfig
+      if (!repo) return
       await store.ensure(project.id)
       const { token } = await app.createInstallationToken(repo.installationId)
       const api = deps.github.config.githubApp?.apiBaseUrl ?? "https://api.github.com"
@@ -289,8 +295,8 @@ export function createDrafts(deps: {
         }),
       )
     })
-    for (const version of await versionsOf(project.id)) await recount(version)
-    changed(project.id)
+    for (const version of await versionsOf(id)) await recount(version)
+    changed(id)
   }
 
   const noteRunner = (projectId: string, draftId: string, status: RunnerStatus | null): void => {

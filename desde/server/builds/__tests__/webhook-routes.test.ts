@@ -188,6 +188,19 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
     expect(startedByThen).toEqual([1])
   })
 
+  it("knows a repo by its number: under a new name, and not another one that took its old name", async () => {
+    const project = await seedProject({ repoId: 7 })
+    const push = async (id: number, full_name: string) => {
+      const body = pushPayload({ repository: { id, full_name } })
+      await post(app(), body, { "X-GitHub-Event": "push", "X-Hub-Signature-256": sign(body) }).expect(200)
+    }
+    await push(8, "acme/widget")
+    expect(started).toEqual([])
+    await push(7, "acme/renamed")
+    expect(started.map((s) => s.projectId)).toEqual([project.id])
+    expect(stillWantedBy.get(project.id)!((await storage.getProject(project.id))!)).toBe(true)
+  })
+
   it("rejects a bad signature", async () => {
     await seedProject()
     const body = pushPayload()

@@ -20,6 +20,7 @@ import { NotFoundError } from "../shared/storage/errors"
 import { readIdentityFromConfig } from "../../../src/core/project-identity"
 import type { ProjectRepoConfig } from "../shared/storage/types"
 import { sameRepo } from "../builds"
+import { hasOrHadName, isSameRepo } from "../shared/repo-name"
 
 /** What connecting a repo says about the build it asked for. */
 type FirstBuildResult = { buildId: string } | { waiting: true } | { error: string }
@@ -313,13 +314,23 @@ export function createProjectRepoHandlers(deps: AppDeps) {
     const repos = ctx.user
       ? await filterReposForCaller(githubDeps, ctx.user, installationId as number, installationRepos)
       : installationRepos
-    const wantOwner = (owner as string).trim().toLowerCase()
-    const wantName = (name as string).trim().toLowerCase()
-    const repo = repos.find(
-      (r) => r.owner.toLowerCase() === wantOwner && r.name.toLowerCase() === wantName,
-    )
+    const named = { owner: (owner as string).trim(), name: (name as string).trim() }
+    const saved = project.repoConfig
+    const isNamed = (r: Repo): boolean => isSameRepo(r, named)
+    // The project's own repo is found by its number, because the page can still have an older name.
+    // A former name counts only while no other repo has it.
+    const isOwn =
+      saved?.repoId !== undefined &&
+      (isSameRepo({ owner: saved.owner, name: saved.name }, named) ||
+        (hasOrHadName(saved, named) && !installationRepos.some(isNamed)))
+    const repo = repos.find(isOwn ? (r) => r.id === saved.repoId : isNamed)
     if (!repo) {
-      res.status(400).json({ error: "Repository not found in that installation" })
+      // Whoever may change this project knows its repo already, so this gives nothing away.
+      res.status(400).json({
+        error: isOwn && installationRepos.some((r) => r.id === saved.repoId)
+          ? "Sign in with GitHub again to change this. The repository may have a new name."
+          : "Repository not found in that installation",
+      })
       return
     }
 
@@ -338,6 +349,7 @@ export function createProjectRepoHandlers(deps: AppDeps) {
       installCommand: (installCommand as string).trim(),
       buildCommand: (buildCommand as string).trim(),
       outputDir: (outputDir as string).trim(),
+      repoId: repo.id,
     }
 
     try {

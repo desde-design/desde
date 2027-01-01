@@ -662,6 +662,18 @@ const draftEntryId: Migration = {
   },
 }
 
+/** A repo keeps its number when it gets a new name on GitHub. The number is filled in when the server next asks GitHub. */
+const repoNumber: Migration = {
+  version: 23,
+  description: "project_repo_configs.repo_id, former_names",
+  up(db) {
+    db.exec(`
+      ALTER TABLE project_repo_configs ADD COLUMN repo_id INTEGER;
+      ALTER TABLE project_repo_configs ADD COLUMN former_names TEXT NOT NULL DEFAULT '[]';
+    `)
+  },
+}
+
 /**
  * The real migration list, applied on every boot after the baseline schema
  * `exec` in `SqliteStorage`'s constructor. See the comment above
@@ -695,6 +707,7 @@ export const MIGRATIONS: Migration[] = [
   draftProblems,
   draftEntryWords,
   draftEntryId,
+  repoNumber,
 ]
 
 /**
