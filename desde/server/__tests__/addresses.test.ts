@@ -54,7 +54,7 @@ describe("the list of addresses", () => {
   it("names each address once", () => {
     const all = addresses.map(({ method, path }) => `${method} ${path}`)
     expect(all.filter((a, i) => all.indexOf(a) !== i)).toEqual([])
-    expect(all).toHaveLength(86)
+    expect(all).toHaveLength(85)
   })
   it.each(of("signed in", "can open", "can comment", "can manage", "its owner", "editors", "admins", "the plugin"))(
     "%s %s refuses somebody without an account", async (method, path) => {
