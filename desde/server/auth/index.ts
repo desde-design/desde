@@ -6,7 +6,6 @@ export { BODY_TEXT, ctaButton, emailShell, escapeHtml, inviteEmail } from "./ema
 export { isLocalOperatorUser, LOCAL_OPERATOR_PROVIDER_USER_ID } from "./local-operator"
 export { generateMachineToken, verifyMachineToken } from "./machine-token"
 export { generateOneTimeToken } from "./one-time-token"
-export { DEFAULT_RETURN_PATH, safeReturnPath } from "./return-path"
 export { readCookie } from "./session-cookie"
 export { clearStateCookie, isSecurePublicUrl, serializeStateCookie, stateCookieName, statesMatch } from "./state-cookie"
 export { inviteAcceptUrl, signInUrl } from "./urls"

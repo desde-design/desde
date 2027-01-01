@@ -845,35 +845,8 @@ export function ReviewShell({
 
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null)
   const [accessOpen, setAccessOpen] = useState(false)
-  /**
-   * The Repo dialog, openable by URL as well as by the menu.
-   *
-   * `?repo=1` exists so the combined GitHub-access flow can come BACK here
-   * (2026-08-29). That flow leaves for github.com and returns through the
-   * OAuth callback, and a dialog held only in local state would be closed on
-   * arrival — the reader would land on the review screen with no idea their
-   * one click had finished.
-   *
-   * Read in a lazy initializer for the reason `SettingsNav` records for its
-   * own `?section=`: an effect would paint the closed state first and open a
-   * frame later, and reading `window` during render is safe here because a
-   * dialog's open state is not part of the server-rendered markup — Radix
-   * portals its content, so the server and the client's first paint agree on
-   * an empty container either way.
-   */
-  const [repoOpen, setRepoOpen] = useState(
-    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("repo"),
-  )
-  /**
-   * Closing drops `?repo=1`, so a reload does not reopen a dialog the reader
-   * just dismissed and a copied link does not reopen it for whoever they sent
-   * it to. The parameter's only job is to REOPEN, so it
-   * has to die with the dialog.
-   */
-  const closeRepoDialog = useCallback(() => {
-    setRepoOpen(false)
-    clearUrlParams("repo")
-  }, [])
+  const [repoOpen, setRepoOpen] = useState(false)
+  const closeRepoDialog = useCallback(() => setRepoOpen(false), [])
 
   // The access dialog can change `project.access` mid-session; `project`
   // itself is an immutable prop from the Server Component page, so the
@@ -2393,7 +2366,7 @@ export function ReviewShell({
         </DialogContent>
       </Dialog>
 
-      <RepoSettingsDialog projectId={project.id} slug={project.slug} open={repoOpen} onClose={closeRepoDialog} />
+      <RepoSettingsDialog projectId={project.id} open={repoOpen} onClose={closeRepoDialog} />
     </div>
   )
 }
