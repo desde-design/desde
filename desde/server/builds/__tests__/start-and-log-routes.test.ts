@@ -136,6 +136,7 @@ describe("POST /projects/:id/builds", () => {
         throw new BuildQueueFullError()
       },
       startFromPush: async () => "dropped",
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
@@ -178,6 +179,7 @@ describe("POST /projects/:id/builds", () => {
         throw new BuildInProgressError("dep-123")
       },
       startFromPush: async () => "dropped",
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),
@@ -225,6 +227,7 @@ describe("POST /projects/:id/builds records who started it", () => {
         return "dep-1"
       },
       startFromPush: async () => "dropped",
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),

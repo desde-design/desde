@@ -402,7 +402,7 @@ export function createProjectRepoHandlers(deps: AppDeps) {
           ? await buildMainBranch(deps, project.id, config, getRequestContext(res)?.user?.id ?? null)
           : undefined
       if (connecting) {
-        // Notes which branches the repo already has, so that only a later push builds them.
+        // Notes which branches the repo already has, so that they aren't taken for new pushes.
         void deps.drafts
           .refresh(project2, true)
           .catch((error: unknown) => console.error("[viewer] could not fetch from GitHub:", error))

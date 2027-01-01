@@ -104,6 +104,7 @@ describe("GitHub push webhook (Phase 3c-3)", () => {
         started.push({ projectId, branch, commitSha, startedByUserId })
         return "started"
       },
+      startFirst: async () => undefined,
       activeBuildFor: () => undefined,
       isWaiting: () => false,
       pendingCommits: () => new Map(),

@@ -62,8 +62,8 @@ export function createPushedWork(deps: {
       /** GitHub sent a push while this was fetching. It is newer than what was fetched, or the same. */
       const justPushed = (branch: string) => known.get(branch) !== before.get(branch)
 
-      // The branches a repo already had are noted once. Only a later push
-      // builds them. The main branch is built at once.
+      // The branches a repo already had are noted once. A later push builds
+      // them, or somebody who opens one. The main branch is built at once.
       const connecting = !(await storage.hasStartingBranches(id))
       if (connecting) {
         await storage.recordStartingBranches(

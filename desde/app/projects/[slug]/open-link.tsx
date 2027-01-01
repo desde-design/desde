@@ -85,7 +85,15 @@ export async function OpenLink({
   const noAddress = <NoLiveAddress projectId={project.id} slug={slug} />
   if (shown.kind === "no-address") return noAddress
   if (shown.kind === "first-build") {
-    return <FirstBuild project={project} state={shown.state} branch={branch} initialBuildId={initialBuildId} />
+    return (
+      <FirstBuild
+        project={project}
+        state={shown.state}
+        builtBy={shown.state === "none" ? shown.builtBy : undefined}
+        branch={branch}
+        initialBuildId={initialBuildId}
+      />
+    )
   }
 
   const base = {

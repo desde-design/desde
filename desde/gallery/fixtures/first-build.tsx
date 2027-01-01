@@ -4,7 +4,7 @@ import type { DraftList } from "../../app/projects/drafts"
 import { FirstBuild } from "../../app/projects/[slug]/first-build"
 import type { ProjectSummary } from "../../app/projects/[slug]/project-request"
 import type { PushedState } from "../../server/branches/pushed"
-import type { FirstBuildState } from "../../server/branches/shown-key"
+import type { BuiltBy, FirstBuildState } from "../../server/branches/shown-key"
 import type { LocalState } from "../../server/drafts/service"
 import { Scenario } from "../harness/scenario"
 import {
@@ -76,14 +76,18 @@ function managerRoutes({
 
 const READER_ROUTES = { "/api/v1/auth/me": ok(ME_VIEWER), "/api/v1/settings/github/installations": GITHUB_CONFIGURED }
 
-function page(state: FirstBuildState, routes: Record<string, FetchOverrideResult>, branch?: string) {
+function page(state: FirstBuildState, routes: Record<string, FetchOverrideResult>, branch?: string, builtBy?: BuiltBy) {
   setGalleryConfig({})
   return (
     <Scenario routes={routes}>
-      <FirstBuild project={UNBUILT} state={state} branch={branch} />
+      <FirstBuild project={UNBUILT} state={state} branch={branch} builtBy={builtBy} />
     </Scenario>
   )
 }
+
+/** What the page of `feature-x` asks for when somebody opens it. */
+const START_PATH = `${PROJECT_PATH}/branches/feature-x/build`
+const ME_NOBODY = { ...ME_SIGNED_IN, user: null }
 
 const VERSIONS_STREAM = `${PROJECT_PATH}/live/branches`
 /** The project's own page, or a branch's. */
@@ -100,11 +104,14 @@ function WithMenu({
   state,
   branch,
   isMenuOpen = false,
+  notBuilt = 0,
   local,
 }: {
   state: FirstBuildState
   branch?: string
   isMenuOpen?: boolean
+  /** How many more branches there are, all without a build. */
+  notBuilt?: number
   local?: LocalState
 }) {
   useEffect(() => {
@@ -116,7 +123,10 @@ function WithMenu({
         versions: [],
         unavailable: null,
         main: pushed("main", branch === undefined ? state : "built", 1),
-        branches: branch === undefined ? [] : [pushed("checkout-redesign", "built", 3), pushed(branch, state, 30)],
+        branches: [
+          ...(branch === undefined ? [] : [pushed("checkout-redesign", "built", 3), pushed(branch, state, 30)]),
+          ...Array.from({ length: notBuilt }, (_, i) => ({ branch: `feat/card-${i + 1}`, state: "none" as const, pushedAt: null })),
+        ],
       } satisfies DraftList)
       const button = document.querySelector<HTMLElement>('[aria-label="Choose a branch"]')
       if (!isMenuOpen || opened || !button) return
@@ -125,7 +135,7 @@ function WithMenu({
       button.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
     }, 50)
     return () => clearInterval(timer)
-  }, [state, branch, isMenuOpen, local])
+  }, [state, branch, isMenuOpen, notBuilt, local])
   return page(state, managerRoutes({ builds: { building: RUNNING, failed: FAILED, waiting: [], none: [] }[state] }), branch)
 }
 
@@ -179,9 +189,30 @@ export const FIRST_BUILD_SURFACE: SurfaceEntry = {
     },
     {
       id: "first-build/branch",
-      label: "A branch that was on GitHub before the repo was connected",
+      label: "A branch that only the next push builds, because this server can't build now",
       readyWhen: '[aria-label="Choose a branch"]',
       render: () => <WithMenu state="none" branch="feature-x" />,
+    },
+    {
+      id: "first-build/opening",
+      label: "Somebody signed in opened a branch that isn't built yet",
+      render: () => page("none", { ...READER_ROUTES, [START_PATH]: { pending: true } }, "feature-x", "opening"),
+    },
+    {
+      id: "first-build/opening-failed",
+      label: "The same, and the build didn't start",
+      render: () => page("none", { ...READER_ROUTES, [START_PATH]: fail(500, "Could not start the build") }, "feature-x", "opening"),
+    },
+    {
+      id: "first-build/sign-in",
+      label: "The same branch, for somebody with only the public link",
+      render: () => page("none", { "/api/v1/auth/me": ok(ME_NOBODY) }, "feature-x", "sign-in"),
+    },
+    {
+      id: "first-build/menu-many",
+      label: "Branch menu open: a repo with many branches, and a search field",
+      readyWhen: '[role="menu"]',
+      render: () => <WithMenu state="building" isMenuOpen notBuilt={30} />,
     },
     ...(["waiting", "building", "failed"] as const).map((state) => ({
       id: `first-build/menu-${state}`,

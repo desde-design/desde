@@ -804,7 +804,8 @@ Deploy on a trusted network regardless: the build runner still executes reposito
 | PATCH | `/api/v1/projects/:id` | editor or admin, project readable | Update name / repoUrl / access |
 | POST | `/api/v1/projects/resolve` | None (unauthenticated) | Editor-facing reconcile: given `{ embeddedId?, remoteUrl?, name? }`, answers adopt / mint-a-slug / conflict: never creates a project itself. Deliberately open. See `projects/resolve.ts`. |
 | GET | `/api/v1/projects/:id/builds` | — | Builds of the main branch and uploads, newest first. `?branch=` answers another branch's |
-| GET | `/api/v1/projects/:id/branches` | — | The branches pushed since the repo was connected, without the main one |
+| GET | `/api/v1/projects/:id/branches` | — | Every branch of the connected repo, without the main one. `latest` is null while a branch isn't built |
+| POST | `/api/v1/projects/:id/branches/:branch/build` | signed in, project readable | Build a branch that has no build yet. The page of such a branch asks for it when it is opened. It does nothing when there is a build, or when one is on its way. A personal access token needs the `write` scope |
 | POST | `/api/v1/projects/:id/upload` | editor or admin, project readable | Upload a `.tar.gz` of the build output; activates it |
 | POST | `/api/v1/projects/:id/builds` | editor or admin, project readable | Trigger a build of the connected repo (`{ branch? }`, the main branch by default). Pushes are built without it; this is what "Try again" calls |
 | GET | `/api/v1/projects/:id/builds/:buildId/log/live` | — | SSE stream of a build's log, gated on the owning project's `access` |
@@ -1019,6 +1020,11 @@ Every push to a connected repository is built, on any branch. There is no
 setting for it. When GitHub cannot reach the server, it looks for new pushes
 when somebody opens the project, at most once a minute.
 
+Connecting a repo builds its main branch. The other branches it already has are
+in the branch menu as "Not built yet". Such a branch is built when somebody who
+is signed in opens it, whatever their role, or at its next push. Somebody with
+only a public link can't start that build.
+
 **If you created the App with the one-click setup card, and your
 `VIEWER_PUBLIC_URL` is a real public address (not `localhost` or another
 loopback host), this is already done.** GitHub cannot deliver a webhook to a
@@ -1048,8 +1054,8 @@ server of its own. Every other branch keeps its last build, and loses it when
 the branch is deleted on GitHub. Files of older builds are removed.
 
 Each branch has one link, `/projects/{slug}/{branch}`. `/projects/{slug}` is the
-main branch. A public link opens the main branch, every pushed branch, and the
-comments on them, without signing in. It never opens unpushed work.
+main branch. A public link opens the main branch, every other branch that is
+built, and the comments on them, without signing in. It never opens unpushed work.
 
 ### Unpushed work from Claude Code
 

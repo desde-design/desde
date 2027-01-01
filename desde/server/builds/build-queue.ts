@@ -9,6 +9,9 @@
  * twice wants one build, not two, and the refusal names the build that already
  * runs, so they can watch it.
  *
+ * Opening a branch without a build WAITS too (`startFirst`), and is one build
+ * for everybody who opens it.
+ *
  * A push WAITS (`startFromPush`), because there is nobody to tell. Only the
  * newest push of a branch waits, so a run of pushes does not build every commit
  * on the way to the last. The main branch goes first, then the others in push
@@ -141,6 +144,12 @@ export interface BuildQueue {
   start(projectId: string, opts: BuildStartOptions): Promise<string>
   /** Starts a build for a push, or keeps it until one can start. Never throws. */
   startFromPush(projectId: string, opts: PushStartOptions): Promise<PushOutcome>
+  /**
+   * The same for a branch without a build. It does nothing when the branch has
+   * one, or when one is on its way: however often this is asked, and by however
+   * many people, there is one build. Never throws.
+   */
+  startFirst(projectId: string, opts: PushStartOptions): Promise<void>
   /** The build running for one branch, or for any branch of the project. */
   activeBuildFor(projectId: string, branch?: string): string | undefined
   /** Whether a push to this branch waits for its build to start. */
@@ -485,6 +494,29 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
     return build.id
   }
 
+  async function startOrWait(
+    projectId: string,
+    opts: PushStartOptions,
+    { onlyFirst = false }: { onlyFirst?: boolean } = {},
+  ): Promise<PushOutcome> {
+    const key = branchKey(projectId, opts.branch)
+    const main = (await deps.storage.getProject(projectId).catch(() => null))?.repoConfig?.branch === opts.branch
+    if (closed) return "dropped"
+    // Nothing is awaited between this and `waiting.set`, so of two people at the same moment one gets here second.
+    if (onlyFirst && (inFlight.has(key) || starting.has(key) || waiting.has(key))) return "dropped"
+    const push = { ...opts, projectId, main, outcome: "waiting" as PushOutcome }
+    waiting.set(key, push)
+    await startWaiting()
+    if (push.outcome === "waiting") {
+      // It has been pushed, so it can be opened. Its page says that it waits.
+      await deps.storage
+        .addProjectBranch(projectId, opts.branch)
+        .catch((err) => console.error(`[viewer] could not note a waiting branch, project ${projectId}:`, err))
+      deps.onBuilds?.(projectId)
+    }
+    return push.outcome
+  }
+
   return {
     async start(projectId, opts) {
       try {
@@ -501,20 +533,15 @@ export function createBuildQueue(deps: BuildQueueDeps): BuildQueue {
       }
     },
 
-    async startFromPush(projectId, opts) {
-      const main = (await deps.storage.getProject(projectId).catch(() => null))?.repoConfig?.branch === opts.branch
-      if (closed) return "dropped"
-      const push = { ...opts, projectId, main, outcome: "waiting" as PushOutcome }
-      waiting.set(branchKey(projectId, opts.branch), push)
-      await startWaiting()
-      if (push.outcome === "waiting") {
-        // It has been pushed, so it can be opened. Its page says that it waits.
-        await deps.storage
-          .addProjectBranch(projectId, opts.branch)
-          .catch((err) => console.error(`[viewer] could not note a waiting branch, project ${projectId}:`, err))
-        deps.onBuilds?.(projectId)
+    startFromPush: (projectId, opts) => startOrWait(projectId, opts),
+
+    async startFirst(projectId, opts) {
+      try {
+        const isBuilt = (await deps.storage.listBuilds(projectId)).some((build) => build.branch === opts.branch)
+        if (!isBuilt) await startOrWait(projectId, opts, { onlyFirst: true })
+      } catch (err) {
+        console.error(`[viewer] could not start the first build of a branch, project ${projectId}:`, err)
       }
-      return push.outcome
     },
 
     activeBuildFor(projectId, branch) {
