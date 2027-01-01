@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { ApiError, fetchJson, failureMessage } from "./api-client"
+import { rememberTripStart } from "./github-access-flow"
 import { useRefreshOnReturn } from "./refresh-on-return"
 
 /**
@@ -28,6 +29,8 @@ import { useRefreshOnReturn } from "./refresh-on-return"
  * usually has no GitHub identity yet (the App IS the sign-in), and no
  * provider token is stored that could list their organizations.
  */
+const MANIFEST_URL = "/api/v1/settings/github/manifest"
+
 interface ManifestResponse {
   manifest: unknown
   state: string
@@ -87,20 +90,17 @@ export const GITHUB_APP_SETUP_INTRO =
  * access") for it, the way it titles its other steps.
  *
  * Back returns to the step that offered the setup; Cancel closes the dialog;
- * the submit posts the manifest to github.com. All three land inside the
+ * the submit posts the manifest to github.com, in a new tab. All three land inside the
  * card's `<form>`, hence `type="button"` on the two that must not submit.
  */
 export interface GithubAccessSetupStepProps {
   onBack: () => void
   onClose?: () => void
-  /** See {@link GithubAppSetupCardProps.returnTo}. */
-  returnTo?: string
 }
 
-export function GithubAccessSetupStep({ onBack, onClose, returnTo }: GithubAccessSetupStepProps) {
+export function GithubAccessSetupStep({ onBack, onClose }: GithubAccessSetupStepProps) {
   return (
     <GithubAppSetupCard
-      returnTo={returnTo}
       /* If the App got created while the reader was away, this step is over.
          `onBack` is the right destination and not merely the convenient one:
          it returns them to the step that offered the setup, which re-reads
@@ -139,24 +139,9 @@ export interface GithubAppSetupCardProps {
    */
   footer?: (parts: { submit: ReactNode | null }) => ReactNode
   /**
-   * Where the browser lands after the App is created — a same-origin path,
-   * carried through the manifest flow's `next` parameter (`settings/github-setup-routes.ts`).
-   * The Add-project wizard passes its own reopen URL so the flow resumes
-   * where it started; without it the callback keeps its default destination,
-   * the new App's install page (right for Settings › GitHub).
-   */
-  returnTo?: string
-  /**
    * Called when the reader comes back to this tab and a GitHub App now
-   * exists, so this card has nothing left to ask for.
-   *
-   * Added 2026-09-10 (Mo: "once we notice that the tab is selected after
-   * sending them out to do the github app, we refresh the credentials").
-   * The submit below navigates THIS tab to github.com and GitHub sends the
-   * reader back through our own callback, so the ordinary path is a page
-   * load and needs none of this. It is the path around that one that
-   * stranded people: opening the link in a second tab, finishing there, and
-   * switching back to a card still asking them to begin.
+   * exists, so this card has nothing left to ask for. GitHub is always in
+   * another tab, so this is how the flow goes on.
    *
    * Optional. A host that tracks configured-ness itself — Settings › GitHub
    * re-reads and swaps the whole section — wants no second signal.
@@ -164,7 +149,7 @@ export interface GithubAppSetupCardProps {
   onConfigured?: () => void
 }
 
-export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubAppSetupCardProps = {}) {
+export function GithubAppSetupCard({ footer, onConfigured }: GithubAppSetupCardProps = {}) {
   const [data, setData] = useState<ManifestResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
   // The manifest flow has no account picker on GitHub's side: the form's
@@ -175,40 +160,26 @@ export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubApp
   const [org, setOrg] = useState("")
 
   useEffect(() => {
-    const url = returnTo
-      ? `/api/v1/settings/github/manifest?next=${encodeURIComponent(returnTo)}`
-      : "/api/v1/settings/github/manifest"
-    fetchJson<ManifestResponse>(url).then(setData).catch(setError)
-  }, [returnTo])
+    fetchJson<ManifestResponse>(MANIFEST_URL).then(setData).catch(setError)
+  }, [])
 
   /*
-   * `/settings/github/installations` rather than a route of this flow's own: its
-   * `configured` flag is read from the live runtime config, which the
-   * manifest callback replaces the moment it saves the new credentials
-   * (`github-runtime.ts`). It is also the exact question the hosts ask, so
-   * this card and the wizard behind it cannot disagree about the answer.
+   * Back from GitHub. 409 means that the App exists now. Otherwise the answer
+   * has a state that works for another try: a state is good for ten minutes
+   * and for one use, and this card stays open for longer than that.
    *
-   * A failure is silence, deliberately. This is a convenience on top of a
-   * flow that works without it; a banner about a background check the reader
-   * never asked for would be noise on a screen whose whole job is one button.
+   * Any other failure is silence. A banner about a check that the reader never
+   * asked for would be noise on a screen whose whole job is one button.
    */
   useRefreshOnReturn({
-    active: onConfigured !== undefined,
+    active: true,
     busy: false,
-    /*
-     * A plain function, not a `useCallback`. `useRefreshOnReturn` keeps
-     * `refresh` in a ref and never lists it as a dependency, precisely so a
-     * caller does not have to think about its identity — memoizing it here
-     * would buy nothing, and the React Compiler correctly refused to preserve
-     * a memo whose only dependency is a prop it cannot prove stable.
-     */
     refresh: () => {
-      if (!onConfigured) return
-      fetchJson<{ configured?: unknown }>("/api/v1/settings/github/installations")
-        .then((body) => {
-          if (body?.configured === true) onConfigured()
+      fetchJson<ManifestResponse>(MANIFEST_URL)
+        .then(setData)
+        .catch((failure: unknown) => {
+          if (failure instanceof ApiError && failure.status === 409) onConfigured?.()
         })
-        .catch(() => {})
     },
   })
 
@@ -243,7 +214,14 @@ export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubApp
     // INSIDE this form, so the form's gap is what separates it from the
     // content above — at `gap-3` this was the one modal whose footer sat
     // 12px under its body instead of 16 (Mo, 2026-08-29).
-    <form method="POST" action={action} className="flex flex-col gap-4">
+    <form
+      method="POST"
+      action={action}
+      target="_blank"
+      rel="noopener"
+      onSubmit={rememberTripStart}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="manifest" value={JSON.stringify(data.manifest)} />
 
       {/* In a dialog (`footer` set) the intro is the host's
@@ -291,8 +269,8 @@ export function GithubAppSetupCard({ footer, returnTo, onConfigured }: GithubApp
         </Field>
       ) : null}
 
-      {/* The trailing glyph says the button LEAVES: it navigates this tab to
-          github.com, where the App is confirmed (Mo, 2026-08-29 — the caption
+      {/* The trailing glyph says the button LEAVES: it opens github.com in a
+          new tab, where the App is confirmed (Mo, 2026-08-29 — the caption
           that used to say so in words is gone). Same treatment as Settings'
           "Grant repo access". */}
       {footer ? (

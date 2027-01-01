@@ -52,6 +52,10 @@ const API_VERSION = "2022-11-28"
  * membership list is an acceptable trade for collapsing a 51-request
  * round trip into one, and the far more consequential per-user
  * authorization set is not cached at all.
+ *
+ * A finished GitHub sign-in drops both lists (`forgetLists`). Somebody who
+ * opens the list, installs the App and comes back does it in less than a
+ * minute, and the old list would hide what they just did.
  */
 const DEFAULT_LIST_CACHE_TTL_MS = 60_000
 /**
@@ -293,6 +297,11 @@ export function createGitHubAppClient(cfg: GitHubAppClientConfig): GitHubAppClie
       const repos = raw.map(toRepo)
       reposCache.set(installationId, repos, now() + listCacheTtlMs)
       return repos.map((r) => ({ ...r }))
+    },
+
+    forgetLists(): void {
+      installationsCache.clear()
+      reposCache.clear()
     },
 
     async listBranches(installationId: number, owner: string, name: string): Promise<string[]> {

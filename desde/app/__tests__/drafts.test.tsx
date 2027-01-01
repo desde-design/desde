@@ -126,6 +126,69 @@ describe("the branch menu", () => {
     ])
   })
 
+  it("has the branches that aren't built after the ones that are", async () => {
+    const branches = [
+      { branch: "a-old", state: "none" as const, pushedAt: null },
+      { branch: "b-old", state: "none" as const, pushedAt: null },
+      { branch: "new", state: "built" as const, pushedAt: ago(48) },
+    ]
+    render(<VersionMenu slug="demo" current={null} list={{ ...LIST, branches }} />)
+    openMenu()
+    expect(await lines()).toEqual([
+      "main | Pushed 2 hours ago /projects/demo *",
+      "new | Pushed 2 days ago /projects/demo/new",
+      "a-old | Not built yet /projects/demo/a-old",
+      "b-old | Not built yet /projects/demo/b-old",
+    ])
+  })
+
+  describe("the search field", () => {
+    const many = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ branch: `feat/Card-${i}`, state: "none" as const, pushedAt: null }))
+    const field = () => screen.queryByRole("textbox", { name: "Find a branch" })
+    const show = (n: number) => {
+      render(<VersionMenu slug="demo" current={null} list={{ ...LIST, branches: many(n) }} />)
+      openMenu()
+    }
+
+    it("is there from eleven branches on", async () => {
+      show(9)
+      expect(await lines()).toHaveLength(10)
+      expect(field()).toBeNull()
+      cleanup()
+      show(10)
+      expect(await lines()).toHaveLength(11)
+      expect(field()).toBeTruthy()
+    })
+
+    it("finds branches by any part of their name, and says when there is none", async () => {
+      show(300)
+      fireEvent.change(field()!, { target: { value: "card-29" } })
+      expect(await lines()).toHaveLength(11)
+      fireEvent.change(field()!, { target: { value: "nope" } })
+      expect(screen.getByText("No branch has this in its name.")).toBeTruthy()
+      expect(screen.queryAllByRole("menuitem")).toEqual([])
+    })
+
+    it("gets what is typed anywhere in the menu, and the arrow goes back to the list", async () => {
+      show(300)
+      const [first] = await screen.findAllByRole("menuitem")
+      first!.focus()
+      fireEvent.keyDown(first!, { key: "f" })
+      expect(document.activeElement).toBe(field())
+      fireEvent.keyDown(field()!, { key: "ArrowDown" })
+      expect(document.activeElement).toBe(first)
+    })
+
+    it("starts empty each time the menu opens", async () => {
+      show(300)
+      fireEvent.change(field()!, { target: { value: "card-29" } })
+      fireEvent.keyDown(field()!, { key: "Escape" })
+      openMenu()
+      expect(await lines()).toHaveLength(301)
+    })
+  })
+
   it("names the branch on screen", () => {
     const name = () => screen.getByRole("button", { name: "Choose a branch" }).textContent
     const { rerender } = render(<VersionMenu slug="demo" list={LIST} current="feature-x" />)

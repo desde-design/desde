@@ -392,7 +392,7 @@ describe("GET /projects/:id/latest", () => {
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
 
-      expect(res.body).toEqual({ kind: "first-build", state: "none" })
+      expect(res.body).toEqual({ kind: "first-build", state: "none", builtBy: "push" })
     })
 
     it("carries serve: \"static\" and no process field for a static build", async () => {
@@ -469,7 +469,7 @@ describe("GET /projects/:id/latest", () => {
         .set(auth)
         .set(SHELL_ORIGIN_HEADER, "http://localhost:3100")
         .expect(200)
-      expect(res.body).toEqual({ kind: "first-build", state: "none" })
+      expect(res.body).toEqual({ kind: "first-build", state: "none", builtBy: "push" })
     })
 
     it("sets Cache-Control: no-store", async () => {

@@ -1,5 +1,6 @@
 import { canReadProject, loadProjectReadPolicy, makeProjectMembership } from "../auth"
 import type { AppDeps } from "../create-app"
+import { builtBy } from "./first-build"
 import { newestBuildState, projectAtBranch } from "./pushed"
 import type { resolveOrigins } from "../serve"
 import type { FirstBuildState, Shown } from "./shown-key"
@@ -51,6 +52,8 @@ export function createShown(
       if (version && !pushed) return { kind: "no-address" }
     }
     if (!pushed) return null
-    return last === null ? { kind: "first-build", state } : { kind: "build", slug: pushed.slug, buildId: last }
+    if (last !== null) return { kind: "build", slug: pushed.slug, buildId: last }
+    if (state !== "none") return { kind: "first-build", state }
+    return { kind: "first-build", state, builtBy: builtBy(ctx, deps, project, branch) }
   }
 }

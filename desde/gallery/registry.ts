@@ -1,4 +1,5 @@
 import { CONNECT_STEPS_SURFACE, CONNECT_SURFACE } from "./fixtures/connect"
+import { GITHUB_ACCESS_SURFACE } from "./fixtures/github-access"
 import { NO_LIVE_ADDRESS_SURFACE } from "./fixtures/no-live-address"
 import type { SurfaceEntry, SurfaceState } from "@/components/gallery/types"
 import { findStateInRegistry } from "@/components/gallery/types"
@@ -41,6 +42,7 @@ export const SURFACE_REGISTRY: readonly SurfaceEntry[] = [
   DENIED_SURFACE,
   SIGNIN_SURFACE,
   CONNECT_SURFACE,
+  GITHUB_ACCESS_SURFACE,
   NO_LIVE_ADDRESS_SURFACE,
   // Dialogs the dashboard opens.
   CREATE_PROJECT_SURFACE,

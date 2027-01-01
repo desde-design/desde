@@ -138,9 +138,18 @@ describe("builds of branches", () => {
       ])
     })
 
-    it("leaves out a branch that was never built, which is every branch from before the project was connected", async () => {
-      await storage.recordStartingBranches(project.id, [{ branch: "old", sha: "a".repeat(40) }])
-      expect((await branches()).map((b) => b.branch)).toEqual(["feature/x"])
+    it("has every branch from before the project was connected, without a build", async () => {
+      const old = Array.from({ length: 300 }, (_, i) => ({ branch: `old/${i}`, sha: "a".repeat(40) }))
+      await storage.recordStartingBranches(project.id, old)
+      const list = await branches()
+      expect(list.map((b) => b.branch).sort()).toEqual(["feature/x", ...old.map((b) => b.branch)].sort())
+      expect(list.find((b) => b.branch === "old/299")).toMatchObject({ activeBuildId: null, latest: null })
+    })
+
+    it("is empty once the repo was disconnected, because no branch's link opens then", async () => {
+      await storage.clearProjectRepoConfig(project.id)
+      expect(await branches()).toEqual([])
+      await get(`/api/v1${linkAddress(project.id, "feature/x")}`, people.viewer).expect(404)
     })
 
     it("has a branch whose first build waits for its turn", async () => {

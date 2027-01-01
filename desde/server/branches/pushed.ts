@@ -25,25 +25,22 @@ export interface PushedBranch {
   branch: string
   slug: string
   activeBuildId: string | null
-  /** Its newest build. Null while the first one waits for its turn. */
+  /** Its newest build. Null when it has none yet. */
   latest: Pick<Build, "id" | "status" | "createdAt" | "commitSha" | "commitMessage"> | null
 }
 
 /**
- * The branches that were pushed to since the project was connected, without the
- * main one, which is the project itself. The caller checks who may see them.
+ * Every branch of the connected repo, without the main one, which is the
+ * project itself. The caller checks who may see them.
  */
-export async function pushedBranches(
-  storage: StorageAdapter,
-  queue: Pick<BuildQueue, "isWaiting"> | undefined,
-  project: Project,
-): Promise<PushedBranch[]> {
-  const rows = (await storage.listProjectBranches(project.id)).filter(({ branch }) => branch !== project.repoConfig?.branch)
+export async function pushedBranches(storage: StorageAdapter, project: Project): Promise<PushedBranch[]> {
+  if (!project.repoConfig) return []
+  const main = project.repoConfig.branch
+  const rows = (await storage.listProjectBranches(project.id)).filter(({ branch }) => branch !== main)
   const builds = rows.length > 0 ? await storage.listBuilds(project.id) : []
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const { slug, activeBuildId } = branchAsProject(project, row)
     const found = builds.find((d) => d.branch === row.branch)
-    if (!found && !queue?.isWaiting(project.id, row.branch)) return []
     const latest = found && {
       id: found.id,
       status: found.status,
@@ -51,11 +48,11 @@ export async function pushedBranches(
       commitSha: found.commitSha,
       commitMessage: found.commitMessage,
     }
-    return [{ branch: row.branch, slug, activeBuildId, latest: latest ?? null }]
+    return { branch: row.branch, slug, activeBuildId, latest: latest ?? null }
   })
 }
 
-/** What the newest push of a branch is doing. `none`: nothing was pushed since the project was connected. */
+/** What the newest push of a branch is doing. `none`: the branch isn't built yet. */
 export type PushedState = FirstBuildState | "built"
 
 export function newestBuildState(newest: Pick<Build, "status"> | undefined, isWaiting: boolean): PushedState {
@@ -70,11 +67,11 @@ export interface PushedLine {
   /** Null for an uploaded project, which has no branches. */
   branch: string | null
   state: PushedState
-  /** When Desde got the push. "Try again" builds the same push once more, so its first build counts. */
+  /** When Desde got the push, or null while it isn't built. "Try again" builds the same push once more, so its first build counts. */
   pushedAt: string | null
 }
 
-/** The main branch, and the other pushed branches. The caller checks who may see them. */
+/** The main branch, and every other branch of the repo. The caller checks who may see them. */
 export async function pushedLines(
   storage: StorageAdapter,
   queue: Pick<BuildQueue, "isWaiting"> | undefined,
@@ -89,7 +86,7 @@ export async function pushedLines(
     const isWaiting = branch !== null && queue?.isWaiting(project.id, branch) === true
     return { branch, state: newestBuildState(newest, isWaiting), pushedAt: samePush.at(-1)?.createdAt ?? null }
   }
-  const others = await pushedBranches(storage, queue, project)
+  const others = await pushedBranches(storage, project)
   return { main: line(main), branches: others.map(({ branch }) => line(branch)) }
 }
 

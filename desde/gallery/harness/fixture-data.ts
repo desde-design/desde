@@ -386,7 +386,7 @@ export const SAMPLE_TOKENS = [
 ]
 
 /** Shown once at mint time and never again — see `machine-token.ts`. */
-export const SAMPLE_PLAINTEXT_TOKEN = "dsv_9f2c41ba7d6e4c0fa8b35172e94d0c6a"
+export const SAMPLE_PLAINTEXT_TOKEN = "dsv_9f2c41ba7d6e4c0f_a8b35172e94d0c6aQr7Lm2Xv9Kp4Wn8Ts3Yb6Hd1JfX"
 
 /** `ReviewParticipant` (`desde/app/projects/use-participants.ts`) — the @-mention directory. */
 export const SAMPLE_PARTICIPANTS = [

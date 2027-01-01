@@ -121,28 +121,13 @@ import {
   serializeStateCookie,
   stateCookieName,
   statesMatch,
-  DEFAULT_RETURN_PATH,
-  safeReturnPath,
 } from "../auth"
 import { updateRuntimeConfig } from "../runtime-config"
 import { webhooksReachable } from "../shared/github/webhook-reachability"
 
 const SETUP_STATE_COOKIE_NAME = "viewer_setup_state"
-/**
- * Where the browser should land after the App is created — the same
- * pattern (and the same open-redirect gate, `safeReturnPath`) as the OAuth
- * flow's `viewer_oauth_return`. Minted with the state cookie by the
- * manifest route when the caller passes `?next=…`, honoured by the
- * callback, cleared with the state either way.
- *
- * It exists for the Add-project wizard (Mo, 2026-08-29): setting up the
- * App from inside that flow must land the operator BACK in the flow, not on
- * GitHub's install page with the wizard gone. The wizard's own
- * "Connect GitHub access" leg takes over installation from there. Without
- * `next` the callback keeps its original destination, the App's install
- * page — right for Settings, where there is no flow to resume.
- */
-const SETUP_RETURN_COOKIE_NAME = "viewer_setup_return"
+/** What `randomUUID` writes. Any other value in the state cookie did not come from here. */
+const SETUP_STATE_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const DEFAULT_API_BASE_URL = "https://api.github.com"
 const API_VERSION = "2022-11-28"
 
@@ -239,18 +224,18 @@ function buildAppManifest(publicUrl: string): Record<string, unknown> {
     url: publicUrl,
     redirect_url: `${publicUrl}/api/v1/settings/github/callback`,
     callback_urls: [`${publicUrl}/api/v1/auth/github/callback`],
-    // Where GitHub sends the person after they INSTALL the App. Without it
-    // the flow ends stranded on github.com's installation-settings page.
+    // After somebody installs the App, GitHub signs them in and sends them to
+    // the callback URL above. Which accounts and repositories a person can
+    // reach is saved at sign-in only, so without this an install stayed
+    // invisible until the next sign-in. The return carries no state, and the
+    // callback in `auth/routes.ts` says what happens then.
     //
-    // Deliberately under the same non-loopback guard as hook_attributes,
-    // even though a setup redirect happens in the operator's own browser and
-    // SHOULD be fine on loopback: the manifest endpoint provably validates
-    // some URLs (the hook rejection below is MEASURED) and its docs say
-    // nothing about which, and a rejected manifest on a localhost server
-    // would break the zero-config first boot to gain nothing. Omitting it
-    // there keeps exactly the pre-setup_url behavior. If a live loopback
-    // manifest run ever proves it accepted, lift it out of the guard.
-    ...(loopback ? {} : { setup_url: publicUrl }),
+    // GitHub's docs (read 2026-12-31) allow no setup URL together with this,
+    // so `setup_url` is not sent. They also say nothing about a return after
+    // somebody changes the repositories of an App that is already installed.
+    // For that, and for Apps made before this setting, the same button in
+    // Desde reads the access again.
+    request_oauth_on_install: true,
     // Omitted on loopback — see isLoopbackHost. default_events goes with
     // the hook: events without a webhook are meaningless.
     ...(loopback
@@ -414,10 +399,7 @@ function resolveApiBaseUrl(config: ViewerConfig): string {
  */
 function clearSetupState(secure: boolean): RequestHandler {
   return (_req: Request, res: Response, next: NextFunction): void => {
-    res.append("Set-Cookie", [
-      clearStateCookie(SETUP_STATE_COOKIE_NAME, secure),
-      clearStateCookie(SETUP_RETURN_COOKIE_NAME, secure),
-    ])
+    res.append("Set-Cookie", clearStateCookie(SETUP_STATE_COOKIE_NAME, secure))
     next()
   }
 }
@@ -511,18 +493,13 @@ export function createSetupHandlers(deps: AppDeps) {
       return
     }
 
-    const state = randomUUID()
-    // `?next=…` rides its own cookie, exactly like the OAuth flow's
-    // `viewer_oauth_return` (`auth/routes.ts`): gated by `safeReturnPath`, so
-    // it is only ever a same-origin path, and cleared rather than set when
-    // there is nothing to carry.
-    const returnPath = safeReturnPath(req.query.next)
-    res.append("Set-Cookie", [
-      serializeStateCookie(SETUP_STATE_COOKIE_NAME, state, secure),
-      returnPath === DEFAULT_RETURN_PATH
-        ? clearStateCookie(SETUP_RETURN_COOKIE_NAME, secure)
-        : serializeStateCookie(SETUP_RETURN_COOKIE_NAME, returnPath, secure),
-    ])
+    // One browser keeps one state until a callback uses it. The setup card
+    // stays open while GitHub is in another tab, and reads this again when
+    // the person comes back to it. A new state each time would make the
+    // GitHub tab they left open fail.
+    const held = readCookie(req.headers.cookie, stateCookieName(SETUP_STATE_COOKIE_NAME, secure))
+    const state = held && SETUP_STATE_PATTERN.test(held) ? held : randomUUID()
+    res.append("Set-Cookie", serializeStateCookie(SETUP_STATE_COOKIE_NAME, state, secure))
     // A per-request CSRF nonce. An intermediary that cached this by URL would
     // hand every operator the same state, and only the first of them would
     // hold the matching cookie.
@@ -612,25 +589,10 @@ export function createSetupHandlers(deps: AppDeps) {
     // exactly how the two would drift.
     deps.github.reload(loadConfig())
 
-    // Back to the flow that started this, when one said where it lives —
-    // the Add-project wizard resumes and its own "Connect GitHub access"
-    // leg handles installing the new App. With no return path the original
-    // destination stands: the App's install page, which is right for a
-    // setup begun from Settings. `safeReturnPath` runs AGAIN on the cookie
-    // value, so a tampered cookie degrades to "/" rather than an open
-    // redirect — and "/" is the default, which falls through to the install
-    // page.
-    const returnCookie = readCookie(
-      req.headers.cookie,
-      stateCookieName(SETUP_RETURN_COOKIE_NAME, secure),
-    )
-    const returnPath = safeReturnPath(returnCookie)
-    res.redirect(
-      302,
-      returnPath === DEFAULT_RETURN_PATH
-        ? `https://github.com/apps/${encodeURIComponent(conversion.slug)}/installations/new`
-        : returnPath,
-    )
+    // This is the tab GitHub was opened in, so it goes on to the next step
+    // there: installing the App. The Desde page that started this is still
+    // open in its own tab.
+    res.redirect(302, `https://github.com/apps/${encodeURIComponent(conversion.slug)}/installations/new`)
   }]
 
   return { manifest, callback }

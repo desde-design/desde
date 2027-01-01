@@ -2,9 +2,8 @@
  * Where a sign-in may send someone afterwards.
  *
  * `GET /auth/github` accepts `?next=…` so a flow that starts inside the app
- * can resume where it began — the repo wizard's "Connect GitHub access"
- * needs the reader back in the dialog they left, not on the dashboard the
- * callback has always redirected to (Mo, 2026-08-29).
+ * can end where it should: the repo dialog's "Connect GitHub access" opens a
+ * new tab, and that tab ends on `/github-access`, not on the dashboard.
  *
  * ## This is an open-redirect gate, and it is the whole reason for the file
  *

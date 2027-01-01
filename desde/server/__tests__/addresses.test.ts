@@ -56,7 +56,7 @@ describe("the list of addresses", () => {
     expect(all.filter((a, i) => all.indexOf(a) !== i)).toEqual([])
     expect(all).toHaveLength(86)
   })
-  it.each(of("signed in", "can open", "can comment", "can manage", "its owner", "editors", "admins", "the plugin"))(
+  it.each(of("signed in", "can open", "signed in and can open", "can comment", "can manage", "its owner", "editors", "admins", "the plugin"))(
     "%s %s refuses somebody without an account", async (method, path) => {
       const res = await ask(method, path)
       expect([401, 403, 404]).toContain(res.status)

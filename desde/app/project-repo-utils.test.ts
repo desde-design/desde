@@ -296,7 +296,7 @@ describe("deriveConnectFlowStage", () => {
         selectedInstallationId: 42,
         repos: [REPO],
       }),
-    ).toEqual({ kind: "repo-picker", repos: [REPO] })
+    ).toEqual({ kind: "repo-picker", installationId: 42, repos: [REPO] })
   })
 
   it("build-form once a repo is picked from the fresh-connect flow", () => {

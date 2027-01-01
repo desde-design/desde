@@ -58,6 +58,9 @@ export function createFakeGitHubAppClient(cfg: FakeGitHubAppClientConfig = {}): 
       return installations.map((i) => ({ ...i }))
     },
 
+    /** Nothing is saved here: the lists above and below are read each time. */
+    forgetLists(): void {},
+
     async listInstallationRepos(installationId: number): Promise<Repo[]> {
       assertKnown(installationId)
       return (reposByInstallation[installationId] ?? []).map((r) => ({ ...r }))

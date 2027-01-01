@@ -517,6 +517,16 @@ describe("GitHub connect/disconnect API (Phase 3c-1 Task 4)", () => {
       expect(res.body).toEqual({ configured: true, repos: [REPO] })
     })
 
+    it("lists only the repos this caller can reach on GitHub, the same rule the connect step uses", async () => {
+      const built = appWithGithub()
+      const { cookie } = await signInAs("no-repos@x.com", [{ installationId: INSTALLATION.id, repoFullNames: [] }])
+      const res = await request(built)
+        .get(`/api/v1/settings/github/installations/${INSTALLATION.id}/repos`)
+        .set("Cookie", cookie)
+        .expect(200)
+      expect(res.body).toEqual({ configured: true, repos: [] })
+    })
+
     /**
      * THE test this phase exists for. A user who cannot see an installation
      * must not be able to read its repos, and the refusal must be
